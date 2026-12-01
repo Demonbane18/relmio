@@ -1467,7 +1467,10 @@ export async function manageVpsSiwcInstallation({
     if (action === "sign-out") {
       // Use the stopped owner's mounted store without starting its services.
       try {
-        const { state, revocation } = await runCodexImagesCommand(remote, verification.imagesSignOutStopped, { allowUnavailable: true });
+        const result = await remote.exec(verification.imagesSignOutStopped, { timeoutMs: 90_000 });
+        const missingModule = result.code === 1 && result.stdout.trim() === "" &&
+          /^Error: Cannot find module '\/app\/services\/codex-images\.mjs'\r?$/mu.test(result.stderr ?? "");
+        const { state, revocation } = readCodexImagesCliResult(result, { allowUnavailable: missingModule });
         imagesRevocation = state === "unavailable" ? "unavailable"
           : state === "off" && ["confirmed", "unconfirmed", "not-applicable"].includes(revocation) ? revocation : "unknown";
       } catch (error) {

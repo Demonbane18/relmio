@@ -169,7 +169,7 @@
 
               <section id="dashboard-connections" class="dashboard-section rm-fade-in" aria-labelledby="dashboard-connections-title" hidden>
                 <div class="dashboard-section-heading">
-                  <h2 id="dashboard-connections-title" class="rm-h2">Local services</h2>
+                  <h2 id="dashboard-connections-title" class="rm-h2" tabindex="-1">Local services</h2>
                   <p class="rm-muted rm-small">Verified actions only.</p>
                 </div>
 
@@ -454,7 +454,7 @@
                         <p><strong>Grok for n8n</strong> uses official SuperGrok sign-in only. It adds a private Chat Completions companion. No provider token or API key is entered here.</p>
                         <p><strong>Codex App Server</strong> is an experimental JSON-RPC WebSocket for a trusted native app. It is not OpenAI <code>/v1</code>. Browsers cannot connect directly.</p>
                         <p><strong>Codex Chat Adapter</strong> is an experimental <code>POST /chat</code> endpoint for a trusted local backend. It is not <code>/v1</code>. Do not put it in browser code.</p>
-                        <p><strong>n8n AI Assistant tools</strong> add a private Code Sandbox and optional SearXNG search. The sandbox runner is privileged and host-root equivalent. For production, <a class="rm-link" href="https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant">n8n recommends its sandbox service with Sysbox runners</a> on infrastructure you control, or Daytona if a third party may process workflow data. Relmio does not edit or restart n8n.</p>
+                        <p><strong>n8n AI Assistant tools</strong> add a private Code Sandbox and optional SearXNG search. The sandbox runner is privileged and host-root equivalent. For production, <a class="rm-link" href="https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant" target="_blank" rel="noopener noreferrer">n8n recommends its sandbox service with Sysbox runners<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a> on infrastructure you control, or Daytona if a third party may process workflow data. Relmio does not edit or restart n8n.</p>
                         <p><strong>Local model for n8n</strong> publishes no host port. Other containers on its network can use the model API without a password. Relmio checks free memory and disk before download. CPU answers can be slow. There is no cloud fallback.</p>
                         <p><strong>Set up new n8n</strong> creates a separate private stack. An optional public ngrok link requires Basic Auth. Existing n8n is not changed.</p>
                         <p><strong>Grok on this computer</strong> is experimental. Official SuperGrok sign-in stays in its runtime. Clients use a separate Relmio key, not a Platform API key.</p>

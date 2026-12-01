@@ -104,6 +104,17 @@ test("local n8n plan accepts only public choices and rejects unsafe bindings", (
   }
 });
 
+test("local n8n plans preserve valid IANA time zone aliases without accepting other casing", () => {
+  for (const timezone of ["Europe/Kyiv", "US/Eastern", "Etc/UTC"]) {
+    const value = plan({ timezone });
+    assert.equal(value.timezone, timezone);
+    assert.equal(normalizeLocalN8nStackPlan(value).timezone, timezone);
+  }
+  for (const timezone of ["utc", "europe/Kyiv", "Europe/KYIV", "America/new_york", "+01:00", "Europe/Not_a_zone"]) {
+    assert.throws(() => plan({ timezone }), TypeError);
+  }
+});
+
 test("install identity is collision resistant and carries a strict ownership marker", () => {
   let byte = 0;
   const installation = createLocalN8nStackInstallation({

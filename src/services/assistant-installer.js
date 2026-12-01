@@ -301,6 +301,7 @@ async function failAfterStart({
     cleanupSucceeded = (await remote.exec(cleanupCommand)).code === 0;
   } catch (cleanupError) {
     if (cleanupError?.remoteOutcomeUnknown === true) error.remoteOutcomeUnknown = true;
+    if (cleanupError?.timedOut === true) error.timedOut = true;
   }
   if (!cleanupSucceeded) {
     const cleanupMessage = searxngOnly
