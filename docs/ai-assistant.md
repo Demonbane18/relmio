@@ -86,8 +86,11 @@ is available.
 
 No module setting change is needed on n8n 2.35 or later unless the module is
 disabled. If it is disabled, remove `instance-ai` from `N8N_DISABLED_MODULES`
-using your existing deployment workflow. If you use an older release and the
-module is unavailable, upgrade n8n. After any change, redeploy or restart n8n
+using your existing deployment workflow. On releases before 2.35 that include
+the Assistant, you can enable it without upgrading: add `instance-ai` to the
+comma-separated `N8N_ENABLED_MODULES` list and keep its existing entries.
+Do not add it while it is still in `N8N_DISABLED_MODULES`; n8n will not start
+if the module is listed in both. After any change, redeploy or restart n8n
 yourself, verify it is healthy, then reconnect and run discovery again.
 
 After either wizard verifies the companion stack, it returns an exact

@@ -21,9 +21,11 @@ repository's fakes.
 - Rotating a standalone SuperGrok key now replaces it. Before, every rotation
   failed, restored the old key and kept accepting it, so a leaked key could
   not be revoked.
-- VPS sign-out with the sidecar stopped now also signs out the Codex image
-  session and reports that result separately. Before, a replacement account's
-  workflows could keep generating images on the old account.
+- VPS sign-out with the sidecar stopped now also tries to sign out the Codex
+  image session, and reports separately whether OpenAI confirmed the
+  revocation. When it cannot confirm it, the saved image sign-in may still be
+  active. Before, the image session was left signed in, and a replacement
+  account's workflows could keep generating images on the old account.
 - The hosted installers now start `npx` from your home folder, so an `.npmrc`
   in the folder you started them from cannot change where Relmio is
   downloaded from. The Windows CMD command calls `curl.exe` by its full
