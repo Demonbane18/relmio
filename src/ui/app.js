@@ -2630,7 +2630,7 @@ function imagesRevocationText(revocation) {
       : revocation === "unknown"
         ? " Relmio could not confirm the image sign-out. The saved image sign-in or its OpenAI authorization may still be active."
         : revocation === "unavailable"
-          ? " The image sign-out helper was unavailable. Older sidecars do not include it. Image revocation was not confirmed."
+          ? " The image sign-out helper was unavailable. Older sidecars do not include it. Image revocation was not confirmed, so a saved image sign-in may still be active."
           : "";
 }
 

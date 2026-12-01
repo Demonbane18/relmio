@@ -173,9 +173,13 @@ function snapshotRenderer(script) {
   const renderSource = `${sourceBetween(script, "function dashboardStateLabel", "\nfunction dashboardBoundary")}\n${sourceBetween(script, "function renderDashboardSnapshot", "\nfunction renderDashboardFailure")}`;
   const truths = new Map();
   const nodes = new Map();
+  const location = { hash: "#dashboard-overview" };
+  let selected;
+  let view;
   const element = (id) => {
     if (!nodes.has(id)) nodes.set(id, { attributes: new Map(), children: [], dataset: {}, hidden: false, disabled: false, textContent: "",
-      replaceChildren(...children) { this.children = children; }, setAttribute(name, value) { this.attributes.set(name, value); } });
+      replaceChildren(...children) { this.children = children; }, setAttribute(name, value) { this.attributes.set(name, value); },
+      focus() { this.focused = true; } });
     return nodes.get(id);
   };
   const state = { dashboardBusy: true, dashboardFocusIdentity: null, dashboardSelectedTarget: null };
@@ -183,14 +187,17 @@ function snapshotRenderer(script) {
     captureDashboardFocusIdentity() { return null; }, clearDashboardStaleTimer() {}, dashboardProviderForTarget() { return null; },
     dashboardStateNode(tone) { return { tone }; }, dashboardStatusDot() { return {}; },
     document: { body: { dataset: {} }, createElement() {
-      return { children: [], append(...children) { this.children.push(...children); }, textContent: "" };
+      return { children: [], append(...children) { this.children.push(...children); }, textContent: "",
+        get hash() { return this.href; }, addEventListener(name, callback) { this[name] = callback; } };
     } }, element,
     localTime(iso) { return { tagName: "time", dateTime: iso }; }, isDashboardSnapshotStale() { return false; },
     renderDashboardCompactService() { return {}; }, renderDashboardProvider() { return {}; }, renderDashboardSectionStatus() { return {}; },
-    renderDashboardServiceDetail() {}, renderDashboardServiceRow(service) { return { target: service.target }; },
+    renderDashboardServiceDetail(service, { stale }) { selected = { target: service.target, stale }; },
+    renderDashboardServiceRow(service, { selected }) { return { target: service.target, selected }; },
+    window: { location }, syncDashboardNavigation(hash) { view = hash; },
     renderDashboardTruth(id, label, status) { truths.set(id, { label, status }); }, restoreDashboardFocus() {}, scheduleDashboardStaleExpiry() {}, state,
   });
-  return { element, render, state, truths };
+  return { element, render, state, truths, location, selected: () => selected, view: () => view };
 }
 
 test("fresh inventory names what is installed and stale inventory preserves runtime truth", async () => {
@@ -243,6 +250,20 @@ test("the Overview is healthy only when the Claude companion runs with a current
   health(preview);
   assert.equal(element("dashboard-environment").children.at(-1).tone, "unavailable");
   assert.equal(element("dashboard-runtime-detail").children.length, 1);
+});
+
+test("an Overview attention link selects its connection without re-enabling stale actions", async () => {
+  const ui = snapshotRenderer(await loadScript());
+  const snapshot = withClaude("partial", { approvalExpired: true });
+  ui.state.dashboardSelectedTarget = "xai-grok-build";
+  ui.render(snapshot, { stale: true });
+  assert.deepEqual(ui.selected(), { target: "xai-grok-build", stale: true });
+  const link = ui.element("dashboard-runtime-detail").children[1].children[0];
+  link.click({ preventDefault() {} });
+  assert.deepEqual(ui.selected(), { target: "n8n-claude-oauth", stale: true });
+  assert.equal(ui.element("dashboard-services").children.find(row => row.selected).target, "n8n-claude-oauth");
+  assert.equal(ui.location.hash, "#dashboard-connections");
+  assert.equal(ui.view(), "#dashboard-connections");
 });
 
 test("a refresh keeps its button focusable and a failed inventory takes focus", async () => {

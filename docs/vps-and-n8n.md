@@ -387,11 +387,8 @@ through the reviewed replacement:
    the Assistant's API key if you use it. The old key no longer works.
 7. If you used image generation, turn it on again under
    [Turn on image generation](#turn-on-image-generation-optional). **Sign out
-   and revoke** also attempts to sign out the Codex image session while the
-   sidecar is stopped and reports that result separately. An `unavailable`
-   result means the helper could not run or failed without a recognized
-   result (older sidecars do not include it). Image revocation was not
-   confirmed.
+   and revoke** also tries to sign out the image add-on and
+   [reports the result separately](#turn-on-image-generation-optional).
 
 The sidecar is unavailable from the sign-out until the replacement finishes.
 n8n is not stopped or restarted. The old registration's mapping stays offline
@@ -496,10 +493,11 @@ it. If OpenAI does not confirm the revocation, the panel says so; the files
 are deleted anyway. Relmio then disconnects from the VPS.
 
 The standalone image controls need a running sidecar. **Sign out and revoke**
-also attempts to sign out the Codex image session, even if the sidecar is
-already stopped. Relmio reports that result separately. An `unavailable`
-result means the helper could not run or failed without a recognized result
-(older sidecars do not include it). Image revocation was not confirmed.
+also tries to sign out the Codex image session if it is set up, even if the
+sidecar is already stopped. Check the separate image result. `unavailable`
+means the sidecar does not include the helper. `unknown` means Relmio could
+not confirm image sign-out. In either case, the saved image sign-in may
+still be active.
 **Pause plan use** stops the sidecar and keeps the Codex image sign-in on the
 server, so sign out of images first if you want it gone. For errors, see
 [Troubleshooting](troubleshooting.md#symptom-table).

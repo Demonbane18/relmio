@@ -2570,4 +2570,5 @@ test("VPS sign-out reports the image sign-out result beside the session change",
     assert.ok(text.startsWith(plain) && text.length > plain.length, "the image result follows the session result");
   }
   assert.equal(new Set(outcomes).size, outcomes.length, "each image outcome reads differently");
+  assert.match(outcomes.at(-1), /saved image sign-in may still be active/u);
 });

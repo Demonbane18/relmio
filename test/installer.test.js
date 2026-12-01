@@ -435,11 +435,13 @@ test("installed owner status and confirmed sign-out operate on destination after
 });
 
 test("signing out a stopped VPS owner runs image revocation without starting the sidecar", async t => {
-  for (const [imagesRevocation, cliResult] of [
-    ["confirmed", { code: 0, stdout: '{"state":"off","revocation":"confirmed"}' }],
-    ["unavailable", { code: 1, stdout: "" }],
+  for (const [scenario, imagesRevocation, cliResult] of [
+    ["module ran", "confirmed", { code: 0, stdout: '{"state":"off","revocation":"confirmed"}' }],
+    ["module absent", "unavailable", { code: 1, stdout: "", stderr: "Error: Cannot find module '/app/services/codex-images.mjs'\n" }],
+    ["Docker failed", "unknown", { code: 125, stdout: "", stderr: "Error response from daemon: container failed to start" }],
+    ["other Node failure", "unknown", { code: 1, stdout: "", stderr: "Error: Cannot find package 'unexpected-dependency'" }],
   ]) {
-    await t.test(imagesRevocation, async t => {
+    await t.test(scenario, async t => {
       const { registration, destinationRoot, authBinding } = await fixture(t);
       const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
       const args = { remote, networkName: "proxy", reviewedTarget, registrationId, confirmed: true };
@@ -1506,7 +1508,7 @@ test("SIWC sign-out disables model checks before stopping and signs out images a
   for (const [imagesRevocation, images, models] of [
     ["confirmed", () => ({ code: 0, stdout: JSON.stringify({ state: "off", revocation: "confirmed" }) }),
       () => ({ code: 0, stdout: JSON.stringify(modelView) })],
-    ["unavailable", () => ({ code: 1, stdout: "Error: Cannot find module '/app/services/codex-images.mjs'" }),
+    ["unavailable", () => ({ code: 1, stdout: "", stderr: "Error: Cannot find module '/app/services/codex-images.mjs'\n" }),
       () => ({ code: 1, stdout: "", stderr: "Error: Cannot find module '/app/services/model-discovery.mjs'\n" })],
     ["unknown", () => ({ code: 0, stdout: '{"state":"signed-in","revocation":"confirmed"}' }),
       () => ({ code: 0, stdout: JSON.stringify(modelView) })],

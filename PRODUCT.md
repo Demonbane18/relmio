@@ -49,7 +49,7 @@ Relmio separates authentication, transport, and client compatibility instead of 
 
 - The repository contains the home page, installer, documentation, theme, and project metadata routes under `web/app/`. The hosted chat API returns `410 Gone`.
 - `README.md`, `SPEC.md`, `docs/security.md`, and `docs/ai-assistant.md` document current capabilities and boundaries.
-- Automated web tests cover documentation generation, streaming, rendering, migration, and the current Editorial Console behavior.
+- Automated web tests cover documentation generation, rendering, migration, and the current Editorial Console behavior.
 - No verified customer logos, testimonials, performance benchmarks, pricing claims, or usage statistics are available. The web app must not fabricate them.
 
 ## Product Principles

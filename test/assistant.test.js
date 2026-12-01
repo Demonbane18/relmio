@@ -122,6 +122,7 @@ function createFakeRemote({
         command.endsWith(" down --volumes") ||
         command.endsWith(" rm -sf relmio-searxng")
       ) {
+        if (cleanupResult instanceof Error) throw cleanupResult;
         return cleanupResult;
       }
       return { code: 0, stdout: "", stderr: "" };
@@ -875,6 +876,15 @@ test("AI Assistant keeps the startup error if confirmed startup failure also fai
   await assert.rejects(installAssistant({
     remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
   }), failure => failure === error && failure.code === "fixture_startup_failure");
+});
+
+test("AI Assistant retains a cleanup timeout after startup exits nonzero", async () => {
+  const cleanupError = Object.assign(new Error("Cleanup acknowledgement lost"), { remoteOutcomeUnknown: true, timedOut: true });
+  const remote = createFakeRemote({ startResult: { code: 1, stdout: "", stderr: "" }, cleanupResult: cleanupError });
+  await assert.rejects(installAssistant({
+    remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
+  }), error => error !== cleanupError && error.remoteOutcomeUnknown === true && error.timedOut === true);
+  assert.equal(remote.commands.filter(command => command.endsWith(" down --volumes")).length, 1);
 });
 
 test("AI Assistant retains the startup failure and re-attestation uncertainty without removing the companion", async () => {

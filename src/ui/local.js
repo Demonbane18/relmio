@@ -2182,6 +2182,17 @@ function renderDashboardSnapshot(snapshot, { stale = isDashboardSnapshotStale(sn
       link.className = "rm-link rm-link--standalone";
       link.href = "#dashboard-connections";
       link.textContent = `${service.label}: ${label}`;
+      link.addEventListener("click", event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        state.dashboardSelectedTarget = service.target;
+        window.location.hash = link.hash;
+        syncDashboardNavigation(link.hash);
+        if (!state.dashboardBusy) {
+          renderDashboardSnapshot(snapshot, { stale: state.dashboardSnapshotStale || isDashboardSnapshotStale(snapshot) });
+        }
+        element("dashboard-connections-title").focus({ preventScroll: true });
+      });
       row.append(link);
       return row;
     }) : []),
@@ -4265,7 +4276,7 @@ function prepareInstallPanel() {
 const ASSISTANT_SANDBOX_IMAGE =
   "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.1.0@sha256:16f62fb90a4ce61ef74925f62ea76bb11eb2a5598888b7c0651100c7944ed2d8";
 const ASSISTANT_N8N_SETTINGS_NOTE =
-  "Copy only the returned settings below into n8n. Keep n8n's module settings as they are; the Assistant module must stay available (n8n 2.35 and later load it by default).";
+  "Copy only the returned settings below into n8n, then restart n8n yourself. Keep n8n's module settings as they are if the Assistant module is available (n8n 2.35 and later load it by default). If instance-ai is listed in N8N_DISABLED_MODULES, remove it there and restart n8n yourself.";
 
 function hasExactAssistantSettings(value, expectedSettings) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -4846,7 +4857,7 @@ function renderInstallResult(result) {
             : n8nSuperGrok
               ? `${["created", "updated"].includes(result.n8nCredential?.state) ? "In n8n, pick the Relmio SuperGrok credential." : "In n8n, set the base URL to http://n8n-supergrok:14502/v1 and use the one-time local key."} Use Chat Completions. Workflow nodes: turn Use Responses API off and choose From list. Assistant: enter a discovered model name. Chat: turn Use Responses API off in Settings > Chat > OpenAI. No host port is published. Sign out with relmio grok logout --n8n.`
               : assistant
-                ? `${ASSISTANT_N8N_SETTINGS_NOTE} Restart n8n yourself. ${result.includeSearxng ? "Code Sandbox and SearXNG were checked." : "Code Sandbox was checked. SearXNG was not installed."} No host port is published. The runner is privileged and host-root equivalent. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.`
+                ? `${ASSISTANT_N8N_SETTINGS_NOTE} ${result.includeSearxng ? "Code Sandbox and SearXNG were checked." : "Code Sandbox was checked. SearXNG was not installed."} No host port is published. The runner is privileged and host-root equivalent. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.`
                 : grokBuild
                   ? "Use the one-time key only with this Relmio endpoint. Sign-in stays in its private runtime. This binds to 127.0.0.1. A private Docker connection for n8n is a separate reviewed setup."
                   : codexChat
