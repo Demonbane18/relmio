@@ -152,7 +152,7 @@ test("recovery account labels use plain ownership words, not internal state name
 
 const browserGlobals = { document: globalThis.document, Option: globalThis.Option, MutationObserver: globalThis.MutationObserver };
 
-function controlsHarness(t, { visible = true, previewMode = false, previewFixture = null, accounts = [siwcAccount] } = {}) {
+function controlsHarness(t, { visible = true, oldBrowser = false, previewMode = false, previewFixture = null, accounts = [siwcAccount] } = {}) {
   const observers = [];
   const doc = { body: { dataset: {} }, activeElement: null, createElement: (tag) => new Element(tag) };
   globalThis.document = doc;
@@ -182,7 +182,8 @@ function controlsHarness(t, { visible = true, previewMode = false, previewFixtur
   const root = {
     querySelector: (selector) => field(/data-siwc="([^"]+)"/u.exec(selector)[1]),
     contains: (node) => [...nodes.values()].includes(node),
-    checkVisibility: () => visible,
+    // Safari before 17.4 has no checkVisibility; layout boxes are the fallback.
+    ...(oldBrowser ? { getClientRects: () => (visible ? [{}] : []) } : { checkVisibility: () => visible }),
   };
   const calls = [];
   let current = accounts;
@@ -207,6 +208,19 @@ function controlsHarness(t, { visible = true, previewMode = false, previewFixtur
     releaseOperationLock() { doc.body.dataset.operationBusy = "false"; for (const callback of observers) callback(); },
   };
 }
+
+test("plan welcome opens without checkVisibility once the account controls are on screen", async (t) => {
+  const harness = controlsHarness(t, { visible: false, oldBrowser: true, accounts: [{ ...siwcAccount, needsPlanWelcome: true }] });
+  const dialog = harness.field("welcome");
+  await harness.controls.load();
+  assert.equal(dialog.open, false, "a hidden view never opens an invisible modal");
+  harness.show();
+  harness.controls.showWelcome();
+  assert.equal(dialog.open, true);
+  await harness.field("welcome-accept").fire("click");
+  assert.equal(harness.calls.filter(({ path }) => path === "/api/siwc/ack").length, 1);
+  assert.equal(dialog.open, false);
+});
 
 test("plan welcome waits for a visible view and an unlocked page, and Escape keeps it reopenable", async (t) => {
   const harness = controlsHarness(t, { visible: false, accounts: [{ ...siwcAccount, needsPlanWelcome: true }] });

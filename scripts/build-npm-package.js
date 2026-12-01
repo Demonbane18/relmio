@@ -55,8 +55,8 @@ export function resolveNpmInvocation({
 }
 
 // Two published files come from a differently named source. npm never publishes
-// package-lock.json; shipped as npm-shrinkwrap.json, the same file makes every install use the
-// reviewed versions of the packages below the direct dependencies.
+// package-lock.json; shipped as npm-shrinkwrap.json, it pins transitive dependencies
+// for registry installs with npm 10 and 11. npm 12+ and tarball-file installs ignore it.
 const publishSources = new Map([
   ["README.md", join("npm", "README.md")],
   ["npm-shrinkwrap.json", "package-lock.json"],

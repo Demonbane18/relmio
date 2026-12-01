@@ -324,38 +324,47 @@ test("foreground startup releases its temporary browser root when the server can
   assert.equal(disposed, 1);
 });
 
-test("foreground startup fails actionably and cleans up when Windows cannot open the browser", async () => {
-  let serverClosed = 0;
-  let rootDisposed = 0;
-  await assert.rejects(
-    runCli({
-      argumentsList: [],
-      env: { RELMIO_FOREGROUND_WIZARD: "1" },
-      isInteractive: () => true,
-      log: () => {},
-      createBrowserLaunchRoot: async () => ({
-        path: "/private/relmio/browser-launches",
-        async dispose() {
-          rootDisposed += 1;
-        },
-      }),
-      startServer: async () => ({
-        async prepareBrowserLaunch() {
-          return privateLaunchUrl;
-        },
-        async close() {
-          serverClosed += 1;
-        },
-      }),
-      open: () => false,
-      attachReopen: () => {
-        throw new Error("reopen handling must not attach after browser failure");
-      },
-    }),
-    /check the Windows default browser/iu,
-  );
-  assert.equal(serverClosed, 1);
-  assert.equal(rootDisposed, 1);
+test("foreground startup names the platform's browser launcher and cleans up when it cannot open the browser", async (t) => {
+  for (const [platform, advice] of [
+    ["win32", /check the Windows default browser/iu],
+    ["darwin", /macOS open command/u],
+    ["linux", /xdg-open/u],
+  ]) {
+    await t.test(platform, async () => {
+      let serverClosed = 0;
+      let rootDisposed = 0;
+      await assert.rejects(
+        runCli({
+          argumentsList: [],
+          env: { RELMIO_FOREGROUND_WIZARD: "1" },
+          platform,
+          isInteractive: () => true,
+          log: () => {},
+          createBrowserLaunchRoot: async () => ({
+            path: "/private/relmio/browser-launches",
+            async dispose() {
+              rootDisposed += 1;
+            },
+          }),
+          startServer: async () => ({
+            async prepareBrowserLaunch() {
+              return privateLaunchUrl;
+            },
+            async close() {
+              serverClosed += 1;
+            },
+          }),
+          open: () => false,
+          attachReopen: () => {
+            throw new Error("reopen handling must not attach after browser failure");
+          },
+        }),
+        (error) => advice.test(error.message) && (platform === "win32" || !/Windows/u.test(error.message)),
+      );
+      assert.equal(serverClosed, 1);
+      assert.equal(rootDisposed, 1);
+    });
+  }
 });
 
 test("legacy executable aliases keep their historical default VPS route", async (t) => {

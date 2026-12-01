@@ -66,7 +66,8 @@ test("normalizes generated Markdown content to LF across host checkouts", async 
     );
     await writeFile(
       join(fixtureRoot, "CHANGELOG.md"),
-      "# Changelog\r\n\r\n- Fixture entry\r\n",
+      "# Changelog\r\n\r\n- Fixture entry: [Getting started](docs/getting-started.md) and " +
+        "[Shutdown and account-lock recovery](docs/claude-native-prompt.md#shutdown-and-account-lock-recovery).\r\n",
       "utf8",
     );
 
@@ -79,7 +80,11 @@ test("normalizes generated Markdown content to LF across host checkouts", async 
       generated.documentationBySlug.get("getting-started").content,
       "# getting-started.md\n\nSee [Getting started](/docs/getting-started).\n",
     );
-    assert.equal(generated.changelogContent, "# Changelog\n\n- Fixture entry\n");
+    assert.equal(
+      generated.changelogContent,
+      "# Changelog\n\n- Fixture entry: [Getting started](/docs/getting-started) and " +
+        "[Shutdown and account-lock recovery](https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery).\n",
+    );
     const sectionsPath = join(fixtureRoot, "web", "app", "docs", "generated-sections.json");
     const sectionsSource = await readFile(sectionsPath, "utf8");
     assert.deepEqual(JSON.parse(sectionsSource)[0], {

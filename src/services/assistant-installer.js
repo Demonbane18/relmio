@@ -274,53 +274,46 @@ async function failAfterStart({
   cleanupScope,
   reason,
   cleanupState,
+  error = new Error(reason),
 }) {
+  if (error.remoteOutcomeUnknown === true) throw error;
   const searxngOnly = cleanupScope === "searxng";
   if (cleanupState.attempted) {
-    throw new Error(
-      reason + (searxngOnly
-        ? " Optional SearXNG cleanup was already attempted; do not use the AI Assistant companion."
-        : " Cleanup was already attempted; do not use the AI Assistant companion."),
-    );
+    error.message += searxngOnly
+      ? " Optional SearXNG cleanup was already attempted; do not use the AI Assistant companion."
+      : " Cleanup was already attempted; do not use the AI Assistant companion.";
+    throw error;
   }
   cleanupState.attempted = true;
   try {
     await attestAssistantOwnership(remote, installation);
-  } catch {
-    throw new Error(
-      reason + (searxngOnly
-        ? " Optional SearXNG ownership could not be confirmed, so cleanup was not attempted. Do not use the AI Assistant companion until an administrator verifies its state."
-        : " Companion ownership could not be confirmed, so cleanup was not attempted. Do not use the AI Assistant companion until its ownership is inspected."),
-    );
+  } catch (attestationError) {
+    if (attestationError?.remoteOutcomeUnknown === true) error.remoteOutcomeUnknown = true;
+    if (attestationError?.timedOut === true) error.timedOut = true;
+    error.message += searxngOnly
+      ? " Optional SearXNG ownership could not be confirmed, so cleanup was not attempted. Do not use the AI Assistant companion until an administrator verifies its state."
+      : " Companion ownership could not be confirmed, so cleanup was not attempted. Do not use the AI Assistant companion until its ownership is inspected.";
+    throw error;
   }
 
   let cleanupSucceeded = false;
   try {
     cleanupSucceeded = (await remote.exec(cleanupCommand)).code === 0;
-  } catch {
-    cleanupSucceeded = false;
+  } catch (cleanupError) {
+    if (cleanupError?.remoteOutcomeUnknown === true) error.remoteOutcomeUnknown = true;
   }
   if (!cleanupSucceeded) {
     const cleanupMessage = searxngOnly
       ? "Automatic optional SearXNG cleanup could not be confirmed. Do not use the AI Assistant companion until an administrator verifies its state."
       : "Automatic cleanup could not be confirmed. Do not use the AI Assistant companion until an administrator confirms its removal.";
-    throw Object.assign(
-      new Error(
-        reason + " " + cleanupMessage,
-      ),
-      {
-        safeMessage: cleanupMessage,
-      },
-    );
+    error.message += " " + cleanupMessage;
+    error.safeMessage = cleanupMessage;
+    throw error;
   }
-  if (searxngOnly) {
-    throw new Error(
-      reason + " The optional SearXNG service was removed. The existing sandbox remains; do not use the AI Assistant companion until an administrator verifies its state.",
-    );
-  }
-  throw new Error(
-    reason + " The ownership-attested AI Assistant companion project was removed; the existing n8n deployment was not changed.",
-  );
+  error.message += searxngOnly
+    ? " The optional SearXNG service was removed. The existing sandbox remains; do not use the AI Assistant companion until an administrator verifies its state."
+    : " The ownership-attested AI Assistant companion project was removed; the existing n8n deployment was not changed.";
+  throw error;
 }
 
 export async function installAssistant({
@@ -427,13 +420,13 @@ export async function installAssistant({
   const cleanupState = { attempted: false };
   try {
     await runOrThrow(remote, deploymentCommands[7], "AI Assistant companion startup");
-  } catch {
+  } catch (error) {
     await failAfterStart({
       remote,
       installation,
       cleanupCommand: verification.cleanup,
       cleanupScope,
-      reason: "The AI Assistant companion startup failed.",
+      error,
       cleanupState,
     });
   }
@@ -445,13 +438,13 @@ export async function installAssistant({
       "Sandbox API health check",
     );
     parseSandboxHealth(health.stdout);
-  } catch {
+  } catch (error) {
     await failAfterStart({
       remote,
       installation,
       cleanupCommand: verification.cleanup,
       cleanupScope,
-      reason: "The sandbox API health check failed.",
+      error,
       cleanupState,
     });
   }
@@ -463,13 +456,13 @@ export async function installAssistant({
       "AI Assistant companion status check",
     );
     verifyRunningServices(running.stdout, installation);
-  } catch {
+  } catch (error) {
     await failAfterStart({
       remote,
       installation,
       cleanupCommand: verification.cleanup,
       cleanupScope,
-      reason: "The AI Assistant companion service check failed.",
+      error,
       cleanupState,
     });
   }
@@ -481,13 +474,13 @@ export async function installAssistant({
       throw new Error("The published-port safety check failed.");
     }
     publishedHostPort = hasPublishedHostPort(publication.stdout, installation);
-  } catch {
+  } catch (error) {
     await failAfterStart({
       remote,
       installation,
       cleanupCommand: verification.cleanup,
       cleanupScope,
-      reason: "The published-port safety check failed.",
+      error,
       cleanupState,
     });
   }
@@ -507,13 +500,13 @@ export async function installAssistant({
       await remote.publishManagedFile(ASSISTANT_MARKER_PATH, serializeAssistantMarker(installation), 0o600);
       await runOrThrow(remote, deploymentCommands[2], "AI Assistant private file permissions");
       await runOrThrow(remote, deploymentCommands[4], "AI Assistant private file mode verification");
-    } catch {
+    } catch (error) {
       await failAfterStart({
         remote,
         installation,
         cleanupCommand: verification.cleanup,
         cleanupScope,
-        reason: "The AI Assistant SearXNG marker update failed.",
+        error,
         cleanupState,
       });
     }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ import {
   reviewLocalCodexLegacyMigration, reviewLocalCodexSiwcReplacement,
   reviewLocalSiwcResume, reconcileLocalSiwcHandoff,
 } from "../src/services/local-installer.js";
+import { GROK_BUILD_CLI_VERSION } from "../src/domain/local-endpoints.js";
 import { runSiwcHandoffCli } from "../src/services/siwc-handoff.mjs";
 import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
 import {
@@ -79,11 +80,12 @@ function fakeDocker({
   selectedRegistrationId = registrationId, containerId = CONTAINER_ID, loseAcceptAck = false,
 } = {}) {
   const calls = [];
-  const service = target === "codex-chat" ? "codex-chat" : "codex";
+  const grok = target === "xai-grok-build";
+  const service = grok ? "grok-build" : target === "codex-chat" ? "codex-chat" : "codex";
   const projectName = `relmio-${target}-${projectInstallId}`;
-  const port = target === "codex-chat" ? 14501 : 14500;
-  const containerPort = target === "codex-chat" ? 14501 : 4500;
-  const volumes = ["codex-state", "siwc-store", "codex-workspace"];
+  const port = grok ? 14502 : target === "codex-chat" ? 14501 : 14500;
+  const containerPort = target === "codex-chatgpt" ? 4500 : port;
+  const volumes = grok ? ["grok-home"] : ["codex-state", "siwc-store", "codex-workspace"];
   let imageBuilt = false;
   let volumesReady = false;
   let installed = false;
@@ -189,6 +191,7 @@ function fakeDocker({
       if (command === "accept" && loseAcceptAck) throw new Error("Lost acknowledgment after commit");
       return result;
     }
+    if (grok && args.at(-1) === "--version") return ok(`grok ${GROK_BUILD_CLI_VERSION} (abcdef0)\n`);
     if (joined.includes(`build ${service}`)) { imageBuilt = true; return ok(""); }
     if (joined.includes("up -d --wait")) {
       if (failStart) return { code: 1, stdout: "", stderr: "start failed" };
@@ -323,6 +326,97 @@ function deps(homeDirectory, runProcess, extra = {}) {
     ...extra,
   });
 }
+
+test("standalone SuperGrok rotation revokes the old bearer and restores both files on failure", async t => {
+  const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-rotate-")));
+  t.after(() => rm(homeDirectory, { recursive: true, force: true }));
+  const target = "xai-grok-build";
+  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+  const compose = join(root, "docker-compose.yml");
+  const marker = join(root, ".managed-by-relmio.json");
+  const docker = fakeDocker({ target });
+  let activeVerifier;
+  let failRecreate = false;
+  let attemptedMarkerVerifier;
+  const runProcess = async spec => {
+    if (spec.args.includes("--force-recreate") && failRecreate) {
+      failRecreate = false;
+      attemptedMarkerVerifier = JSON.parse(await readFile(marker, "utf8")).tokenSha256;
+      return { code: 1, stdout: "", stderr: "recreate failed" };
+    }
+    const result = await docker(spec);
+    if (spec.args.includes("up") && result.code === 0) {
+      activeVerifier = (await readFile(compose, "utf8")).match(/RELMIO_GATEWAY_TOKEN_SHA256: ([a-f0-9]{64})/u)?.[1];
+    }
+    return result;
+  };
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith("/health")) return new Response(null, { status: 200 });
+    assert.equal(new URL(url).pathname, "/auth/verify");
+    const verifier = createHash("sha256").update(options.headers.Authorization.slice("Bearer ".length)).digest("hex");
+    return new Response(null, { status: verifier === activeVerifier ? 200 : 401 });
+  };
+  const verify = async key => (await fetchImpl("http://127.0.0.1:14502/auth/verify", {
+    headers: { Authorization: `Bearer ${key}` },
+  })).status;
+  const dependencies = deps(homeDirectory, runProcess, { fetchImpl });
+  const installed = await installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, dependencies);
+  assert.equal(await verify(installed.clientCredential), 200);
+
+  const stage = byte => prepareLocalClientCredentialRotation({ target }, {
+    ...dependencies, randomBytes: () => Buffer.alloc(32, byte),
+  });
+  const rotated = await stage(0xee);
+  const stale = await stage(0xab);
+  await activateLocalClientCredentialRotation(rotated, dependencies);
+  assert.equal(await verify(installed.clientCredential), 401);
+  assert.equal(await verify(rotated.clientCredential), 200);
+  const previousCompose = await readFile(compose, "utf8");
+  const previousMarker = await readFile(marker, "utf8");
+  assert.equal(JSON.parse(previousMarker).tokenSha256, rotated.tokenSha256);
+
+  const assertNoStaleWrites = async (pending, deps, root, dockerCalls) => {
+    const composePath = join(root, "docker-compose.yml");
+    const markerPath = join(root, ".managed-by-relmio.json");
+    const files = [composePath, markerPath];
+    const before = await Promise.all(files.map(path => readFile(path, "utf8")));
+    const callsBefore = dockerCalls.length;
+    let writes = 0;
+    await assert.rejects(() => activateLocalClientCredentialRotation(pending, {
+      ...deps,
+      fileSystem: { ...fs, async writeFile(path, ...args) {
+        if (files.some(file => path === file || path.startsWith(`${file}.tmp-`))) writes += 1;
+        return fs.writeFile(path, ...args);
+      } },
+    }), { statusCode: 409 });
+    assert.equal(writes, 0);
+    assert.equal(dockerCalls.slice(callsBefore).some(({ args }) => args.includes("--force-recreate")), false);
+    assert.deepEqual(await Promise.all(files.map(path => readFile(path, "utf8"))), before);
+  };
+  await assertNoStaleWrites(stale, dependencies, root, docker.calls);
+
+  // A separately installed project with the same bearer still has a different identity.
+  const replacementHome = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-replacement-")));
+  t.after(() => rm(replacementHome, { recursive: true, force: true }));
+  const replacementDocker = fakeDocker({ target, projectInstallId: "11".repeat(16) });
+  const replacementRoot = await resolveLocalInstallRoot({ target, homeDirectory: replacementHome, env: {} });
+  let randomCalls = 0;
+  const replacementDeps = deps(replacementHome, replacementDocker, {
+    randomBytes: () => Buffer.alloc(32, randomCalls++ === 0 ? 0x11 : 0xee),
+  });
+  const replacement = await installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, replacementDeps);
+  assert.equal(replacement.clientCredential, rotated.clientCredential);
+  await assertNoStaleWrites(await stage(0xbc), replacementDeps, replacementRoot, replacementDocker.calls);
+
+  const rejected = await stage(0xff);
+  failRecreate = true;
+  await assert.rejects(() => activateLocalClientCredentialRotation(rejected, dependencies));
+  assert.equal(attemptedMarkerVerifier, rejected.tokenSha256);
+  assert.equal(await readFile(compose, "utf8"), previousCompose);
+  assert.equal(await readFile(marker, "utf8"), previousMarker);
+  assert.equal(await verify(rotated.clientCredential), 200);
+  assert.equal(await verify(rejected.clientCredential), 401);
+});
 
 test("Codex endpoints transfer only the selected verified session into fresh protected volumes", async t => {
   for (const target of ["codex-chat", "codex-chatgpt"]) {
@@ -1335,6 +1429,48 @@ test("Docker status marks local Claude unavailable on Windows and only there", a
   assert.equal(linux.dockerAvailable, true);
   assert.equal(Object.hasOwn(linux, "claudeUnsupportedPlatform"), false);
   assert.deepEqual(await getLocalDockerStatus({ env: {}, platform: "darwin", runProcess: down }), { dockerAvailable: false });
+});
+
+test("Docker status warns only for known pre-28 Linux Engine releases outside Desktop", async () => {
+  for (const [version, info, exposed] of [
+    ["27.5.1", "linux|Ubuntu 24.04 LTS", true],
+    ["27.5.1+dfsg1", "linux|Debian GNU/Linux 12 (bookworm)", true],
+    ["28.0.0", "linux|Ubuntu 24.04 LTS", false],
+    ["27.5.1", "linux|Docker Desktop", false],
+    ["27.5.1", "windows|Windows Server 2022", false],
+    ["unknown", "linux|Ubuntu 24.04 LTS", false],
+    ["27.5.1", null, null],
+    ["27.5.1", "linux|", null],
+  ]) {
+    const status = await getLocalDockerStatus({
+      env: {}, platform: "linux",
+      async runProcess({ args }) {
+        if (args[0] === "info" && info === null) return { code: 1, stdout: "" };
+        return { code: 0, stdout: {
+          context: JSON.stringify("unix:///var/run/docker.sock"),
+          version, compose: "2.39.1", info,
+        }[args[0]] };
+      },
+    });
+    assert.equal(status.dockerAvailable, true);
+    assert.equal(status.loopbackExposure, exposed, `${version} (${info})`);
+  }
+});
+
+test("Docker status marks a known wrong Windows context, not a failed context read", async () => {
+  for (const code of [0, 1]) {
+    const status = await getLocalDockerStatus({
+      env: {}, platform: "win32",
+      async runProcess({ args }) {
+        assert.equal(args[0], "context");
+        return args[1] === "inspect"
+          ? { code: 0, stdout: JSON.stringify("npipe:////./pipe/dockerDesktopLinuxEngine") }
+          : { code, stdout: "default\n" };
+      },
+    });
+    assert.equal(status.dockerAvailable, false);
+    assert.equal(status.dockerContextUnsupported === true, code === 0);
+  }
 });
 
 test("Docker readiness and ownership checks run their independent read-only calls together", async t => {

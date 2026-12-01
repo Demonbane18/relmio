@@ -5,7 +5,9 @@ web search through local Docker discovery or an SSH host. Neither route reads a
 ChatGPT/Codex sign-in or uses the OAuth sidecar.
 
 > **Preview:** AI Assistant is Preview. Review every generated workflow before
-> activating it, and use n8n's recommended Daytona sandbox for production.
+> activating it. For production, [n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant)
+> its sandbox service with Sysbox runners on infrastructure you control, or
+> Daytona if a third party may process workflow data.
 
 ## What the wizard changes
 
@@ -74,49 +76,29 @@ restarts, recreates, rebuilds, or executes inside n8n.
 
 ## Prerequisites Relmio will not change
 
-The SSH-host workflow read-only inspects the selected n8n container and
-returns only an allowlisted prerequisite status: whether its
-`N8N_ENABLED_MODULES` setting is missing, configured without `instance-ai`, or
-enabled with `instance-ai`. It never returns the container environment or the
-raw setting value. The wizard refuses installation unless `instance-ai` is
-enabled.
+The SSH wizard checks whether the AI Assistant module (`instance-ai`) is
+available in the selected n8n container. It reads the version label from the
+container's image by its immutable ID and checks the enabled and disabled
+module lists. If either module list uses a `_FILE` setting, Relmio reports the
+prerequisite as unverified without reading the file or its path. The browser
+receives only the status. The wizard refuses installation unless the module
+is available.
 
-Apply the prerequisite through the existing n8n deployment workflow. When the
-variable is missing, use this exact form in the existing n8n service:
-
-```text
-N8N_ENABLED_MODULES=instance-ai
-```
-
-When the variable already contains module entries but lacks `instance-ai`, append
-`instance-ai` as a distinct comma-delimited token while preserving existing
-module entries. Do not replace unknown existing values. For example:
-
-```text
-# Existing service configuration
-N8N_ENABLED_MODULES=module-a,module-b
-
-# Preserve existing entries and append the required token
-N8N_ENABLED_MODULES=module-a,module-b,instance-ai
-```
-
-Use your existing n8n deployment workflow; Relmio does not claim a
-provider-specific UI path. Apply the change to the existing n8n service, then
-redeploy or restart n8n, verify that n8n is healthy, reconnect to Relmio, and
-run discovery again before reviewing a new plan.
+No module setting change is needed on n8n 2.35 or later unless the module is
+disabled. If it is disabled, remove `instance-ai` from `N8N_DISABLED_MODULES`
+using your existing deployment workflow. If you use an older release and the
+module is unavailable, upgrade n8n. After any change, redeploy or restart n8n
+yourself, verify it is healthy, then reconnect and run discovery again.
 
 After either wizard verifies the companion stack, it returns an exact
 companion-settings block containing only the sandbox enabled flag, provider,
 immutable sandbox image, private sandbox URL, a sandbox API key when a new key
 was returned, and the optional private SearXNG URL. The apply block deliberately
-excludes `N8N_ENABLED_MODULES`: preserve its existing value and ensure it
-continues to include `instance-ai`. Apply only the returned companion settings
-through your own n8n deployment workflow. Relmio will not edit the existing
-n8n Compose file, image, or environment; restart or recreate n8n; or
-exec into n8n to make this prerequisite change.
-It reports only the allowlisted status, never the raw environment value. Plan
-for at least **4 GB RAM** and **2 vCPU** for the n8n and companion workload;
-capacity needs can be higher for real workflows.
+leaves module availability settings out. Apply only the returned settings
+through your existing deployment workflow. Relmio will not edit the n8n
+Compose file, image, or environment; restart or recreate n8n; or execute inside
+n8n. Plan for at least **4 GB RAM** and **2 vCPU** for n8n and the companion.
+Real workflows can need more.
 
 ## Enter the result values in n8n
 
@@ -181,9 +163,9 @@ or mutate n8n directly. The maintainer procedure is in
 The authenticated hosting planner offers a separate n8n-native Daytona
 configuration handoff for 15 self-hosted platform targets. It is not the
 managed privileged runner described above and does not install a sandbox,
-provision a Daytona account, or apply/restart existing n8n. The operator
-preserves all existing `N8N_ENABLED_MODULES` entries and includes `instance-ai`,
-then applies the listed settings through their normal n8n maintenance process:
+provision a Daytona account, or apply or restart existing n8n. Make sure the
+Assistant module is available, then apply these settings through your normal
+n8n maintenance process:
 
 ```text
 N8N_INSTANCE_AI_SANDBOX_ENABLED=true
@@ -205,8 +187,9 @@ The 15 profiles cover Render, Railway, Fly.io, DigitalOcean App Platform, ECS
 EC2/Fargate, EKS EC2/Fargate, GKE Standard/Autopilot, AKS, Cloud Run, Azure
 Container Apps, Azure Container Instances and Lightsail Containers. They
 replace only the sandbox provider; they do not provide an OpenAI bridge,
-model, SearXNG service, or Relmio-managed Assistant runner. n8n documents
-Daytona as its production sandbox alternative in [Set up AI Assistant](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant/).
+model, SearXNG service, or Relmio-managed Assistant runner. See
+[Set up AI Assistant](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant/)
+for n8n's Sysbox recommendation and the Daytona alternative.
 
 ## Model routes
 

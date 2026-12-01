@@ -134,7 +134,7 @@
                   <p><strong class="rm-callout__title">n8n marks AI Assistant as Preview.</strong> This privileged runner is for testing. Treat it like host root.</p>
                   <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
                     <summary>Details</summary>
-                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker. n8n recommends Daytona for production. Review generated workflows before use.</p></div>
+                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p></div>
                   </details>
                 </div>
               </div>
@@ -193,7 +193,7 @@
               <button id="fingerprint-button" class="rm-button" type="button">Check this server</button>
               <label class="rm-check assistant-consent">
                 <input id="privileged-confirm" type="checkbox" />
-                <span>I understand this runner is privileged Docker-in-Docker, like host root, and is for testing. Production should use Daytona.</span>
+                <span>I understand this runner is privileged Docker-in-Docker, like host root, and is for testing.</span>
               </label>
               <button id="connect-button" class="rm-button rm-button--primary rm-push" type="submit" disabled>Connect</button>
             </footer>
@@ -221,7 +221,7 @@
               </div>
             </div>
             <p id="instance-ai-status" class="assistant-note" role="status">
-              Check whether this n8n already includes instance-ai.
+              Check whether the AI Assistant module is available in this n8n container.
             </p>
             <div
               id="instance-ai-guidance"
@@ -231,11 +231,11 @@
             >
               <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
               <div class="rm-callout__content">
-                <p><strong id="instance-ai-guidance-title" class="rm-callout__title">Required n8n prerequisite.</strong> Set <code>N8N_ENABLED_MODULES=instance-ai</code> before Relmio can continue.</p>
+                <p><strong id="instance-ai-guidance-title" class="rm-callout__title">AI Assistant module required.</strong> n8n 2.35 or later loads it by default unless it is disabled.</p>
                 <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                  <summary>How to add it</summary>
+                  <summary>How to check the module</summary>
                   <div class="rm-disclosure__body assistant-guidance">
-                    <p>If other modules are already set, append <code>instance-ai</code> as a separate comma-delimited entry and keep the existing ones. Do not replace unknown values.</p>
+                    <p>If the module is disabled, remove <code>instance-ai</code> from <code>N8N_DISABLED_MODULES</code>. If you use an older release and the module is unavailable, upgrade n8n.</p>
                     <ol class="assistant-steps">
                       <li>Update n8n with your existing deployment workflow.</li>
                       <li>Redeploy or restart n8n, then check that it is healthy.</li>
@@ -313,7 +313,7 @@
             <button class="rm-button rm-button--ghost back-button" type="button" data-back="2">Back</button>
             <label class="rm-check assistant-consent">
               <input id="install-confirm" type="checkbox" />
-              <span>I approve this privileged Assistant companion. AI Assistant is Preview, and workflows need human review. Production should use Daytona.</span>
+              <span>I approve this privileged Assistant companion for testing. AI Assistant is Preview, and workflows need human review.</span>
             </label>
             <button id="install-button" class="rm-button rm-button--primary" type="button" disabled>Install</button>
           </footer>
@@ -331,7 +331,7 @@
             <div class="rm-callout rm-callout--warning assistant-callout">
               <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
               <div class="rm-callout__content">
-                <p><strong class="rm-callout__title">Preview with human review.</strong> Review every generated workflow. Use Daytona for production.</p>
+                <p><strong class="rm-callout__title">Preview with human review.</strong> For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review every generated workflow.</p>
               </div>
             </div>
 

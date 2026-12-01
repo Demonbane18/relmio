@@ -257,7 +257,12 @@ Model allowances are conservative, unmeasured catalog planning values—not mini
 
 Hostinger's [VPS page](https://www.hostinger.com/vps-hosting) advertised KVM 1/2/4/8 with 1/2/4/8 vCPU and 4/8/16/32 GB RAM at retrieval. Its KVM VPS is CPU-based compute; Hostinger's separate GPU products are not GPU allocation on these KVM plans. Do not infer a guest's exact EPYC SKU or AVX feature exposure from marketing hardware. Other providers' tier capacity, regional availability, and total prices change independently.
 
-These figures cover a workflow model only. n8n, its database, OS, Docker, and optional services consume capacity first. The [AI Assistant guidance](ai-assistant.md) gives a separate 4 GB RAM / 2 vCPU planning floor for n8n plus its privileged sandbox companion; it is not an estimate that the sandbox and a model both fit in that allocation. Budget and observe n8n/OS, sandbox if enabled, and model separately. n8n recommends Daytona for production sandboxing; Relmio does not provision Daytona.
+These figures cover a workflow model only. n8n, its database, OS, Docker, and optional services consume capacity first. The [AI Assistant guidance](ai-assistant.md) gives a separate 4 GB RAM / 2 vCPU planning floor for n8n plus its privileged sandbox companion; it is not an estimate that the sandbox and a model both fit in that allocation. Budget and observe n8n/OS, sandbox if enabled, and model separately.
+
+For production, [n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant)
+its sandbox service with Sysbox runners on infrastructure you control, or
+Daytona if a third party may process workflow data. Relmio does not provision
+Daytona.
 
 ## Render manual private model service
 

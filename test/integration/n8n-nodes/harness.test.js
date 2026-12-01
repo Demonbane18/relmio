@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
+import { LOCAL_N8N_STACK_IMAGES } from "../../../src/templates/local-n8n-stack/index.js";
 import { ANSWER, checkExecution, createMockUpstream, MODEL, parseExecuteOutput, startSidecar, TEST_KEY, TOOL_ARGUMENTS, TOOL_RESULT, WORKFLOWS } from "./harness.mjs";
-import { cleanupCommands, containerArgs } from "./run.mjs";
+import { cleanupCommands, containerArgs, IMAGES } from "./run.mjs";
 
 const calculator = { type: "function", name: "Calculator", description: "Arithmetic", parameters: { type: "object", properties: { input: { type: "string" } } } };
 
@@ -104,14 +105,21 @@ test("each workflow file meets n8n 2.40.7's import and CLI rules and has a check
 
 test("Docker commands stay on this run's own objects and publish no port", () => {
   const project = "relmio-n8n-nodes-0a1b2c3d";
-  const args = containerArgs(project, "172.18.0.1", "/work/test/integration/n8n-nodes/n8n", "key");
-  assert.equal(args.some((arg) => arg === "--publish" || arg === "-p" || arg.startsWith("--publish=")), false);
-  assert.ok(args.includes("n8n-openai-oauth:172.18.0.1"));
+  const [owner, shipped] = IMAGES;
+  assert.match(owner, /^n8nio\/n8n:2\.40\.7@sha256:[a-f0-9]{64}$/u);
+  assert.equal(shipped, LOCAL_N8N_STACK_IMAGES.n8n);
+  for (const image of IMAGES) {
+    const args = containerArgs(project, "172.18.0.1", "/work/test/integration/n8n-nodes/n8n", "key", image);
+    assert.equal(args.some((arg) => arg === "--publish" || arg === "-p" || arg.startsWith("--publish=")), false);
+    assert.ok(args.includes("n8n-openai-oauth:172.18.0.1"));
+    assert.ok(args.includes(image));
+  }
   assert.ok(cleanupCommands(project).every((command) => command.at(-1).startsWith(project)));
   for (const name of ["n8n", "relmio-n8n-nodes-", "relmio-n8n-nodes-0a1b2c3d;rm", "other-relmio-n8n-nodes-0a1b2c3d"]) {
     assert.throws(() => cleanupCommands(name), /outside this harness run/u);
-    assert.throws(() => containerArgs(name, "172.18.0.1", "/work", "key"), /outside this harness run/u);
+    assert.throws(() => containerArgs(name, "172.18.0.1", "/work", "key", owner), /outside this harness run/u);
   }
-  assert.throws(() => containerArgs(project, "host-gateway", "/work", "key"), /IPv4/u);
-  assert.throws(() => containerArgs(project, "172.18.0.1", "/work,dst=/etc", "key"), /--mount/u);
+  assert.throws(() => containerArgs(project, "host-gateway", "/work", "key", owner), /IPv4/u);
+  assert.throws(() => containerArgs(project, "172.18.0.1", "/work,dst=/etc", "key", owner), /--mount/u);
+  assert.throws(() => containerArgs(project, "172.18.0.1", "/work", "key", "n8nio/n8n:latest"), /pinned harness target/u);
 });

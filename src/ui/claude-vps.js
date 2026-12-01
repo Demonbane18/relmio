@@ -1,11 +1,11 @@
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField } from "./ssh-form.js";
+import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
 import { flashCopied, readWizardSession, wizardApiError } from "./session.js";
 import { formatLocalDateTime } from "./time.js";
 import { initWizardTopbar } from "./topbar.js";
 
 const token = readWizardSession();
 const element = id => document.getElementById(id);
-const state = { busy: false, fingerprint: null, status: null, plan: null, action: null, generation: 0 };
+const state = { busy: false, fingerprint: null, status: null, plan: null, action: null, applied: false, receipt: null, generation: 0 };
 const actionLabels = {
   install: "Install Claude companion", replace: "Replace Claude companion and key",
   renew: "Renew Claude approval", "sign-out": "Sign out of Claude", remove: "Remove Claude companion",
@@ -34,12 +34,28 @@ function setMessage(text) { element("status-message").textContent = text; }
 function showLoginState(text, guideState = "unchecked") {
   element("login-state").textContent = text;
   element("login-state").dataset.guideState = guideState;
+  delete element("login-state").dataset.tone;
 }
 // The n8n key field. `fresh` marks a key that was issued just now and is shown once.
 function showClientKey(value, fresh = false) {
   element("client-key").value = value;
   if (fresh) element("copy-key").dataset.guideState = "fresh";
   else delete element("copy-key").dataset.guideState;
+}
+// The receipt keeps a just-issued key apart from the live controls, with the
+// server and companion it was issued for. Refreshes and a changed SSH identity
+// leave it; only a chosen boundary change, a removal or leaving the page clear it.
+function showReceipt(key, identity, network, installId, lockRetained) {
+  state.receipt = { key, identity, network, installId };
+  element("key-receipt-value").value = key;
+  element("key-receipt-destination").textContent = `Issued for ${identity.username}@${identity.host}:${identity.port}, companion relmio-claude on network ${network}.`;
+  element("key-receipt-lock").hidden = !lockRetained;
+  element("key-receipt").hidden = false;
+}
+function clearReceipt() {
+  state.receipt = null;
+  element("key-receipt-value").value = "";
+  element("key-receipt").hidden = true;
 }
 // A date for people, with the exact instant kept in the datetime attribute.
 function dateNode(value) {
@@ -112,6 +128,8 @@ async function perform(label, work) {
   element("operation-progress-label").textContent = label;
   element("operation-progress-bar").setAttribute("aria-valuetext", label);
   element("operation-progress").hidden = false;
+  // Disabling the focused control drops keyboard focus, so the progress card holds it during the work.
+  if (snapshots.some(({ control, disabled }) => control === origin && disabled === false)) element("operation-progress").focus();
   const started = Date.now();
   const timer = window.setInterval(() => {
     const seconds = Math.floor((Date.now() - started) / 1000);
@@ -134,7 +152,7 @@ async function perform(label, work) {
     element("route-steps-content").setAttribute("aria-busy", "false");
     syncConnectionControls();
     // Keyboard focus returns to the control that started this, unless an error or a new view took it.
-    if ([document.body, origin].includes(document.activeElement) && origin?.isConnected && !origin.disabled && origin.getClientRects().length) {
+    if ([document.body, origin, element("operation-progress")].includes(document.activeElement) && origin?.isConnected && !origin.disabled && origin.getClientRects().length) {
       origin.focus({ preventScroll: true });
     }
   }
@@ -204,25 +222,33 @@ function renderStatus(next) {
   const running = installed && installed.container === "running";
   const trouble = installed && !running ? `The Claude companion ${companionTrouble[installed.container] ?? "is not running"}.` : "";
   const expired = Boolean(trouble) && installed.approvalExpired === true;
-  const inspect = "Inspect the companion logs before another action. For account_locked, stop every process and container using this account, then follow the account-lock recovery guide.";
+  // A short warning stays in the step. The recovery steps sit in the rail notes ([data-runtime-help]).
   element("installation-state").textContent = expired
-    ? `${trouble} Its approval also expired. Review Renew approval under Manage companion and login storage. ${inspect}`
-    : trouble
-      ? `${trouble} ${inspect}`
-      : {
-        absent: "No Claude companion is installed on this VPS.",
-        manual: "A manual Claude companion was found. Replacement keeps its Claude login volume and creates a new n8n key.",
-        installed: "Claude companion found. Check its approval and sign-in before using it.",
-        invalid: "This installation is unrecognized. Relmio will not change it. Inspect it with your server administrator.",
-      }[next.state];
+    ? `${trouble} Its approval also expired. Review Renew approval under Manage companion and login storage.`
+    : trouble || {
+      absent: "No Claude companion is installed on this VPS.",
+      manual: "A manual Claude companion was found. Replacement keeps its Claude login volume and creates a new n8n key.",
+      installed: "Claude companion found. Check its approval and sign-in before using it.",
+      invalid: "This installation is unrecognized. Relmio will not change it. Inspect it with your server administrator.",
+    }[next.state];
+  element("installation-state").classList.toggle("rm-callout--warning", Boolean(trouble));
+  element("installation-state").classList.toggle("rm-callout--neutral", !trouble);
   // Runtime state and approval expiry are facts, not a diagnosis of a restart loop.
   if (trouble) element("installation-state").dataset.guideState = expired ? "expired" : "not-running";
   else delete element("installation-state").dataset.guideState;
   element("login-command").textContent = installed ? next.loginCommand : "";
   if (installed) {
     element("approval-expiry").replaceChildren(`${installed.approvalExpired ? "Approval expired" : "Approval expires"}: `, dateNode(installed.expiresAt));
+    // The live field shows the receipt key only once a status confirms the same installation on the
+    // same verified server. A replacement has a new install ID, so its old key stays in the receipt.
+    const confirmed = state.receipt !== null && typeof installed.installId === "string" && state.receipt.installId === installed.installId &&
+      sameSshIdentity(state.receipt.identity, sshSession.adoptedIdentity());
+    const fresh = element("copy-key").dataset.guideState === "fresh";
+    if (confirmed && (fresh || !element("client-key").value)) showClientKey(state.receipt.key, true);
+    else if (!confirmed && fresh) showClientKey("");
     if (trouble) {
-      showLoginState(`${trouble} ${expired ? "Its approval also expired. Review Renew approval. " : ""}${inspect}`);
+      showLoginState(`${trouble}${expired ? " Its approval also expired. Review Renew approval." : ""}`);
+      element("login-state").dataset.tone = "warning";
     } else if (previousRuntime && previousRuntime !== "running") {
       showLoginState("Sign-in has not been checked.");
     }
@@ -263,6 +289,7 @@ async function loadNetworks() {
   await refreshStatus();
 }
 async function discover() {
+  const previous = element("container").value;
   invalidateBoundaryState();
   const generation = ++state.generation;
   const result = await api("/api/discover");
@@ -278,6 +305,8 @@ async function discover() {
     return;
   }
   selectOptions(element("container"), result.containers.map(item => [item.name, `${item.name} · ${item.image}`]));
+  // A refresh keeps the chosen n8n while it is still running.
+  if (result.containers.some(item => item.name === previous)) element("container").value = previous;
   showView("selection-panel");
   await loadNetworks();
 }
@@ -324,13 +353,16 @@ function beginAction(action) {
 }
 async function prepareReview(action) {
   invalidateReview();
+  // Apply sets this once the reviewed action is sent, so Back cannot claim that nothing changed.
+  state.applied = false;
   const boundary = selectedBoundary();
   const review = ownerReview();
   const models = selectedModels();
+  const deploys = ["install", "replace"].includes(action);
   if (approvalActions.includes(action) && (!models.length || !Object.values(review).every(Boolean))) throw new Error("Choose at least one model and complete all four owner reviews.");
   const result = await api("/api/vps/claude/plan", {
     action,
-    ...(["install", "replace"].includes(action) ? { ...boundary, models, review } : action === "renew" ? { review } : {}),
+    ...(deploys ? { ...boundary, models, review } : action === "renew" ? { review } : {}),
   });
   const plan = result.plan;
   if (!result.planId || plan?.action !== action || plan.installDirectory !== "/docker/n8n-openai-oauth/claude" ||
@@ -343,7 +375,9 @@ async function prepareReview(action) {
   element("review-summary").textContent = `${actionLabels[action]}. ${action === "remove" ? "This deletes its saved Claude login, files and companion. Other companions and n8n data stay."
     : action === "sign-out" ? "This signs out only this companion's Claude session."
       : plan.keepsClaudeLogin ? "The saved Claude login volume is kept." : "Sign in yourself after installation."}`;
-  element("review-boundary").textContent = `${element("container").value} / ${plan.network}`;
+  // Only install and replace bind the selected n8n. Other actions touch the installed companion.
+  element("review-boundary-label").textContent = deploys ? "n8n / network" : "Installed companion / network";
+  element("review-boundary").textContent = `${deploys ? element("container").value : "relmio-claude"} / ${plan.network}`;
   element("review-models").textContent = plan.models.join(", ");
   element("review-version").textContent = `${plan.version} · ${plan.arch}`;
   element("review-sha").textContent = plan.executableSha256;
@@ -356,7 +390,7 @@ async function prepareReview(action) {
 }
 
 for (const id of ["host", "port"]) element(id).addEventListener("input", () => {
-  clearFieldError(element(id), "error-message"); clearError(); resetHost();
+  clearFieldError(element(id), "error-message"); clearError(); resetHost(); clearReceipt();
 });
 for (const id of ["username", "password"]) element(id).addEventListener("input", () => {
   clearFieldError(element(id), "error-message"); clearError();
@@ -396,9 +430,9 @@ element("ssh-form").addEventListener("submit", event => {
     await discover();
   });
 });
-element("container").addEventListener("change", () => void perform("Reading private networks…", loadNetworks));
-element("network").addEventListener("change", () => { invalidateBoundaryState(); void perform("Checking companion…", refreshStatus); });
-element("refresh-button").addEventListener("click", () => void perform("Checking companion…", refreshStatus));
+element("container").addEventListener("change", () => { clearReceipt(); void perform("Reading private networks…", loadNetworks); });
+element("network").addEventListener("change", () => { clearReceipt(); invalidateBoundaryState(); void perform("Checking companion…", refreshStatus); });
+element("refresh-button").addEventListener("click", () => void perform("Finding n8n and checking companion…", discover));
 for (const button of document.querySelectorAll("[data-action]")) button.addEventListener("click", () => { if (!state.busy) void beginAction(button.dataset.action); });
 element("approval-panel").addEventListener("change", () => { invalidateReview(); syncConnectionControls(); });
 element("prepare-button").addEventListener("click", () => void perform("Preparing the review…", () => prepareReview(state.action)));
@@ -407,24 +441,30 @@ for (const id of ["cancel-review", "cancel-approval"]) element(id).addEventListe
   if (state.busy) return;
   invalidateReview();
   showView(state.status?.state === "installed" ? "settings-panel" : "selection-panel");
-  setMessage("No companion action was applied.");
+  setMessage(state.applied ? "Back to the companion. Check its status before another action." : "No companion action was applied.");
 });
 element("apply-button").addEventListener("click", () => {
   if (!state.plan || !element("confirm-action").checked) return;
   void perform("Applying the reviewed companion action…", async () => {
     const reviewed = state.plan;
     invalidateReview();
+    state.applied = true;
+    // The reviewed destination, kept with any key this action issues.
+    const identity = sshSession.adoptedIdentity();
     const result = await api("/api/vps/claude/apply", { planId: reviewed.planId, confirmed: true });
     if (result.clientKey) {
-      showClientKey(result.clientKey, true);
-      showView("settings-panel");
-    }
+      showReceipt(result.clientKey, identity, reviewed.plan.network, result.installId, result.operationLockRetained === true);
+      // The live field waits for a status that confirms this installation and server.
+      showClientKey("");
+    } else if (reviewed.plan.action === "remove") clearReceipt();
     showLoginState("Sign-in has not been checked.");
     element("models-result").textContent = "";
     if (!result.sshIdentityUnverified) await refreshStatus();
-    setMessage(result.sshIdentityUnverified
-      ? "The reviewed Claude action completed. Save the one-time key, then reconnect to verify VPS status."
-      : "The reviewed Claude action completed. Existing n8n is unchanged.");
+    setMessage(result.operationLockRetained === true
+      ? "Claude was installed. Save the one-time key now and read the note under it."
+      : result.sshIdentityUnverified
+        ? "The reviewed Claude action completed. Save the one-time key, then reconnect to verify VPS status."
+        : "The reviewed Claude action completed. Existing n8n is unchanged.");
   });
 });
 element("auth-button").addEventListener("click", () => void perform("Checking Claude sign-in…", async () => {
@@ -442,22 +482,22 @@ element("models-button").addEventListener("click", () => void perform("Checking 
   element("models-result").textContent = `Listed models: ${result.models.join(", ")}. A listed model does not prove a workflow succeeds.`;
   setMessage("Model check finished.");
 }));
-for (const [id, source, message] of [["copy-key", "client-key", "n8n API key copied. Save it directly in n8n."], ["copy-login", "login-command", "Command copied. Run it in your own terminal."]]) {
+for (const [id, source, message] of [["copy-key", "client-key", "n8n API key copied. Save it directly in n8n."], ["copy-receipt", "key-receipt-value", "n8n API key copied. Save it directly in n8n."], ["copy-login", "login-command", "Command copied. Run it in your own terminal."]]) {
   element(id).addEventListener("click", async () => {
     if (state.busy) return;
-    const value = source === "client-key" ? element(source).value : element(source).textContent;
+    const value = ["client-key", "key-receipt-value"].includes(source) ? element(source).value : element(source).textContent;
     if (!value) return;
     try { await navigator.clipboard.writeText(value); flashCopied(element(id)); setMessage(message); }
     catch { showError(new Error("Clipboard access was refused. Select and copy the value manually.")); }
   });
 }
 element("disconnect-button").addEventListener("click", () => void perform("Disconnecting…", async () => {
-  await api("/api/disconnect"); resetHost(); showView("ssh-panel");
+  await api("/api/disconnect"); resetHost(); clearReceipt(); showView("ssh-panel");
   setMessage("Disconnected. Your installed companion remains on the VPS.");
 }));
 // A key typed in by hand is a saved key, not the one issued just now.
 element("client-key").addEventListener("input", () => { delete element("copy-key").dataset.guideState; });
-window.addEventListener("pagehide", () => { showClientKey(""); });
+window.addEventListener("pagehide", () => { showClientKey(""); clearReceipt(); });
 element("settings-back").addEventListener("click", () => { if (!state.busy) showView("selection-panel"); });
 element("selection-continue").addEventListener("click", () => { if (!state.busy && state.status?.state === "installed") showView("settings-panel"); });
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: () => api("/api/local/project-meta", {}, "GET") });

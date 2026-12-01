@@ -23,22 +23,22 @@ are checked separately. Relmio does not import a personal Codex login or turn
 ChatGPT sign-in into an OpenAI Platform API key. SuperGrok uses its own session.
 The website's `/api/chat` remains off and returns `410 Gone`; local setup does
 not enable hosted chat. See the
-[2026-11-11 source check](docs/openai-source-check-2026-11-11.md) for the
-current comparison. The
-[2026-10-05 source check](docs/openai-source-check-2026-10-05.md) and the
+[2026-12-02 OpenAI source check](docs/openai-source-check-2026-12-02.md) for
+the current comparison. The
+[2026-11-11 source check](docs/openai-source-check-2026-11-11.md),
+[2026-10-05 source check](docs/openai-source-check-2026-10-05.md) and
 [v0.22.2 addendum](docs/openai-source-check-2026-10-07.md#addendum-v0222-release)
-stay historical. The
+are historical. The
 [Claude wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
-covers the Claude path. Requested ChatGPT scopes and the SIWC token path are
-unchanged in this wave. Shared-folder protection, SSH config password
-retention, error diagnostics, help, and image-sign-in polling did change.
-The persistent remote token storage and connected-application questions stay
-open. This check claims no Terms compliance.
+covers the Claude path. Persistent VPS token storage and the
+connected-application question remain unresolved. This check makes no claim
+of Terms compliance.
 
-Relmio 0.25.0 is the current stable release. It clarifies errors and next
-steps in the wizard and setup guide, adds a server check with experimental
-provider guidance, tightens the shared server folder and local ngrok setup,
-and is available through npm `latest` and the hosted installers.
+Relmio 0.25.1 is the current stable release. It fixes problems found in an
+audit of 0.25.0, including one-time keys that could be lost, a SuperGrok key
+rotation that never took effect and installers that trusted the folder they
+were started from. It is available through npm `latest` and the hosted
+installers.
 
 
 The local wizard's **Test AI Chat** console keeps partial response text visible
@@ -69,7 +69,10 @@ Prompt:
 ```bash
 npx --yes --ignore-scripts relmio@latest
 ```
-`@latest` selects stable 0.25.0, including the setup guide. Hosted
+
+Run this from your home directory or another trusted folder.
+
+`@latest` selects stable 0.25.1, including the setup guide. Hosted
 installers use the same stable default.
 
 
@@ -84,13 +87,13 @@ curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
 If you deliberately run NPX directly from Git Bash 2.38.1, prefix that one
 process with `MSYS=enable_pcon`. This does not change global Git configuration.
 
-The command opens the **ChatGPT on my server** route in a foreground setup
-wizard on `127.0.0.1` without creating persistent Relmio state. It also works
-on a first-run machine with no `.relmio` directory and no local n8n stack;
-missing prerequisites appear as actionable steps in the browser instead of
-ending the launcher before the page opens. Review exactly what the wizard will
-create, then confirm the install. Use `relmio local` only when you explicitly
-want the setup route for this computer.
+The command opens the foreground wizard on `127.0.0.1` without creating
+persistent dashboard state. It works without a `.relmio` directory or a local
+n8n stack, and the browser shows steps for any missing prerequisites.
+On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
+a VPS or **Set up on this computer** for local setup. Review what the wizard
+will create before confirming the install. If you have the `relmio` command
+installed, `relmio local` opens local setup directly.
 
 The first time the wizard opens, it asks whether to start the setup guide.
 Relmio, the mascot, then points at each box and button in turn, says what to
@@ -170,25 +173,29 @@ migration consent. Relmio stops only the attested old service after final
 confirmation and keeps its credential/workspace volumes offline; it does not
 copy the old `auth.json` into the new runtime. If migration state is uncertain,
 the old service is not resumed automatically; inspect the retained resources.
-The documented local flow needs no commercial approval, partner client, or secret.
+
+OpenAI documents dynamic registration for local open-source apps without a
+partner-issued client ID or client secret. Its
+[Usage Policies](https://openai.com/policies/usage-policies/), effective
+November 20, 2026, require prior review and approval for services that give
+third parties direct access to OpenAI models. An app does not need that review
+merely because it uses models for its own features. The source check does not
+establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved
+it. [Service Terms](https://openai.com/policies/service-terms/) section 15,
+updated November 13, 2026, incorporates the
+[Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+
 The user still separately grants ChatGPT plan use and confirms the first-use
-notice. That checkbox does not authorize another person's activity or an
-unrelated tool to spend the plan. SIWC Terms §3.1, effective November 4, 2026,
-limits plan use to the authenticated user's activity or expressly authorized
-automation, on a runtime only that user controls, inside the connected
-application. Service Terms updated November 10, 2026 incorporate the SIWC
-Terms. Whether an OpenAI-compatible n8n endpoint fits that rule is open.
-Relmio was absent from the partner directory returned on 2026-11-11. SIWC
-Terms §1 says persistent authentication tokens must be local and
+notice. The notice does not authorize another person's activity or an unrelated
+tool to spend the plan. SIWC Terms §3.1, effective November 4, 2026, limits plan
+use to the authenticated user's activity or expressly authorized automation,
+on a runtime only that user controls, inside the connected application.
+
+SIWC Terms §1 says persistent authentication tokens must be local and
 user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
-VPS storage, and this implementation makes no provider-approval claim.
-OpenAI's Usage Policies page fetched on 2026-11-11 is effective November 20,
-2026, announced October 21, 2026. Its intermediary approval requirement is
-not yet in force on the check date. It is not a finding that every local
-open-source SIWC use is banned, and this check establishes no approval under it.
-See [VPS and n8n](docs/vps-and-n8n.md) and the
-[2026-11-11 source check](docs/openai-source-check-2026-11-11.md).
+VPS storage. See [VPS and n8n](docs/vps-and-n8n.md) and the
+[2026-12-02 source check](docs/openai-source-check-2026-12-02.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -456,9 +463,9 @@ images**. Either way, enter the code at
 **Image** actions with the same Base URL and Relmio key, and pick
 `gpt-image-2` from the list or enter it as the ID. The add-on uses a separate
 Codex sign-in, the way Hermes
-Agent does. OpenAI does not document this route for other apps, so it can stop
-working without notice. Images count against your plan's Codex limits. The
-Codex refresh token is stored on the VPS, or for the local sidecar in its
+Agent does. OpenAI does not document availability or charges for Relmio's
+image route, and it can stop working without notice. The Codex refresh token
+is stored on the VPS, or for the local sidecar in its
 Docker volume on this computer, where anyone with administrator or Docker
 access can read it. The ChatGPT plan session is never used for images. Each
 request returns one image; masks and URL responses are not supported. See
@@ -613,8 +620,11 @@ Sandbox beside an existing n8n container. SearXNG web search is optional and
 off by default. Relmio shows the sandbox key and n8n settings once. It does not
 change or restart n8n.
 
-Configure the Assistant's supported model connection directly in n8n. The privileged local runner is for
-development and testing; n8n recommends Daytona for production.
+Configure the Assistant's supported model connection directly in n8n. The
+privileged local runner is for development and testing. For production,
+[n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant)
+its sandbox service with Sysbox runners on infrastructure you control, or
+Daytona if a third party may process workflow data.
 
 [Read the AI Assistant guide](https://relmio.jpfusin.tech/docs/ai-assistant)
 

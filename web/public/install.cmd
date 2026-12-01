@@ -7,11 +7,15 @@ set "RELMIO_EXIT_CODE=%errorlevel%"
 
 :cleanup
 if defined RELMIO_TEMPORARY_DIRECTORY if exist "%RELMIO_TEMPORARY_DIRECTORY%\" (
-  call :remove_temporary_directory "%RELMIO_TEMPORARY_DIRECTORY%"
+  call :remove_temporary_directory
   if errorlevel 1 (
     call :failure "Could not remove the temporary Node.js runtime. Close programs scanning temporary files and remove the Relmio folder from your temporary-files directory."
     if "%RELMIO_EXIT_CODE%"=="0" set "RELMIO_EXIT_CODE=1"
   )
+)
+if defined RELMIO_DIRECTORY_PUSHED (
+  popd
+  set "RELMIO_DIRECTORY_PUSHED="
 )
 if defined RELMIO_SELF_DELETE if /i "%RELMIO_SELF_DELETE%"=="%~f0" (
   start "" /b "%ComSpec%" /d /q /c ""%SystemRoot%\System32\ping.exe" 127.0.0.1 -n 2 >nul 2>&1 & del /q ^"%~f0^" >nul 2>&1"
@@ -27,6 +31,12 @@ set "RELMIO_TAR=%RELMIO_SYSTEM32%\tar.exe"
 set "RELMIO_WHERE=%RELMIO_SYSTEM32%\where.exe"
 set "RELMIO_FINDSTR=%RELMIO_SYSTEM32%\findstr.exe"
 set "RELMIO_TEMPORARY_DIRECTORY="
+pushd "%USERPROFILE%"
+if errorlevel 1 (
+  call :failure "Could not open your profile directory."
+  exit /b 1
+)
+set "RELMIO_DIRECTORY_PUSHED=1"
 
 call :findnode
 if errorlevel 1 goto :portable_runtime
@@ -58,12 +68,14 @@ if not defined RELMIO_NODE_ARCHITECTURE (
   exit /b 1
 )
 
-set "RELMIO_TEMPORARY_DIRECTORY=%TEMP%\relmio-%RANDOM%%RANDOM%%RANDOM%"
-mkdir "%RELMIO_TEMPORARY_DIRECTORY%" >nul 2>&1
+set "RELMIO_CANDIDATE_DIRECTORY=%TEMP%\relmio-%RANDOM%%RANDOM%%RANDOM%"
+for %%I in ("%RELMIO_CANDIDATE_DIRECTORY%") do set "RELMIO_CANDIDATE_DIRECTORY=%%~fI"
+mkdir "%RELMIO_CANDIDATE_DIRECTORY%" >nul 2>&1
 if errorlevel 1 (
   call :failure "Could not create a temporary directory for the Node.js runtime."
   exit /b 1
 )
+set "RELMIO_TEMPORARY_DIRECTORY=%RELMIO_CANDIDATE_DIRECTORY%"
 
 set "RELMIO_NODE_VERSION=v24.21.0"
 set "RELMIO_ARCHIVE_NAME=node-%RELMIO_NODE_VERSION%-win-%RELMIO_NODE_ARCHITECTURE%.zip"
@@ -78,7 +90,7 @@ set "RELMIO_ARCHIVE_PATH=%RELMIO_TEMPORARY_DIRECTORY%\%RELMIO_ARCHIVE_NAME%"
 set "RELMIO_ARCHIVE_URL=https://nodejs.org/download/release/%RELMIO_NODE_VERSION%/%RELMIO_ARCHIVE_NAME%"
 call :message "[1/4] Installing a temporary Node.js 24 runtime. Please wait; this does not install Node.js system-wide."
 call :message "[2/4] Downloading the reviewed official Node.js runtime. Please wait..."
-call :download "%RELMIO_ARCHIVE_URL%" "%RELMIO_ARCHIVE_PATH%"
+call :download
 if errorlevel 1 (
   call :failure "Could not download the official Node.js runtime. Check your HTTPS connection and try again."
   exit /b 1
@@ -208,15 +220,15 @@ exit /b 1
 setlocal
 set "RELMIO_REMOVE_ATTEMPTS=0"
 :remove_temporary_directory_retry
-rmdir /s /q "%~1" >nul 2>&1
-if not exist "%~1\" endlocal & exit /b 0
+rmdir /s /q "%RELMIO_TEMPORARY_DIRECTORY%" >nul 2>&1
+if not exist "%RELMIO_TEMPORARY_DIRECTORY%\" endlocal & exit /b 0
 set /a RELMIO_REMOVE_ATTEMPTS+=1 >nul
 if %RELMIO_REMOVE_ATTEMPTS% GEQ 3 endlocal & exit /b 1
 "%SystemRoot%\System32\ping.exe" 127.0.0.1 -n 2 -w 1000 >nul 2>&1
 goto :remove_temporary_directory_retry
 
 :download
-"%RELMIO_CURL%" --fail --silent --show-error --proto "=https" --proto-redir "=https" --max-redirs 0 --connect-timeout 15 --max-time 600 --retry 2 --retry-delay 1 "%~1" -o "%~2"
+"%RELMIO_CURL%" --fail --silent --show-error --proto "=https" --proto-redir "=https" --max-redirs 0 --connect-timeout 15 --max-time 600 --retry 2 --retry-delay 1 "%RELMIO_ARCHIVE_URL%" -o "%RELMIO_ARCHIVE_PATH%"
 exit /b %errorlevel%
 
 :message

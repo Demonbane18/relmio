@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const maximumReadmeImageDimension = 10_000;
@@ -108,11 +115,55 @@ test("double-click launchers only install local dependencies and start the wizar
     assert.match(launcher, />= 24|GEQ 24/);
     assert.match(launcher, /npm ci --ignore-scripts/);
     assert.match(launcher, /npm start/);
+    assert.doesNotMatch(launcher, /node_modules[\\/]ssh2/u);
     assert.doesNotMatch(
       launcher,
       /\bdocker\b|\bssh\b|\bn8n\b.*(?:restart|stop|rm|up|build)/i,
     );
   }
+});
+
+test("Windows launcher leaves the caller's directory only after a successful open", async () => {
+  const launcher = await readFile("Start Wizard.bat", "utf8");
+  const finish = launcher.indexOf(":finish");
+
+  assert.match(launcher, /pushd "%~dp0"/u);
+  assert.doesNotMatch(launcher, /cd \/d "%~dp0"/u);
+  assert.match(launcher, /Could not open the wizard folder\./u);
+  assert.ok(finish > launcher.indexOf('pushd "%~dp0"'));
+  assert.ok(launcher.indexOf("popd", finish) > finish);
+  assert.equal(launcher.slice(0, finish).match(/exit \/b/gu)?.length, 1);
+  assert.equal(launcher.slice(finish).match(/exit \/b/gu)?.length, 1);
+});
+
+test("launcher dependency check rejects a missing or different direct dependency", async (t) => {
+  const [command, bat, packageText] = await Promise.all([
+    readFile("Start Wizard.command", "utf8"),
+    readFile("Start Wizard.bat", "utf8"),
+    readFile("package.json", "utf8"),
+  ]);
+  const script = command.match(/node -e "([^"]+)"/u)?.[1];
+  assert.equal(bat.match(/node -e "([^"]+)"/u)?.[1], script);
+  const root = await mkdtemp(join(tmpdir(), "relmio-launcher-deps-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dependencies = JSON.parse(packageText).dependencies;
+  await writeFile(join(root, "package.json"), JSON.stringify({ dependencies }));
+  const run = () => execFileAsync(process.execPath, ["-e", script], { cwd: root });
+
+  await assert.rejects(run());
+  for (const name of Object.keys(dependencies)) {
+    const directory = join(root, "node_modules", name);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "package.json"), JSON.stringify({ version: "0.0.0" }));
+  }
+  await assert.rejects(run());
+  for (const [name, version] of Object.entries(dependencies)) {
+    await writeFile(
+      join(root, "node_modules", name, "package.json"),
+      JSON.stringify({ version }),
+    );
+  }
+  await run();
 });
 
 test("shared ignore policy excludes local maintainer artifacts", async () => {
@@ -170,6 +221,66 @@ test("trusted publishing uses short-lived GitHub OIDC credentials", async () => 
     maintainerGuide,
     /NPM_CREATE_ACCESS_TOKEN|NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|^npm (?:login|whoami|publish)\b/mu,
   );
+});
+
+test("release workflows reject npm bytes that differ from the reviewed tarball", {
+  skip: process.platform === "win32" && "The integrity steps use Bash on Ubuntu.",
+}, async (t) => {
+  const [publish, packageManagers] = await Promise.all([
+    readFile(".github/workflows/publish.yml", "utf8"),
+    readFile(".github/workflows/package-manager-candidates.yml", "utf8"),
+  ]);
+  const bashBody = (workflow, marker) => {
+    const step = workflow.split(/^      - /mu).find((part) => part.includes(marker));
+    const body = step?.match(/^        run: \|\r?\n((?: {10}[^\r\n]*\r?\n)+)/mu)?.[1];
+    assert.ok(body);
+    return body;
+  };
+  const registry = bashBody(publish, "id: registry");
+  const homebrew = bashBody(packageManagers, "EXPECTED_INTEGRITY:");
+  const root = await mkdtemp(join(tmpdir(), "relmio-release-integrity-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, ".release"));
+  const built = join(root, ".release", "relmio-1.2.3.tgz");
+  const reviewed = "reviewed package bytes";
+  const integrityOf = (bytes) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+  const env = {
+    ...process.env,
+    BASH_ENV: "",
+    GITHUB_OUTPUT: join(root, "outputs"),
+    EXPECTED_INTEGRITY: integrityOf(reviewed),
+  };
+  await writeFile(join(root, "package.json"), '{"version":"1.2.3"}');
+  await writeFile(built, reviewed);
+  const run = (script, extra) => execFileAsync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+    cwd: root, env: { ...env, ...extra }, timeout: 10_000,
+  });
+  const checkRegistry = (bytes) => run(`
+    npm() {
+      case "$3" in
+        version) printf '1.2.3\\n';;
+        dist.integrity) printf '%s\\n' "$REGISTRY_INTEGRITY";;
+        *) return 64;;
+      esac
+    }
+    ${registry}`, { REGISTRY_INTEGRITY: integrityOf(bytes) });
+  const checkHomebrew = (bytes) => run(`
+    curl() { while [ "$#" -gt 1 ]; do shift; done; printf '%s' "$REGISTRY_BYTES" > "$1"; }
+    node() {
+      case "$1" in
+        -p) command node "$@";;
+        scripts/generate-package-manager-manifests.js) printf 'formula generated\\n';;
+        *) return 64;;
+      esac
+    }
+    ${homebrew}`, { REGISTRY_BYTES: bytes });
+
+  const mismatched = "different package bytes";
+  await assert.rejects(checkRegistry(mismatched), { code: 1 });
+  await assert.rejects(checkHomebrew(mismatched), { code: 1 });
+  await checkRegistry(reviewed);
+  assert.match(await readFile(env.GITHUB_OUTPUT, "utf8"), /^published=true$/mu);
+  assert.equal((await checkHomebrew(reviewed)).stdout.trim(), "formula generated");
 });
 
 test("hosted CMD installer is checked out with Windows line endings", async () => {

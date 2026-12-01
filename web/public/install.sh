@@ -16,6 +16,8 @@ fail() {
   exit 1
 }
 
+cd "$HOME" || fail "Could not open your home directory."
+
 platform_name="$(uname -s)" \
   || fail "Could not identify the operating system."
 git_bash_windows=0
@@ -112,6 +114,8 @@ umask 077
 temporary_directory="$(
   mktemp -d "${TMPDIR:-/tmp}/relmio.XXXXXX"
 )" || fail "Could not create a temporary directory."
+temporary_directory="$(CDPATH= cd -- "$temporary_directory" && pwd)" \
+  || fail "Could not resolve the temporary directory."
 trap cleanup EXIT HUP INT TERM
 
 manifest_path="$temporary_directory/SHASUMS256.txt"

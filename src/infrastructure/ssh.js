@@ -471,27 +471,33 @@ class SshConnection {
       let settled = false;
       let channel;
       let writeStarted = false;
-      const finish = failed => {
+      const finish = (failed, timedOut = false) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         for (const event of ["error", "end", "close"]) this.#client.removeListener(event, interrupted);
         try { channel?.end(); } catch {}
         if (failed) {
-          const message = "The SFTP upload failed or was interrupted. A partial managed file may remain.";
-          reject(writeStarted ? unknownRemoteOutcome(message) : new Error(message));
+          const message = timedOut ? "The SFTP upload timed out." : "The SFTP upload failed or was interrupted.";
+          const failure = writeStarted
+            ? unknownRemoteOutcome(`${message} A partial managed file may remain.`)
+            : new Error(message);
+          if (timedOut) failure.timedOut = true;
+          reject(failure);
         } else resolve();
       };
       const interrupted = () => finish(true);
+      const timer = setTimeout(() => finish(true, true), DEFAULT_TRANSFER_TIMEOUT_MS);
       for (const event of ["error", "end", "close"]) this.#client.once(event, interrupted);
       const ready = (sftpError, sftp) => {
         channel = sftp;
-        if (sftpError) { finish(true); return; }
         // Keep this channel's error listener until disposal: ssh2 can report a
         // late error after writeFile's callback or while pending CLOSE is lost.
-        channel.on("error", interrupted);
-        channel.once("end", interrupted);
-        channel.once("close", interrupted);
-        if (settled) { try { channel.end(); } catch {} return; }
+        channel?.on("error", interrupted);
+        channel?.once("end", interrupted);
+        channel?.once("close", interrupted);
+        if (settled) { try { channel?.end(); } catch {} return; }
+        if (sftpError) { finish(true); return; }
         try {
           writeStarted = true;
           channel.writeFile(safePath, data, { mode, flag: "w" }, error => finish(Boolean(error)));

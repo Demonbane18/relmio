@@ -1,4 +1,4 @@
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField } from "./ssh-form.js";
+import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
 import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
 
@@ -98,7 +98,7 @@ function syncView() {
   currentView = next;
   const heading = element(next).querySelector("h2");
   if (active && previous.contains(active)) focusVisible(heading);
-  else if (!active || active === document.body) focusVisible(heading);
+  else if (!active || active === document.body || active === element("operation-progress")) focusVisible(heading);
 }
 
 async function readProjectMeta() {
@@ -172,6 +172,8 @@ async function perform(label, work) {
     else control.setAttribute("tabindex", "-1");
   }
   startProgress(label);
+  // Disabling the focused control drops keyboard focus, so the progress card holds it during the work.
+  if (snapshots.some(({ control, disabled }) => control === origin && disabled === false)) element("operation-progress").focus({ preventScroll: true });
   try {
     return await work();
   } catch (error) {
@@ -189,7 +191,7 @@ async function perform(label, work) {
     element("route-steps-content").setAttribute("aria-busy", "false");
     syncConnectionControls();
     // Keyboard focus returns to the control that started this, unless an error or a new view took it.
-    if ([document.body, origin].includes(document.activeElement) && origin?.isConnected && !origin.disabled && origin.getClientRects().length) {
+    if ([document.body, origin, element("operation-progress")].includes(document.activeElement) && origin?.isConnected && !origin.disabled && origin.getClientRects().length) {
       origin.focus({ preventScroll: true });
     }
   }
@@ -215,7 +217,14 @@ async function api(path, body = {}) {
     throw new Error("The wizard returned an unreadable response. Start a fresh setup link.");
   }
   if (!response.ok) throw wizardApiError(result, response.status, "The operation could not be completed.");
-  await sshSession.after(path, result);
+  try {
+    await sshSession.after(path, result);
+  } catch (error) {
+    // A completed apply keeps its one-time result. The guard has already cleared the live controls.
+    if (path !== "/api/vps/supergrok/apply") throw error;
+    showError(error);
+    return { ...result, sshIdentityUnverified: true };
+  }
   return result;
 }
 
@@ -268,6 +277,21 @@ function invalidateBoundaryState() {
   element("client-key").value = "";
   element("settings-panel").hidden = true;
   element("models-result").textContent = "";
+}
+
+// The receipt keeps a just-issued bearer apart from the live controls, with the
+// server and n8n boundary it was issued for. Refreshes and a changed SSH identity
+// leave it; only a chosen boundary change, a removal or leaving the page clear it.
+function showReceipt(key, identity, { containerName, networkName }, lockRetained) {
+  element("key-receipt-value").value = key;
+  element("key-receipt-destination").textContent = `Issued for ${identity.username}@${identity.host}:${identity.port}, SuperGrok companion for n8n ${containerName} on network ${networkName}.`;
+  element("key-receipt-lock").hidden = !lockRetained;
+  element("key-receipt").hidden = false;
+}
+
+function clearReceipt() {
+  element("key-receipt-value").value = "";
+  element("key-receipt").hidden = true;
 }
 
 function syncConnectionControls() {
@@ -422,6 +446,7 @@ for (const id of ["host", "port"]) element(id).addEventListener("input", () => {
   clearFieldError(element(id), "error-message");
   clearError();
   resetHost();
+  clearReceipt();
 });
 for (const id of ["username", "password"]) element(id).addEventListener("input", () => {
   clearFieldError(element(id), "error-message");
@@ -473,8 +498,8 @@ element("ssh-form").addEventListener("submit", (event) => {
   });
 });
 
-element("container").addEventListener("change", () => void perform("Reading private networks…", loadNetworks));
-element("network").addEventListener("change", () => void perform("Checking companion…", refreshStatus));
+element("container").addEventListener("change", () => { clearReceipt(); void perform("Reading private networks…", loadNetworks); });
+element("network").addEventListener("change", () => { clearReceipt(); void perform("Checking companion…", refreshStatus); });
 element("refresh-button").addEventListener("click", () => void perform("Checking companion…", refreshStatus));
 
 for (const button of document.querySelectorAll("[data-action]")) {
@@ -495,9 +520,27 @@ element("apply-button").addEventListener("click", () => {
   void perform("Applying the reviewed companion action…", async () => {
     const reviewed = state.plan;
     invalidateReview();
+    // The reviewed destination, kept with any bearer this action issues.
+    const identity = sshSession.adoptedIdentity();
     const result = await api("/api/vps/supergrok/apply", { ...reviewed, confirmed: true });
+    if (result.clientKey) {
+      showReceipt(result.clientKey, identity, reviewed, result.operationLockRetained === true);
+      // The live field waits for a status that confirms this installation and server.
+      element("client-key").value = "";
+    }
+    if (result.removed) clearReceipt();
+    if (result.sshIdentityUnverified) {
+      setMessage(result.clientKey
+        ? "The reviewed companion action completed. Save the one-time bearer, then reconnect to verify VPS status."
+        : "The reviewed companion action completed. Reconnect to verify VPS status.");
+      return;
+    }
     await refreshStatus();
-    if (result.clientKey) element("client-key").value = result.clientKey;
+    // The live field gets the bearer only once a status confirms the same installation on the same verified server.
+    if (result.clientKey && typeof result.installId === "string" && state.status?.installId === result.installId &&
+      sameSshIdentity(identity, sshSession.adoptedIdentity())) {
+      element("client-key").value = result.clientKey;
+    }
     if (result.state === "pending") {
       stopLoginPolling();
       const generation = ++state.loginGeneration;
@@ -505,7 +548,9 @@ element("apply-button").addEventListener("click", () => {
     }
     if (result.state === "cancelled" || result.removed) stopLoginPolling({ clearVisible: true });
     if (result.removed) element("client-key").value = "";
-    setMessage(result.removed ? "The SuperGrok companion was removed. Existing n8n is unchanged." : "The reviewed companion action completed. Existing n8n is unchanged.");
+    setMessage(result.operationLockRetained === true
+      ? "SuperGrok was installed. Save the one-time bearer now and read the note under it."
+      : result.removed ? "The SuperGrok companion was removed. Existing n8n is unchanged." : "The reviewed companion action completed. Existing n8n is unchanged.");
   });
 });
 
@@ -521,9 +566,9 @@ element("models-button").addEventListener("click", () => {
   });
 });
 
-element("copy-key").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  const input = element("client-key");
+// Copies a bearer from its password field. Some browsers refuse the clipboard
+// API here, so a hidden text area copies it instead.
+async function copyBearer(button, input) {
   if (state.busy || !input.value) return;
   try {
     try {
@@ -548,7 +593,10 @@ element("copy-key").addEventListener("click", async (event) => {
   } catch {
     showError(new Error("Clipboard access was refused by the browser. Select the local bearer manually."));
   }
-});
+}
+
+element("copy-key").addEventListener("click", (event) => copyBearer(event.currentTarget, element("client-key")));
+element("copy-receipt").addEventListener("click", (event) => copyBearer(event.currentTarget, element("key-receipt-value")));
 
 element("disconnect-button").addEventListener("click", () => {
   void perform("Disconnecting…", async () => {
@@ -557,6 +605,7 @@ element("disconnect-button").addEventListener("click", () => {
     element("ssh-panel").hidden = false;
     element("selection-panel").hidden = true;
     resetHost();
+    clearReceipt();
     setStage(1);
     setMessage("Disconnected. Your installed companion remains on the VPS.");
   });
@@ -565,6 +614,7 @@ element("disconnect-button").addEventListener("click", () => {
 window.addEventListener("pagehide", () => {
   stopLoginPolling();
   element("client-key").value = "";
+  clearReceipt();
 });
 
 element("settings-back").addEventListener("click", () => {

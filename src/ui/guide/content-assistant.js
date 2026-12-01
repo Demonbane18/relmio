@@ -85,7 +85,7 @@ export const GUIDE = {
           target: "#privileged-confirm",
           action: "check",
           title: "Testing only",
-          say: "The sandbox runner has the same power as root on your server. It is meant for testing, and n8n recommends Daytona for production. Tick the box if that is fine for you.",
+          say: "This runner is for testing and has root-level access to your server. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Tick the box to acknowledge the risk.",
           done: "checked",
         },
         {
@@ -125,10 +125,9 @@ export const GUIDE = {
           id: "instance-ai",
           target: "#instance-ai-guidance",
           action: "read",
-          title: "n8n needs one setting",
-          say: "Your n8n must have N8N_ENABLED_MODULES=instance-ai before Relmio can continue. Add it with your usual n8n deployment, restart n8n, then reconnect here.",
-          example: "N8N_ENABLED_MODULES=instance-ai",
-          find: "If the setting already lists other modules, add instance-ai at the end after a comma and keep the others.",
+          title: "Check Assistant module availability",
+          say: "No module setting change is needed on n8n 2.35 or later unless the module is disabled. If it is disabled, remove instance-ai from N8N_DISABLED_MODULES, redeploy or restart n8n yourself, then reconnect.",
+          find: "If the module is unavailable on an older release, upgrade n8n.",
           done: "manual",
         },
         {

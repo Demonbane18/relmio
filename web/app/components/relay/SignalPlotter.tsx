@@ -81,7 +81,7 @@ const routeDefinitions = [
     credential: "A local Relmio credential protects your ChatGPT sign-in",
     transport: "Experimental local WebSocket connection",
     destination: "Codex App Server",
-    link: "/docs/local-endpoints#codex-with-chatgpt-agent-clients",
+    link: "/docs/local-endpoints#codex-app-server-relay",
     linkLabel: "Read the App Server guide",
     note: "The client must own the App Server lifecycle. Relmio does not make this a shared or public service.",
     tone: "Experimental",

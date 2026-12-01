@@ -37,8 +37,6 @@ reviews:
       instructions: *openai-source-check
     - path: "src/ui/siwc*"
       instructions: *openai-source-check
-    - path: "src/ui/oauth-popup.js"
-      instructions: *openai-source-check
     - path: "docs/security.md"
       instructions: *openai-source-check
     - path: "README.md"

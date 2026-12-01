@@ -8,6 +8,7 @@ import { validateDockerObjectId } from "../domain/local-n8n-sidecar.js";
 import { validateInstallId } from "../domain/local-endpoints.js";
 import { INSTALL_ROOT, PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND, SHARED_ROOT_MARKER_PATH, SHARED_ROOT_MARKER_CONTENT } from "../domain/safety.js";
 import { VPS_OPERATION_LOCKS } from "../domain/vps-build-state.js";
+import { assertVpsNetworkSupported } from "../domain/vps-network.js";
 import {
   CLAUDE_COMPANION, buildClaudeCompanionBundle, claudeArchFromMachine, claudeCompanionPin,
   parseClaudeAuthStatus, renewClaudeLaunchConfig, reviewClaudeCompanion,
@@ -253,7 +254,7 @@ export async function getVpsClaudeStatus({ remote, now = Date.now }) {
     state: status.state,
     ...(status.existingLogin ? { existingLogin: true } : {}),
     installation: status.state === "installed" ? {
-      network: marker.network, arch: marker.arch, models: [...marker.models], expiresAt,
+      installId: marker.installId, network: marker.network, arch: marker.arch, models: [...marker.models], expiresAt,
       approvalExpired: expiresAt === null || Date.parse(expiresAt) <= now(),
       container: containerState(status.container), endpoint: CLAUDE_COMPANION.endpoint,
     } : null,
@@ -279,6 +280,7 @@ async function boundary(remote, containerName, networkName, companionId) {
   validateDockerObjectId(net.Id, "network");
   if (n8n.networks[network].NetworkID !== net.Id || net.Name !== network) throw fail();
   if (net.Internal !== false) throw new Error("The selected n8n network has no outbound route. Choose a network with internet access. Nothing was changed.");
+  assertVpsNetworkSupported(net);
   for (const [connected, item] of Object.entries(net.Containers ?? {})) {
     validateDockerObjectId(connected, "connected container");
     if (connected === companionId) continue;
@@ -384,7 +386,7 @@ async function deploy(remote, plan, build, status, { now, entropy }) {
     arch: plan.arch, models: bundle.review.models, tokenSha256: bundle.keySha256,
     files: Object.fromEntries(bundle.files.filter((file) => file.path !== "launch.json").map((file) => [file.path, hash(file.contents)])),
   });
-  // A later failure removes this attempt. Replace keeps the login volume.
+  // A definite failure removes this attempt. Replace keeps the login volume.
   let wrote = false;
   try {
     await run(remote, plan.action === "install"
@@ -406,11 +408,14 @@ async function deploy(remote, plan, build, status, { now, entropy }) {
     const container = await inspectOptional(remote, "container", NAME);
     attestCompanion(container, marker, { running: false });
     if (containerState(container) !== "running" || container.State.Health?.Status !== "healthy") throw fail();
-    return { state: "installed", clientKey: bundle.key, expiresAt: bundle.expiresAt };
+    return { state: "installed", installId: marker.installId, clientKey: bundle.key, credentialShownOnce: true, expiresAt: bundle.expiresAt };
   } catch (error) {
-    if (!wrote) throw error;
+    if (!wrote || error?.remoteOutcomeUnknown === true) throw error;
     try { await rollbackDeploy(remote, { keepVolume: plan.keepsClaudeLogin === true }); }
-    catch { throw new Error(`Claude installation failed and automatic cleanup could not be confirmed. ${error.message}`); }
+    catch (cleanupError) {
+      error.message += " Claude automatic cleanup could not be confirmed.";
+      if (cleanupError?.remoteOutcomeUnknown === true) error.remoteOutcomeUnknown = true;
+    }
     throw error;
   }
 }

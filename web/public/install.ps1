@@ -10,6 +10,7 @@
   $securityProtocolChanged = $false
   $previousPath = $null
   $pathChanged = $false
+  $locationPushed = $false
   $foregroundWizardEnvironmentExisted = Test-Path Env:RELMIO_FOREGROUND_WIZARD
   $previousForegroundWizardEnvironment = if ($foregroundWizardEnvironmentExisted) {
     [Environment]::GetEnvironmentVariable("RELMIO_FOREGROUND_WIZARD", "Process")
@@ -53,6 +54,8 @@
   }
 
   try {
+    Push-Location -LiteralPath $HOME
+    $locationPushed = $true
     $nodeCommand = Get-Command "node" -CommandType Application -ErrorAction SilentlyContinue |
       Select-Object -First 1
     $npxCommand = Find-RelmioNpxCommand
@@ -165,6 +168,9 @@
   } catch {
     throw "Relmio installer: $($_.Exception.Message)"
   } finally {
+    if ($locationPushed) {
+      Pop-Location
+    }
     if ($pathChanged) {
       $env:Path = $previousPath
     }

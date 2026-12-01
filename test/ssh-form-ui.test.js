@@ -397,7 +397,7 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
     const summary = node({ textContent: label });
     const body = node();
     body.children.push(...text);
-    return { hidden, open: false, summary, body, querySelector: selector => selector === "summary" ? summary : body };
+    return { hidden, open: false, summary, body, dataset: {}, querySelector: selector => selector === "summary" ? summary : body };
   };
   const own = box(true, "Server check");
   const shared = box(false, "About the server check", "static text");
@@ -426,6 +426,7 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
     assert.equal(item.hidden, false);
     assert.equal(item.open, false, "the report never opens by itself");
     assert.equal(item.summary.textContent, "Server check: 4 warnings");
+    assert.equal(item.dataset.level, "warn", "a warning-only report gets the warning tone");
     const region = item.body.children[0];
     assert.equal(region.attributes.get("role"), "region");
     const [facts, list, note] = region.children;
@@ -462,6 +463,7 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
   assert.equal(own.body.children.length, 0);
   assert.equal(shared.hidden, false);
   assert.equal(shared.summary.textContent, "About the server check");
+  for (const item of boxes) assert.equal(item.dataset.level, undefined, "a cleared report drops its tone");
   assert.deepEqual(shared.body.children, ["static text"]);
   // The read started before the disconnect answers now and is not shown.
   await answer(0, earlier);
@@ -491,6 +493,13 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
   assert.equal(own.hidden, true);
   renderHostReport(report, "claude");
   assert.equal(own.hidden, false);
+  // A failed check outranks its warnings; a report without issues passes.
+  renderHostReport(buildVpsHostReport({ identity: rootSession, host: { ...hostFacts, arch: "riscv64" } }), "supergrok");
+  assert.equal(own.dataset.level, "fail");
+  renderHostReport(buildVpsHostReport({ identity: rootSession,
+    host: { ...hostFacts, os: "Ubuntu 24.04.4 LTS", arch: "x86_64", buildxVersion: "0.38.1", security: ["apparmor"] } }), "claude");
+  assert.equal(own.dataset.level, "pass");
   clearHostReport();
   assert.equal(own.hidden, true);
+  assert.equal(own.dataset.level, undefined);
 });

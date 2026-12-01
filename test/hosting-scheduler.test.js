@@ -115,7 +115,7 @@ test("Kubernetes model has only private service, exact n8n ingress, one replica 
     assert.equal(policy.spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"], inputs.n8nNamespace);
     assert.equal(policy.spec.ingress[0].from[0].podSelector.matchLabels[inputs.n8nPodLabelKey], inputs.n8nPodLabelValue);
     assert.equal(policy.spec.ingress[0].ports[0].port, 11434);
-    assert.equal(plan.connection.baseUrl, "http://relmio-model-abcdef123456.inference.svc.cluster.local:11434/v1");
+    assert.equal(plan.connection.baseUrl, "http://relmio-model-abcdef123456.inference:11434/v1");
     if (provider === "eks-fargate") {
       assert.ok(plan.requirements.some(text => text.includes("existing-static-efs-pv")));
       assert.ok(plan.requirements.some(text => text.includes("NetworkPolicy is not enforced")));
@@ -137,7 +137,7 @@ test("Kubernetes search uses the existing referenced Secret and restricts ingres
   assert.equal(deployment.spec.template.spec.containers[0].env.find(e => e.name === "SEARXNG_SECRET").valueFrom.secretKeyRef.name, "existing-searxng-secret");
   assert.equal(policy.spec.ingress[0].ports[0].port, 8080);
   assert.equal(artifact(plan, "service.json").spec.type, "ClusterIP");
-  assert.equal(plan.connection.searchUrl, "http://relmio-searxng-abcdef123456.inference.svc.cluster.local:8080/search?q=n8n&format=json");
+  assert.equal(plan.connection.searchUrl, "http://relmio-searxng-abcdef123456.inference:8080/search?q=n8n&format=json");
   assert.ok(plan.files.some(file => file.name === "Dockerfile"));
 });
 

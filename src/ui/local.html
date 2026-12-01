@@ -149,7 +149,7 @@
                   </div>
                   <div>
                     <dt id="dashboard-runtime-health">Checking</dt>
-                    <dd>Runtime health</dd>
+                    <dd id="dashboard-runtime-detail">Runtime health</dd>
                   </div>
                   <div>
                     <dt id="dashboard-inventory-freshness">Checking</dt>
@@ -454,7 +454,7 @@
                         <p><strong>Grok for n8n</strong> uses official SuperGrok sign-in only. It adds a private Chat Completions companion. No provider token or API key is entered here.</p>
                         <p><strong>Codex App Server</strong> is an experimental JSON-RPC WebSocket for a trusted native app. It is not OpenAI <code>/v1</code>. Browsers cannot connect directly.</p>
                         <p><strong>Codex Chat Adapter</strong> is an experimental <code>POST /chat</code> endpoint for a trusted local backend. It is not <code>/v1</code>. Do not put it in browser code.</p>
-                        <p><strong>n8n AI Assistant tools</strong> add a private Code Sandbox and optional SearXNG search. The sandbox runner is privileged and host-root equivalent. For production, use Daytona. Relmio does not edit or restart n8n.</p>
+                        <p><strong>n8n AI Assistant tools</strong> add a private Code Sandbox and optional SearXNG search. The sandbox runner is privileged and host-root equivalent. For production, <a class="rm-link" href="https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant">n8n recommends its sandbox service with Sysbox runners</a> on infrastructure you control, or Daytona if a third party may process workflow data. Relmio does not edit or restart n8n.</p>
                         <p><strong>Local model for n8n</strong> publishes no host port. Other containers on its network can use the model API without a password. Relmio checks free memory and disk before download. CPU answers can be slow. There is no cloud fallback.</p>
                         <p><strong>Set up new n8n</strong> creates a separate private stack. An optional public ngrok link requires Basic Auth. Existing n8n is not changed.</p>
                         <p><strong>Grok on this computer</strong> is experimental. Official SuperGrok sign-in stays in its runtime. Clients use a separate Relmio key, not a Platform API key.</p>
@@ -631,7 +631,7 @@
                           <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
                           <div class="rm-callout__content">
                             <strong class="rm-callout__title">Privileged sandbox runner</strong>
-                            <p class="rm-callout__body">Code Sandbox uses a privileged Docker-in-Docker runner. It is host-root equivalent on this computer. Use it for local testing. For production, use Daytona.</p>
+                            <p class="rm-callout__body">Code Sandbox uses a privileged Docker-in-Docker runner. It is host-root equivalent on this computer. Use it for local testing. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.</p>
                           </div>
                         </aside>
 
@@ -722,8 +722,8 @@
                           <small id="n8n-stack-port-help" class="rm-field__hint">Bound only to <code>127.0.0.1</code>; avoids n8n’s usual 5678.</small>
                         </label>
                         <label class="rm-field" for="n8n-stack-timezone">
-                          <span class="rm-field__label">Canonical timezone</span>
-                          <input id="n8n-stack-timezone" class="rm-input" type="text" autocomplete="off" value="Asia/Manila" required />
+                          <span class="rm-field__label">Time zone for n8n</span>
+                          <input id="n8n-stack-timezone" class="rm-input" type="text" autocomplete="off" required />
                         </label>
                         <label class="rm-field" for="n8n-stack-assistant-mode">
                           <span class="rm-field__label">Assistant mode</span>
@@ -784,6 +784,7 @@
 
             <div class="rm-panel__body">
               <div id="claude-review" class="claude-review rm-fade-in" hidden>
+                <p class="rm-small">Claude sign-in needs a second terminal. Keep the wizard terminal open.</p>
                 <dl class="rm-dl result-list">
                   <div><dt>Claude Code</dt><dd id="claude-review-version"></dd></div>
                   <div><dt>SHA-256</dt><dd><code id="claude-review-sha"></code></dd></div>
@@ -950,6 +951,10 @@
                 </details>
 
                 <aside id="review-policy" class="policy-note"></aside>
+                <aside id="review-loopback-warning" class="rm-callout rm-callout--warning policy-note" hidden>
+                  <p id="review-loopback-warning-known" class="rm-callout__body" hidden>Docker Engine before 28.0 lets other computers on your local network reach ports published on 127.0.0.1. Update Docker Engine to 28.0 or later.</p>
+                  <p id="review-loopback-warning-unknown" class="rm-callout__body" hidden>Relmio could not confirm whether this Docker engine keeps 127.0.0.1 ports private. Docker Engine before 28.0 on Linux lets other computers on your local network reach them.</p>
+                </aside>
               </div>
             </div>
 
@@ -1017,7 +1022,7 @@
                 <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
                 <div class="rm-callout__content">
                   <strong class="rm-callout__title">Privileged testing companion</strong>
-                  <p class="rm-callout__body">Relmio starts only its Code Sandbox services and the SearXNG option you chose. The runner is privileged Docker-in-Docker and host-root equivalent. It will not change n8n. Copy the returned settings into n8n yourself. For production, use Daytona.</p>
+                  <p class="rm-callout__body">Relmio starts only its Code Sandbox services and the SearXNG option you chose. The runner is privileged Docker-in-Docker and host-root equivalent. It will not change n8n. Copy the returned settings into n8n yourself. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.</p>
                 </div>
               </aside>
 
@@ -1535,6 +1540,8 @@
                       <div class="rm-terminal__bar"><span>Your terminal</span><div class="rm-terminal__actions"><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-login-command" data-copy-label="Claude sign-in command">Copy command</button></div></div>
                       <pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="claude-login-command">relmio claude companion login</code></pre>
                     </div>
+                    <p class="rm-small">If you use NPX instead of an installed Relmio command, sign in with:</p>
+                    <div class="result-value"><code id="claude-npx-login-command">npx --yes --ignore-scripts relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
                     <div class="claude-card__check">
                       <button id="claude-check-sign-in" class="rm-button rm-button--sm" type="button">Check sign-in</button>
                       <p id="claude-auth-status" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p>
@@ -1542,8 +1549,6 @@
                     <p id="claude-approval-status" class="rm-small" role="status"></p>
                   </section>
                   <details id="claude-manage" class="rm-disclosure"><summary>n8n settings and approval</summary><div class="rm-disclosure__body">
-                    <p class="rm-small">If you use NPX instead of an installed Relmio command, sign in with:</p>
-                    <div class="result-value"><code id="claude-npx-login-command">npx --yes --ignore-scripts relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
                     <p class="rm-small">OpenAI credential: Base URL <code>http://relmio-claude:14502/v1</code>; API Key: the one-time Relmio key. Use Basic LLM Chain + OpenAI Chat Model. Turn Use Responses API off. Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one request at a time. Not AI Agent tools or the n8n AI Assistant.</p>
                     <p id="claude-installed-models" class="rm-small"></p>
                     <label class="rm-field" for="claude-probe-key"><span class="rm-field__label">Relmio key for model check</span><input id="claude-probe-key" class="rm-input rm-input--mono" type="password" autocomplete="off" maxlength="43" aria-describedby="claude-model-check-note" /></label>

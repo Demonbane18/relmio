@@ -477,8 +477,13 @@ credential.
 
 ## Recoverable uninstall
 
-First run the sidecar-only `down` command above. Then move the project directory
-to a dated backup:
+First run the sidecar-only `down` command above. To remove only the bridge,
+stop there and disable the workflows that use it.
+
+`/docker/n8n-openai-oauth` also holds the Claude, SuperGrok and local model
+companions and their operation locks. Move the whole folder to a dated backup
+only when none of those companions is installed. If any are installed, remove
+each one from its own wizard page first.
 
 ```bash
 mv /docker/n8n-openai-oauth \

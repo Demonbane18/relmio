@@ -50,6 +50,7 @@ test("all connection buttons update one panel and keep the Claude notice visible
   assert.equal(sources.length, buttons.length);
   assert.ok(sources.every((element) => element.props.cy >= 6 && element.props.cy <= 298), "all seven sources fit inside the 304-unit map");
 
+  const sections = JSON.parse(await readFile(new URL("../app/docs/generated-sections.json", import.meta.url), "utf8"));
   for (const button of [...buttons, buttons[0]]) {
     button.props.onClick();
     const tree = exports.SignalPlotter({});
@@ -63,8 +64,11 @@ test("all connection buttons update one panel and keep the Claude notice visible
     const articles = [...elements(panel)].filter((element) => element.type === "article");
     assert.equal(articles.length, 1, "old content is removed without waiting for an exit animation");
     const guide = [...elements(panel)].find((element) => element.type === "a");
-    const slug = guide.props.href.slice("/docs/".length).split("#")[0];
+    const [slug, fragment] = guide.props.href.slice("/docs/".length).split("#");
     assert.ok(documentationBySlug.has(slug), `${guide.props.href} resolves to a guide`);
+    if (fragment) {
+      assert.ok(sections.some((s) => s.slug === slug && s.id === fragment), `${guide.props.href} resolves to a section`);
+    }
     const html = renderToStaticMarkup(tree);
     assert.equal((html.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
     if (button.key === "claude") {

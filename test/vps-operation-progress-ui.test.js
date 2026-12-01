@@ -596,11 +596,18 @@ test("VPS route operations reveal their live rail status while the step is busy"
   const busyStep = new FakeElement("div");
   const polling = new FakeElement("p", { hidden: false });
   const modelState = { busy: false };
+  // The keyboard user's button is disabled for the operation.
+  const origin = new FakeElement("button");
+  origin.getClientRects = () => [{}];
+  const modelDocument = { body: { dataset: {} }, querySelectorAll() { return [origin]; } };
+  modelDocument.activeElement = origin;
+  origin.ownerDocument = modelDocument;
+  status.ownerDocument = modelDocument;
   let release;
   const { perform } = runInNewContext(
     `${local.slice(operationStart, operationEnd)}\n({ perform })`,
     {
-      document: { body: { dataset: {} }, querySelectorAll() { return []; } },
+      document: modelDocument,
       el(id) { return { error: new FakeElement("p"), message: status, progress: polling, "route-steps-content": busyStep }[id]; },
       error() {},
       message(value) { status.textContent = value; },
@@ -614,9 +621,12 @@ test("VPS route operations reveal their live rail status while the step is busy"
   assert.equal(busyStep.getAttribute("aria-busy"), "true");
   assert.equal(status.scrolledIntoView.block, "nearest", "an offscreen status is revealed without moving a visible one");
   assert.equal(polling.hidden, true, "a new operation restores its own current status");
+  assert.equal(origin.disabled, true);
+  assert.equal(modelDocument.activeElement, status, "the status line holds focus while its button is disabled");
   release();
   await pending;
   assert.equal(modelState.busy, false);
+  assert.equal(modelDocument.activeElement, origin, "focus returns to the button afterwards");
 });
 
 test("model polling completion replaces download feedback with the final status", async () => {

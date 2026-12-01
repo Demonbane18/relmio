@@ -63,7 +63,6 @@ const messageToast = element("global-message");
 const message = element("global-message-text");
 const errorBox = element("global-error");
 const errorMessage = element("global-error-text");
-const toastTimers = new WeakMap();
 let sshIdentityDecision = 0;
 const sshAuthentication = bindSshAuthentication({ token, trustId: "fingerprint-confirm", onChange: handleVpsConnectionInput, shouldApplyConnectionStatus: () => sshIdentityDecision === 0 });
 const hostReport = () => ({
@@ -116,7 +115,6 @@ element("change-setup-button").addEventListener("click", () => {
 });
 
 function dismissToast(toast) {
-  window.clearTimeout(toastTimers.get(toast));
   toast.hidden = true;
 }
 function setCredentialInputsEnabled(enabled) {
@@ -175,14 +173,10 @@ function syncVpsConnectAction() {
   }
 }
 
+// The status line stays until a new message replaces it or a view change clears it.
 function setMessage(text) {
   messageToast.hidden = false;
   message.textContent = text;
-  window.clearTimeout(toastTimers.get(messageToast));
-  toastTimers.set(
-    messageToast,
-    window.setTimeout(() => dismissToast(messageToast), 6_000),
-  );
 }
 
 function showError(error, { focus = true } = {}) {
@@ -396,8 +390,9 @@ function blockOAuthRetry() {
   loginButton.disabled = true;
 }
 
+// The server ends an unfinished attempt at its own deadline and reports it as an error.
 async function waitForOAuthCompletion(expectedAttemptId) {
-  for (let attempt = 0; attempt < 330; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     const result = await api("/api/oauth/status");
     if (result.retryBlocked === true) {
       const error = siwcErrorFromResponse(result, result.upstreamStatus ?? 409);
@@ -422,7 +417,6 @@ async function waitForOAuthCompletion(expectedAttemptId) {
     }
     await delay(attempt < 40 ? 250 : 1_000);
   }
-  throw new Error("The sign-in request expired. Start a fresh login.");
 }
 
 async function recoverPendingOAuthAttempt() {
@@ -1237,7 +1231,7 @@ function renderIntegrationReview(plan) {
 const ASSISTANT_SANDBOX_IMAGE =
   "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.1.0@sha256:16f62fb90a4ce61ef74925f62ea76bb11eb2a5598888b7c0651100c7944ed2d8";
 const ASSISTANT_N8N_SETTINGS_NOTE =
-  "Apply only the returned companion settings. Preserve the existing N8N_ENABLED_MODULES value and ensure it continues to include instance-ai.";
+  "Apply only the returned companion settings. Keep n8n's module settings as they are; the Assistant module must stay available (n8n 2.35 and later load it by default).";
 
 function validateAssistantUrl(value, label, prefix) {
   if (
@@ -1892,9 +1886,10 @@ element("install-button").addEventListener("click", async (event) => {
       element("result-http-auth").textContent = `Bearer ${result.clientCredential}`;
       element("result-account").textContent =
         `Installed account: ${installedAccount.label} · ${installedAccount.registrationId.slice(-8)}.`;
-      // A finalization failure or an unverified runtime holds the key: no plan badge, and the
-      // readiness line becomes the warning.
+      // A finalization failure or an unverified runtime holds the key: no plan badge, the
+      // readiness line becomes the warning, and the guide drops its n8n setup tips.
       const holdKey = Boolean(result.finalizationFailure) || result.runtimeState !== "running";
+      element("sidecar-ready-content").toggleAttribute("data-key-held", holdKey);
       element("result-plan-badge").hidden = holdKey || !installedAccount.planEnabled;
       element("result-usage").hidden = holdKey;
       const failureDetails = result.finalizationFailure ?? result.runtimeFailure ?? result.catalogFailure;
@@ -2628,6 +2623,17 @@ element("vps-owner-inspect").addEventListener("click", async (event) => {
   }
 });
 
+// The image sign-out that VPS sign-out runs too, reported after the session result.
+function imagesRevocationText(revocation) {
+  return revocation === "confirmed" ? " The image sign-in was signed out too, and OpenAI confirmed its revocation."
+    : revocation === "unconfirmed" ? " The image sign-in was removed too, but OpenAI did not confirm its revocation."
+      : revocation === "unknown"
+        ? " Relmio could not confirm the image sign-out. The saved image sign-in or its OpenAI authorization may still be active."
+        : revocation === "unavailable"
+          ? " The image sign-out helper was unavailable. Older sidecars do not include it. Image revocation was not confirmed."
+          : "";
+}
+
 async function manageVpsOwner(action, button) {
   const owner = state.vpsOwner;
   if (!owner?.account || !element("vps-owner-confirm").checked ||
@@ -2657,6 +2663,7 @@ async function manageVpsOwner(action, button) {
       : action === "sign-out" ? "The installed account was signed out. Old credentials stay separate."
         : action === "disable-plan" ? "Plan use paused. Only this owned sidecar stopped."
           : "Plan use enabled. Only this owned sidecar started.") +
+      imagesRevocationText(result.imagesRevocation) +
       (action === "sign-out" && state.vpsSignInRefresh?.newRegistrationId
         ? " To finish the sign-in refresh, reconnect and press Review replacement within four minutes." : "");
     element("vps-owner-status").textContent = message;

@@ -407,6 +407,37 @@ test("root retains SFTP secret uploads without granting sudo the same capability
   scoped.close();
 });
 
+test("root SFTP upload times out waiting for the subsystem or a write acknowledgement", async t => {
+  const client = new BoundaryClient();
+  const remote = await connect(client);
+  t.after(() => remote.close());
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const duration = 5 * 60_000;
+  let ready;
+  let writes = 0, closes = 0;
+  const channel = () => Object.assign(new EventEmitter(), {
+    writeFile() { writes++; },
+    end() { closes++; },
+  });
+  client.sftp = callback => { ready = callback; };
+
+  const unopened = remote.upload(modelPath, "fixture");
+  t.mock.timers.tick(duration);
+  await assert.rejects(unopened, error => error.timedOut === true && error.remoteOutcomeUnknown !== true);
+  ready(null, channel());
+  assert.equal(writes, 0);
+  assert.equal(closes, 1);
+
+  const opened = remote.upload(modelPath, "fixture");
+  t.mock.timers.tick(duration - 1);
+  ready(null, channel());
+  assert.equal(writes, 1);
+  t.mock.timers.tick(1);
+  await assert.rejects(opened, { timedOut: true, remoteOutcomeUnknown: true });
+  assert.equal(writes, 1);
+  assert.equal(closes, 2);
+});
+
 test("reviewed publication rejects hardlinked targets, child symlinks and linked ancestors without writes", async t => {
   const { client, calls, root, local } = await managedFixture(t);
   const sentinel = join(root, "outside");

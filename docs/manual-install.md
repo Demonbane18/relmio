@@ -14,8 +14,10 @@ npx --yes --ignore-scripts relmio@latest
 ```
 
 The foreground wizard opens on `127.0.0.1` without requiring an existing
-`.relmio` directory or local n8n stack. Choose **ChatGPT on my server**, then
-sign in in the new tab or window, or in your default browser if it cannot open.
+`.relmio` directory or local n8n stack. On **Choose your setup**, select
+**n8n with ChatGPT sign-in** for ChatGPT on a VPS or **Set up on this computer**
+for local setup. When prompted, sign in using the new tab or window, or your
+default browser if the wizard cannot open one.
 Relmio creates a protected SIWC registration for the verified identity. It does
 not import a personal Codex login.
 

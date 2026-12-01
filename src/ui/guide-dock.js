@@ -275,6 +275,8 @@ export function mountGuide(host) {
   const visible = (node) => Boolean(node) && !ui.layer.contains(node) && showing(node);
   const first = (selector) => (typeof selector === "string" ? all(selector).find(visible) ?? null : null);
   const shown = (selector) => first(selector) !== null;
+  // The page's finish, or its held variant while that variant's selector is on screen.
+  const finishNow = (content) => (content?.finish?.held && shown(content.finish.held.when) ? content.finish.held : content?.finish);
   // Boxes of the nodes on screen, leaving out visually hidden ones.
   const boxes = (nodes) => nodes.filter(visible).map((node) => node.getBoundingClientRect())
     .filter((rect) => rect.width > 1 && rect.height > 1);
@@ -409,7 +411,7 @@ export function mountGuide(host) {
       helpOpen = false;
       stopDemo(); clearMarkers();
       host.choose("off");
-      (toggles.find((node) => node.checkVisibility?.()) ?? doc.querySelector(".rm-menu > summary"))?.focus();
+      (toggles.find(showing) ?? doc.querySelector(".rm-menu > summary"))?.focus();
     };
     hide.addEventListener("click", () => { collapse(); chip.focus(); });
     close.addEventListener("click", turnOff);
@@ -647,7 +649,8 @@ export function mountGuide(host) {
     const goal = target(current);
     const missing = current === "help" && entry.target && !goal;
     const availability = missing ? "This control is not visible in this view. Choose Current step or open the relevant section to find it." : "";
-    const key = `${display}|${display === "guide" ? `${chapter?.id}/${tip?.id}` : ["error", "help"].includes(display) ? `${entry?.id}/${entry?.title}/${entry?.say}/${Boolean(missing)}` : ""}`;
+    const finish = display === "finish" ? finishNow(content) : null;
+    const key = `${display}|${display === "guide" ? `${chapter?.id}/${tip?.id}` : ["error", "help"].includes(display) ? `${entry?.id}/${entry?.title}/${entry?.say}/${Boolean(missing)}` : finish?.title ?? ""}`;
     if (openedKey === "next" && current !== "chip") openedKey = key;
     const focusInside = ui.dock.contains(doc.activeElement);
     // A Ready screen with the badges block lists them, so the dock does not repeat them.
@@ -655,7 +658,7 @@ export function mountGuide(host) {
     if (key !== shownKey && display !== "chip") {
       shownKey = key;
       const [title, say] = ["error", "help"].includes(display) ? [entry.title, entry.say]
-        : display === "finish" ? [content.finish?.title ?? "Setup complete", content.finish?.say]
+        : display === "finish" ? [finish?.title ?? "Setup complete", finish?.say]
           : tip ? [tip.title, tip.say] : [content.title, content.intro];
       const steps = ["error", "help"].includes(display) ? entry.steps ?? [] : [];
       ui.title.textContent = title ?? "";
@@ -668,7 +671,7 @@ export function mountGuide(host) {
       ui.code.textContent = (current === "help" ? entry : tip)?.example ?? "";
       ui.findText.textContent = (current === "help" ? entry : tip)?.find ?? "";
       ui.find.open = false;
-      ui.next.replaceChildren(...(current === "finish" && !listed ? content.finish?.next ?? [] : [])
+      ui.next.replaceChildren(...(current === "finish" && !listed ? finish?.next ?? [] : [])
         .map((text) => make("li", "", text)));
     }
     // A quest takes the number of the page's current step, so the dock agrees
@@ -788,7 +791,10 @@ export function mountGuide(host) {
     }
     if (badges?.parentElement) badges.parentElement.hidden = !earned.length;
     const next = block.querySelector("[data-guide-next]");
-    if (next && !next.children.length) next.replaceChildren(...(content.finish?.next ?? []).map((text) => make("li", "", text)));
+    const steps = finishNow(content)?.next ?? [];
+    if (next && [...next.children].map((node) => node.textContent).join("\n") !== steps.join("\n")) {
+      next.replaceChildren(...steps.map((text) => make("li", "", text)));
+    }
   }
 
   function target(current = mode()) {
@@ -887,7 +893,7 @@ export function mountGuide(host) {
       const rect = focused.getBoundingClientRect();
       if (rect.width * rect.height < (view.vw * view.vh) / 3) hard.push(rect);
     }
-    const urgent = boxes([...all(".rm-button--primary, [role='alert'], .rm-panel__footer :is(button, a[href], label)"),
+    const urgent = boxes([...all(".rm-button--primary, [role='alert'], .route-receipt, .rm-panel__footer :is(button, a[href], label)"),
       ...all("[data-guide-keep]").flatMap((region) => [...region.querySelectorAll("button, a[href]")]),
       ...(errorHelp ? [node, ...all("[aria-invalid='true']")] : [])]);
     hard.push(...urgent);

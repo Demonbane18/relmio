@@ -33,9 +33,10 @@ npx --yes --ignore-scripts relmio@latest
 
 The foreground wizard opens on `127.0.0.1` without creating persistent Relmio
 state. On a first-run machine with no `.relmio` directory or local n8n stack,
-it still opens and presents missing prerequisites in the browser. Choose
-**ChatGPT on my server** to use the local sign-in and VPS flow; use
-`relmio local` only when you explicitly want setup for this computer.
+it still opens and presents missing prerequisites in the browser.
+On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
+a VPS or **Set up on this computer** for local setup.
+Run `relmio local` to open local setup directly.
 
 The ChatGPT flow stores each verified registration separately. If the
 provider grants identity but not `chatgpt.tokens.use.direct`, the account

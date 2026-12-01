@@ -23,6 +23,9 @@ test("keeps every supported installer method and exact public command", async ()
     assert.ok(picker.includes(command), `missing installer command: ${command}`);
   }
 
+  assert.ok(picker.includes(String.raw`%SystemRoot%\\System32\\curl.exe`));
+  assert.doesNotMatch(picker, /else curl /u);
+
   assert.doesNotMatch(picker, /winget install/iu);
   assert.doesNotMatch(picker, /brew trust Demonbane18\/relmio(?:\s|$)/u);
 });

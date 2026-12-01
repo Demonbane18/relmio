@@ -1120,6 +1120,15 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
   min-width: 0;
 }
 
+#claude-client-key {
+  overflow-wrap: anywhere;
+}
+
+#claude-copy-key {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .result-settings-value pre {
   margin: 0;
   padding: var(--rm-space-2) var(--rm-space-3);

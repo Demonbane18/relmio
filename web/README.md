@@ -54,8 +54,10 @@ and keeps sign-in in the owner's terminal. Product facts come from
 
 `/api/chat` answers every method with `410 Gone` and `Cache-Control: no-store`.
 It does not read the request, use credentials, call OpenAI, or log anything.
-The home page's `#chat` section explains the change and can delete the old
-hosted sign-in (IndexedDB database `openai-oauth`) from the visitor's browser.
+The home page's `#chat` section explains the change. Its button clears the
+saved sign-in (IndexedDB database `openai-oauth`) for that site only. If you
+signed in at `relmio.vercel.app` or a preview address, clear that site's data
+in your browser settings.
 
 ## Deployment
 

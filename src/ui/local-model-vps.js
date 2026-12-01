@@ -181,6 +181,8 @@ async function perform(label, task) {
     if (disabled !== null) control.disabled = true;
     else control.setAttribute("tabindex", "-1");
   }
+  // Disabling the focused control drops keyboard focus, so the status line holds it during the work.
+  if (controls.some(({ control, disabled }) => control === origin && disabled === false)) el("message").focus({ preventScroll: true });
   try { await task(); } catch (failure) { error(failure); }
   finally {
     state.busy = false;
@@ -193,7 +195,7 @@ async function perform(label, task) {
     }
     syncTrust(); syncConfirm();
     // Keyboard focus returns to the control that started this, unless an error or a new view took it.
-    if ([document.body, origin].includes(document.activeElement) && origin?.isConnected && !origin.disabled && origin.getClientRects().length) {
+    if ([document.body, origin, el("message")].includes(document.activeElement) && origin?.isConnected && !origin.disabled && origin.getClientRects().length) {
       origin.focus({ preventScroll: true });
     }
   }
@@ -587,7 +589,7 @@ function syncView() {
   }
   const heading = el(shown[0]).querySelector("h2");
   if (leaving) focusVisible(heading);
-  else if (!active || active === document.body) focusVisible(heading);
+  else if (!active || active === document.body || active === el("message")) focusVisible(heading);
 }
 function returnTo(id) {
   syncView();

@@ -12,7 +12,7 @@ Relmio serves people running AI tools on their own computers or compatible self-
 
 ## Product Purpose
 
-Relmio provides private, explicitly bounded paths between a user's own provider credentials and the AI tools they operate. The hosted web app explains those paths, offers a browser-local chat demonstration, and directs users to the local installer and documentation.
+Relmio provides private, explicitly bounded paths between a user's own provider credentials and the AI tools they operate. The hosted web app explains those paths and directs users to the local installer and documentation.
 
 ## Positioning
 
@@ -20,7 +20,7 @@ Relmio separates authentication, transport, and client compatibility instead of 
 
 ## Operating Context
 
-- A hosted chat can test a supported ChatGPT sign-in stored in the user's browser.
+- Hosted chat is off. The home page offers removal of any hosted chat sign-in saved in the browser.
 - The OAuth-only local wizard connects official provider sign-in to supported private local endpoints. SuperGrok uses Chat Completions with a separate local client bearer; upstream API keys are not collected.
 - Experimental Codex App Server and Codex Chat Adapter routes use ChatGPT sign-in within their documented trust boundaries.
 - The n8n path installs a separate private Docker sidecar and can prepare an isolated AI Assistant code sandbox with optional SearXNG search.
@@ -29,8 +29,7 @@ Relmio separates authentication, transport, and client compatibility instead of 
 ## Capabilities and Constraints
 
 - Preserve the existing routes and navigation destinations: `/`, `/install`, `/docs`, and generated documentation routes.
-- Preserve the hosted chat sign-in and streaming API behavior.
-- Keep the hosted chat visibly bounded: no tools, file inspection, commands, or external-resource access.
+- Keep hosted chat off and preserve the option to remove the saved sign-in.
 - Keep credential types visibly distinct. ChatGPT sign-in is not an OpenAI Platform API key.
 - Never claim that experimental ChatGPT/Codex routes are approved OpenAI API providers.
 - Never edit, rebuild, recreate, stop, restart, or execute inside an existing n8n container.
@@ -48,7 +47,7 @@ Relmio separates authentication, transport, and client compatibility instead of 
 
 ## Evidence on Hand
 
-- The repository contains working hosted chat, installer, documentation, streaming, theme, and project metadata routes under `web/app/`.
+- The repository contains the home page, installer, documentation, theme, and project metadata routes under `web/app/`. The hosted chat API returns `410 Gone`.
 - `README.md`, `SPEC.md`, `docs/security.md`, and `docs/ai-assistant.md` document current capabilities and boundaries.
 - Automated web tests cover documentation generation, streaming, rendering, migration, and the current Editorial Console behavior.
 - No verified customer logos, testimonials, performance benchmarks, pricing claims, or usage statistics are available. The web app must not fabricate them.

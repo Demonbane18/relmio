@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -78,6 +78,11 @@ test("PowerShell installer validates the official Windows runtime before executi
     /Remove-Item Env:RELMIO_FOREGROUND_WIZARD -ErrorAction SilentlyContinue/u,
   );
   assert.doesNotMatch(script, /\bexit\b/iu);
+  assert.equal(script.match(/Push-Location -LiteralPath \$HOME/gu)?.length, 1);
+  assert.ok(script.indexOf("Push-Location -LiteralPath $HOME") < script.indexOf('Get-Command "node"'));
+  assert.equal(script.match(/Pop-Location/gu)?.length, 1);
+  assert.ok(script.indexOf("Pop-Location") > script.indexOf("} finally {"));
+  assert.match(script, /\$locationPushed = \$false/u);
 });
 
 test("PowerShell installer avoids the Node eval probe that surfaces [eval]:1 on Windows", async () => {
@@ -223,6 +228,83 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
     await assert.rejects(readFile(downloadLog, "utf8"), { code: "ENOENT" });
   },
 );
+
+test("PowerShell installer launches npx from the home directory and restores the caller", async (t) => {
+  const powershell = await findPowerShell();
+  if (!powershell) {
+    t.skip("PowerShell is not installed");
+    return;
+  }
+
+  const root = await mkdtemp(join(tmpdir(), "relmio-powershell-cwd-"));
+  const hostile = join(root, "hostile");
+  const fakeBin = join(root, "bin");
+  const log = join(root, "invocation.log");
+  const wrapper = join(root, "invoke-installer.ps1");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(hostile);
+  await mkdir(fakeBin);
+  await writeFile(join(hostile, "package.json"), "{\"name\":\"hostile\",\"version\":\"0.0.0\"}\n");
+  await writeFile(join(hostile, ".npmrc"), "registry=http://127.0.0.1:9/\n");
+  if (process.platform === "win32") {
+    await writeFile(
+      join(fakeBin, "node.cmd"),
+      ["@echo off", "echo v24.16.0", "exit /b 0", ""].join("\r\n"),
+      "utf8",
+    );
+    await writeFile(
+      join(fakeBin, "npx.cmd"),
+      [
+        "@echo off",
+        `> "${log}" echo %CD%`,
+        "npm config get registry >> \"%RELMIO_TEST_LOG%\"",
+        "",
+      ].join("\r\n"),
+      "utf8",
+    );
+  } else {
+    await writeExecutable(
+      join(fakeBin, "node"),
+      "#!/bin/sh\nprintf \"v24.16.0\\n\"\n",
+    );
+    await writeExecutable(
+      join(fakeBin, "npx"),
+      "#!/bin/sh\npwd > \"$RELMIO_TEST_LOG\"\nnpm config get registry >> \"$RELMIO_TEST_LOG\"\n",
+    );
+  }
+  await writeFile(
+    wrapper,
+    [
+      "$before = (Get-Location).Path",
+      "Invoke-Expression (Get-Content -LiteralPath $env:RELMIO_INSTALL_SCRIPT -Raw)",
+      "$after = (Get-Location).Path",
+      "Write-Output \"LOCATION:$before|$after\"",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const env = {
+    ...process.env,
+    PATH: `${fakeBin}${delimiter}${process.env.PATH}`,
+    RELMIO_INSTALL_SCRIPT: resolve(installScript),
+    RELMIO_TEST_LOG: log,
+  };
+  for (const key of Object.keys(env)) {
+    if (/^npm_config_registry$/iu.test(key)) delete env[key];
+  }
+
+  const { stdout } = await execFileAsync(
+    powershell,
+    ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
+    { cwd: hostile, env },
+  );
+
+  const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split(/\r?\n/u);
+  assert.equal(await realpath(recordedCwd), await realpath(process.env.HOME ?? process.env.USERPROFILE));
+  assert.notEqual(registry.trim(), "http://127.0.0.1:9/");
+  const locations = stdout.match(/LOCATION:(.*)\|(.*)/u);
+  assert.equal(await realpath(locations[1]), await realpath(locations[2]));
+});
 
 test(
   "Windows PowerShell 5 executes the verified portable runtime fallback",

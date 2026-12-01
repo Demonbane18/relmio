@@ -101,7 +101,6 @@ test("Responses API completion reminder stays until the user dismisses it", asyn
       listeners.set("dismiss", handler);
     },
   };
-  const timers = new WeakMap();
   vm.runInNewContext(`${script.slice(dismissStart, dismissEnd)}\n${script.slice(listenerStart, listenerEnd)}`, {
     document: {
       querySelectorAll(selector) {
@@ -113,14 +112,33 @@ test("Responses API completion reminder stays until the user dismisses it", asyn
       assert.equal(id, "responses-api-notice");
       return notice;
     },
-    window: { clearTimeout() {} },
-    toastTimers: timers,
     handleCopyClick() {},
   }, { filename: "responses-api-notice.vm.js", timeout: 1_000 });
 
   assert.equal(notice.hidden, false);
   listeners.get("dismiss")({ currentTarget: dismissButton });
   assert.equal(notice.hidden, true);
+});
+
+test("the status line stays until a new message replaces it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const script = await readFile("src/ui/app.js", "utf8");
+  const slice = (from, to) => {
+    const start = script.indexOf(from);
+    const end = script.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, `missing ${from}`);
+    return script.slice(start, end);
+  };
+  const messageToast = { hidden: true };
+  const message = { textContent: "" };
+  vm.runInNewContext([
+    slice("function dismissToast(toast)", "\nfunction setCredentialInputsEnabled"),
+    slice("function setMessage(text)", "\nfunction showError("),
+    'setMessage("Reconnect, then press Review replacement.");',
+  ].join("\n"), { messageToast, message, toastTimers: new WeakMap(), window: { setTimeout, clearTimeout } });
+  t.mock.timers.tick(60_000);
+  assert.equal(messageToast.hidden, false, "the instruction is still on screen after the old six-second mark");
+  assert.equal(message.textContent, "Reconnect, then press Review replacement.");
 });
 
 test("VPS disconnect clears only browser connection state after an exact server acknowledgement", async () => {
@@ -272,7 +290,8 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
       ["install-images-consent", { checked: imagesConsent }],
     ]);
     const element = (id) => {
-      if (!nodes.has(id)) nodes.set(id, { hidden: false, disabled: false, textContent: "", className: "", value: "" });
+      if (!nodes.has(id)) nodes.set(id, { hidden: false, disabled: false, textContent: "", className: "", value: "",
+        attributes: new Set(), toggleAttribute(name, on) { if (on) this.attributes.add(name); else this.attributes.delete(name); } });
       return nodes.get(id);
     };
     const state = { planId: "reviewed-plan", reviewedIdentity: rootIdentity, catalogLabels: new Map() };
@@ -299,6 +318,9 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
   const held = await run({ finalizationFailure: { error: "Final journal write failed", recovery: "review-again" } });
   assert.equal(ready.element("result-plan-badge").hidden, false);
   assert.equal(held.element("result-plan-badge").hidden, true);
+  assert.equal(ready.element("sidecar-ready-content").attributes.has("data-key-held"), false);
+  assert.equal(held.element("sidecar-ready-content").attributes.has("data-key-held"), true,
+    "the guide's n8n setup tips read this mark");
   assert.equal(ready.element("result-model-picker").disabled, false);
   assert.equal(ready.element("copy-http-recipe").disabled, false);
   assert.equal(held.element("result-model-picker").disabled, true);
@@ -2457,6 +2479,23 @@ test("VPS sign-in restores controls after startup and polling failures", async (
   }
 });
 
+test("VPS sign-in keeps waiting past the old page limit until the server ends the attempt", async () => {
+  let polls = 0;
+  const harness = await vpsSignInHarness({ respond(call) {
+    if (call.path === "/api/oauth/login") return { launchMode: "same-browser", attemptId: VPS_OAUTH_ATTEMPT_ID };
+    if (call.path !== "/api/oauth/status") throw new Error(`unexpected ${call.path}`);
+    polls += 1;
+    return polls <= 400 ? { status: "pending", attemptId: VPS_OAUTH_ATTEMPT_ID }
+      : { status: "error", error: "ChatGPT sign-in expired. Start again.", attemptId: VPS_OAUTH_ATTEMPT_ID };
+  } });
+  await harness.signIn();
+  assert.equal(polls, 401, "the page polled past its old 330-poll limit");
+  assert.equal(harness.errors.length, 1);
+  assert.match(harness.errors[0].message, /ChatGPT sign-in expired/u, "the server's expiry ends the wait");
+  assert.equal(harness.authorizedIntents.length, 0);
+  assertVpsSignInIdle(harness);
+});
+
 // Runs the same sign-in handler and lifecycle with refresh bookkeeping and fake services.
 async function refreshSignIn(options) {
   const harness = await vpsSignInHarness(options);
@@ -2496,4 +2535,39 @@ test("a sign-in refresh takes only the sign-in its own button started, for the i
   const allowPlan = await refreshSignIn({ refresh: ready, account: sameEmail,
     intent: { purpose: "enable-plan", registrationId: freshAccount.registrationId } });
   assert.equal(allowPlan.state.vpsSignInRefresh, ready, "allowing plan use for the new sign-in keeps the refresh");
+});
+
+test("VPS sign-out reports the image sign-out result beside the session change", async () => {
+  const script = await readFile("src/ui/app.js", "utf8");
+  const start = script.indexOf("function imagesRevocationText(");
+  const end = script.indexOf("\nfor (const [id, action] of [", start);
+  assert.ok(start >= 0 && end > start, "missing VPS owner actions");
+  const signOut = async (imagesRevocation) => {
+    const nodes = new Map();
+    const element = (id) => {
+      if (!nodes.has(id)) nodes.set(id, { checked: true, textContent: "" });
+      return nodes.get(id);
+    };
+    const messages = [];
+    const context = {
+      state: { vpsOwner: { account: siwcAccount, containerName: "relmio", networkName: "n8n" } },
+      element, clearError() {}, showError(error) { throw error; }, renderVpsOwner() {}, showStep() {},
+      clearEndedVpsConnectionState() {}, setMessage: (text) => messages.push(text),
+      runOperation: async (_button, _label, work) => work(),
+      api: async (path) => path === "/api/disconnect" ? {}
+        : { account: siwcAccount, runtimeStopped: true, revocation: "confirmed", imagesRevocation },
+    };
+    vm.runInNewContext(script.slice(start, end), context);
+    await context.manageVpsOwner("sign-out", {});
+    assert.equal(element("vps-owner-status").textContent, messages.at(-1));
+    return messages.at(-1);
+  };
+  const plain = await signOut(undefined);
+  assert.equal(await signOut("not-applicable"), plain, "no image add-on, nothing to report");
+  const outcomes = [];
+  for (const result of ["confirmed", "unconfirmed", "unknown", "unavailable"]) outcomes.push(await signOut(result));
+  for (const text of outcomes) {
+    assert.ok(text.startsWith(plain) && text.length > plain.length, "the image result follows the session result");
+  }
+  assert.equal(new Set(outcomes).size, outcomes.length, "each image outcome reads differently");
 });

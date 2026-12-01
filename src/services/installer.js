@@ -1445,11 +1445,13 @@ export async function manageVpsSiwcInstallation({
     await reattestReviewedTarget(remote, reviewedTarget);
     // Confirmed above; the owner and its account are the reviewed ones. The change starts here.
     await tightenSharedFolder(remote);
-    if (action === "sign-out") {
-      // Best effort while the sidecar still runs: a later sign-in on this store must not inherit the image
-      // sign-in or model checks. A sidecar from before an add-on lacks its module, so every outcome is ignored.
-      await remote.exec(verification.imagesSignOut, { timeoutMs: 90_000 }).catch(() => {});
-      await remote.exec(verification.modelChecksOff, { timeoutMs: 90_000 }).catch(() => {});
+    if (action === "sign-out" && owner.running) {
+      const models = await runModelDiscoveryCommand(remote, verification.modelChecksOff, {
+        timeoutMs: 90_000, allowMissingModule: true,
+      });
+      if (models.state !== "unavailable" && models.checksEnabled !== false) {
+        throw new Error("Model checks are still enabled. The sidecar was not stopped.");
+      }
     }
     await runOrThrow(remote, verification.stop, "Owned sidecar stop");
     const running = await runOrThrow(remote, verification.runningService, "Owned sidecar stopped check");
@@ -1460,6 +1462,18 @@ export async function manageVpsSiwcInstallation({
     if (stoppedOwner.running || stoppedOwner.containerId !== owner.containerId ||
         stoppedOwner.imageId !== owner.imageId || stoppedOwner.registrationId !== registrationId) {
       throw new Error("The stopped SIWC owner changed. Account mutation was not attempted.");
+    }
+    let imagesRevocation;
+    if (action === "sign-out") {
+      // Use the stopped owner's mounted store without starting its services.
+      try {
+        const { state, revocation } = await runCodexImagesCommand(remote, verification.imagesSignOutStopped, { allowUnavailable: true });
+        imagesRevocation = state === "unavailable" ? "unavailable"
+          : state === "off" && ["confirmed", "unconfirmed", "not-applicable"].includes(revocation) ? revocation : "unknown";
+      } catch (error) {
+        if (error?.remoteOutcomeUnknown === true) throw error;
+        imagesRevocation = "unknown";
+      }
     }
     const command = action === "sign-out" ? verification.signOut
       : action === "enable-plan" ? verification.enablePlan : verification.disablePlan;
@@ -1512,6 +1526,7 @@ export async function manageVpsSiwcInstallation({
     return {
       account: changed.account, revocation: changed.revocation,
       runtimeStopped: action !== "enable-plan",
+      ...(imagesRevocation === undefined ? {} : { imagesRevocation }),
     };
   });
 }
@@ -1625,7 +1640,7 @@ function copyModelStatus(output) {
 }
 
 // The model CLI prints one JSON line; stderr and remote messages never leave here.
-async function runModelDiscoveryCommand(remote, command, { timeoutMs, allowUnavailable = false }) {
+async function runModelDiscoveryCommand(remote, command, { timeoutMs, allowUnavailable = false, allowMissingModule = false }) {
   const result = await remote.exec(command, { timeoutMs });
   let output;
   try { output = parseHandoffOutput(result.stdout, "Model discovery", 128 * 1024); }
@@ -1637,6 +1652,10 @@ async function runModelDiscoveryCommand(remote, command, { timeoutMs, allowUnava
   }
   // A sidecar built before model discovery has no module to run.
   if (allowUnavailable) return { state: "unavailable" };
+  if (allowMissingModule && result.code === 1 && result.stdout === "" &&
+      /^Error: Cannot find module '\/app\/services\/model-discovery\.mjs'\r?$/mu.test(result.stderr ?? "")) {
+    return { state: "unavailable" };
+  }
   throw new Error(MODEL_DISCOVERY_FAILED);
 }
 
