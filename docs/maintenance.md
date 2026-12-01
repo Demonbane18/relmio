@@ -485,14 +485,21 @@ companions and their operation locks. Move the whole folder to a dated backup
 only when none of those companions is installed. If any are installed, remove
 each one from its own wizard page first.
 
+SuperGrok removal deletes its session volume. VPS Claude removal deletes its
+login volume; **Keep my Claude sign-in for a reinstall** is only available on
+this computer's local dashboard. Removing the VPS local model deletes its
+cache and downloaded weights.
+
 ```bash
 mv /docker/n8n-openai-oauth \
   "/docker/n8n-openai-oauth.disabled-$(date +%Y%m%d-%H%M%S)"
 ```
 
-This is recoverable: move the directory back if needed. After confirming the
-backup is no longer required, remove it through your normal VPS backup and
-retention process.
+Moving the directory back restores only the bridge folder. It cannot restore
+companion files or volumes already removed. Set up those companions again in
+their wizard pages, including signing in again or downloading the model.
+After confirming the backup is no longer required, remove it through your
+normal VPS backup and retention process.
 
 Finally, delete the unused n8n credential through the n8n interface. Never
 delete or recreate the n8n container as part of this uninstall.

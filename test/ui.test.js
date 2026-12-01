@@ -2564,11 +2564,18 @@ test("VPS sign-out reports the image sign-out result beside the session change",
   };
   const plain = await signOut(undefined);
   assert.equal(await signOut("not-applicable"), plain, "no image add-on, nothing to report");
-  const outcomes = [];
-  for (const result of ["confirmed", "unconfirmed", "unknown", "unavailable"]) outcomes.push(await signOut(result));
-  for (const text of outcomes) {
-    assert.ok(text.startsWith(plain) && text.length > plain.length, "the image result follows the session result");
+  const expectations = {
+    confirmed: { says: /OpenAI confirmed its revocation/u, warns: false },
+    unconfirmed: { says: /OpenAI did not confirm its revocation/u, warns: false },
+    unknown: { says: /could not confirm the image sign-out/u, warns: true },
+    unavailable: { says: /image sign-out helper was unavailable/u, warns: true },
+  };
+  for (const [result, { says, warns }] of Object.entries(expectations)) {
+    const text = await signOut(result);
+    assert.ok(text.startsWith(plain) && text.length > plain.length, `${result}: the image result follows the session result`);
+    assert.match(text, says, result);
+    // Only a confirmed result may claim revocation; uncertain results must warn.
+    assert.equal(/OpenAI confirmed its revocation/u.test(text), result === "confirmed", result);
+    assert.equal(/may still be active/u.test(text), warns, result);
   }
-  assert.equal(new Set(outcomes).size, outcomes.length, "each image outcome reads differently");
-  assert.match(outcomes.at(-1), /saved image sign-in may still be active/u);
 });

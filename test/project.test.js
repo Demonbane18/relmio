@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
@@ -136,6 +136,93 @@ test("Windows launcher leaves the caller's directory only after a successful ope
   assert.equal(launcher.slice(finish).match(/exit \/b/gu)?.length, 1);
 });
 
+test(
+  "Windows launcher restores the caller directory after start and early failure",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-wizard-bat-"));
+    const caller = join(root, "caller");
+    const fakeBin = join(root, "bin");
+    const npmLog = join(root, "npm.log");
+    const cwdLog = join(root, "cwd.txt");
+    const wrapper = join(root, "invoke.cmd");
+    const bat = resolve("Start Wizard.bat");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(caller);
+    await mkdir(fakeBin);
+    await writeFile(
+      wrapper,
+      [
+        "@echo off",
+        `cd /d "${caller}"`,
+        `> "${cwdLog}" echo before=%CD%`,
+        `call "${bat}"`,
+        "set \"STATUS=%errorlevel%\"",
+        `>> "${cwdLog}" echo after=%CD%`,
+        `>> "${cwdLog}" echo status=%STATUS%`,
+        "exit /b %STATUS%",
+        "",
+      ].join("\r\n"),
+      "utf8",
+    );
+
+    async function run(version) {
+      await writeFile(
+        join(fakeBin, "node.cmd"),
+        [
+          "@echo off",
+          "if \"%~1\"==\"-p\" (",
+          `  echo ${version}`,
+          "  exit /b 0",
+          ")",
+          "exit /b 0",
+          "",
+        ].join("\r\n"),
+        "utf8",
+      );
+      await writeFile(
+        join(fakeBin, "npm.cmd"),
+        ["@echo off", `>> "${npmLog}" echo %CD%`, "exit /b 0", ""].join("\r\n"),
+        "utf8",
+      );
+      await rm(npmLog, { force: true });
+      await rm(cwdLog, { force: true });
+      await new Promise((resolveRun, rejectRun) => {
+        const child = spawn(
+          process.env.ComSpec,
+          ["/d", "/c", `echo.| call "${wrapper}"`],
+          {
+            cwd: caller,
+            env: { ...process.env, PATH: `${fakeBin};${process.env.PATH}` },
+          },
+        );
+        const timer = setTimeout(() => {
+          child.kill();
+          rejectRun(new Error("Start Wizard.bat timed out"));
+        }, 20_000);
+        child.once("error", (error) => {
+          clearTimeout(timer);
+          rejectRun(error);
+        });
+        child.once("close", () => {
+          clearTimeout(timer);
+          resolveRun();
+        });
+      });
+      const lines = (await readFile(cwdLog, "utf8")).trim().split(/\r?\n/u);
+      const before = lines.find((line) => line.startsWith("before=")).slice("before=".length);
+      const after = lines.find((line) => line.startsWith("after=")).slice("after=".length);
+      assert.equal(await realpath(before), await realpath(after));
+      assert.equal(await realpath(before), await realpath(caller));
+    }
+
+    await run(24);
+    assert.equal(await realpath((await readFile(npmLog, "utf8")).trim()), await realpath(resolve(".")));
+    await run(18);
+    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" });
+  },
+);
+
 test("launcher dependency check rejects a missing or different direct dependency", async (t) => {
   const [command, bat, packageText] = await Promise.all([
     readFile("Start Wizard.command", "utf8"),
@@ -148,20 +235,25 @@ test("launcher dependency check rejects a missing or different direct dependency
   t.after(() => rm(root, { recursive: true, force: true }));
   const dependencies = JSON.parse(packageText).dependencies;
   await writeFile(join(root, "package.json"), JSON.stringify({ dependencies }));
-  const run = () => execFileAsync(process.execPath, ["-e", script], { cwd: root });
-
-  await assert.rejects(run());
-  for (const name of Object.keys(dependencies)) {
+  for (const [name, version] of Object.entries(dependencies)) {
     const directory = join(root, "node_modules", name);
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, "package.json"), JSON.stringify({ version: "0.0.0" }));
+    await writeFile(join(directory, "package.json"), JSON.stringify({ version }));
   }
-  await assert.rejects(run());
+  const run = () => execFileAsync(process.execPath, ["-e", script], { cwd: root });
+  await run();
+
   for (const [name, version] of Object.entries(dependencies)) {
-    await writeFile(
-      join(root, "node_modules", name, "package.json"),
-      JSON.stringify({ version }),
-    );
+    const directory = join(root, "node_modules", name);
+    const packagePath = join(directory, "package.json");
+    await rm(directory, { recursive: true });
+    await assert.rejects(run());
+    await mkdir(directory, { recursive: true });
+    await writeFile(packagePath, JSON.stringify({ version }));
+
+    await writeFile(packagePath, JSON.stringify({ version: "0.0.0" }));
+    await assert.rejects(run());
+    await writeFile(packagePath, JSON.stringify({ version }));
   }
   await run();
 });

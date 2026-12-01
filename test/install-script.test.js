@@ -627,7 +627,10 @@ test(
     await mkdir(hostile);
     await writeFile(join(hostile, "package.json"), "{\"name\":\"hostile\",\"version\":\"0.0.0\"}\n");
     await writeFile(join(hostile, ".npmrc"), "registry=http://127.0.0.1:9/\n");
-    await writeExecutable(join(fakeBin, "node"), "#!/bin/sh\nprintf \"24\\n\"\n");
+    await writeExecutable(
+      join(fakeBin, "node"),
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
     await writeExecutable(
       join(fakeBin, "npx"),
       "#!/bin/sh\npwd > \"$RELMIO_TEST_LOG\"\nnpm config get registry >> \"$RELMIO_TEST_LOG\"\n",
@@ -648,8 +651,12 @@ test(
     );
 
     const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split("\n");
+    const { stdout: expectedRegistry } = await execFileAsync("npm", ["config", "get", "registry"], {
+      cwd: process.env.HOME,
+      env: { ...env, PATH: process.env.PATH },
+    });
     assert.equal(await realpath(recordedCwd), await realpath(process.env.HOME));
-    assert.notEqual(registry.trim(), "http://127.0.0.1:9/");
+    assert.equal(registry.trim(), expectedRegistry.trim());
   },
 );
 

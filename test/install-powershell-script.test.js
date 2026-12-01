@@ -265,7 +265,15 @@ test("PowerShell installer launches npx from the home directory and restores the
   } else {
     await writeExecutable(
       join(fakeBin, "node"),
-      "#!/bin/sh\nprintf \"v24.16.0\\n\"\n",
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "--version" ]; then',
+        '  printf "v24.16.0\\n"',
+        "  exit 0",
+        "fi",
+        `exec ${JSON.stringify(process.execPath)} "$@"`,
+        "",
+      ].join("\n"),
     );
     await writeExecutable(
       join(fakeBin, "npx"),
@@ -300,8 +308,13 @@ test("PowerShell installer launches npx from the home directory and restores the
   );
 
   const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split(/\r?\n/u);
-  assert.equal(await realpath(recordedCwd), await realpath(process.env.HOME ?? process.env.USERPROFILE));
-  assert.notEqual(registry.trim(), "http://127.0.0.1:9/");
+  const home = process.env.HOME ?? process.env.USERPROFILE;
+  const { stdout: expectedRegistry } = await execFileAsync("npm", ["config", "get", "registry"], {
+    cwd: home,
+    env: { ...env, PATH: process.env.PATH },
+  });
+  assert.equal(await realpath(recordedCwd), await realpath(home));
+  assert.equal(registry.trim(), expectedRegistry.trim());
   const locations = stdout.match(/LOCATION:(.*)\|(.*)/u);
   assert.equal(await realpath(locations[1]), await realpath(locations[2]));
 });
