@@ -98,7 +98,9 @@ test("ngrok fields are hidden and inert unless public access is checked", () => 
 test("stack review omits exposure confirmation for private mode", () => {
   for (const publicLink of [false, true]) {
     const { element } = nodes();
+    element("n8n-stack-timezone").value = "Us/Eastern";
     const plan = { ...stack, publicAccess: publicLink ? "ngrok" : "none",
+      timezone: "America/New_York",
       ngrokPublicUrl: publicLink ? "https://work.example.ngrok.app" : null };
     const state = { loopbackExposure: false };
     const render = runInNewContext(`${source('function renderPlan(plan)', '\nfunction prepareInstallPanel')}; renderPlan`, {
@@ -115,6 +117,8 @@ test("stack review omits exposure confirmation for private mode", () => {
     render(plan);
     assert.equal(element("review-endpoint").textContent, stack.localUrl);
     assert.equal(element("review-public-url-row").hidden, !publicLink);
+    assert.equal(element("review-timezone-row").hidden, false);
+    assert.equal(element("review-timezone").textContent, "America/New_York");
     assert.equal(element("install-confirm-copy").textContent.includes("public ngrok URL"), publicLink);
     if (!publicLink) assert.ok(element("review-will").children.includes("Private to this computer. No public URL."));
     assert.equal(element("review-loopback-warning").hidden, true);
@@ -123,6 +127,7 @@ test("stack review omits exposure confirmation for private mode", () => {
     assert.equal(element("review-loopback-warning").hidden, false);
     render({ target: "xai-grok-build", endpoint: "http://127.0.0.1:14502" });
     assert.equal(element("review-loopback-warning").hidden, false);
+    assert.equal(element("review-timezone-row").hidden, true);
     state.loopbackExposure = null;
     render(plan);
     assert.equal(element("review-loopback-warning").hidden, false);

@@ -171,7 +171,7 @@ test(
     // Use the real Node for the start path, and no Node at all for the early exit.
     await writeFile(
       join(fakeBin, "npm.cmd"),
-      ["@echo off", `>> "${npmLog}" echo %CD%`, "exit /b 0", ""].join("\r\n"),
+      ["@echo off", `>> "${npmLog}" echo %CD%^|%*`, "exit /b 0", ""].join("\r\n"),
       "utf8",
     );
     const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
@@ -227,10 +227,18 @@ test(
     }
 
     // Start path: the real Node passes the version and dependency checks, and the
-    // fake npm records the directory `npm start` ran in.
+    // fake npm records where it ran and with which arguments.
     const started = await run(`${fakeBin};${dirname(process.execPath)};${system32}`);
-    const npmText = await readFile(npmLog, "utf8").catch(() => assert.fail(`npm start never ran (${started})`));
-    assert.equal(await realpath(npmText.trim().split(/\r?\n/u).at(-1)), await realpath(resolve(".")), started);
+    const npmText = await readFile(npmLog, "utf8").catch(() => assert.fail(`npm never ran (${started})`));
+    const calls = npmText.trim().split(/\r?\n/u).map((line) => {
+      const separator = line.indexOf("|");
+      return { directory: line.slice(0, separator), args: line.slice(separator + 1).trim() };
+    });
+    // An optional dependency repair may run first; the wizard must then start from the checkout.
+    assert.ok(calls.every(({ args }) => args === "start" || args === "ci --ignore-scripts"), started);
+    const start = calls.at(-1);
+    assert.equal(start.args, "start", started);
+    assert.equal(await realpath(start.directory), await realpath(resolve(".")), started);
     // Early exit: without Node the launcher stops before npm and still restores the caller.
     const stopped = await run(`${fakeBin};${system32}`);
     await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, stopped);

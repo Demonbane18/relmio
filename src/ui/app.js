@@ -1140,6 +1140,8 @@ function renderIntegrationReview(plan) {
   element("vps-migration-consent").checked = false;
   element("vps-replacement-consent").checked = false;
   element("install-images-row").hidden = assistant;
+  // The sidecar keeps a renewable ChatGPT sign-in on the server; the Assistant companion does not.
+  element("review-signin-storage").hidden = assistant;
   element("install-images-consent").checked = false;
   element("install-images-row").open = false;
   element("install-images-confirm-label").textContent =

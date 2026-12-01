@@ -4093,6 +4093,8 @@ function renderPlan(plan) {
   element("review-assistant-mode-row").hidden = !stack;
   element("review-public-url").textContent = stack ? plan.ngrokPublicUrl ?? "" : "";
   element("review-assistant-mode").textContent = stack ? assistantModeLabel(plan.assistantMode) : "";
+  element("review-timezone-row").hidden = !stack;
+  element("review-timezone").textContent = stack ? plan.timezone : "";
   const loopbackExposure = (stack || !n8nTarget) && (state.loopbackExposure === true || state.loopbackExposure === null);
   element("review-loopback-warning").hidden = !loopbackExposure;
   element("review-loopback-warning-known").hidden = state.loopbackExposure !== true;

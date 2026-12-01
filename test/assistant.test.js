@@ -875,7 +875,13 @@ test("AI Assistant keeps the startup error if confirmed startup failure also fai
   const remote = createFakeRemote({ startResult: error, cleanupResult: { code: 1, stdout: "", stderr: "" } });
   await assert.rejects(installAssistant({
     remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
-  }), failure => failure === error && failure.code === "fixture_startup_failure");
+  }), failure => {
+    assert.equal(failure, error);
+    assert.equal(failure.code, "fixture_startup_failure");
+    assert.match(failure.safeMessage, /cleanup could not be confirmed/i);
+    return true;
+  });
+  assert.equal(remote.commands.filter(command => command.endsWith(" down --volumes")).length, 1);
 });
 
 test("AI Assistant retains a cleanup timeout after startup exits nonzero", async () => {

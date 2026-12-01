@@ -170,34 +170,41 @@ function withClaude(serviceState, overrides) {
 
 function snapshotRenderer(script) {
   // The real labels and status rules, so the Overview is checked against what rows show.
-  const renderSource = `${sourceBetween(script, "function dashboardStateLabel", "\nfunction dashboardBoundary")}\n${sourceBetween(script, "function renderDashboardSnapshot", "\nfunction renderDashboardFailure")}`;
-  const truths = new Map();
+  const renderSource = [
+    sourceBetween(script, "const DASHBOARD_STATES", "\nconst messageBox"),
+    sourceBetween(script, "function dashboardStateLabel", "\nfunction dashboardServiceDescription"),
+    sourceBetween(script, "function appendDashboardFact", "\nfunction dashboardComponentSummary"),
+    sourceBetween(script, "function renderDashboardAction", "\nfunction createDashboardOpenN8nLink"),
+    sourceBetween(script, "function renderDashboardSnapshot", "\nfunction renderDashboardFailure"),
+  ].join("\n");
   const nodes = new Map();
   const location = { hash: "#dashboard-overview" };
-  let selected;
   let view;
-  const element = (id) => {
-    if (!nodes.has(id)) nodes.set(id, { attributes: new Map(), children: [], dataset: {}, hidden: false, disabled: false, textContent: "",
-      replaceChildren(...children) { this.children = children; }, setAttribute(name, value) { this.attributes.set(name, value); },
-      focus() { this.focused = true; } });
-    return nodes.get(id);
-  };
+  const createElement = tagName => ({
+    tagName, attributes: new Map(), children: [], dataset: {}, hidden: false, disabled: false, textContent: "",
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute(name, value) { this.attributes.set(name, value); },
+    focus() { this.focused = true; },
+    get childElementCount() { return this.children.length; },
+    get hash() { return this.href; },
+    addEventListener(name, callback) { this[name] = callback; },
+  });
+  const element = id => nodes.get(id) ?? nodes.set(id, createElement("div")).get(id);
   const state = { dashboardBusy: true, dashboardFocusIdentity: null, dashboardSelectedTarget: null };
   const render = runInNewContext(`${renderSource}; renderDashboardSnapshot;`, {
-    captureDashboardFocusIdentity() { return null; }, clearDashboardStaleTimer() {}, dashboardProviderForTarget() { return null; },
+    captureDashboardFocusIdentity() { return null; }, clearDashboardStaleTimer() {},
     dashboardStateNode(tone) { return { tone }; }, dashboardStatusDot() { return {}; },
-    document: { body: { dataset: {} }, createElement() {
-      return { children: [], append(...children) { this.children.push(...children); }, textContent: "",
-        get hash() { return this.href; }, addEventListener(name, callback) { this[name] = callback; } };
-    } }, element,
+    document: { body: { dataset: {} }, createElement }, element,
+    renderFooterForTarget() {}, dashboardServiceDescription() { return ""; },
     localTime(iso) { return { tagName: "time", dateTime: iso }; }, isDashboardSnapshotStale() { return false; },
-    renderDashboardCompactService() { return {}; }, renderDashboardProvider() { return {}; }, renderDashboardSectionStatus() { return {}; },
-    renderDashboardServiceDetail(service, { stale }) { selected = { target: service.target, stale }; },
+    renderDashboardCompactService() { return {}; }, renderDashboardSectionStatus() { return {}; },
     renderDashboardServiceRow(service, { selected }) { return { target: service.target, selected }; },
     window: { location }, syncDashboardNavigation(hash) { view = hash; },
-    renderDashboardTruth(id, label, status) { truths.set(id, { label, status }); }, restoreDashboardFocus() {}, scheduleDashboardStaleExpiry() {}, state,
+    restoreDashboardFocus() {}, scheduleDashboardStaleExpiry() {}, state,
   });
-  return { element, render, state, truths, location, selected: () => selected, view: () => view };
+  const truthFor = id => ({ label: element(id).textContent, status: element(id).dataset.state });
+  return { element, render, state, truths: { get: truthFor }, location, view: () => view };
 }
 
 test("fresh inventory names what is installed and stale inventory preserves runtime truth", async () => {
@@ -257,10 +264,13 @@ test("an Overview attention link selects its connection without re-enabling stal
   const snapshot = withClaude("partial", { approvalExpired: true });
   ui.state.dashboardSelectedTarget = "xai-grok-build";
   ui.render(snapshot, { stale: true });
-  assert.deepEqual(ui.selected(), { target: "xai-grok-build", stale: true });
+  assert.equal(ui.element("dashboard-service-detail-title").textContent, "SuperGrok");
   const link = ui.element("dashboard-runtime-detail").children[1].children[0];
   link.click({ preventDefault() {} });
-  assert.deepEqual(ui.selected(), { target: "n8n-claude-oauth", stale: true });
+  assert.equal(ui.element("dashboard-service-detail-title").textContent, "Claude for n8n");
+  const actions = ui.element("dashboard-service-actions").children;
+  assert.deepEqual(actions.map(button => button.dataset.dashboardAction), ["manage-claude", "remove"]);
+  assert.ok(actions.every(button => button.disabled === true));
   assert.equal(ui.element("dashboard-services").children.find(row => row.selected).target, "n8n-claude-oauth");
   assert.equal(ui.location.hash, "#dashboard-connections");
   assert.equal(ui.view(), "#dashboard-connections");
