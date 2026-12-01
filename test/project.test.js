@@ -3,7 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
@@ -166,25 +166,17 @@ test(
       "utf8",
     );
 
-    async function run(version) {
-      await writeFile(
-        join(fakeBin, "node.cmd"),
-        [
-          "@echo off",
-          "if \"%~1\"==\"-p\" (",
-          `  echo ${version}`,
-          "  exit /b 0",
-          ")",
-          "exit /b 0",
-          "",
-        ].join("\r\n"),
-        "utf8",
-      );
-      await writeFile(
-        join(fakeBin, "npm.cmd"),
-        ["@echo off", `>> "${npmLog}" echo %CD%`, "exit /b 0", ""].join("\r\n"),
-        "utf8",
-      );
+    // A fake node.cmd cannot stand in for node.exe: the launcher runs `node -e`
+    // without `call`, which hands control to a batch file and never returns.
+    // Use the real Node for the start path, and no Node at all for the early exit.
+    await writeFile(
+      join(fakeBin, "npm.cmd"),
+      ["@echo off", `>> "${npmLog}" echo %CD%`, "exit /b 0", ""].join("\r\n"),
+      "utf8",
+    );
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+
+    async function run(path) {
       await rm(npmLog, { force: true });
       await rm(cwdLog, { force: true });
       let stdout = "";
@@ -193,7 +185,11 @@ test(
       await new Promise((resolveRun, rejectRun) => {
         const child = spawn(process.env.ComSpec, ["/d", "/c", wrapper], {
           cwd: caller,
-          env: { ...process.env, PATH: `${fakeBin};${process.env.PATH}` },
+          // Drop every spelling of PATH so the launcher sees only the PATH under test.
+          env: {
+            ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH")),
+            PATH: path,
+          },
         });
         child.stdout.setEncoding("utf8");
         child.stderr.setEncoding("utf8");
@@ -214,26 +210,30 @@ test(
           resolveRun();
         });
       });
+      const diagnostics = `exit ${exitCode}\nstdout:\n${stdout}\nstderr:\n${stderr}`;
       let cwdText;
       try {
         cwdText = await readFile(cwdLog, "utf8");
       } catch (error) {
         if (error?.code !== "ENOENT") throw error;
-        throw new Error(
-          `Start Wizard.bat wrote no directory log (exit ${exitCode}).\nstdout:\n${stdout}\nstderr:\n${stderr}`,
-        );
+        throw new Error(`Start Wizard.bat wrote no directory log (${diagnostics})`);
       }
       const lines = cwdText.trim().split(/\r?\n/u);
       const before = lines.find((line) => line.startsWith("before="))?.slice("before=".length);
       const after = lines.find((line) => line.startsWith("after="))?.slice("after=".length);
-      assert.equal(await realpath(before), await realpath(after));
-      assert.equal(await realpath(before), await realpath(caller));
+      assert.equal(await realpath(before), await realpath(after), diagnostics);
+      assert.equal(await realpath(before), await realpath(caller), diagnostics);
+      return diagnostics;
     }
 
-    await run(24);
-    assert.equal(await realpath((await readFile(npmLog, "utf8")).trim()), await realpath(resolve(".")));
-    await run(18);
-    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" });
+    // Start path: the real Node passes the version and dependency checks, and the
+    // fake npm records the directory `npm start` ran in.
+    const started = await run(`${fakeBin};${dirname(process.execPath)};${system32}`);
+    const npmText = await readFile(npmLog, "utf8").catch(() => assert.fail(`npm start never ran (${started})`));
+    assert.equal(await realpath(npmText.trim().split(/\r?\n/u).at(-1)), await realpath(resolve(".")), started);
+    // Early exit: without Node the launcher stops before npm and still restores the caller.
+    const stopped = await run(`${fakeBin};${system32}`);
+    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, stopped);
   },
 );
 
