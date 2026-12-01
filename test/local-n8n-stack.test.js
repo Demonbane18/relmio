@@ -104,15 +104,30 @@ test("local n8n plan accepts only public choices and rejects unsafe bindings", (
   }
 });
 
-test("local n8n plans preserve valid IANA time zone aliases without accepting other casing", () => {
-  for (const timezone of ["Europe/Kyiv", "US/Eastern", "Etc/UTC"]) {
+test("local n8n plans use canonical IANA time zones", () => {
+  const kyiv = Intl.DateTimeFormat("en-US", { timeZone: "Europe/Kyiv" }).resolvedOptions().timeZone;
+  for (const [timezone, expected] of [
+    ["Europe/Kyiv", kyiv],
+    ["Us/Eastern", "America/New_York"],
+    ["US/Eastern", "America/New_York"],
+    ["Etc/UTC", "UTC"],
+    ["utc", "UTC"],
+  ]) {
     const value = plan({ timezone });
-    assert.equal(value.timezone, timezone);
-    assert.equal(normalizeLocalN8nStackPlan(value).timezone, timezone);
+    assert.equal(value.timezone, expected);
+    assert.equal(normalizeLocalN8nStackPlan(value).timezone, expected);
+    const installation = createLocalN8nStackInstallation({ plan: value, randomBytes: length => Buffer.alloc(length, 1) });
+    assert.equal(installation.marker.timezone, expected);
   }
-  for (const timezone of ["utc", "europe/Kyiv", "Europe/KYIV", "America/new_york", "+01:00", "Europe/Not_a_zone"]) {
+  for (const timezone of ["+01:00", " Europe/Kyiv", "Europe\\Kyiv", "Europe/Not_a_zone"]) {
     assert.throws(() => plan({ timezone }), TypeError);
   }
+});
+
+test("install markers retain the time zone spelling written with their original files", () => {
+  const installation = createLocalN8nStackInstallation({ plan: plan(), randomBytes: length => Buffer.alloc(length, 1) });
+  const marker = { ...installation.marker, timezone: "Europe/Kyiv" };
+  assert.equal(validateLocalN8nStackMarker(marker).timezone, "Europe/Kyiv");
 });
 
 test("install identity is collision resistant and carries a strict ownership marker", () => {

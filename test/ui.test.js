@@ -567,6 +567,7 @@ test("VPS integration review can be rendered repeatedly without deleting its sum
   });
   review.state.integrationKind = "assistant";
   review.renderIntegrationReview({ includeSearxng: true, networkName: "n8n_default" });
+  assert.equal(elements.get("review-signin-storage").hidden, true, "the Assistant companion stores no ChatGPT sign-in");
   review.state.integrationKind = "sidecar";
   review.renderIntegrationReview({
     endpointHostname: "n8n-openai-oauth",
@@ -575,6 +576,7 @@ test("VPS integration review can be rendered repeatedly without deleting its sum
     networkName: "n8n_default",
     account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
   });
+  assert.equal(elements.get("review-signin-storage").hidden, false);
 
   assert.equal(elements.get("review-network").textContent, "n8n_default");
   assert.equal(elements.get("review-endpoint").textContent, "n8n-openai-oauth");
@@ -589,6 +591,20 @@ test("VPS integration review can be rendered repeatedly without deleting its sum
     temporaryBuildStatePath: "/root/.docker/buildx",
   }), /build boundary/u);
   assert.equal(elements.get("review-network").textContent, "n8n_default");
+});
+
+test("the VPS install review states the stored ChatGPT sign-in outside its disclosures", async () => {
+  const html = await readFile("src/ui/index.html", "utf8");
+  const start = html.indexOf('<section class="setup-step" data-step="4"');
+  const end = html.indexOf('<section class="setup-step" data-step="5"', start);
+  assert.ok(start >= 0 && end > start, "missing install review step");
+  const review = html.slice(start, end);
+  assert.match(review, /id="review-signin-storage"/u);
+  // Closed disclosures need a click; the warning must be readable without one.
+  const open = review.replace(/<details\b[\s\S]*?<\/details>/gu, "");
+  const warning = /<[^>]*id="review-signin-storage"[^>]*>/u.exec(open);
+  assert.ok(warning, "the stored sign-in warning sits inside a disclosure");
+  assert.doesNotMatch(warning[0], /\shidden\b/u);
 });
 
 test("review recipient follows the adopted guard identity and refuses missing or changed identity", async t => {

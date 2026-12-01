@@ -16,41 +16,6 @@ valid n8n configurations. Nothing in this release was run against a live VPS,
 live Docker or a real provider. The changes were checked with the
 repository's fakes.
 
-### Security
-
-- Rotating a standalone SuperGrok key now replaces it. Before, every rotation
-  failed, restored the old key and kept accepting it, so a leaked key could
-  not be revoked.
-- VPS sign-out with the sidecar stopped now also tries to sign out the Codex
-  image session, and reports separately whether OpenAI confirmed the
-  revocation. When it cannot confirm it, the saved image sign-in may still be
-  active. Before, the image session was left signed in, and a replacement
-  account's workflows could keep generating images on the old account.
-- The hosted installers now start `npx` from your home folder, so an `.npmrc`
-  in the folder you started them from cannot change where Relmio is
-  downloaded from. The Windows CMD command calls `curl.exe` by its full
-  System32 path, and `install.cmd` no longer runs a `node`, `npx` or `curl`
-  found in that folder. A failed temporary folder can no longer make the CMD
-  installer delete a folder it did not create.
-- The VPS guide and the image consent screens now say that, on Linux without
-  Docker user-namespace remapping, a host process running as UID and GID 1000
-  can read the ChatGPT and image sign-ins while the sidecar runs. Do not share
-  the VPS with untrusted accounts or services that use those IDs.
-- On Linux with Docker Engine before 28.0, ports published on 127.0.0.1 can
-  be reached from your local network segment. The local review now warns.
-- The npm publish job fails when a version already on npm differs from the
-  release build, and the Homebrew job checks the downloaded package before
-  writing its formula.
-- The hosted website moves from Next.js 16.4.2 to 16.4.6, which fixes the
-  advisories that affect Next.js 16.0.0 to 16.4.4. Next.js now refuses to
-  build an affected version.
-- The `ws` dependency moves from 8.22.0 to 8.23.1, which fixes a high-severity
-  memory exhaustion advisory in its automatic pong responses
-  ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
-  Relmio uses `ws` for the local Codex App Server relay. The VPS ChatGPT
-  sidecar image installs the same pinned version, so an installed VPS bridge
-  reports a sidecar update; applying it needs your confirmation as usual.
-
 ### Changed
 
 - The AI Assistant wizard accepts n8n 2.35 and later without
@@ -119,6 +84,41 @@ repository's fakes.
   failure feedback and the 404 stylesheet preload are fixed, and the saved
   sign-in cleanup says it clears that site only and points to OpenAI's Login
   connections instead of ChatGPT session sign-out.
+
+### Security
+
+- Rotating a standalone SuperGrok key now replaces it. Before, every rotation
+  failed, restored the old key and kept accepting it, so a leaked key could
+  not be revoked.
+- VPS sign-out with the sidecar stopped now also tries to sign out the Codex
+  image session, and reports separately whether OpenAI confirmed the
+  revocation. When it cannot confirm it, the saved image sign-in may still be
+  active. Before, the image session was left signed in, and a replacement
+  account's workflows could keep generating images on the old account.
+- The hosted installers now start `npx` from your home folder, so an `.npmrc`
+  in the folder you started them from cannot change where Relmio is
+  downloaded from. The Windows CMD command calls `curl.exe` by its full
+  System32 path, and `install.cmd` no longer runs a `node`, `npx` or `curl`
+  found in that folder. A failed temporary folder can no longer make the CMD
+  installer delete a folder it did not create.
+- The VPS guide and the image consent screens now say that, on Linux without
+  Docker user-namespace remapping, a host process running as UID and GID 1000
+  can read the ChatGPT and image sign-ins while the sidecar runs. Do not share
+  the VPS with untrusted accounts or services that use those IDs.
+- On Linux with Docker Engine before 28.0, ports published on 127.0.0.1 can
+  be reached from your local network segment. The local review now warns.
+- The npm publish job fails when a version already on npm differs from the
+  release build, and the Homebrew job checks the downloaded package before
+  writing its formula.
+- The hosted website moves from Next.js 16.4.2 to 16.4.6, which fixes the
+  advisories that affect Next.js 16.0.0 to 16.4.4. Next.js now refuses to
+  build an affected version.
+- The `ws` dependency moves from 8.22.0 to 8.23.1, which fixes a high-severity
+  memory exhaustion advisory in its automatic pong responses
+  ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
+  Relmio uses `ws` for the local Codex App Server relay. The VPS ChatGPT
+  sidecar image installs the same pinned version, so an installed VPS bridge
+  reports a sidecar update; applying it needs your confirmation as usual.
 
 ## [0.25.0] - 2026-11-11
 

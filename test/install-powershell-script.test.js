@@ -308,7 +308,7 @@ test("PowerShell installer launches npx from the home directory and restores the
   );
 
   const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split(/\r?\n/u);
-  const home = process.env.HOME ?? process.env.USERPROFILE;
+  const home = process.platform === "win32" ? process.env.USERPROFILE : process.env.HOME;
   const registryEnv = { ...env, PATH: process.env.PATH };
   const { stdout: expectedRegistry } = process.platform === "win32"
     ? await execFileAsync(process.env.ComSpec, ["/d", "/c", "npm config get registry"], {

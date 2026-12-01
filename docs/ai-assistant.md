@@ -84,6 +84,14 @@ prerequisite as unverified without reading the file or its path. The browser
 receives only the status. The wizard refuses installation unless the module
 is available.
 
+Editing a module file and restarting n8n will not unblock installation while
+either `_FILE` setting remains. Remove any `N8N_ENABLED_MODULES_FILE` and
+`N8N_DISABLED_MODULES_FILE` settings. Set the corresponding `N8N_ENABLED_MODULES`
+or `N8N_DISABLED_MODULES` directly to the same comma-separated list, not the
+file path. Restart n8n through your own deployment process, recreating the
+container if needed to apply the new environment. Once n8n is healthy,
+reconnect and run discovery again.
+
 No module setting change is needed on n8n 2.35 or later unless the module is
 disabled. If it is disabled, remove `instance-ai` from `N8N_DISABLED_MODULES`
 using your existing deployment workflow. On releases before 2.35 that include
