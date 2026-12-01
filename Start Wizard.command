@@ -21,7 +21,7 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0
   exit 1
 fi
 
-if [ ! -d node_modules/ssh2 ]; then
+if ! node -e "const fs=require('node:fs');const deps=JSON.parse(fs.readFileSync('package.json','utf8')).dependencies||{};for(const [name,version] of Object.entries(deps)){let installed;try{installed=JSON.parse(fs.readFileSync('node_modules/'+name+'/package.json','utf8')).version}catch{process.exit(1)}if(installed!==version)process.exit(1)}"; then
   echo "Preparing the local setup wizard..."
   if ! npm ci --ignore-scripts; then
     echo "The wizard could not install its local dependency."

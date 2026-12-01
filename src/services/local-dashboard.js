@@ -170,11 +170,11 @@ export function copySiwcStaging(value) {
   return { installId: value.installId, registrationId: value.registrationId, stage: value.stage };
 }
 
-function copyInstalledSiwc(snapshot) {
+function copyInstalledSiwc(snapshot, interruptedReplacement = false) {
   if (typeof snapshot.migrationRequired !== "boolean" ||
       typeof snapshot.auth?.configured !== "boolean") throw new TypeError();
   if (snapshot.migrationState !== undefined &&
-      (snapshot.migrationRequired !== true ||
+      ((!snapshot.migrationRequired && !interruptedReplacement) ||
         !["incomplete", "prepared", "stopped"].includes(snapshot.migrationState) ||
         snapshot.legacyResourcesPreserved !== true)) throw new TypeError();
   const migration = snapshot.migrationState
@@ -256,8 +256,10 @@ function copySidecarSnapshot(snapshot) {
       snapshot.endpoint !== "http://n8n-openai-oauth:10531/v1" ||
       snapshot.auth?.disclosure !== "server-managed" ||
       snapshot.canRefreshCredential !== false ||
-      snapshot.canRemove !== true) throw new TypeError();
-  const siwc = copyInstalledSiwc(snapshot);
+      typeof snapshot.canRemove !== "boolean" ||
+      snapshot.removalBlockedReason !== (snapshot.canRemove ? undefined : "legacy-archive")) throw new TypeError();
+  const siwc = copyInstalledSiwc(snapshot, !snapshot.canRemove &&
+    snapshot.auth.configured === false && snapshot.auth.account === undefined);
   return {
     target: "n8n-openai-oauth",
     endpoint: snapshot.endpoint,
@@ -267,7 +269,8 @@ function copySidecarSnapshot(snapshot) {
     migrationRequired: siwc.migrationRequired,
     ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}),
     canRefreshCredential: false,
-    canRemove: true,
+    canRemove: snapshot.canRemove,
+    ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }
 

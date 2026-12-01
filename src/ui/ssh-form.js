@@ -53,10 +53,13 @@ function make(tag, className, text) {
 // disclosure, which keeps its summary and text when there is no report. The
 // summary carries the one-line label and the details go into a bounded region,
 // so a report never opens by itself and costs at most one line while closed.
+// data-level on the disclosure names its worst issue (fail, warn or pass), so
+// the kit can tone a failed check apart from optional detail.
 const hostReportBoxes = new WeakMap();
 export function renderHostReport(report, flow) {
   const view = describeHostReport(report, flow);
   const key = JSON.stringify(view);
+  const level = view && (view.issues.some((issue) => issue.level === "fail") ? "fail" : view.issues.length ? "warn" : "pass");
   for (const box of document.querySelectorAll("[data-host-report]")) {
     let home = hostReportBoxes.get(box);
     if (!home) {
@@ -69,6 +72,8 @@ export function renderHostReport(report, flow) {
     home.region?.remove();
     home.region = null;
     home.summary.textContent = view ? view.label : home.label;
+    if (level) box.dataset.level = level;
+    else delete box.dataset.level;
     if (home.own) {
       box.hidden = !view;
       if (!view) box.open = false;

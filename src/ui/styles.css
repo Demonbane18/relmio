@@ -678,6 +678,15 @@ body[data-current-step="5"] [data-step-actions="5"] {
   gap: var(--rm-space-4) var(--rm-space-6);
 }
 
+/* Keep the one-time key available without offering setup or test instructions. */
+#sidecar-ready-content[data-key-held] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#sidecar-ready-content[data-key-held] :is(.setup-results__side, #copy-settings, .setup-values > div:not(:has(#result-key))) {
+  display: none;
+}
+
 .setup-results__main,
 .setup-results__side,
 .setup-settings {

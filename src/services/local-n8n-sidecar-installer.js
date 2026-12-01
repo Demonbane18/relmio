@@ -24,6 +24,7 @@ import {
   lockDownLocalPath,
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
+import { parseContainerImagesOutput } from "./discovery.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
   finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
@@ -48,6 +49,9 @@ const SERVICE_NAME = "openai-oauth";
 const MAX_DISCOVERED_CONTAINERS = 100;
 const MAX_DOCKER_METADATA_BYTES = 1024 * 1024;
 const DOCKER_IMAGE_DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/u;
+const CONTAINER_ID_PATTERN = /^[a-f0-9]{12,64}$/u;
+const LISTED_IMAGE_ID_PATTERN = /^(?:sha256:)?[a-f0-9]{12,64}$/u;
+const LEGACY_ARCHIVE_REMOVAL_BLOCK = { canRemove: false, removalBlockedReason: "legacy-archive" };
 const DOCKER_SELECTION_VARIABLES = new Set([
   "BUILDKIT_HOST",
   "DOCKER_CERT_PATH",
@@ -182,7 +186,7 @@ function localN8nSidecarSnapshot(marker, account = null) {
     ...(!migrationRequired ? { registrationId: marker.registrationId } : {}),
     migrationRequired,
     canRefreshCredential: false,
-    canRemove: true,
+    ...(marker.legacyInstallId ? LEGACY_ARCHIVE_REMOVAL_BLOCK : { canRemove: true }),
   };
 }
 
@@ -322,9 +326,10 @@ export async function getLocalN8nSidecarStatus({
             target: LOCAL_N8N_SIDECAR_TARGET,
             endpoint: LOCAL_N8N_SIDECAR_ENDPOINT,
             auth: { configured: false, disclosure: "server-managed" },
-            canRefreshCredential: false, canRemove: true,
+            canRefreshCredential: false, ...LEGACY_ARCHIVE_REMOVAL_BLOCK,
             migrationRequired: !marker.previousWasSiwc,
             replacementRequired: !!marker.previousWasSiwc,
+            ...(marker.previousWasSiwc ? { registrationId: marker.registrationId } : {}),
             migrationState: migrationState ?? "incomplete",
             legacyResourcesPreserved: true,
           },
@@ -600,17 +605,25 @@ function parseContainerName(value) {
   return validateDockerName(normalized);
 }
 
-async function inspectContainer({ runProcess, cwd, dockerHost, containerId }) {
-  const result = await runOrThrow(
-    runProcess,
-    {
-      file: "docker",
-      args: ["container", "inspect", "--format", "{{json .}}", containerId],
-      cwd,
-      dockerHost,
-    },
-    "Docker container inspection",
-  );
+function onlyMissingContainers(stderr, containerIds) {
+  const errors = typeof stderr === "string" ? stderr.trim() : "";
+  return errors !== "" && errors.split("\n").every(line => {
+    const missing = /^(?:Error(?: response from daemon)?: )?No such (?:object|container): ([a-f0-9]{12,64})$/u.exec(line.trim());
+    return missing && containerIds.some(id => missing[1].startsWith(id));
+  });
+}
+
+async function inspectContainer({ runProcess, cwd, dockerHost, containerId, allowMissing = false }) {
+  const result = await runProcess({
+    file: "docker",
+    args: ["container", "inspect", "--format", "{{json .}}", containerId],
+    cwd,
+    dockerHost,
+  });
+  if (result.code !== 0) {
+    if (allowMissing && onlyMissingContainers(result.stderr, [containerId])) return null;
+    throw new Error("Docker container inspection failed.");
+  }
   return parseJson(result.stdout.trim(), "Docker container inspection");
 }
 
@@ -721,21 +734,44 @@ export async function discoverLocalN8nSidecarTargets({
     },
     "n8n container discovery",
   );
-  const candidates = parseJsonLines(listed.stdout, "n8n container discovery")
-    .filter((entry) => isOfficialN8nImage(entry?.Image))
-    .slice(0, MAX_DISCOVERED_CONTAINERS);
-  const containers = [];
-  for (const candidate of candidates) {
-    if (typeof candidate?.ID !== "string" || !/^[a-f0-9]{12,64}$/u.test(candidate.ID)) {
-      continue;
+  const candidates = [];
+  const unresolved = [];
+  for (const entry of parseJsonLines(listed.stdout, "n8n container discovery")) {
+    if (typeof entry?.ID !== "string" || !CONTAINER_ID_PATTERN.test(entry.ID)) continue;
+    if (isOfficialN8nImage(entry.Image)) {
+      candidates.push(entry);
+      if (candidates.length === MAX_DISCOVERED_CONTAINERS) break;
+    } else if (unresolved.length < MAX_DISCOVERED_CONTAINERS &&
+               typeof entry.Image === "string" && LISTED_IMAGE_ID_PATTERN.test(entry.Image)) {
+      unresolved.push(entry);
     }
-    const inspected = await inspectContainer({
-      runProcess,
-      cwd,
-      dockerHost,
-      containerId: candidate.ID,
+  }
+  unresolved.length = Math.min(unresolved.length, MAX_DISCOVERED_CONTAINERS - candidates.length);
+  const imageIdContainers = unresolved.map(({ ID }) => ID);
+  let images;
+  if (imageIdContainers.length > 0) {
+    const result = await runProcess({
+      file: "docker",
+      args: ["container", "inspect", "--format", "{{.Id}}|{{.Config.Image}}", ...imageIdContainers],
+      cwd, dockerHost, maxOutputBytes: MAX_DOCKER_METADATA_BYTES,
     });
+    if (result.code !== 0 && !onlyMissingContainers(result.stderr, imageIdContainers)) {
+      throw new Error("Docker container image inspection failed.");
+    }
+    images = parseContainerImagesOutput(result.stdout, imageIdContainers);
+    candidates.push(...unresolved);
+  }
+  const containers = [];
+  for (const { ID: containerId, Image: image } of candidates) {
+    if (!isOfficialN8nImage(images?.get(containerId) ?? image)) continue;
+    const inspected = await inspectContainer({
+      runProcess, cwd, dockerHost, containerId, allowMissing: true,
+    });
+    if (!isOfficialN8nImage(inspected?.Config?.Image) || inspected?.State?.Running !== true) continue;
     const container = validateDiscoveredN8nContainer(inspected);
+    if (!container.containerId.startsWith(containerId)) {
+      throw new Error("Docker container inspection returned a different container.");
+    }
     const networks = [];
     for (const networkName of Object.keys(inspected.NetworkSettings.Networks)) {
       let safeNetworkName;
@@ -764,9 +800,7 @@ export async function discoverLocalN8nSidecarTargets({
         // Discovery omits networks that cannot safely host the private sidecar.
       }
     }
-    if (networks.length > 0) {
-      containers.push({ ...container, networks });
-    }
+    containers.push({ ...container, networks });
   }
   return {
     dockerAvailable: true,

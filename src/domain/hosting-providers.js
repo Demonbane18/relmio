@@ -11,7 +11,7 @@ const sshPolicy = "Use the actual image account and the existing approved SSH au
 const managedComponents = {
   model: capability("managed", "Requires the existing rootful Docker/Compose/Buildx host contract, eligible n8n network and resource checks; sudo -n is model-only."),
   openai: capability("managed", "Unofficial subscription bridge; direct UID-0 login, appropriate provider credential sign-in and separate permission review are required. No OpenAI Platform key or account entitlement is implied."),
-  assistant: capability("managed", "Direct UID-0 login, operator-enabled instance-ai and an approved privileged Docker-in-Docker runner are required; n8n remains untouched."),
+  assistant: capability("managed", "Requires a direct UID-0 login, an approved privileged Docker-in-Docker runner and an available Assistant module. No module setting change is needed on n8n 2.35 or later unless disabled."),
   searxng: capability("managed", "Optional private SearXNG with JSON search is installed through Assistant companion opt-in; direct UID-0 login, reachable n8n backend and permitted upstream search traffic are required."),
   supergrok: capability("managed", "Experimental private Grok CLI companion needs direct UID-0 login, fresh device authentication and account entitlement."),
   claude: capability("managed", "Experimental Claude companion needs a root login, n8n in Docker and your own Claude Pro or Max plan with extra usage off. Sign in in your own terminal; renew approval within 7 days."),
@@ -19,7 +19,7 @@ const managedComponents = {
 const localComponents = {
   model: capability("managed", "Local Docker model requires the actual supported Engine, architecture, eligible existing n8n network and available memory/disk; no VPS SSH."),
   openai: capability("managed", "Local unofficial OpenAI subscription bridge uses its own provider sign-in and permission review, not a Platform API key or VPS SSH."),
-  assistant: capability("managed", "Local Assistant tools need operator-enabled instance-ai and an approved privileged Docker-in-Docker runner; existing n8n stays untouched."),
+  assistant: capability("managed", "Requires an approved privileged Docker-in-Docker runner and an available Assistant module. No module setting change is needed on n8n 2.35 or later unless disabled."),
   searxng: capability("managed", "Optional local private JSON-enabled search is available through Assistant companion opt-in; n8n backend reachability and permitted upstream engines are required."),
   supergrok: capability("managed", "Local experimental SuperGrok companion requires fresh official device login and actual account entitlement."),
   claude: capability("managed", "Experimental Claude companion for local Docker n8n needs your own Claude Pro or Max plan with extra usage off. Sign in in your own terminal; renew approval within 7 days."),
@@ -36,7 +36,7 @@ function vm(id, label, sshHint, sources, { rootLogin = "default", defaultUsers =
   return { id, label, kind: "managed-vm", sshHint: `${sshHint} ${sshPolicy}`, components: managedComponents, sources, reviewedOn: vmReviewedOn, rootLogin, defaultUsers };
 }
 
-const daytona = manual("Operator configures n8n's documented external Daytona sandbox; no Relmio runner install, n8n edit or restart. Daytona account and separate model configuration are required.");
+const daytona = manual("Configure Daytona if a third party may process workflow data. The Assistant module must be available. No module setting change is needed on n8n 2.35 or later unless disabled. You need a Daytona account and separate model configuration. Relmio does not install a runner, edit or restart n8n.");
 const privateModel = manual("Operator-deployed private Ollama service and model acquisition; selected model tag is mutable and runtime inference remains untested.");
 const privateSearch = manual("Operator-deployed private JSON-enabled SearXNG service; n8n must reach it and search upstream access remains conditional.");
 const platformBridge = unavailable("No managed OpenAI subscription credential bridge on this platform; do not copy a subscription credential into an artifact.");

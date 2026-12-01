@@ -265,6 +265,12 @@
         </div>
         <div class="route-rail-foot">
           <p id="error-message" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
+          <section id="key-receipt" class="rm-card rm-card--compact route-receipt" aria-labelledby="key-receipt-title" hidden>
+            <p id="key-receipt-title" class="route-receipt__title">One-time local bridge bearer</p>
+            <p id="key-receipt-destination" class="rm-small rm-muted"></p>
+            <div class="route-secret"><input id="key-receipt-value" class="rm-input rm-input--mono" type="password" readonly autocomplete="off" spellcheck="false" aria-labelledby="key-receipt-title" aria-describedby="key-receipt-destination" /><button id="copy-receipt" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy the one-time local bridge bearer"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div>
+            <p id="key-receipt-lock" class="rm-callout rm-callout--warning" hidden>Relmio could not confirm cleanup and kept the server's operation lock. Ask the server administrator to inspect it before another change.</p>
+          </section>
           <ul class="route-safety" aria-label="Safety">
             <li class="rm-status"><span class="rm-status__dot" aria-hidden="true"></span>Official Grok sign-in. No ChatGPT sign-in or xAI API key</li>
             <li class="rm-status" data-tone="success"><span class="rm-status__dot" aria-hidden="true"></span>Existing n8n stays untouched</li>

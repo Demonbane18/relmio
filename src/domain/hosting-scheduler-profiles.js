@@ -250,7 +250,7 @@ function kubePlan(context) {
     apiVersion: "vpcresources.k8s.aws/v1beta1", kind: "SecurityGroupPolicy", metadata: { name: resourceName, namespace },
     spec: { podSelector: { matchLabels: selector }, securityGroups: { groupIds: [inputs.fargateSecurityGroupId] } },
   } : null;
-  const address = `http://${resourceName}.${namespace}.svc.cluster.local:${port}`;
+  const address = `http://${resourceName}.${namespace}:${port}`;
   return {
     files: [...(podSecurityGroup ? [FILE("security-group-policy.json", podSecurityGroup)] : []), FILE("network-policy.json", policy), FILE("deployment.json", deployment), FILE("service.json", service), ...dockerImages(component)],
     settings: [],
@@ -271,6 +271,7 @@ function kubePlan(context) {
     connection: isModel ? { baseUrl: `${address}/v1`, modelId: model.id, responsesApi: false } : { searchUrl: `${address}/search?q=n8n&format=json` },
     requirements: [
       `Existing namespace ${namespace}, private n8n backend in namespace ${n8nNamespace} with the exact supplied pod label, working cluster DNS and ${onFargate ? `existing Fargate profile ${inputs.fargateProfileName} plus security group ${inputs.fargateSecurityGroupId} whose inbound ${port}/TCP rule has only dedicated n8n caller security group ${inputs.n8nCallerSecurityGroupId} as source; NetworkPolicy is not enforced by Fargate VPC CNI` : "enforced ingress NetworkPolicy"} are required.`,
+      "The n8n Pod must use the default ClusterFirst DNS policy to resolve this address. Otherwise, use the Service's fully qualified DNS name for this cluster.",
       ...(onFargate ? [`Before applying, verify security group ${inputs.fargateSecurityGroupId} permits outbound TCP and UDP 53 to CoreDNS and its return path, control-plane connectivity on TCP 443 and 10250 as required by the cluster SG, ${isModel ? "TCP 2049 to EFS mount target security groups and HTTPS 443 to the approved model registry" : "HTTPS 443 to approved upstream search services and image registry endpoints"}, and no broad inbound service-port rule. The existing n8n caller group must permit outbound ${port}/TCP; security-group and Fargate-profile policies remain operator-owned and are never changed by Relmio.`] : []),
       "Caller-side egress and any n8n SSRF protection must explicitly permit this private endpoint; do not disable SSRF protection globally.",
       ...(isModel ? [`Existing persistent PVC ${inputs.modelClaimName} with adequate space and nonroot UID/GID 10001 write permissions is required.`] : ["Existing private image repository, cluster image-pull authorization and Kubernetes Secret with SEARXNG_SECRET are required; search cache is disposable."]),

@@ -146,7 +146,6 @@
               </div>
               <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
               <p id="installation-state" class="rm-callout rm-callout--neutral route-state" role="status"></p>
-              <a class="rm-link rm-link--standalone rm-small" data-runtime-help hidden href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">Account-lock recovery guide<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
             </div>
             <footer class="rm-panel__footer">
               <button id="disconnect-button" class="rm-button rm-button--ghost" type="button">Disconnect from VPS</button>
@@ -183,7 +182,7 @@
               <p id="review-summary" class="route-summary"></p>
               <dl class="rm-dl route-review-list">
                 <div><dt>Server</dt><dd id="ssh-review-identity"></dd></div>
-                <div><dt>n8n / network</dt><dd id="review-boundary"></dd></div>
+                <div><dt id="review-boundary-label">n8n / network</dt><dd id="review-boundary"></dd></div>
                 <div><dt>Models</dt><dd id="review-models"></dd></div>
                 <div><dt>Claude Code</dt><dd id="review-version"></dd></div>
                 <div><dt>SHA-256</dt><dd><code id="review-sha"></code></dd></div>
@@ -199,7 +198,6 @@
             <div class="rm-panel__body">
               <div class="rm-terminal"><div class="rm-terminal__bar"><span>Your terminal</span><button id="copy-login" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy command</button></div><pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="login-command"></code></pre></div>
               <div class="claude-status-row"><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p><p id="approval-expiry" class="rm-small" role="status"></p></div>
-              <a class="rm-link rm-link--standalone rm-small" data-runtime-help hidden href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">Account-lock recovery guide<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
               <div class="route-columns">
                 <div class="route-main">
                   <div class="rm-field"><label class="rm-field__label" for="client-key">n8n API key</label><div class="route-secret"><input id="client-key" class="rm-input rm-input--mono" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-help" /><button id="copy-key" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy n8n API key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div><span id="key-help" class="rm-field__hint">Shown once after install or replacement. Save it in n8n, or enter your saved key to check models. This is not a Claude login.</span></div>
@@ -216,6 +214,13 @@
         </div>
         <div class="route-rail-foot">
           <p id="error-message" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
+          <section id="key-receipt" class="rm-card rm-card--compact route-receipt" aria-labelledby="key-receipt-title" hidden>
+            <p id="key-receipt-title" class="route-receipt__title">One-time n8n API key</p>
+            <p id="key-receipt-destination" class="rm-small rm-muted"></p>
+            <div class="route-secret"><input id="key-receipt-value" class="rm-input rm-input--mono" type="password" readonly autocomplete="off" spellcheck="false" aria-labelledby="key-receipt-title" aria-describedby="key-receipt-destination" /><button id="copy-receipt" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy the one-time n8n API key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div>
+            <p id="key-receipt-lock" class="rm-callout rm-callout--warning" hidden>Relmio could not confirm cleanup and kept the server's operation lock. Ask the server administrator to inspect it before another change.</p>
+          </section>
+          <p class="rm-small" data-runtime-help hidden>Inspect the companion logs before another action. For <code>account_locked</code>, stop every process and container using this account, then follow the <a class="rm-link" href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">account-lock recovery guide<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
           <p class="rm-small rm-muted">Experimental. Not affiliated with or endorsed by Anthropic. Uses the official Claude Code that you sign in to yourself; Relmio never sees your Claude login. Personal use only; Anthropic's terms apply and this may stop working.</p>
           <p id="status-message" class="rm-callout rm-callout--neutral route-status" role="status" aria-live="polite">Checking the VPS connection…</p>
         </div>

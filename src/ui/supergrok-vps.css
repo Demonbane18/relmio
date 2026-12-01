@@ -22,6 +22,16 @@
     grid-template-rows: auto minmax(0, 1fr);
   }
 
+  /* Give the issued bearer and its safety notes room without scrolling the rail. */
+  .route-layout:has(.route-receipt:not([hidden])) {
+    --rm-rail-width: min(34%, 25rem);
+    row-gap: var(--rm-space-2);
+  }
+
+  .route-rail-foot:has(.route-receipt:not([hidden])) {
+    gap: var(--rm-space-2);
+  }
+
   .route-rail {
     grid-area: 1 / 1;
   }
@@ -299,4 +309,18 @@
 .route-secret .rm-icon-button {
   width: 2.75rem;
   height: 2.75rem;
+}
+
+/* A just-issued bearer in the rail, apart from the step's live controls. */
+.route-receipt {
+  display: grid;
+  gap: var(--rm-space-2);
+}
+
+.route-receipt__title {
+  font-weight: 600;
+}
+
+.route-receipt .rm-small {
+  overflow-wrap: anywhere;
 }

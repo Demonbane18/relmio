@@ -371,4 +371,4 @@ export async function createPrivateBrowserHandoff({
   }
 }
 
-export const BROWSER_HANDOFF_ROUTES = Object.freeze(["/", "/assistant", "/local", "/supergrok-vps", "/claude-vps", "/local-model-vps"]);
+export const BROWSER_HANDOFF_ROUTES = Object.freeze([...ROUTES]);

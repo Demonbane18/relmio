@@ -991,8 +991,11 @@ function validatedSshRequest(body) {
   if (typeof body.useAgent !== "boolean" || !["root", "sudo-n"].includes(body.privilege)) {
     throw new Error("Choose SSH password or local agent authentication and an explicit administrative privilege.");
   }
-  if (!body.useAgent && (typeof body.password !== "string" || !body.password || body.password.length > 16384)) {
+  if (!body.useAgent && (typeof body.password !== "string" || !body.password)) {
     throw new Error("Enter the SSH password for the selected account.");
+  }
+  if (!body.useAgent && body.password.length > 1024) {
+    throw new Error("Password is invalid. Use at most 1,024 characters.");
   }
   if (typeof body.expectedFingerprint !== "string" || !/^SHA256:[A-Za-z0-9+/]{43}$/u.test(body.expectedFingerprint)) {
     throw new Error("Confirm a valid SSH host fingerprint first.");
@@ -1472,15 +1475,16 @@ function requireAssistantSearxngSelection(value) {
   return value;
 }
 
+function assistantPrerequisiteError(instanceAi) {
+  return new Error(instanceAi?.status === "disabled"
+    ? "The AI Assistant module is disabled. Remove instance-ai from N8N_DISABLED_MODULES in your n8n deployment, then redeploy or restart it yourself."
+    : "The selected n8n container's AI Assistant prerequisite could not be verified. Check the n8n version and module settings. Relmio does not read file-backed module settings.");
+}
+
 function requireEnabledInstanceAi(state, containerName) {
   const instanceAi = state.networksByContainer.get(containerName)?.instanceAi;
   if (instanceAi?.status === "enabled") return instanceAi;
-  if (instanceAi?.status === "missing" || instanceAi?.status === "configured") {
-    throw new Error(
-      "The selected n8n container needs N8N_ENABLED_MODULES to include instance-ai. Update its existing deployment separately; restart n8n outside this wizard only if you later authorize that action.",
-    );
-  }
-  throw new Error("The selected n8n container's AI Assistant prerequisite could not be verified.");
+  throw assistantPrerequisiteError(instanceAi);
 }
 
 function requireReviewedAssistantPlan(state, plan, body) {
@@ -1501,11 +1505,7 @@ function requireFreshAssistantInstallState(plan, networks, body) {
     );
   }
   const instanceAi = networks.instanceAi;
-  if (instanceAi?.status !== "enabled") {
-    throw new Error(
-      "The selected n8n container needs N8N_ENABLED_MODULES to include instance-ai. Update its existing deployment separately; restart n8n outside this wizard only if you later authorize that action.",
-    );
-  }
+  if (instanceAi?.status !== "enabled") throw assistantPrerequisiteError(instanceAi);
   if (plan.instanceAi?.status !== instanceAi.status) {
     throw new Error("Review a fresh AI Assistant plan after prerequisite discovery.");
   }
@@ -1696,7 +1696,6 @@ const UI_FILE_SOURCES = Object.freeze({
   "/chat-tester-feedback.js": ["../ui/chat-tester-feedback.js", "utf8"],
   "/session.js": ["../ui/session.js", "utf8"],
   "/session-bootstrap.js": ["../ui/session-bootstrap.js", "utf8"],
-  "/oauth-popup.js": ["../ui/oauth-popup.js", "utf8"],
   "/theme.js": ["../ui/theme.js", "utf8"],
   "/time.js": ["../ui/time.js", "utf8"],
   "/topbar.js": ["../ui/topbar.js", "utf8"],
@@ -2067,7 +2066,9 @@ function createSafeDashboardSnapshot(target, snapshot) {
         snapshot.endpoint !== "http://n8n-openai-oauth:10531/v1" ||
         typeof snapshot.auth?.configured !== "boolean" ||
         snapshot.auth.disclosure !== "server-managed" ||
-        snapshot.canRefreshCredential !== false || snapshot.canRemove !== true ||
+        snapshot.canRefreshCredential !== false ||
+        typeof snapshot.canRemove !== "boolean" ||
+        snapshot.removalBlockedReason !== (snapshot.canRemove ? undefined : "legacy-archive") ||
         typeof snapshot.migrationRequired !== "boolean") {
       throw new TypeError("The local dashboard SIWC sidecar snapshot is invalid.");
     }
@@ -2079,7 +2080,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
           account?.session === "connected" && account?.planEnabled === true &&
           account?.planPermission === "granted")) throw new TypeError("The sidecar owner state is invalid.");
     if (snapshot.migrationState !== undefined &&
-        (snapshot.migrationRequired !== true ||
+        ((!snapshot.migrationRequired && (snapshot.canRemove || account || snapshot.auth.configured)) ||
           !["incomplete", "prepared", "stopped"].includes(snapshot.migrationState) ||
           snapshot.legacyResourcesPreserved !== true)) throw new TypeError("The SIWC migration status is invalid.");
     return {
@@ -2090,7 +2091,8 @@ function createSafeDashboardSnapshot(target, snapshot) {
       migrationRequired: snapshot.migrationRequired,
       ...(snapshot.migrationState ? { migrationState: snapshot.migrationState,
         legacyResourcesPreserved: true } : {}),
-      canRefreshCredential: false, canRemove: true,
+      canRefreshCredential: false, canRemove: snapshot.canRemove,
+      ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
     };
   }
   if (target === "local-n8n-assistant") {
@@ -2417,12 +2419,15 @@ function createSafeDockerStatus(
         ? { unsupportedPlatform: true }
         : {}),
       ...(!previewMode && status?.claudeUnsupportedPlatform === true ? { claudeUnsupportedPlatform: true } : {}),
+      ...(!previewMode && status?.dockerContextUnsupported === true ? { dockerContextUnsupported: true } : {}),
     };
   }
   return {
     dockerAvailable: true,
     dockerVersion: status.dockerVersion,
     composeVersion: status.composeVersion,
+    ...(typeof status.loopbackExposure === "boolean" || status.loopbackExposure === null
+      ? { loopbackExposure: status.loopbackExposure } : {}),
     ...(SAFE_LOCAL_N8N_STACK_STATES.has(localN8nStackState)
       ? { localN8nStackState }
       : {}),
@@ -2751,6 +2756,31 @@ function requireVpsSuperGrokBuildBoundary(plan) {
   }
 }
 
+function createSafeVpsSuperGrokApplyResult(result, plan) {
+  const { action } = plan;
+  const installs = action === "install";
+  const removes = action === "remove";
+  const state = installs ? "healthy" : removes ? "absent" : action === "cancel-sign-in" ? "cancelled" : "pending";
+  if (result?.state !== state ||
+      (!removes && (typeof result.installId !== "string" || !/^[a-f0-9]{32}$/u.test(result.installId) ||
+        (!installs && result.installId !== plan.installId))) ||
+      (removes && result.removed !== true) ||
+      (installs && (typeof result.clientKey !== "string" || !/^[a-f0-9]{64}$/u.test(result.clientKey) ||
+        result.credentialShownOnce !== true || result.endpoint !== LOCAL_N8N_SUPERGROK_ENDPOINT ||
+        result.protocol !== "openai-chat-completions"))) {
+    throw Object.assign(new TypeError("The VPS SuperGrok result is invalid."), { statusCode: 502 });
+  }
+  return {
+    state,
+    ...(removes ? { removed: true } : { installId: result.installId }),
+    ...(installs ? {
+      clientKey: result.clientKey, credentialShownOnce: true,
+      endpoint: LOCAL_N8N_SUPERGROK_ENDPOINT, protocol: "openai-chat-completions",
+    } : {}),
+    ...(result.operationLockRetained === true ? { operationLockRetained: true } : {}),
+  };
+}
+
 const VPS_CLAUDE_ACTIONS = Object.freeze(["install", "replace", "renew", "sign-out", "remove"]);
 const VPS_CLAUDE_LOCK = "/docker/n8n-openai-oauth/.claude-operation.lock";
 
@@ -2780,6 +2810,8 @@ function createSafeVpsClaudeStatus(status) {
     state,
     ...(status.existingLogin === true ? { existingLogin: true } : {}),
     installation: state === "installed" ? {
+      // The page matches a saved one-time key to this installation by its ID.
+      ...(typeof installation.installId === "string" && /^[a-f0-9]{32}$/u.test(installation.installId) ? { installId: installation.installId } : {}),
       network: requireSafeDockerName(installation.network, "Claude network name"), arch: installation.arch,
       models: [...installation.models], expiresAt: installation.expiresAt, approvalExpired: installation.approvalExpired,
       container: installation.container, endpoint: CLAUDE_COMPANION.endpoint,
@@ -2822,6 +2854,8 @@ function createSafeVpsClaudeApplyResult(result, action) {
   return {
     state: result.state,
     ...(deploys ? { clientKey: result.clientKey } : {}),
+    ...(deploys && typeof result.installId === "string" && /^[a-f0-9]{32}$/u.test(result.installId) ? { installId: result.installId } : {}),
+    ...(result.operationLockRetained === true ? { operationLockRetained: true } : {}),
     ...(result.expiresAt === undefined ? {} : { expiresAt: result.expiresAt }),
     ...(action === "sign-out" ? { loggedIn: false } : {}),
   };
@@ -5572,15 +5606,18 @@ async function handleApi(request, response, path, state) {
         state,
         localDashboardGeneration,
       );
+      if (result.target === "xai-grok-build" &&
+          (typeof result.expectedInstallId !== "string" || !/^[a-f0-9]{32}$/u.test(result.expectedInstallId) ||
+           typeof result.previousTokenSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(result.previousTokenSha256))) {
+        throw Object.assign(new Error("The SuperGrok installation could not be reviewed for rotation."), { statusCode: 502 });
+      }
       state.localCredentialRotationPending = {
         rotationId,
         target: result.target,
         tokenSha256: result.tokenSha256,
-        ...(["codex-chatgpt", "codex-chat"].includes(result.target)
-          ? {
-              registrationId: requireSiwcId(result.registrationId),
-              expectedGeneration: result.expectedGeneration,
-            } : {}),
+        ...(result.target === "xai-grok-build"
+          ? { expectedInstallId: result.expectedInstallId, previousTokenSha256: result.previousTokenSha256 }
+          : { registrationId: requireSiwcId(result.registrationId), expectedGeneration: result.expectedGeneration }),
         expiresAt: Date.now() + LOCAL_ROTATION_STAGE_TTL_MS,
       };
       sendJson(response, 200, {
@@ -5619,9 +5656,9 @@ async function handleApi(request, response, path, state) {
         target: pending.target,
         clientCredential: body.clientCredential,
         tokenSha256: pending.tokenSha256,
-        ...(pending.registrationId
-          ? { registrationId: pending.registrationId, expectedGeneration: pending.expectedGeneration }
-          : {}),
+        ...(pending.target === "xai-grok-build"
+          ? { expectedInstallId: pending.expectedInstallId, previousTokenSha256: pending.previousTokenSha256 }
+          : { registrationId: pending.registrationId, expectedGeneration: pending.expectedGeneration }),
       });
       sendJson(response, 200, createSafeLocalActivationResult(result));
     } finally {
@@ -5911,7 +5948,7 @@ async function handleApi(request, response, path, state) {
         if (state.connection !== connection || state.vpsLifecycleGeneration !== snapshot.lifecycleGeneration) {
           throw new Error("The VPS session changed during the companion action. Reconnect and inspect its status.");
         }
-        sendJson(response, 200, result);
+        sendJson(response, 200, createSafeVpsSuperGrokApplyResult(result, plan));
       } else if (path === "/api/vps/supergrok/login-status") {
         const result = await state.services.getVpsGrokLoginStatus({ remote: connection, installId: body.installId });
         requireUnchangedVpsSession(state, snapshot);
@@ -6117,6 +6154,9 @@ async function handleApi(request, response, path, state) {
       }
       sendJson(response, 200, {
         account: updated, revocation: result.revocation, runtimeStopped: result.runtimeStopped,
+        ...(body.action === "sign-out" &&
+          (result.imagesRevocation === "unavailable" || IMAGES_REVOCATIONS.has(result.imagesRevocation))
+          ? { imagesRevocation: result.imagesRevocation } : {}),
       });
     } finally {
       credentialOperation?.release();

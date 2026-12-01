@@ -1,6 +1,6 @@
-// Docker networks on which a Relmio container certainly cannot work. Only
-// certain failures are refused: overlay, macvlan and records with missing or
-// unknown fields pass, and each flow keeps its own stricter attestation.
+// Refuse known incompatible Docker networks, including Swarm-only overlays.
+// Attachable overlays, macvlan and records without evidence of a refusal pass.
+// Each flow keeps its own stricter attestation.
 export const VPS_NETWORK_UNSUPPORTED = "vps_network_unsupported";
 
 const DEFAULT_BRIDGE_OPTION = "com.docker.network.bridge.default_bridge";
@@ -10,6 +10,7 @@ const MESSAGES = Object.freeze({
   host: `The selected network is Docker's host network. It has no container names, so n8n could not reach the Relmio container. ${NEXT_STEP}`,
   none: `The selected network is Docker's none network, which carries no traffic. ${NEXT_STEP}`,
   internal: "The selected network is internal, so a container on it cannot reach the internet. Choose a network with outbound access, then check again.",
+  "swarm-only": "The selected network is a Docker Swarm overlay that is not attachable or is reserved for ingress. A standalone Relmio container cannot join it. Choose an attachable, non-ingress network that n8n already uses, or ask your administrator to provide one.",
 });
 
 // `network` is one parsed `docker network inspect` record. Docker reserves the
@@ -20,7 +21,8 @@ export function describeVpsNetworkSupport(network, { outbound = true } = {}) {
   const reason = name === "bridge" || network?.Options?.[DEFAULT_BRIDGE_OPTION] === "true" ? "default-bridge"
     : driver === "host" || name === "host" ? "host"
       : driver === "null" || name === "none" ? "none"
-        : outbound && network?.Internal === true ? "internal" : null;
+        : driver === "overlay" && (network.Attachable === false || network.Ingress === true) ? "swarm-only"
+          : outbound && network?.Internal === true ? "internal" : null;
   return Object.freeze({ supported: reason === null, reason, message: reason === null ? null : MESSAGES[reason] });
 }
 

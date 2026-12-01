@@ -306,7 +306,7 @@ export const GUIDE = {
           target: "#n8n-assistant-options",
           action: "read",
           title: "Testing only",
-          say: "The Code Sandbox runner has root-level power on this computer. Use it for testing. For production, n8n recommends Daytona.",
+          say: "The Code Sandbox runner has root-level power on this computer. Use it for testing. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.",
           done: "manual",
         },
         {
@@ -349,9 +349,9 @@ export const GUIDE = {
           id: "timezone",
           target: "#n8n-stack-timezone",
           action: "type",
-          title: "Your time zone",
-          say: "Type the time zone for your new n8n, written the same way as the example.",
-          example: "Asia/Manila",
+          title: "Time zone for n8n",
+          say: "Check the suggested time zone, or enter the zone n8n should use for schedules.",
+          example: "Europe/Paris",
           done: "filled",
         },
         {

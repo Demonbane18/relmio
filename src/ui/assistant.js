@@ -511,13 +511,14 @@ function fillSelect(select, items, selectedValue) {
 function formatInstanceAiStatus(instanceAi) {
   switch (instanceAi?.status) {
     case "enabled":
-      return "AI Assistant is enabled: N8N_ENABLED_MODULES includes instance-ai. Refresh discovery after n8n changes.";
+      return "AI Assistant module available. On n8n 2.35 or later, no module setting change is needed.";
+    case "disabled":
+      return "AI Assistant module disabled. Remove instance-ai from N8N_DISABLED_MODULES in your n8n deployment, then redeploy or restart it yourself.";
     case "configured":
-      return "instance-ai is missing from N8N_ENABLED_MODULES. Add it as its own comma-delimited value, keep existing values, then redeploy or restart n8n yourself.";
     case "missing":
-      return "Add N8N_ENABLED_MODULES=instance-ai to existing n8n, then redeploy or restart n8n yourself.";
+      return "AI Assistant module availability could not be confirmed. Check your n8n version and module settings. Older releases may need an upgrade.";
     default:
-      return "AI Assistant prerequisite could not be verified for this n8n container.";
+      return "AI Assistant prerequisite could not be verified. Relmio does not read file-backed module settings.";
   }
 }
 
@@ -561,7 +562,7 @@ function renderNetworks(result) {
   element("review-button").disabled = !prerequisiteReady;
   element("review-readiness").textContent = prerequisiteReady
     ? "Ready to review. Nothing has been written."
-    : "Enable instance-ai, restart n8n yourself, then reconnect before you review.";
+    : "Check the AI Assistant module status before you review.";
   fillSelect(
     element("network-select"),
     result.networks.map((network) => ({ value: network, label: network })),
