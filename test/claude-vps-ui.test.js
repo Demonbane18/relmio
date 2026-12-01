@@ -4,16 +4,20 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { HOSTING_PROVIDERS } from "../src/domain/hosting-providers.js";
 import { bindWizardNavigation, wizardApiError } from "../src/ui/session.js";
+import { sameSshIdentity } from "../src/ui/ssh-form.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
 
 const source = await readFile(new URL("../src/ui/claude-vps.js", import.meta.url), "utf8");
 const fields = ["officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled"];
 const candidate = { version: "2.1.317", arch: "amd64", platform: "linux-x64", executableSha256: "a".repeat(64) };
-const installation = { network: "n8n_default", arch: "amd64", models: ["claude-sonnet-5-5"], expiresAt: "2026-11-11T12:00:00Z", approvalExpired: false, container: "running", endpoint: "http://relmio-claude:14502/v1" };
+const installation = { installId: "a".repeat(32), network: "n8n_default", arch: "amd64", models: ["claude-sonnet-5-5"], expiresAt: "2026-11-11T12:00:00Z", approvalExpired: false, container: "running", endpoint: "http://relmio-claude:14502/v1" };
 const status = { state: "installed", candidate, installation, loginCommand: "ssh -t root@fixture.example sh /docker/n8n-openai-oauth/claude/login.sh" };
 const settle = () => new Promise(resolve => setImmediate(resolve));
+const sshIdentity = { host: "fixture.example", port: 22, fingerprint: `SHA256:${"a".repeat(43)}`, username: "root", authentication: "password",
+  privilege: "root", loginUid: 0, effectiveUid: 0, scope: "vps", generation: 1 };
 
 function fixture({ after = async () => {}, adoptCurrent = async () => { throw new Error("Connect to the VPS first."); }, initialReply } = {}) {
+  let identity = sshIdentity;
   const nodes = new Map();
   const calls = [];
   const guideErrors = [];
@@ -44,14 +48,14 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
     return {};
   });
   const context = {
-    readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
+    readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime, sameSshIdentity,
     flashCopied(button) { button.copied = true; },
     relmioGuide: { error(error) { guideErrors.push(error); }, clearError() {} },
-    createCredentialSshGuard: config => ({ before: async () => {}, after: async (...args) => after(config, ...args), adoptCurrent, refreshHostReport() {} }),
+    createCredentialSshGuard: config => ({ before: async () => {}, after: async (...args) => after(config, ...args), adoptCurrent, refreshHostReport() {}, adoptedIdentity: () => identity }),
     bindSshAuthentication: () => ({ sync() {}, request: expectedFingerprint => ({ expectedFingerprint }) }), clearFieldError() {}, markRejectedField: text => text,
     document: { body: { dataset: {} }, getElementById: element,
       querySelector: selector => selector.startsWith("[data-review=") ? reviews.find(input => selector.includes(input.dataset.review)) : element("topbar"),
-      querySelectorAll: selector => selector === "[data-review]" ? reviews : selector.startsWith('[name="claude-model"]') ? models.filter(input => !selector.endsWith(":checked") || input.checked) : selector === "[data-action]" ? actions : [],
+      querySelectorAll: selector => selector === "[data-review]" ? reviews : selector.startsWith('[name="claude-model"]') ? models.filter(input => !selector.endsWith(":checked") || input.checked) : selector === "[data-action]" ? actions : selector === "[data-runtime-help]" ? [element("runtime-help")] : [],
       createElement: tag => element(`${tag}-${nodes.size}`), addEventListener() {},
     },
     window: { setInterval: () => 1, clearInterval() {}, addEventListener() {} }, innerHeight: 720,
@@ -65,7 +69,7 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
     },
   };
   const ui = runInNewContext(`${source.replace(/^import .*;\r?\n/gmu, "")}\n({ state, beginAction, prepareReview, renderStatus, refreshStatus, syncConnectionControls, perform });`, context);
-  return { ui, element, reviews, models, actions, calls, guideErrors, document: context.document, setReply(fn) { reply = fn; } };
+  return { ui, element, reviews, models, actions, calls, guideErrors, document: context.document, setReply(fn) { reply = fn; }, setIdentity(value) { identity = value; } };
 }
 
 function plan(action) {
@@ -104,7 +108,7 @@ test("Claude owner review defaults unchecked and final consent gates exact actio
 test("Claude applies only plan id and final consent, keeps one-time key through status refresh", async () => {
   const f = fixture(); await settle();
   f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
-  f.setReply(path => path.endsWith("/apply") ? { state: "installed", clientKey: "one-time-fixture-key" } : status);
+  f.setReply(path => path.endsWith("/apply") ? { state: "installed", installId: installation.installId, clientKey: "one-time-fixture-key" } : status);
   f.element("apply-button").handlers.click(); await settle();
   assert.deepEqual(f.calls[0], { path: "/api/vps/claude/apply", method: "POST", body: { planId: "fixture-plan", confirmed: true } });
   assert.equal(f.calls[1].method, "GET");
@@ -212,23 +216,33 @@ test("an installed companion remains manageable when n8n discovery is empty", as
   }
 });
 
-// The guide sends people who just started n8n to reload this page, not to Refresh status.
-test("Refresh status rereads only the companion, and loading the page looks for n8n again", async () => {
+test("Refresh status looks for n8n again and keeps the chosen n8n while it still runs", async () => {
+  let containers = [];
   const replies = {
-    "/api/discover": { containers: [{ name: "n8n", image: "n8nio/n8n" }] },
     "/api/networks": { networks: ["n8n_default"], recommended: "n8n_default" },
     "/api/vps/claude/status": { state: "absent", candidate },
   };
-  const f = fixture({ adoptCurrent: async () => {}, initialReply: path => replies[path] ?? {} });
+  const f = fixture({ adoptCurrent: async () => {}, initialReply: path => path === "/api/discover" ? { containers } : replies[path] ?? {} });
   await settle();
-  assert.deepEqual(f.calls.map(call => call.path), ["/api/discover", "/api/networks", "/api/vps/claude/status"]);
-  assert.equal(f.element("selection-panel").hidden, false);
+  assert.deepEqual(f.calls.map(call => call.path), ["/api/discover", "/api/vps/claude/status"]);
+  assert.equal(f.element("container").value, "");
+  // n8n starts after the page loaded. Refresh finds it without a reload, a new sign-in or a write.
+  containers = [{ name: "n8n", image: "n8nio/n8n" }];
   f.calls.length = 0;
   f.element("refresh-button").handlers.click(); await settle();
-  assert.deepEqual(f.calls.map(call => call.path), ["/api/vps/claude/status"]);
+  assert.deepEqual(f.calls.map(call => call.path), ["/api/discover", "/api/networks", "/api/vps/claude/status"]);
+  assert.equal(f.element("container").value, "n8n");
+  assert.equal(f.element("network").value, "n8n_default");
+  assert.equal(f.actions.find(button => button.dataset.action === "install").hidden, false);
+  // Another n8n listed first does not replace the chosen one.
+  containers = [{ name: "other", image: "n8nio/n8n" }, { name: "n8n", image: "n8nio/n8n" }];
+  f.calls.length = 0;
+  f.element("refresh-button").handlers.click(); await settle();
+  assert.equal(f.element("container").value, "n8n");
+  assert.equal(f.calls.find(call => call.path === "/api/networks").body.containerName, "n8n");
 });
 
-test("a failed post-apply identity check retains the one-time result without another remote read", async () => {
+test("a failed post-apply identity check keeps the one-time key in its receipt, out of the live controls", async () => {
   const f = fixture({ after: async (config, path) => {
     if (path === "/api/vps/claude/apply") {
       config.onMismatch();
@@ -237,11 +251,15 @@ test("a failed post-apply identity check retains the one-time result without ano
   } });
   await settle();
   f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
-  f.setReply(() => ({ state: "installed", clientKey: "one-time-fixture-key" }));
+  f.setReply(() => ({ state: "installed", installId: installation.installId, clientKey: "one-time-fixture-key" }));
   f.element("apply-button").handlers.click();
   await settle();
-  assert.equal(f.element("client-key").value, "one-time-fixture-key");
-  assert.equal(f.element("settings-panel").hidden, false);
+  assert.equal(f.element("key-receipt").hidden, false);
+  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.match(f.element("key-receipt-destination").textContent, /root@fixture\.example:22, companion relmio-claude on network n8n_default/u);
+  assert.equal(f.element("key-receipt-lock").hidden, true);
+  assert.equal(f.element("client-key").value, "", "the changed server's controls never get the old key");
+  assert.equal(f.element("settings-panel").hidden, true);
   assert.equal(f.element("error-message").hidden, false);
   assert.deepEqual(f.calls.map(call => call.path), ["/api/vps/claude/apply"]);
   assert.equal(f.ui.state.plan, null);
@@ -277,14 +295,16 @@ test("Claude approval dates are local times inside <time> that keeps the exact i
   assert.deepEqual(f.element("review-expiry").children, ["Not renewed by this action"]);
 });
 
-test("a companion that is not running directs inspection without promising lock recovery", async () => {
+test("a companion that is not running shows a toned warning in the step and recovery in the rail", async () => {
   const f = fixture(); await settle();
   for (const container of ["restarting", "unhealthy", "stopped", "missing"]) {
     f.ui.renderStatus({ ...status, installation: { ...installation, container } });
     assert.equal(f.element("selection-panel").hidden, false, container);
     assert.equal(f.element("settings-panel").hidden, true, container);
-    assert.match(f.element("installation-state").textContent, /Inspect the companion logs/u, container);
-    assert.match(f.element("login-state").textContent, /stop every process and container.*account-lock recovery guide/u, container);
+    assert.equal(f.element("installation-state").classList["rm-callout--warning"], true, container);
+    assert.equal(f.element("installation-state").classList["rm-callout--neutral"], false, container);
+    assert.equal(f.element("login-state").dataset.tone, "warning", container);
+    assert.equal(f.element("runtime-help").hidden, false, container);
     assert.equal(f.element("login-state").dataset.guideState, "unchecked", container);
     assert.ok(f.actions.some(button => button.dataset.action === "replace" && !button.hidden), container);
     assert.equal(f.element("installation-state").dataset.guideState, "not-running", container);
@@ -300,10 +320,14 @@ test("a companion that is not running directs inspection without promising lock 
   // A missing network must not turn runtime trouble into a replacement promise.
   f.element("network").value = "";
   f.ui.renderStatus({ ...status, installation: { ...installation, container: "restarting" } });
-  assert.match(f.element("installation-state").textContent, /Inspect the companion logs/u);
+  assert.equal(f.element("installation-state").classList["rm-callout--warning"], true);
+  assert.equal(f.element("runtime-help").hidden, false);
   f.element("network").value = "n8n_default";
   f.ui.renderStatus(status);
   assert.equal(f.element("settings-panel").hidden, false);
+  assert.equal(f.element("installation-state").classList["rm-callout--warning"], false);
+  assert.equal(f.element("login-state").dataset.tone, undefined);
+  assert.equal(f.element("runtime-help").hidden, true);
   assert.equal(f.element("installation-state").dataset.guideState, undefined);
   assert.equal(f.element("approval-expiry").dataset.guideState, undefined);
   // Without an installed companion the review is the only primary action.
@@ -322,7 +346,7 @@ test("the guide can read the sign-in state and a just-issued key", async () => {
   assert.equal(f.element("copy-key").dataset.guideState, undefined);
 
   f.ui.state.plan = plan("replace"); f.element("confirm-action").checked = true;
-  f.setReply(path => path.endsWith("/apply") ? { state: "installed", clientKey: "one-time-fixture-key" }
+  f.setReply(path => path.endsWith("/apply") ? { state: "installed", installId: installation.installId, clientKey: "one-time-fixture-key" }
     : { ...status, installation: { ...installation, container: "unhealthy" } });
   f.element("apply-button").handlers.click(); await settle();
   assert.equal(f.element("copy-key").dataset.guideState, "fresh");
@@ -349,6 +373,161 @@ test("keyboard focus returns to the control that started an operation unless an 
   assert.equal(await run(async () => { throw new Error("Refused"); }), f.element("error-message"));
   refresh.hidden = true;
   assert.equal(await run(), f.document.body, "a control that is no longer shown is left alone");
+});
+
+test("a keyboard operation hands focus to the progress card and back", async () => {
+  const f = fixture(); await settle();
+  const refresh = f.element("refresh-button");
+  const query = f.document.querySelectorAll;
+  f.document.querySelectorAll = selector => selector.startsWith("button,") ? [refresh] : query(selector);
+  f.document.activeElement = refresh;
+  let release;
+  const running = f.ui.perform("Working", () => new Promise(resolve => { release = resolve; }));
+  assert.equal(refresh.disabled, true);
+  assert.equal(f.document.activeElement, f.element("operation-progress"), "the disabled control hands focus to the progress card");
+  release(); await running;
+  assert.equal(refresh.disabled, false);
+  assert.equal(f.document.activeElement, refresh);
+  // Startup work started without keyboard focus on a control leaves focus alone.
+  f.document.activeElement = f.document.body;
+  await f.ui.perform("Working", async () => {});
+  assert.equal(f.document.activeElement, f.document.body);
+});
+
+test("a kept operation lock still shows the one-time key, with its note in the receipt", async () => {
+  const f = fixture(); await settle();
+  f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
+  f.setReply(path => path.endsWith("/apply")
+    ? { state: "installed", installId: installation.installId, clientKey: "one-time-fixture-key", credentialShownOnce: true, operationLockRetained: true } : status);
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  assert.equal(f.element("settings-panel").hidden, false);
+  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("key-receipt-lock").hidden, false);
+  assert.match(f.element("status-message").textContent, /Save the one-time key now/u);
+});
+
+test("Refresh status keeps a just-issued key for the same installation and server", async () => {
+  const installId = "a".repeat(32);
+  const replies = {
+    "/api/discover": { containers: [{ name: "n8n", image: "n8nio/n8n" }] },
+    "/api/networks": { networks: ["n8n_default"], recommended: "n8n_default" },
+    "/api/vps/claude/status": { ...status, installation: { ...installation, installId } },
+    "/api/vps/claude/apply": { state: "installed", installId, clientKey: "one-time-fixture-key", credentialShownOnce: true },
+  };
+  const f = fixture({ adoptCurrent: async () => {}, initialReply: path => replies[path] ?? {} });
+  await settle();
+  f.ui.state.plan = plan("replace"); f.element("confirm-action").checked = true;
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  f.element("refresh-button").handlers.click(); await settle();
+  assert.ok(f.calls.some(call => call.path === "/api/discover"));
+  assert.equal(f.element("client-key").value, "one-time-fixture-key", "rediscovering the same companion keeps the key");
+  assert.equal(f.element("copy-key").dataset.guideState, "fresh");
+  assert.equal(f.element("settings-panel").hidden, false);
+  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+
+  // Another verified server: its controls stay empty, and the receipt still names where the key belongs.
+  f.setIdentity({ ...sshIdentity, host: "other.example", fingerprint: `SHA256:${"b".repeat(43)}`, generation: 2 });
+  f.element("refresh-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "");
+  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.match(f.element("key-receipt-destination").textContent, /root@fixture\.example:22/u);
+
+  // Choosing another network is a boundary change, and removal ends the key.
+  f.element("network").handlers.change(); await settle();
+  assert.equal(f.element("key-receipt").hidden, true);
+  assert.equal(f.element("key-receipt-value").value, "");
+  f.setIdentity(sshIdentity);
+  f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("key-receipt").hidden, false);
+  f.setReply(path => path.endsWith("/apply") ? { state: "absent" } : replies[path] ?? {});
+  f.ui.state.plan = plan("remove"); f.element("confirm-action").checked = true;
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("key-receipt").hidden, true);
+});
+
+test("after a replacement on the same server and network, the old key stays in the receipt only", async () => {
+  const replies = {
+    "/api/discover": { containers: [{ name: "n8n", image: "n8nio/n8n" }] },
+    "/api/networks": { networks: ["n8n_default"], recommended: "n8n_default" },
+    "/api/vps/claude/status": { ...status, installation: { ...installation, installId: "a".repeat(32) } },
+    "/api/vps/claude/apply": { state: "installed", installId: "a".repeat(32), clientKey: "one-time-fixture-key", credentialShownOnce: true },
+  };
+  const f = fixture({ adoptCurrent: async () => {}, initialReply: path => replies[path] ?? {} });
+  await settle();
+  f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  // Another wizard replaced the companion: same server, same network, new installation.
+  replies["/api/vps/claude/status"] = { ...status, installation: { ...installation, installId: "b".repeat(32) } };
+  f.element("refresh-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "", "the old key is not shown as the current one");
+  assert.equal(f.element("copy-key").dataset.guideState, undefined);
+  assert.equal(f.element("key-receipt").hidden, false);
+  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  // A status without an install ID never restores a key either.
+  replies["/api/vps/claude/status"] = { ...status, installation: { ...installation, installId: undefined } };
+  f.element("refresh-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "");
+});
+
+test("a first status after apply that reports another installation keeps the key in the receipt only", async () => {
+  const f = fixture(); await settle();
+  // A key from an earlier confirmed install is in the live field.
+  f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
+  f.setReply(path => path.endsWith("/apply") ? { state: "installed", installId: "c".repeat(32), clientKey: "earlier-key" }
+    : { ...status, installation: { ...installation, installId: "c".repeat(32) } });
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("client-key").value, "earlier-key");
+  // Replace returns installation A, but the very next status already reports replacement B.
+  f.ui.state.plan = plan("replace"); f.element("confirm-action").checked = true;
+  f.setReply(path => path.endsWith("/apply") ? { state: "installed", installId: "a".repeat(32), clientKey: "one-time-fixture-key" }
+    : { ...status, installation: { ...installation, installId: "b".repeat(32) } });
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.calls.at(-1).path, "/api/vps/claude/status");
+  assert.equal(f.element("client-key").value, "", "neither key is offered as the current one");
+  assert.equal(f.element("copy-key").dataset.guideState, undefined);
+  assert.equal(f.element("key-receipt").hidden, false);
+  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+});
+
+test("Back after a submitted apply does not claim that nothing changed", async () => {
+  const f = fixture(); await settle();
+  f.ui.renderStatus(status);
+  const review = async () => {
+    f.setReply(() => plan("remove"));
+    await f.ui.prepareReview("remove");
+  };
+  await review();
+  f.element("cancel-review").handlers.click();
+  assert.equal(f.element("status-message").textContent, "No companion action was applied.");
+  await review();
+  f.element("confirm-action").checked = true;
+  f.ui.syncConnectionControls();
+  f.setReply(() => ({ httpStatus: 504, error: "The remote command timed out.", remoteOutcomeUnknown: true }));
+  f.element("apply-button").handlers.click(); await settle();
+  assert.equal(f.element("error-message").hidden, false);
+  f.element("cancel-review").handlers.click();
+  assert.equal(f.element("status-message").textContent, "Back to the companion. Check its status before another action.");
+  // A fresh review has nothing applied yet.
+  await review();
+  f.element("cancel-review").handlers.click();
+  assert.equal(f.element("status-message").textContent, "No companion action was applied.");
+});
+
+test("the final review names the n8n only for actions that bind one", async () => {
+  const f = fixture(); await settle();
+  f.ui.renderStatus(status);
+  f.reviews.forEach(input => { input.checked = true; });
+  for (const action of ["install", "replace", "renew", "sign-out", "remove"]) {
+    f.setReply(() => plan(action));
+    await f.ui.prepareReview(action);
+    const deploys = ["install", "replace"].includes(action);
+    assert.equal(f.element("review-boundary-label").textContent, deploys ? "n8n / network" : "Installed companion / network", action);
+    assert.equal(f.element("review-boundary").textContent, `${deploys ? "n8n" : "relmio-claude"} / n8n_default`, action);
+  }
 });
 
 test("copying the n8n key marks the copy button and announces the copy", async () => {

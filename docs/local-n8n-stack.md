@@ -54,9 +54,10 @@ on macOS and Windows.
    npx --yes --ignore-scripts relmio@latest
    ```
 
-2. Use the dashboard that Relmio opens through its owner-only browser handoff.
-   If it does not open, press Enter in the active foreground terminal or run
-   `relmio open` from a persistent install.
+2. On **Choose your setup**, select **Set up on this computer** to open the
+   local dashboard. If you closed the wizard, press Enter in the active
+   foreground terminal to reopen it. Use `relmio open` instead if you already
+   have a persistent dashboard running.
 3. Choose **Add connection**, then **Set up new n8n**.
 4. Choose the local n8n port and timezone. Leave **Public URL with ngrok
    (optional)** off for private access. If enabled, enter the reserved hostname.
@@ -82,18 +83,24 @@ request. It returns URLs and service names, never the stored secrets.
 
 ## Network boundary
 
-Private mode exposes only local n8n. Enabling ngrok adds a public route. It
-does not publish an inspector on this computer.
+Private mode publishes n8n on loopback only. Enabling ngrok adds a public
+route without publishing an inspector on this computer.
 
 | Surface | Reachability |
 |---|---|
 | Local n8n | `http://127.0.0.1:<selected-port>` |
 | Optional public n8n route | `https://<reserved-hostname>` through ngrok and mandatory Basic Auth |
 
+On Linux, Docker Engine versions before 28.0 let machines on the same local
+network segment reach ports published on `127.0.0.1`. Relmio warns at review;
+update Docker Engine to 28.0 or later.
+
 Port `10531` is never published. Optional Code Sandbox and SearXNG services
 publish no host ports and are not attached to the ngrok edge network. The
-privileged Docker-in-Docker runner is for local development and testing; use
-n8n's recommended Daytona path for production isolation.
+privileged Docker-in-Docker runner is for local development and testing.
+For production, [n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant)
+its sandbox service with Sysbox runners on infrastructure you control, or
+Daytona if a third party may process workflow data.
 
 Relmio pins every generated production image to an immutable digest, verifies
 the exact owned containers, networks, and volumes, and rejects real or

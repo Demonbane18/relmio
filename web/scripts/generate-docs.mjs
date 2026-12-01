@@ -99,10 +99,11 @@ const routeByDocument = new Map(
   pages.map((page) => [page.sourcePath.replace(/^docs\//u, ""), page.slug]),
 );
 
-function rewriteRepositoryLinks(markdown) {
+function rewriteRepositoryLinks(markdown, requiredPrefix = "") {
   return markdown.replace(
-    /\]\((?:\.\/)?([^/#)]+\.md)(#[^)]+)?\)/gu,
-    (match, documentName, hash = "") => {
+    /\]\((?:\.\/)?(docs\/)?([^/#)]+\.md)(#[^)]+)?\)/gu,
+    (match, prefix = "", documentName, hash = "") => {
+      if (prefix !== requiredPrefix) return match;
       const slug = routeByDocument.get(documentName);
       return slug
         ? `](/docs/${slug}${hash})`
@@ -153,8 +154,8 @@ async function generate() {
         ),
       })),
     ),
-    readFile(resolve(repositoryRoot, "CHANGELOG.md"), "utf8").then(
-      normalizeLineEndings,
+    readFile(resolve(repositoryRoot, "CHANGELOG.md"), "utf8").then((markdown) =>
+      rewriteRepositoryLinks(normalizeLineEndings(markdown), "docs/"),
     ),
   ]);
   return new Map([

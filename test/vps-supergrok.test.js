@@ -73,7 +73,11 @@ async function serverFixture(t, configureServices = () => {}) {
     reviewVpsSuperGrok: async args => ({ ...selected, action: args.action, containerId: freshId, networkId, installId: null, publishedPorts: [],
       operationLockPath: "/docker/n8n-openai-oauth/.supergrok-operation.lock",
       temporaryBuildStatePath: ["install", "sign-in", "sign-out"].includes(args.action) ? "/docker/n8n-openai-oauth/.supergrok-operation.lock/buildx" : null }),
-    installVpsSuperGrok: async () => { installed++; return { state: "healthy", clientKey: "c".repeat(64) }; },
+    installVpsSuperGrok: async () => {
+      installed++;
+      return { state: "healthy", clientKey: "c".repeat(64), installId, credentialShownOnce: true,
+        endpoint: LOCAL_N8N_SUPERGROK_ENDPOINT, protocol: "openai-chat-completions" };
+    },
   };
   configureServices(services);
   const server = await startWizardServer({ sessionToken: token, services, uiFiles: { "/": "test" } });
@@ -97,6 +101,42 @@ test("SuperGrok API installs without ChatGPT credentials, after authenticated on
   assert.equal(f.count(), 1);
   assert.notEqual((await f.post("/api/vps/supergrok/apply", { ...plan, confirmed: true })).status, 200);
   assert.equal(f.count(), 1);
+});
+
+test("SuperGrok apply returns the install key without unapproved fields and emits lock retention only as boolean true", async t => {
+  const clientKey = "c".repeat(64);
+  for (const operationLockRetained of [true, "true"]) {
+    await t.test(typeof operationLockRetained, async t => {
+      const f = await serverFixture(t, services => {
+        services.installVpsSuperGrok = async () => ({
+          state: "healthy", clientKey, installId, credentialShownOnce: true, operationLockRetained,
+          endpoint: LOCAL_N8N_SUPERGROK_ENDPOINT, protocol: "openai-chat-completions", providerToken: "fixture-private",
+        });
+      });
+      const plan = await (await f.post("/api/vps/supergrok/plan", { ...selected, action: "install" })).json();
+      const response = await f.post("/api/vps/supergrok/apply", { ...plan, confirmed: true });
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.clientKey, clientKey);
+      assert.equal(result.providerToken, undefined);
+      assert.ok(!JSON.stringify(result).includes("fixture-private"));
+      assert.equal(result.operationLockRetained, operationLockRetained === true ? true : undefined);
+    });
+  }
+});
+
+test("SuperGrok management apply never exposes a client key or unexpected service output", async t => {
+  const f = await serverFixture(t, services => {
+    const review = services.reviewVpsSuperGrok;
+    services.reviewVpsSuperGrok = async args => ({ ...await review(args), installId });
+    services.changeVpsSuperGrok = async () => ({
+      state: "pending", installId, clientKey: "c".repeat(64), providerToken: "fixture-private",
+    });
+  });
+  const plan = await (await f.post("/api/vps/supergrok/plan", { ...selected, action: "sign-out" })).json();
+  const response = await f.post("/api/vps/supergrok/apply", { ...plan, confirmed: true });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { state: "pending", installId });
 });
 test("SuperGrok API rejects a replaced container after review and a forged selection", async t => {
   const f = await serverFixture(t);

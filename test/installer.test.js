@@ -235,7 +235,11 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
       if (command.includes("/app/services/codex-images.mjs ")) {
         return faults.images?.(command) ?? { code: 0, stdout: JSON.stringify({ state: "off" }) };
       }
-      if (command.includes("/app/services/model-discovery.mjs ")) return faults.models?.(command) ?? { code: 1, stdout: "" };
+      if (command.includes("/app/services/model-discovery.mjs ")) {
+        return faults.models?.(command) ?? (command === verification.modelChecksOff
+          ? { code: 0, stdout: JSON.stringify(modelView) }
+          : { code: 1, stdout: "" });
+      }
       if (command === verification.signOut) return cli("sign-out", input);
       if (command === verification.disablePlan) return cli("disable-plan", input);
       if (command === verification.enablePlan) return cli("enable-plan", input);
@@ -428,6 +432,39 @@ test("installed owner status and confirmed sign-out operate on destination after
   });
   assert.equal(enabled.account.planEnabled, true);
   assert.equal(enabled.runtimeStopped, false);
+});
+
+test("signing out a stopped VPS owner runs image revocation without starting the sidecar", async t => {
+  for (const [imagesRevocation, cliResult] of [
+    ["confirmed", { code: 0, stdout: '{"state":"off","revocation":"confirmed"}' }],
+    ["unavailable", { code: 1, stdout: "" }],
+  ]) {
+    await t.test(imagesRevocation, async t => {
+      const { registration, destinationRoot, authBinding } = await fixture(t);
+      const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
+      const args = { remote, networkName: "proxy", reviewedTarget, registrationId, confirmed: true };
+      await installSidecar({ ...args, registration, authBinding, backgroundConsent });
+      const status = await getVpsSiwcInstallationStatus(args);
+      const paused = await manageVpsSiwcInstallation({
+        ...args, action: "disable-plan", expectedGeneration: status.account.generation,
+      });
+      assert.equal(paused.runtimeStopped, true);
+      const start = remote.commands.length;
+      remote.faults.images = command =>
+        command.includes(" run --rm --no-deps -T --entrypoint node openai-oauth ") ? cliResult : { code: 1, stdout: "" };
+      const result = await manageVpsSiwcInstallation({
+        ...args, action: "sign-out", expectedGeneration: paused.account.generation,
+      });
+      assert.equal(result.account.session, "signed-out");
+      assert.equal(result.runtimeStopped, true);
+      assert.equal(result.imagesRevocation, imagesRevocation);
+      const commands = remote.commands.slice(start).map(item => item.command);
+      const image = commands.findIndex(command => command.endsWith("/app/services/codex-images.mjs sign-out"));
+      const stop = commands.indexOf(createVerificationCommands().stop);
+      assert.ok(stop >= 0 && image > stop);
+      assert.ok(commands.every(command => !command.includes(" up -d ")));
+    });
+  }
 });
 
 test("VPS consent rejects an unknown or local notice before any SSH command", async t => {
@@ -1464,15 +1501,17 @@ test("Codex image changes refuse missing confirmation, a changed sidecar or a he
   for (const error of [disabled, generic]) assert.equal(error.message.includes("remote text"), false);
 });
 
-test("SIWC sign-out first signs out of Codex images and turns model checks off best effort; pausing plan use keeps both", async t => {
+test("SIWC sign-out disables model checks before stopping and signs out images after; pausing plan use keeps both", async t => {
   const verification = createVerificationCommands();
-  for (const [images, models] of [
-    [() => ({ code: 0, stdout: JSON.stringify({ state: "off", revocation: "confirmed" }) }),
+  for (const [imagesRevocation, images, models] of [
+    ["confirmed", () => ({ code: 0, stdout: JSON.stringify({ state: "off", revocation: "confirmed" }) }),
       () => ({ code: 0, stdout: JSON.stringify(modelView) })],
-    [() => ({ code: 1, stdout: "Error: Cannot find module '/app/services/codex-images.mjs'" }),
-      () => ({ code: 1, stdout: "Error: Cannot find module '/app/services/model-discovery.mjs'" })],
-    [() => { throw new Error("channel lost while printing private-images-output"); },
-      () => { throw new Error("channel lost while printing private-models-output"); }],
+    ["unavailable", () => ({ code: 1, stdout: "Error: Cannot find module '/app/services/codex-images.mjs'" }),
+      () => ({ code: 1, stdout: "", stderr: "Error: Cannot find module '/app/services/model-discovery.mjs'\n" })],
+    ["unknown", () => ({ code: 0, stdout: '{"state":"signed-in","revocation":"confirmed"}' }),
+      () => ({ code: 0, stdout: JSON.stringify(modelView) })],
+    ["unknown", () => { throw new Error("channel lost while printing private-images-output"); },
+      () => ({ code: 0, stdout: JSON.stringify(modelView) })],
   ]) {
     const { remote, scope } = await installedOwner(t);
     Object.assign(remote.faults, { images, models });
@@ -1481,11 +1520,14 @@ test("SIWC sign-out first signs out of Codex images and turns model checks off b
     const result = await manageVpsSiwcInstallation({ ...scope, action: "sign-out",
       expectedGeneration: account.generation, confirmed: true });
     assert.equal(result.account.session, "signed-out");
+    assert.equal(result.revocation, "confirmed");
+    assert.equal(result.imagesRevocation, imagesRevocation);
     assert.equal(JSON.stringify(result).includes("private-"), false);
     const commands = remote.commands.slice(start).map(item => item.command);
-    assert.deepEqual(commands.filter(command => command.includes("/app/services/codex-images.mjs ")), [verification.imagesSignOut]);
+    assert.deepEqual(commands.filter(command => command.includes("/app/services/codex-images.mjs ")), [verification.imagesSignOutStopped]);
     assert.deepEqual(commands.filter(command => command.includes("/app/services/model-discovery.mjs ")), [verification.modelChecksOff]);
-    assert.ok(commands.indexOf(verification.imagesSignOut) < commands.indexOf(verification.stop));
+    assert.ok(commands.indexOf(verification.stop) < commands.indexOf(verification.imagesSignOutStopped));
+    assert.ok(commands.indexOf(verification.imagesSignOutStopped) < commands.indexOf(verification.signOut));
     assert.ok(commands.indexOf(verification.modelChecksOff) < commands.indexOf(verification.stop));
   }
   const { remote, scope } = await installedOwner(t);
@@ -1495,6 +1537,38 @@ test("SIWC sign-out first signs out of Codex images and turns model checks off b
     expectedGeneration: account.generation, confirmed: true });
   assert.equal(paused.runtimeStopped, true);
   assert.equal(imageRuns(remote).length + modelRuns(remote).length, runs);
+});
+
+test("VPS sign-out stops before further writes when disabling model checks cannot be verified", async t => {
+  const verification = createVerificationCommands();
+  const timeout = Object.assign(new Error("Model check outcome unknown"), { remoteOutcomeUnknown: true, timedOut: true });
+  for (const uncertain of [true, false]) {
+    await t.test(uncertain ? "unknown write outcome" : "helper error is not a missing module", async t => {
+      const { remote, scope } = await installedOwner(t);
+      remote.faults.models = () => {
+        if (uncertain) throw timeout;
+        return { code: 1, stdout: "", stderr: "ERR_MODULE_NOT_FOUND: Cannot find package 'unexpected-dependency'" };
+      };
+      const { account } = await getVpsSiwcInstallationStatus(scope);
+      const start = remote.commands.length;
+      await assert.rejects(manageVpsSiwcInstallation({ ...scope, action: "sign-out",
+        expectedGeneration: account.generation, confirmed: true }), error => {
+        if (uncertain) {
+          assert.equal(error, timeout);
+          assert.equal(error.remoteOutcomeUnknown, true);
+          assert.equal(error.operationLockRetained, true);
+          assert.equal(error.timedOut, true);
+        }
+        assert.equal(error.message.includes("unexpected-dependency"), false);
+        return true;
+      });
+      const commands = remote.commands.slice(start).map(item => item.command);
+      assert.ok(commands.includes(verification.modelChecksOff));
+      assert.ok(!commands.includes(verification.stop) && !commands.includes(verification.signOut));
+      assert.ok(!commands.some(command => command.includes("/app/services/codex-images.mjs ")));
+      assert.equal(commands.some(command => command.endsWith(LOCK_RELEASE)), !uncertain);
+    });
+  }
 });
 
 for (const modulePath of ["services/codex-images.mjs", "services/model-discovery.mjs"]) {

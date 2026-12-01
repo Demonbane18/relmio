@@ -6,7 +6,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
-import { currentTip, lookupError, tipDone } from "../src/ui/guide.js";
+import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
 import { wizardApiError } from "../src/ui/session.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
 import { parseAdministrativeProbe, parseLoginUid } from "../src/infrastructure/ssh-administration.js";
@@ -57,22 +57,23 @@ function parseHtml(html) {
   return elements;
 }
 
-// Supports compound selectors (tag, #id, .class, [attr], [attr=value]) joined by descendant
-// spaces. Anything else throws, so content stays within selectors this test can verify.
+// Supports compound selectors (tag, #id, .class, [attr], [attr=value], :not([attr])) joined by
+// descendant spaces. Anything else throws, so content stays within selectors this test can verify.
 function parseCompound(text) {
   const parts = { tag: null, checks: [] };
-  const pattern = /^([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]/iuy;
+  const pattern = /^([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]|:not\(\[([\w-]+)\]\)/iuy;
   let index = 0;
   while (index < text.length) {
     pattern.lastIndex = index;
     const match = pattern.exec(text);
     if (!match || match[0] === "") throw new Error(`Unsupported selector: ${text}`);
-    const [, tag, id, className, attr, double, single, bare] = match;
+    const [, tag, id, className, attr, double, single, bare, absent] = match;
     if (tag) {
       if (index !== 0) throw new Error(`Unsupported selector: ${text}`);
       parts.tag = tag.toLowerCase();
     } else if (id) parts.checks.push((element) => element.attrs.get("id") === id);
     else if (className) parts.checks.push((element) => (element.attrs.get("class") ?? "").split(/\s+/u).includes(className));
+    else if (absent) parts.checks.push((element) => !element.attrs.has(absent));
     else {
       const value = double ?? single ?? bare;
       parts.checks.push((element) => element.attrs.has(attr) && (value === undefined || element.attrs.get(attr) === value));
@@ -83,6 +84,9 @@ function parseCompound(text) {
 }
 
 function matches(elements, selector) {
+  // A tip outside the result panel can depend on a state elsewhere in the document.
+  const unless = /^:root:not\(:has\(([^()]+)\)\)\s+(.+)$/u.exec(selector);
+  if (unless) return !matches(elements, unless[1]) && matches(elements, unless[2]);
   const compounds = selector.trim().split(/\s+/u).map(parseCompound);
   const last = compounds.pop();
   return elements.some((element) => {
@@ -133,7 +137,7 @@ function assertEntry(entry, where) {
 for (const [page, guide] of Object.entries(guides)) {
   test(`${page} guide points only at elements in ${PAGES[page]}`, async () => {
     const rendered = page === "local" ? await localGuideStates()
-      : page === "claude-vps" ? await vpsGuideStates() : [pages[page]];
+      : page === "claude-vps" ? await vpsGuideStates() : page === "vps" ? [pages.vps, heldVps()] : [pages[page]];
     assert.equal(guide.page, page);
     assert.ok(guide.title.trim() && guide.intro.trim());
     const body = pages[page].find((element) => element.tag === "body");
@@ -174,6 +178,11 @@ for (const [page, guide] of Object.entries(guides)) {
     assert.equal(installs.length, ["vps", "local", "assistant"].includes(page) ? 1 : 0, `${page} install-only press; generic apply can also remove or sign out`);
     assert.ok(guide.finish.title.trim() && guide.finish.say.trim());
     assert.ok(guide.finish.next.length > 0 && guide.finish.next.every((step) => step.trim()));
+    const { held } = guide.finish;
+    if (held) {
+      assertSelector(page, held.when, `${page} finish.held when`, rendered);
+      assert.ok(held.title.trim() && held.say.trim() && held.next.length > 0 && held.next.every((step) => step.trim()));
+    }
   });
 }
 
@@ -265,9 +274,8 @@ test("Claude help points at the one-time key first and never nudges replacement 
   assert.equal(vps["approval-expired"].target, "#approval-expiry[data-guide-state=expired]");
   assert.match(vps["approval-expired"].say, /Renew approval/u);
   assert.match(vps["approval-expired"].say, /renewal does not clear that lock/u);
-  // Refresh status rereads only the companion; loading the page runs n8n discovery again.
-  assert.match(vps.container.find, /reload this page/u);
-  assert.doesNotMatch(vps.container.find, /Refresh status/u);
+  // Refresh status looks for n8n again, so the guide sends people who just started n8n there.
+  assert.match(vps.container.find, /Refresh status/u);
   // Every step that can run an operation has its wait tip.
   for (const chapter of guides["claude-vps"].chapters) {
     assert.ok(chapter.tips.some((tip) => tip.action === "wait" && tip.target === "#operation-progress"), `claude-vps/${chapter.id} wait tip`);
@@ -396,6 +404,34 @@ function assertTipVisible(dom, page, id, expected) {
   assert.equal(currentTip([tip], dom.probe), expected ? 0 : -1, `${page}/${id} is offered only in its state`);
 }
 
+// The VPS page as it renders when the install result holds the one-time key.
+function heldVps() {
+  const copies = new Map(pages.vps.map((node) => [node, { tag: node.tag, attrs: new Map(node.attrs), parent: null }]));
+  for (const [node, copy] of copies) copy.parent = copies.get(node.parent) ?? node.parent;
+  const held = [...copies.values()];
+  held.find((node) => node.attrs.get("id") === "sidecar-ready-content").attrs.set("data-key-held", "");
+  return held;
+}
+
+test("a held VPS key swaps the n8n setup tips and the finish for the review steps", () => {
+  const ids = ["model", "http-recipe", "usage-limit", "key", "key-held", "credential", "responses", "test", "another"];
+  const held = heldVps();
+  const visit = (elements) => {
+    // Every press and reading is done, as after copying the key.
+    const probe = { shown: (selector) => matches(elements, selector), marked: () => true, filled: () => true, checked: () => true };
+    const seen = ids.map((id) => guideTip("vps", id)).filter((tip) => probe.shown(tip.target));
+    const current = currentTip(seen, probe);
+    return { ids: seen.map((tip) => tip.id), current, ...visitOutcome(seen, (tip) => tipDone(tip, probe), { last: true, current }) };
+  };
+  assert.deepEqual(visit(pages.vps), { ids: ["model", "http-recipe", "usage-limit", "key", "credential", "responses", "test", "another"],
+    current: -1, badge: true, finished: true });
+  assert.deepEqual(visit(held), { ids: ["key", "key-held"], current: 1, badge: false, finished: false },
+    "a held result stays on the review tip and never earns the n8n badge");
+  const { when } = guides.vps.finish.held;
+  assert.equal(matches(pages.vps, when), false);
+  assert.equal(matches(held, when), true, "the finish panel's next steps switch to the review steps");
+});
+
 const expiresAt = "2026-11-17T03:02:51.040Z";
 const claudeSnapshot = (runtime = "running") => ({
   target: "n8n-claude-oauth", endpoint: "http://relmio-claude:14502/v1", auth: { configured: true, disclosure: "one-time" },
@@ -466,19 +502,23 @@ async function localGuideStates() {
 async function vpsGuideStates() {
   const dom = pageDom("claude-vps");
   const { element } = dom;
-  let status = { state: "installed", installation: { container: "running", approvalExpired: false, expiresAt,
+  const installId = "a".repeat(32);
+  const identity = { username: "root", host: "fixture.example", port: 22 };
+  let status = { state: "installed", installation: { installId, container: "running", approvalExpired: false, expiresAt,
     models: ["claude-sonnet-5-5"] }, loginCommand: "ssh -t root@fixture.example sh /docker/n8n-openai-oauth/claude/login.sh" };
   let auth = { loggedIn: false, authMethod: null, subscriptionType: null };
   const ui = runInNewContext(`${claudeSource.replace(/^import .*;\r?\n/gmu, "")}\n({ state, refreshStatus });`, {
     ...dom, innerHeight: 720, readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
     flashCopied() {}, clearFieldError() {}, markRejectedField: text => text,
     createCredentialSshGuard: () => ({ before: async () => {}, after: async () => {}, refreshHostReport() {},
+      adoptedIdentity: () => identity,
       adoptCurrent: async () => { throw new Error("Connect to the VPS first."); } }),
+    sameSshIdentity: (left, right) => left === right,
     bindSshAuthentication: () => ({ sync() {} }),
     navigator: { clipboard: { writeText: async () => {} } },
     fetch: async path => {
       const value = path.endsWith("/status") ? status : path.endsWith("/auth-status") ? auth
-        : path.endsWith("/apply") ? { clientKey: "one-time-fixture-key" } : assert.fail(`Unexpected API ${path}`);
+        : path.endsWith("/apply") ? { installId, clientKey: "one-time-fixture-key" } : assert.fail(`Unexpected API ${path}`);
       return { ok: true, status: 200, json: async () => value };
     },
     relmioGuide: { clearError() {}, error(error) { throw error; } },
@@ -506,7 +546,7 @@ async function vpsGuideStates() {
     assert.equal(tipDone(guideTip("claude-vps", "auth"), dom.probe), false);
     dom.capture();
   }
-  ui.state.plan = { planId: "fixture-plan" };
+  ui.state.plan = { planId: "fixture-plan", plan: { action: "install", network: "n8n_default" } };
   element("confirm-action").checked = true;
   await dom.click("apply-button");
   assert.equal(element("client-key").value, "one-time-fixture-key");

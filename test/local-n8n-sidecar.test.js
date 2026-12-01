@@ -13,7 +13,7 @@ import {
   createLocalN8nSidecarComposeFile,
 } from "../src/domain/local-n8n-sidecar.js";
 import {
-  changeLocalN8nCodexImages, getLocalN8nCodexImagesStatus,
+  changeLocalN8nCodexImages, discoverLocalN8nSidecarTargets, getLocalN8nCodexImagesStatus,
   getLocalN8nSidecarStatus, getLocalN8nSidecarUsage, installLocalN8nSidecar,
   inspectStoppedLocalN8nSiwcInstallation, manageLocalN8nSiwcInstallation, removeLocalN8nSidecar,
   resolveLocalN8nSidecarInstallRoot, reviewLocalN8nLegacyMigration,
@@ -69,6 +69,79 @@ async function fixture(t) {
   });
   return { homeDirectory, registration, destinationRoot, authBinding, plan };
 }
+
+test("discovery resolves image IDs without full inspection of unrelated containers and keeps bridge-only n8n", async () => {
+  const unrelated = "d".repeat(12);
+  const missing = "e".repeat(12);
+  const removed = "f".repeat(12);
+  const image = "docker.n8n.io/n8nio/n8n:2.35.0";
+  const digest = `sha256:${"7".repeat(64)}`;
+  const ok = stdout => ({ code: 0, stdout });
+  let failedPhase;
+  const discover = () => discoverLocalN8nSidecarTargets({
+    env: {},
+    async runProcess({ args }) {
+      if (args[0] === "context") return ok(args[1] === "show" ? "desktop-linux" : JSON.stringify(DOCKER_HOST));
+      if (args[0] === "version") return ok("29.7.2");
+      if (args[0] === "compose") return ok("2.39.1");
+      if (args[0] === "ps") {
+        return ok([
+          { ID: N8N_ID.slice(0, 12), Image: digest },
+          { ID: unrelated, Image: digest },
+          { ID: missing, Image: digest },
+          { ID: removed, Image: image },
+        ].map(entry => JSON.stringify(entry)).join("\n"));
+      }
+      assert.deepEqual(args.slice(0, 2), ["container", "inspect"]);
+      const phase = args[3].includes(".Config.Image") ? "image" : "container";
+      if (phase === failedPhase) return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
+      if (phase === "image") {
+        return { code: 1, stdout: `${N8N_ID}|${image}\n${unrelated.padEnd(64, "d")}|postgres:17\n`,
+          stderr: `Error: No such object: ${missing}\n` };
+      }
+      if (args.at(-1) === removed) return { code: 1, stdout: "", stderr: `Error: No such container: ${removed}\n` };
+      assert.equal(args.at(-1), N8N_ID.slice(0, 12));
+      return ok(JSON.stringify({
+        Id: N8N_ID, Name: "/n8n", Config: { Image: image }, State: { Running: true },
+        NetworkSettings: { Networks: { bridge: {} } },
+      }));
+    },
+  });
+  assert.deepEqual((await discover()).containers, [{
+    containerId: N8N_ID, containerName: "n8n", image, networks: [],
+  }]);
+  for (failedPhase of ["image", "container"]) await assert.rejects(discover);
+});
+
+test("explicit official n8n gets discovery capacity ahead of unknown image IDs", async () => {
+  const image = "n8nio/n8n:2.35.0";
+  const digest = `sha256:${"7".repeat(64)}`;
+  const listed = Array.from({ length: 100 }, (_, index) => ({
+    ID: index.toString(16).padStart(12, "d"),
+    Image: digest,
+  }));
+  listed.push({ ID: N8N_ID.slice(0, 12), Image: image });
+  const ok = stdout => ({ code: 0, stdout });
+  const discovery = await discoverLocalN8nSidecarTargets({
+    env: {},
+    async runProcess({ args }) {
+      if (args[0] === "context") return ok(args[1] === "show" ? "desktop-linux" : JSON.stringify(DOCKER_HOST));
+      if (args[0] === "version") return ok("29.7.2");
+      if (args[0] === "compose") return ok("2.39.1");
+      if (args[0] === "ps") return ok(listed.map(entry => JSON.stringify(entry)).join("\n"));
+      if (args[3].includes(".Config.Image")) {
+        assert.equal(args.slice(4).length, 99);
+        return ok(args.slice(4).map(id => `${id.padEnd(64, "d")}|postgres:17`).join("\n"));
+      }
+      assert.equal(args.at(-1), N8N_ID.slice(0, 12));
+      return ok(JSON.stringify({
+        Id: N8N_ID, Name: "/n8n", Config: { Image: image }, State: { Running: true },
+        NetworkSettings: { Networks: { bridge: {} } },
+      }));
+    },
+  });
+  assert.deepEqual(discovery.containers, [{ containerId: N8N_ID, containerName: "n8n", image, networks: [] }]);
+});
 
 const fakeRevocationProvider = async url => {
   if (url.endsWith("/.well-known/openid-configuration")) {
@@ -782,6 +855,10 @@ test("reviewed local n8n migration stops only the old sidecar and keeps its OAut
   const compose = await readFile(join(installRoot, "docker-compose.yml"), "utf8");
   assert.equal(compose.includes("siwc-store:/home/node/.relmio-siwc"), true);
   assert.equal(compose.includes(oldProject), false);
+  const status = await getLocalN8nSidecarStatus(deps(homeDirectory, runner));
+  assert.equal(status.state, "healthy");
+  assert.equal(status.snapshot.canRemove, false);
+  assert.equal(status.snapshot.removalBlockedReason, "legacy-archive");
 });
 
 test("legacy n8n migration rejects stale image/consent before stopping the old writer", async t => {

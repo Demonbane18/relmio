@@ -19,7 +19,7 @@ npm run test:n8n-nodes
 node --test test/integration/n8n-nodes/*.test.js
 ```
 
-`run.mjs` needs Linux and a running Docker daemon. It pulls `n8nio/n8n:2.40.7` by digest, creates a network, a volume and a container named `relmio-n8n-nodes-<random>`, and removes all three when it ends, even after a failure or Ctrl-C. It never touches other containers. It publishes no port.
+`run.mjs` needs Linux and a running Docker daemon. It tests the owner's `n8nio/n8n:2.40.7` baseline and the image shipped by the local stack (`LOCAL_N8N_STACK_IMAGES.n8n`). For each pinned image, it creates a private network, volume and container named `relmio-n8n-nodes-<random>`, and removes all three when the run ends, even after a failure or Ctrl-C. It reports results by image and digest. It never touches other containers or publishes a port.
 
 ## What it checks
 
@@ -46,7 +46,9 @@ The model id is `gpt-5-relmio-harness`. LangChain 1.4.4, which n8n 2.40.7 uses, 
 
 ## Node types and versions
 
-From n8n tag `n8n@2.40.7`, commit [`09b3ce6`](https://github.com/n8n-io/n8n/tree/09b3ce6f9889c889e13cf3747f6f6c68eebdeeb6):
+The fixtures use versions available in both target images. The n8n 2.42.5 lockfile resolves the same three AI SDK fixture dependencies.
+
+Node sources from n8n tag `n8n@2.40.7`, commit [`09b3ce6`](https://github.com/n8n-io/n8n/tree/09b3ce6f9889c889e13cf3747f6f6c68eebdeeb6):
 
 | Node | Type | Version | Source |
 | --- | --- | --- | --- |
@@ -62,4 +64,4 @@ The import and execute rules the tests check come from [`import/workflow.ts`](ht
 
 ## Updating n8n
 
-Change the image tag and digest in `run.mjs`, then recheck each node's type and version at the new tag, the AI SDK versions in n8n's `pnpm-lock.yaml`, and the Assistant calls named at the top of `assistant.test.js`.
+The local stack image comes from `src/templates/local-n8n-stack/index.js`. The owner baseline is pinned separately in `run.mjs`. When updating either, recheck each node's type and version, the AI SDK versions in n8n's `pnpm-lock.yaml`, and the Assistant calls named at the top of `assistant.test.js`.

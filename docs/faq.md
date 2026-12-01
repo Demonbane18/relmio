@@ -2,9 +2,9 @@
 
 Answers about ChatGPT sign-in and plan use, usage limits, image generation,
 local connections, SuperGrok, Claude, and private models. Read the
-[2026-11-11 OpenAI source check](openai-source-check-2026-11-11.md)
-for the current comparison. The
-[2026-10-05 source check](openai-source-check-2026-10-05.md) remains historical. The
+[2026-12-02 OpenAI source check](openai-source-check-2026-12-02.md) for the
+current comparison. The [2026-11-11](openai-source-check-2026-11-11.md) and
+[2026-10-05](openai-source-check-2026-10-05.md) checks are historical. The
 [Claude wizard source check](claude-wizard-source-check-2026-11-04.md) covers
 the Claude questions below.
 
@@ -105,9 +105,11 @@ credential as your chat nodes and the model `gpt-image-2`.
 
 Limits:
 
-- Images use your plan's Codex limits 3 to 5 times faster than text, then
-  credits. Free plans can't use them. Your Codex limits are at
-  `chatgpt.com/codex/settings/usage`.
+- OpenAI says built-in Codex image generation is unavailable on Free and uses
+  included limits about 3 to 5 times faster, on average, than comparable turns
+  without images. It can draw on credits after included limits are reached.
+  OpenAI does not document availability or charges for Relmio's image route.
+  Check your Codex usage at `chatgpt.com/codex/settings/usage`.
 - The Codex sign-in is stored on the VPS, or for a local sidecar in its Docker
   volume on this computer. Anyone who can run workflows in that n8n can make
   images with the account.
@@ -145,13 +147,11 @@ fresh sign-in.
 
 ## Can I use this local flow for the public website?
 
-No. The website's `/api/chat` returns `410 Gone`; plan-funded website chat
-remains off pending separate hosted-access work. This fact applies to that
-hosted route, not the documented local open-source flow. Local use needs no
-commercial approval, partner-issued client ID, or client secret; it follows the
-documented SIWC registration and separate plan-consent flow. This documentation
-change does not implement hosted chat. See the
-[2026-11-11 source check](openai-source-check-2026-11-11.md). The [2026-10-05 source check](openai-source-check-2026-10-05.md) is historical.
+No. The website's `/api/chat` returns `410 Gone`; local sign-in does not
+enable hosted chat. OpenAI documents dynamic registration for local
+open-source apps without a partner-issued client ID or client secret.
+Relmio checks the ChatGPT plan grant separately. See the
+[2026-12-02 source check](openai-source-check-2026-12-02.md).
 
 ## Is a VPS transfer approved by OpenAI?
 
@@ -164,9 +164,11 @@ replaces the old one. OpenAI's guides instead repeat the sign-in with the saved
 client ID and the VM's own host ID. The self-hosted VM guide describes a
 protected transfer. SIWC Terms §1, effective November 4, 2026, says persistent
 authentication tokens must be local and user-controlled, not in a remote or
-managed environment. Service Terms updated November 10, 2026 incorporate the
-SIWC Terms. Those texts do not resolve persistent VPS storage. This page
-claims no Terms compliance.
+managed environment. [Service Terms](https://openai.com/policies/service-terms/)
+section 15, updated November 13, 2026, incorporates the
+[Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Those texts do not resolve persistent VPS storage. This page claims no Terms
+compliance.
 
 SIWC Terms §3.1 limits plan use to the authenticated user's activity or
 expressly authorized automation, on a runtime only that user controls, inside
@@ -176,11 +178,12 @@ endpoint for n8n fits that rule is open. Relmio was absent from the partner
 directory returned on 2026-11-11. Absence from that list is not proof that
 the documented open-source registration flow requires partner approval.
 
-OpenAI's Usage Policies page fetched on 2026-11-11 is effective November 20,
-2026, announced October 21, 2026. Its prior-review requirement for
-model-access intermediaries is not yet in force on the check date. It does
-not, by itself, ban every local open-source SIWC use, and this check
-establishes no approval under it.
+OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/),
+effective November 20, 2026, require prior review and approval for services
+that give third parties direct access to OpenAI models. An app does not need
+that review merely because it uses models for its own features. The source
+check does not establish how OpenAI classifies Relmio's n8n endpoint or that
+OpenAI approved it.
 
 The wizard verifies the SSH fingerprint before authentication and asks for a
 separate final confirmation before remote writes. Relmio does not edit, restart,

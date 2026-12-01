@@ -286,13 +286,6 @@ test("wizard serves shared UI assets and accessible chat and progress markup", a
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/javascript/u);
 
-  const oauthPopup = await fetch(`${wizard.origin}/oauth-popup.js`);
-  assert.equal(oauthPopup.status, 200);
-  assert.match(
-    oauthPopup.headers.get("content-type") ?? "",
-    /^text\/javascript/u,
-  );
-
   const font = await fetch(`${wizard.origin}/fonts/geist-latin.woff2`);
   assert.equal(font.status, 200);
   assert.equal(font.headers.get("content-type"), "font/woff2");
@@ -736,7 +729,7 @@ test("wizard blocks retry after a manually cancelled OAuth attempt's replacement
   assert.equal(starts, 2);
 });
 
-test("wizard rejects a concurrent OAuth login while the first helper is starting", async (t) => {
+test("wizard rejects a concurrent OAuth login while the first helper is starting", { timeout: 30_000 }, async (t) => {
   const { services } = createServices();
   let starts = 0;
   let releaseStart;
@@ -763,27 +756,26 @@ test("wizard rejects a concurrent OAuth login while the first helper is starting
     services,
     uiFiles: { "/": "", "/app.js": "", "/styles.css": "" },
   });
-  t.after(() => wizard.close());
+  t.after(() => {
+    releaseStart();
+    return wizard.close();
+  });
 
   const first = api(wizard.origin, "/api/oauth/login", {
     method: "POST",
     headers: { Origin: wizard.origin },
     body: JSON.stringify({ purpose: "sign-in" }),
   });
-  await startEntered;
   try {
-    const second = await Promise.race([
-      api(wizard.origin, "/api/oauth/login", {
-        method: "POST",
-        headers: { Origin: wizard.origin },
-        body: JSON.stringify({ purpose: "sign-in" }),
-      }),
-      new Promise((resolvePromise) => {
-        setTimeout(() => resolvePromise(null), 25);
-      }),
-    ]);
+    await startEntered;
+    const second = await api(wizard.origin, "/api/oauth/login", {
+      method: "POST",
+      headers: { Origin: wizard.origin },
+      body: JSON.stringify({ purpose: "sign-in" }),
+      signal: t.signal,
+    });
 
-    assert.equal(second?.status, 409);
+    assert.equal(second.status, 409);
     assert.equal(starts, 1);
   } finally {
     releaseStart();
@@ -2366,7 +2358,7 @@ test("assistant plan requires a fresh enabled instance-ai prerequisite", async (
   assert.equal(staleInstall.status, 400);
   assert.equal(installs.length, 0);
 
-  for (const status of ["missing", "configured"]) {
+  for (const status of ["missing", "configured", "disabled", "unknown"]) {
     prerequisiteStatus = status;
     await api(wizard.origin, "/api/networks", {
       method: "POST",
@@ -2380,7 +2372,10 @@ test("assistant plan requires a fresh enabled instance-ai prerequisite", async (
     });
     assert.equal(response.status, 400);
     const result = await response.json();
-    assert.match(result.error, /N8N_ENABLED_MODULES.*instance-ai/i);
+    if (status === "disabled") {
+      assert.match(result.error, /N8N_DISABLED_MODULES/i);
+      assert.doesNotMatch(result.error, /N8N_ENABLED_MODULES/i);
+    }
     assert.doesNotMatch(JSON.stringify(result), /secret|configured\|/i);
   }
 
@@ -2419,9 +2414,19 @@ test("assistant installation rechecks live network and prerequisite state after 
       expected: /Docker network.*found|network.*changed/i,
     },
     {
-      label: "instance-ai is no longer enabled",
+      label: "instance-ai availability is no longer confirmed",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "configured" } },
-      expected: /N8N_ENABLED_MODULES.*instance-ai|prerequisite/i,
+      expected: /prerequisite/i,
+    },
+    {
+      label: "instance-ai is explicitly disabled after review",
+      live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "disabled" } },
+      expected: /N8N_DISABLED_MODULES/i,
+    },
+    {
+      label: "instance-ai cannot be verified from live settings",
+      live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "unknown" } },
+      expected: /prerequisite/i,
     },
   ];
 
@@ -3129,6 +3134,36 @@ test("wizard binds SSH authentication to the server fingerprint it scanned", asy
   assert.match((await response.json()).error, /identity|fingerprint/i);
 });
 
+test("SSH rejects an oversized password without connecting or dropping the current connection", async t => {
+  const { services, remote } = createServices();
+  const connectVerified = services.connectVerified;
+  const lengths = [];
+  services.connectVerified = request => {
+    lengths.push(request.password.length);
+    return connectVerified(request);
+  };
+  const wizard = await startWizardServer({ sessionToken, services });
+  t.after(() => wizard.close());
+  const post = (path, body) => api(wizard.origin, path, {
+    method: "POST", headers: { Origin: wizard.origin }, body: JSON.stringify(body),
+  });
+  const host = { host: exampleHost, port: 22 };
+  const { fingerprint } = await (await post("/api/ssh/fingerprint", host)).json();
+  const request = { ...host, username: "root", useAgent: false, privilege: "root", expectedFingerprint: fingerprint };
+  const accepted = await post("/api/ssh/connect", { ...request, password: "x".repeat(1024) });
+  assert.equal(accepted.status, 200);
+  assert.equal((await post("/api/ssh/fingerprint", host)).status, 200);
+
+  const password = "x".repeat(1025);
+  const rejected = await post("/api/ssh/connect", { ...request, password });
+  assert.equal(rejected.status, 400);
+  const { error } = await rejected.json();
+  assert.ok(error.includes("1,024") && error.startsWith("Password is invalid."));
+  assert.equal(error.includes(password), false);
+  assert.deepEqual(lengths, [1024]);
+  assert.equal(remote.closed, false);
+});
+
 test("VPS plans bind immutable destination IDs and installers receive only the exact reviewed target", async (t) => {
   const { services } = createServices();
   const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
@@ -3191,6 +3226,33 @@ test("stopped VPS owner review cannot authorize a recreated n8n container or net
       assert.equal(changes, 0);
     });
   }
+});
+
+test("VPS owner sign-out reports an unavailable image helper separately from ChatGPT revocation", async t => {
+  const { services } = createServices();
+  const account = { ...siwcAccount, ownership: "owned" };
+  services.reviewVpsSiwcTarget = async () => ({ n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) });
+  services.getVpsSiwcInstallationStatus = async () => ({ state: "owned", registrationId: account.registrationId, account });
+  services.manageVpsSiwcInstallation = async () => ({
+    account: { ...account, session: "signed-out", planEnabled: false },
+    revocation: "confirmed", imagesRevocation: "unavailable", runtimeStopped: true,
+  });
+  const wizard = await startWizardServer({ sessionToken, services });
+  t.after(() => wizard.close());
+  const { originHeader } = await prepareVpsNetwork(wizard.origin);
+  const post = (path, body) => api(wizard.origin, path, {
+    method: "POST", headers: originHeader, body: JSON.stringify(body),
+  });
+  const target = { containerName: "n8n-n8n-1", networkName: "proxy" };
+  assert.equal((await post("/api/siwc/vps/status", target)).status, 200);
+  const response = await post("/api/siwc/vps/manage", {
+    ...target, registrationId: account.registrationId, expectedGeneration: account.generation,
+    action: "sign-out", confirmed: true,
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.revocation, "confirmed");
+  assert.equal(result.imagesRevocation, "unavailable");
 });
 
 test("VPS pending transfer reconciliation is confirmed, single-use and result-backed", async (t) => {
@@ -3978,7 +4040,7 @@ test("the result chat recipe never offers an image model", async () => {
       ["background-consent", { checked: true }],
     ]);
     const element = (id) => {
-      if (!nodes.has(id)) nodes.set(id, { hidden: false, disabled: false, textContent: "", className: "", value: "" });
+      if (!nodes.has(id)) nodes.set(id, { hidden: false, disabled: false, textContent: "", className: "", value: "", toggleAttribute() {} });
       return nodes.get(id);
     };
     vm.runInNewContext(script.slice(start, end), {

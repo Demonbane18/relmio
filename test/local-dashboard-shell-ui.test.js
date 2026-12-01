@@ -108,6 +108,11 @@ test("dashboard rejects unauthorized provider actions and unknown services", asy
   assert.deepEqual(Array.from(normalized.services[0].actions), codex.actions);
   assert.deepEqual(Array.from(normalized.services[2].actions), grok.actions);
   assert.deepEqual(Array.from(normalized.services[6].actions), n8nGrok.actions);
+  const partial = structuredClone(snapshot);
+  Object.assign(partial.services[6], { state: "partial", actions: ["remove-owned-supergrok"] });
+  assert.deepEqual(Array.from(normalize(partial).services[6].actions), ["remove-owned-supergrok"]);
+  partial.services[6].actions.unshift("sign-in-grok-build");
+  assert.throws(() => normalize(partial));
   const retiredField = structuredClone(snapshot);
   retiredField.providers[2].profiles = [];
   assert.throws(() => normalize(retiredField), /unexpected dashboard/u);
@@ -117,6 +122,39 @@ test("dashboard rejects unauthorized provider actions and unknown services", asy
   const invalidAction = structuredClone(snapshot);
   invalidAction.services[2].actions[0] = "replace-api-key";
   assert.throws(() => normalize(invalidAction), /unexpected dashboard/u);
+});
+
+test("dashboard accepts a migrated bridge without offering removal", async () => {
+  const normalize = loadSnapshotNormalizer(await loadScript());
+  const snapshot = oauthOnlySnapshot();
+  const bridge = snapshot.services[4];
+  Object.assign(bridge, {
+    managed: true, state: "healthy", actions: ["setup"],
+    snapshot: {
+      target: bridge.target, endpoint: "http://n8n-openai-oauth:10531/v1",
+      auth: { configured: false, disclosure: "server-managed" },
+      migrationRequired: false, registrationId: siwcAccount.registrationId,
+      canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive",
+    },
+  });
+  const normalized = normalize(snapshot).services[4];
+  assert.equal(normalized.snapshot.removalBlockedReason, "legacy-archive");
+  assert.deepEqual(Array.from(normalized.actions), ["setup"]);
+  bridge.actions.push("remove");
+  assert.throws(() => normalize(snapshot));
+});
+
+test("local sign-in keeps watching the current attempt after the former poll cap", async () => {
+  const source = sourceBetween(await loadScript(), "async function waitForN8nOAuth", "\nfunction invalidateLocalModelReview");
+  let count = 0;
+  const state = { n8nOAuthGeneration: 1 };
+  const poll = runInNewContext(`${source}; waitForN8nOAuth`, {
+    state, delay: async () => {},
+    api: async () => ({ attemptId: "attempt", status: ++count > 300 ? "success" : "pending" }),
+  });
+  assert.equal(await poll("attempt", 1), true);
+  assert.equal(await poll("attempt", 0), false);
+  await assert.rejects(() => poll("another-attempt", 1));
 });
 
 const claudeSnapshot = (overrides = {}) => ({ target: "n8n-claude-oauth", endpoint: "http://relmio-claude:14502/v1",
@@ -143,8 +181,10 @@ function snapshotRenderer(script) {
   const state = { dashboardBusy: true, dashboardFocusIdentity: null, dashboardSelectedTarget: null };
   const render = runInNewContext(`${renderSource}; renderDashboardSnapshot;`, {
     captureDashboardFocusIdentity() { return null; }, clearDashboardStaleTimer() {}, dashboardProviderForTarget() { return null; },
-    dashboardStateNode() { return {}; }, dashboardStatusDot() { return {}; },
-    document: { body: { dataset: {} }, createElement() { return { append() {}, textContent: "" }; } }, element,
+    dashboardStateNode(tone) { return { tone }; }, dashboardStatusDot() { return {}; },
+    document: { body: { dataset: {} }, createElement() {
+      return { children: [], append(...children) { this.children.push(...children); }, textContent: "" };
+    } }, element,
     localTime(iso) { return { tagName: "time", dateTime: iso }; }, isDashboardSnapshotStale() { return false; },
     renderDashboardCompactService() { return {}; }, renderDashboardProvider() { return {}; }, renderDashboardSectionStatus() { return {}; },
     renderDashboardServiceDetail() {}, renderDashboardServiceRow(service) { return { target: service.target }; },
@@ -174,13 +214,14 @@ test("fresh inventory names what is installed and stale inventory preserves runt
 
   render(snapshot, { stale: true });
   assert.deepEqual(truths.get("dashboard-runtime-health"), { label: "Healthy", status: "healthy" });
+  assert.equal(element("dashboard-environment").children.at(-1).tone, "stale");
   assert.deepEqual(truths.get("dashboard-inventory-freshness"), { label: "Refresh needed", status: "stale" });
   assert.equal(element("dashboard-last-checked").children[0], "Last verified ");
   assert.equal(element("dashboard-refresh").attributes.get("aria-busy"), "false");
 });
 
 test("the Overview is healthy only when the Claude companion runs with a current approval", async () => {
-  const { render, truths } = snapshotRenderer(await loadScript());
+  const { element, render, truths } = snapshotRenderer(await loadScript());
   const health = (snapshot) => { render(snapshot, { stale: false }); return truths.get("dashboard-runtime-health"); };
   assert.deepEqual(health(withClaude("healthy")), { label: "Healthy", status: "healthy" });
   // Docker reports "starting" for a minute after every install: calm, and still not healthy.
@@ -192,6 +233,16 @@ test("the Overview is healthy only when the Claude companion runs with a current
   // A healthy state never hides a lapsed approval or a companion that is not running.
   assert.deepEqual(health(withClaude("healthy", { approvalExpired: true })), { label: "Needs recovery", status: "partial" });
   assert.deepEqual(health(withClaude("healthy", { runtime: "restarting" })), { label: "Needs recovery", status: "partial" });
+  health(withClaude("partial", { approvalExpired: true }));
+  const link = element("dashboard-runtime-detail").children[1].children[0];
+  assert.equal(link.href, "#dashboard-connections");
+  assert.match(link.textContent, /Claude.*Approval expired/u);
+  assert.equal(element("dashboard-environment").children.at(-1).tone, "healthy");
+  const preview = { ...oauthOnlySnapshot(), previewMode: true,
+    docker: { available: false, version: null, composeVersion: null } };
+  health(preview);
+  assert.equal(element("dashboard-environment").children.at(-1).tone, "unavailable");
+  assert.equal(element("dashboard-runtime-detail").children.length, 1);
 });
 
 test("a refresh keeps its button focusable and a failed inventory takes focus", async () => {

@@ -294,9 +294,10 @@ the same opt-in add-on as on a VPS. Read these points first:
   auth)" provider does. It isn't the official Sign in with ChatGPT, and OpenAI
   doesn't document this route for other apps, so it can stop working at any
   time. OpenAI recommends an API key for automation.
-- Images use your plan's Codex limits 3 to 5 times faster than text, then
-  credits. Free plans can't use it. Your Codex limits are at
-  `chatgpt.com/codex/settings/usage`.
+- OpenAI documents usage and plan limits for built-in Codex image generation,
+  but does not document availability or charges for Relmio's image route. See
+  the [image FAQ](faq.md#can-n8n-generate-images-through-relmio). Check your
+  Codex usage at `chatgpt.com/codex/settings/usage`.
 - This computer stores a full Codex sign-in for the account in the sidecar's
   `siwc-store` Docker volume, under `codex-images`. Anyone with administrator
   or Docker access on this computer, and any backup of Docker's data, can read
@@ -391,11 +392,14 @@ n8n through your own deployment workflow;
 Relmio does not change or restart n8n. Configure the AI model provider and its
 credential directly in n8n.
 
-The privileged runner is intended for local development and testing. Use
-n8n's recommended Daytona sandbox path for production. The Ready screen's
-separately confirmed **Remove n8n Assistant tools** action removes only the
-owned companion project and local managed files; the selected external network
-and n8n container remain untouched.
+The privileged runner is for local development and testing. For production,
+[n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant)
+its sandbox service with Sysbox runners on infrastructure you control, or
+Daytona if a third party may process workflow data.
+
+The Ready screen's separately confirmed **Remove n8n Assistant tools** action
+removes only the owned companion project and local managed files. It leaves
+the selected external network and n8n container untouched.
 
 ## Safe updates and credential rotation
 

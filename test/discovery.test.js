@@ -8,7 +8,6 @@ import {
   createInspectNetworksCommand,
   discoverN8n,
   discoverNetworks,
-  parseN8nEnabledModulesOutput,
   parseDockerPsOutput,
 } from "../src/services/discovery.js";
 
@@ -17,6 +16,8 @@ const COMPOSE_COMMAND = "docker compose version --short";
 const PS_COMMAND = "docker ps --filter status=running --format '{{json .}}'";
 const LABELS_COMMAND = "docker ps --all --format '{{.ID}}|{{.Label \"com.docker.compose.project\"}}|{{.Label \"com.docker.compose.service\"}}'";
 const row = (container) => JSON.stringify({ State: "running", ...container });
+const n8nImageId = `sha256:${"a".repeat(64)}`;
+const imageRow = `image|${JSON.stringify(n8nImageId)}\n`;
 
 const dockerPsOutput = [
   row({ ID: "traefik-id", Image: "traefik", Names: "n8n-traefik-1" }),
@@ -168,8 +169,8 @@ test("discoverNetworks validates the container name and prefers proxy", async ()
   const enabledModulesCommand = createInspectN8nEnabledModulesCommand("n8n-n8n-1");
   const remote = createFakeRemote({
     [command]: "n8n_default\nproxy\n",
-    [enabledModulesCommand]: "configured|core, instance-ai, queue\n",
-    [createInspectNetworkDetailsCommand(["n8n_default", "proxy"])]: '"n8n_default"|"bridge"|false|""\n"proxy"|"bridge"|false|""\n',
+    [enabledModulesCommand]: `${imageRow}configured|"core, instance-ai, queue"\n`,
+    [createInspectNetworkDetailsCommand(["n8n_default", "proxy"])]: '"n8n_default"|"bridge"|false|""|false|false\n"proxy"|"bridge"|false|""|false|false\n',
   });
 
   const result = await discoverNetworks(remote, "n8n-n8n-1");
@@ -184,7 +185,7 @@ test("discoverNetworks validates the container name and prefers proxy", async ()
   assert.ok(remote.commands.every((command) => !/\bdocker exec\b/i.test(command)));
   assert.ok(remote.commands.some((command) => command.startsWith("docker inspect n8n-n8n-1 --format")));
   assert.ok(remote.commands.every((command) => !/json \.Config\.Env/i.test(command)));
-  assert.ok(remote.commands.every((command) => /^docker (?:inspect|network inspect) /u.test(command)));
+  assert.ok(remote.commands.every((command) => /^docker (?:inspect|container inspect|network inspect) /u.test(command)));
   assert.throws(
     () => createInspectNetworksCommand("n8n-n8n-1; docker stop n8n"),
     /invalid/i,
@@ -197,18 +198,21 @@ test("discoverNetworks validates the container name and prefers proxy", async ()
 test("networks that cannot carry a Relmio container are marked and never recommended over one that can", async () => {
   const networks = async (names, details) => discoverNetworks(createFakeRemote({
     [createInspectNetworksCommand("n8n")]: `${names.join("\n")}\n`,
-    [createInspectN8nEnabledModulesCommand("n8n")]: "",
+    [createInspectN8nEnabledModulesCommand("n8n")]: `${imageRow}disabled|"instance-ai"\n`,
     ...(names.length ? { [createInspectNetworkDetailsCommand(names)]: details } : {}),
   }), "n8n");
 
-  const mixed = await networks(["bridge", "backend", "n8n_default", "swarm_net"], [
-    '"bridge"|"bridge"|false|"true"',
-    '"backend"|"bridge"|true|""',
-    '"n8n_default"|"bridge"|false|""',
-    '"swarm_net"|"overlay"|false|""',
+  const mixed = await networks(["bridge", "backend", "n8n_default", "swarm_net", "ingress", "attachable", "unknown"], [
+    '"bridge"|"bridge"|false|"true"|false|false',
+    '"backend"|"bridge"|true|""|false|false',
+    '"n8n_default"|"bridge"|false|""|false|false',
+    '"swarm_net"|"overlay"|false|""|false|false',
+    '"ingress"|"overlay"|false|""|true|true',
+    '"attachable"|"overlay"|false|""|true|false',
+    '"unknown"|"overlay"|false|""|null|null',
   ].join("\n"));
   assert.deepEqual(Object.fromEntries(Object.entries(mixed.support).map(([name, entry]) => [name, entry.reason])),
-    { bridge: "default-bridge", backend: "internal", n8n_default: null, swarm_net: null });
+    { bridge: "default-bridge", backend: "internal", n8n_default: null, swarm_net: "swarm-only", ingress: "swarm-only", attachable: null, unknown: null });
   assert.equal(mixed.recommended, "n8n_default");
   for (const entry of Object.values(mixed.support)) {
     assert.equal(entry.supported, entry.reason === null);
@@ -216,15 +220,15 @@ test("networks that cannot carry a Relmio container are marked and never recomme
   }
 
   // proxy is preferred only while it can be used.
-  const internalProxy = await networks(["proxy", "edge"], '"proxy"|"bridge"|true|""\n"edge"|"bridge"|false|""\n');
+  const internalProxy = await networks(["proxy", "edge"], '"proxy"|"bridge"|true|""|false|false\n"edge"|"bridge"|false|""|false|false\n');
   assert.equal(internalProxy.recommended, "edge");
   // With nothing usable the first network is still offered, marked.
-  const hostOnly = await networks(["host"], '"host"|"host"|false|""\n');
+  const hostOnly = await networks(["host"], '"host"|"host"|false|""|false|false\n');
   assert.equal(hostOnly.recommended, "host");
   assert.equal(hostOnly.support.host.reason, "host");
 
   // A failed or unreadable inspect leaves networks unmarked, except Docker's predefined names.
-  for (const details of [{ code: 1, stdout: "private-daemon-error" }, "not|the|expected|shape\n{broken", '"elsewhere"|"bridge"|true|""\n']) {
+  for (const details of [{ code: 1, stdout: "private-daemon-error" }, "not|the|expected|shape\n{broken", '"elsewhere"|"bridge"|true|""|false|false\n']) {
     const unknown = await networks(["bridge", "none", "backend"], details);
     assert.deepEqual(Object.fromEntries(Object.entries(unknown.support).map(([name, entry]) => [name, entry.reason])),
       { bridge: "default-bridge", none: "none", backend: null });
@@ -236,32 +240,73 @@ test("networks that cannot carry a Relmio container are marked and never recomme
   assert.deepEqual([empty.networks, empty.recommended, empty.support], [[], null, {}]);
 });
 
-test("N8N_ENABLED_MODULES parsing returns an allowlisted prerequisite status only", () => {
-  assert.deepEqual(parseN8nEnabledModulesOutput(""), { status: "missing" });
-  assert.deepEqual(
-    parseN8nEnabledModulesOutput("configured|community-nodes, queue\n"),
-    { status: "configured" },
-  );
-  assert.deepEqual(
-    parseN8nEnabledModulesOutput("configured|community-nodes,  instance-ai  , queue\n"),
-    { status: "enabled" },
-  );
-  for (const modules of [
-    "core instance-ai",
-    "community-nodes, instance-ai queue",
-    "instance-ai-preview, queue",
-    "queue, instance-ai-extra",
-  ]) {
-    assert.deepEqual(
-      parseN8nEnabledModulesOutput(`configured|${modules}\n`),
-      { status: "configured" },
-    );
+function discoverAssistant({ modules = "", containerVersion, imageVersion, imageId = n8nImageId, fileSetting } = {}) {
+  const remote = { async exec(command) {
+    if (command === createInspectNetworksCommand("n8n")) return { code: 0, stdout: "" };
+    if (/^docker (?:container )?inspect n8n /u.test(command)) {
+      const image = command.includes(".Config.Labels")
+        ? `version|${JSON.stringify(containerVersion ?? "")}\n`
+        : `image|${JSON.stringify(imageId)}\n`;
+      const fileBacked = fileSetting && command.includes(fileSetting) ? "file-backed\n" : "";
+      return { code: 0, stdout: image + modules + fileBacked };
+    }
+    if (command.startsWith(`docker image inspect ${n8nImageId} `)) {
+      return imageVersion === undefined
+        ? { code: 1, stderr: "private-daemon-error" }
+        : { code: 0, stdout: JSON.stringify(imageVersion) };
+    }
+    assert.fail(`Unexpected Docker read: ${command}`);
+  } };
+  return discoverNetworks(remote, "n8n");
+}
+
+test("Assistant discovery relies on the selected image, not the container version label", async () => {
+  const older = await discoverAssistant({ containerVersion: "2.50.0", imageVersion: "2.34.0" });
+  assert.deepEqual(older.instanceAi, { status: "missing" });
+  const stock = await discoverAssistant({ imageVersion: "2.35.0" });
+  assert.deepEqual(stock.instanceAi, { status: "enabled" });
+  const invalid = await discoverAssistant({ imageId: "n8nio/n8n:latest", imageVersion: "2.50.0" });
+  assert.deepEqual(invalid.instanceAi, { status: "unknown" });
+});
+
+test("Assistant discovery refuses to attest file-backed module settings without reading them", async () => {
+  for (const fileSetting of ["N8N_DISABLED_MODULES_FILE", "N8N_ENABLED_MODULES_FILE"]) {
+    const result = await discoverAssistant({
+      fileSetting, imageVersion: "2.50.0", modules: 'configured|"instance-ai"\n',
+    });
+    assert.deepEqual(result.instanceAi, { status: "unknown" }, fileSetting);
   }
-  const status = parseN8nEnabledModulesOutput("configured|instance-ai, unexpected-secret-value\n");
-  assert.deepEqual(status, { status: "enabled" });
-  assert.equal(JSON.stringify(status).includes("unexpected-secret-value"), false);
-  assert.throws(
-    () => parseN8nEnabledModulesOutput("configured|instance-ai\nconfigured|queue\n"),
+});
+
+test("Assistant discovery reports only module availability on older, stock and explicitly disabled n8n", async () => {
+  for (const [imageVersion, modules, status] of [
+    ["2.34.0", "", "missing"],
+    ["2.50.0", "", "enabled"],
+    ["2.50.0", 'configured|"other-module"\n', "enabled"],
+    ["2.50.0", 'disabled|"core, instance-ai"\n', "disabled"],
+    ["2.50.0", 'configured|"instance-ai"\ndisabled|"instance-ai"\n', "disabled"],
+    ["2.35.0-rc.1", "", "missing"],
+    ["unreadable-version", "", "missing"],
+    ["unreadable-version", 'configured|"other-module"\n', "configured"],
+    [undefined, "", "missing"],
+  ]) {
+    const result = await discoverAssistant({ imageVersion, modules });
+    assert.deepEqual(result.instanceAi, { status });
+  }
+});
+
+test("Assistant discovery matches comma-delimited entries without returning raw settings", async () => {
+  const enabled = await discoverAssistant({ modules: 'configured|"community-nodes,  instance-ai  , queue"\n' });
+  assert.deepEqual(enabled.instanceAi, { status: "enabled" });
+  for (const modules of ["core instance-ai", "community-nodes, instance-ai queue", "instance-ai-preview, queue", "queue, instance-ai-extra"]) {
+    const result = await discoverAssistant({ modules: `configured|${JSON.stringify(modules)}\n` });
+    assert.deepEqual(result.instanceAi, { status: "configured" });
+  }
+  const result = await discoverAssistant({ modules: 'configured|"instance-ai, unexpected-secret-value"\n' });
+  assert.deepEqual(result.instanceAi, { status: "enabled" });
+  assert.equal(JSON.stringify(result).includes("unexpected-secret-value"), false);
+  await assert.rejects(
+    () => discoverAssistant({ modules: 'configured|"instance-ai"\nconfigured|"queue"\n' }),
     /could not be verified/i,
   );
 });

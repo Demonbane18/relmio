@@ -294,7 +294,7 @@ for (const file of ["supergrok-vps.js", "local-model-vps.js"]) {
 
 test("SuperGrok copy recovers from clipboard denial without losing button focus", async () => {
   const script = await readFile("src/ui/supergrok-vps.js", "utf8");
-  const start = script.indexOf('element("copy-key").addEventListener');
+  const start = script.indexOf("async function copyBearer(");
   const end = script.indexOf('element("disconnect-button").addEventListener', start);
   assert.ok(start >= 0 && end > start);
   const button = { focusCount: 0, focus() { this.focusCount++; } };
@@ -309,7 +309,8 @@ test("SuperGrok copy recovers from clipboard denial without losing button focus"
   let flashed;
   let rejectClipboard;
   runInNewContext(script.slice(start, end), {
-    element: id => id === "copy-key" ? { addEventListener: (_, callback) => { handler = callback; } } : input,
+    element: id => id === "copy-key" ? { addEventListener: (_, callback) => { handler = callback; } }
+      : id === "copy-receipt" ? { addEventListener() {} } : input,
     state: { busy: false },
     navigator: { clipboard: { writeText() { return new Promise((_, reject) => { rejectClipboard = reject; }); } } },
     document: {

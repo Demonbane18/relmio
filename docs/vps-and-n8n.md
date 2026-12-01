@@ -20,7 +20,9 @@ guidance, not credentials to try automatically.
 
 The local plan route is not an OpenAI Platform API key. ChatGPT identity,
 plan-use permission, model availability, and successful requests are distinct.
-See the [2026-11-11 source check](openai-source-check-2026-11-11.md) for the current comparison. The [2026-10-04 source check](openai-source-check-2026-10-04.md) is historical.
+See the [2026-12-02 source check](openai-source-check-2026-12-02.md) for the
+current comparison. The [2026-10-04 source check](openai-source-check-2026-10-04.md)
+is historical.
 
 Relmio's managed files stay below `/docker/n8n-openai-oauth`. The root-owned,
 non-symlink `/docker` parent must already exist, and Relmio does not create it.
@@ -48,6 +50,13 @@ same UID could read the session through a mode-`0755` parent. After the
 parent is `0700`, that account cannot traverse it. Root, a Docker
 administrator and a backup of the folder can still read the files. This is
 file permission, not encryption.
+
+The folder mode does not isolate the running containers from host processes
+with the same numeric UID and GID. On Linux without Docker user-namespace
+remapping, an unconfined host process running as `1000:1000` can read the
+ChatGPT, Codex image and VPS SuperGrok sign-ins through `/proc/<pid>/root`.
+SuperGrok stores its sign-in in a separate Docker volume. Do not run any
+other host account or service with UID or GID `1000`.
 
 Docker manages the companion's approved images, containers and volumes in its
 own data root. Relmio does not edit, rebuild, recreate, execute inside, stop,
@@ -378,7 +387,11 @@ through the reviewed replacement:
    the Assistant's API key if you use it. The old key no longer works.
 7. If you used image generation, turn it on again under
    [Turn on image generation](#turn-on-image-generation-optional). **Sign out
-   and revoke** also signed out of images.
+   and revoke** also attempts to sign out the Codex image session while the
+   sidecar is stopped and reports that result separately. An `unavailable`
+   result means the helper could not run or failed without a recognized
+   result (older sidecars do not include it). Image revocation was not
+   confirmed.
 
 The sidecar is unavailable from the sign-out until the replacement finishes.
 n8n is not stopped or restarted. The old registration's mapping stays offline
@@ -402,8 +415,10 @@ Read these points before you turn it on:
   text.
 - OpenAI does not document this route for other apps. It can stop working at
   any time without notice. OpenAI recommends an API key for automation.
-- Images use your plan's Codex limits 3 to 5 times faster than text, then
-  credits. Free plans can't use it.
+- OpenAI says built-in Codex image generation is unavailable on Free and uses
+  included limits about 3 to 5 times faster, on average, than comparable turns
+  without images. It can draw on credits after included limits are reached.
+  OpenAI does not document availability or charges for Relmio's image route.
 - Device code sign-in must be on in ChatGPT security settings, or allowed by
   your workspace admin.
 - Sign in with the same ChatGPT account as the sidecar.
@@ -415,6 +430,10 @@ Read these points before you turn it on:
   older mode-`0755` parent. Root, a Docker administrator, or a copy of that
   folder can still read the tokens. Checking status, reviewing a plan,
   sign-in polling and cancelling an image sign-in never change the mode.
+  On Linux without Docker user-namespace remapping, an unconfined host process
+  running as `1000:1000` can still read the running sidecar's image sign-in
+  through `/proc/<pid>/root`. Keep UID and GID `1000` free of other host
+  accounts and services.
 
 The easiest time to turn it on is while you install the sidecar. On the
 **Review** step, open **Image generation (optional)**, read the notes and
@@ -476,10 +495,13 @@ Relmio deletes the Codex sign-in from the server and asks OpenAI to revoke
 it. If OpenAI does not confirm the revocation, the panel says so; the files
 are deleted anyway. Relmio then disconnects from the VPS.
 
-The image controls need a running sidecar. **Sign out and revoke** first
-signs out of images too, as a best effort. **Pause plan use** stops the
-sidecar and keeps the Codex image sign-in on the server, so sign out of
-images first if you want it gone. For errors, see
+The standalone image controls need a running sidecar. **Sign out and revoke**
+also attempts to sign out the Codex image session, even if the sidecar is
+already stopped. Relmio reports that result separately. An `unavailable`
+result means the helper could not run or failed without a recognized result
+(older sidecars do not include it). Image revocation was not confirmed.
+**Pause plan use** stops the sidecar and keeps the Codex image sign-in on the
+server, so sign out of images first if you want it gone. For errors, see
 [Troubleshooting](troubleshooting.md#symptom-table).
 
 ### See models and turn on model checks

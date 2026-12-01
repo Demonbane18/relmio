@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "./components/ui/Icon";
-import styles from "./not-found.module.css";
+import styles from "./site.module.css";
 
 export const metadata: Metadata = {
   title: "Page not found | Relmio",

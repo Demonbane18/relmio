@@ -78,7 +78,17 @@ test("sidecar CLI commands exec only the live sidecar's fixed module; variants a
       command.replace(" exec -T openai-oauth node ", " run --rm --no-deps -T --entrypoint node openai-oauth "),
       command.replace(`/app/services/${module}`, "/tmp/injected.mjs"),
       `${command.slice(0, -subcommand.length)}login-poll ../auth`,
-    ]) assert.throws(() => assertSidecarOnlyCommands([variant]), /sidecar|n8n/i, variant);
+    ]) {
+      // Image sign-out alone has a fixed one-off form, for a stopped sidecar.
+      if (variant === commands.imagesSignOutStopped) continue;
+      assert.throws(() => assertSidecarOnlyCommands([variant]), /sidecar|n8n/i, variant);
+    }
+  }
+  assert.doesNotThrow(() => assertSidecarOnlyCommands([commands.imagesSignOutStopped]));
+  assert.ok(commands.imagesSignOutStopped.endsWith(" run --rm --no-deps -T --entrypoint node openai-oauth /app/services/codex-images.mjs sign-out"));
+  for (const variant of [`${commands.imagesSignOutStopped} --force`, `${commands.imagesSignOutStopped}; id`,
+    commands.imagesSignOutStopped.replace("sign-out", "login-start")]) {
+    assert.throws(() => assertSidecarOnlyCommands([variant]), /sidecar|n8n/i, variant);
   }
 });
 

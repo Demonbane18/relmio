@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "lucide-react": "1.28.0",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "react-markdown": "10.1.0",
@@ -34,7 +34,7 @@
     "@vitejs/plugin-react": "6.0.2",
     "@vitejs/plugin-rsc": "0.5.26",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "react-server-dom-webpack": "19.2.9",
     "typescript": "5.9.3",
     "vinext": "0.0.45",

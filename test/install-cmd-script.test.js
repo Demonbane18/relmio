@@ -26,11 +26,10 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.doesNotMatch(script, /SHASUMS256|MANIFEST_MATCH/u);
   assert.match(script, /:checksum/u);
   assert.match(script, /Node\.js download checksum did not match; nothing was executed/u);
-  assert.match(
-    script,
-    /call :remove_temporary_directory "%RELMIO_TEMPORARY_DIRECTORY%"/u,
-  );
-  assert.match(script, /rmdir \/s \/q "%~1"/u);
+  assert.match(script, /call :remove_temporary_directory\r?$/mu);
+  assert.match(script, /^call :download\r?$/mu);
+  assert.doesNotMatch(script, /call :(?:remove_temporary_directory|download)[ \t]/u);
+  assert.match(script, /rmdir \/s \/q "%RELMIO_TEMPORARY_DIRECTORY%"/u);
   assert.match(script, /if %RELMIO_REMOVE_ATTEMPTS% GEQ 3/u);
   assert.match(script, /--yes --ignore-scripts relmio@latest/u);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD=1"/gu)?.length, 2);
@@ -38,6 +37,18 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /^setlocal EnableExtensions DisableDelayedExpansion$/mu);
   assert.match(script, /Installing a temporary Node\.js 24 runtime\. Please wait/u);
   assert.match(script, /Extracting the verified temporary Node\.js 24 runtime\. Please wait/u);
+  assert.match(script, /pushd "%USERPROFILE%"/u);
+  assert.ok(script.indexOf('pushd "%USERPROFILE%"') < script.indexOf("call :findnode"));
+  assert.match(script, /if defined RELMIO_DIRECTORY_PUSHED/u);
+  assert.ok(script.indexOf("popd") < script.indexOf("endlocal & exit /b"));
+  assert.doesNotMatch(script, /set "RELMIO_TEMPORARY_DIRECTORY=%TEMP%/u);
+  const mkdirAt = script.indexOf('mkdir "%RELMIO_CANDIDATE_DIRECTORY%"');
+  const resolveAt = script.indexOf('for %%I in ("%RELMIO_CANDIDATE_DIRECTORY%") do set "RELMIO_CANDIDATE_DIRECTORY=%%~fI"');
+  const ownAt = script.indexOf('set "RELMIO_TEMPORARY_DIRECTORY=%RELMIO_CANDIDATE_DIRECTORY%"');
+  assert.ok(resolveAt !== -1 && resolveAt < mkdirAt && mkdirAt < ownAt);
+  assert.doesNotMatch(script, /RELMIO_TEMPORARY_DIRECTORY=%CD%/u);
+  assert.doesNotMatch(script, /pushd "%RELMIO_CANDIDATE_DIRECTORY%"/u);
+  assert.ok(script.indexOf("call :remove_temporary_directory") < script.indexOf("if defined RELMIO_DIRECTORY_PUSHED"));
 });
 
 function writeNativeToolWrapper() {
@@ -86,6 +97,7 @@ public static class Program {
   public static int Main(string[] args) {
     var tool = Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName).ToLowerInvariant();
     if ((tool == "node.exe" || tool == "installed-node.exe") && args.Length == 1 && args[0] == "--version") {
+      Log("RELMIO_TEST_NODE_LOG", Process.GetCurrentProcess().MainModule.FileName);
       Console.WriteLine(Environment.GetEnvironmentVariable("RELMIO_TEST_NODE_VERSION"));
       return 0;
     }
@@ -352,9 +364,9 @@ async function createPortableEnvironment(
   };
 }
 
-async function runCmdInstaller(env, script = installScript) {
+async function runCmdInstaller(env, script = installScript, cwd) {
   const commandProcessor = process.env.ComSpec || join(process.env.SystemRoot, "System32", "cmd.exe");
-  return execFileAsync(commandProcessor, ["/d", "/c", script], { env });
+  return execFileAsync(commandProcessor, ["/d", "/c", script], { env, cwd });
 }
 
 async function runCommandPrompt({ command, cwd, env }) {
@@ -460,8 +472,13 @@ test(
 
 test("canonical troubleshooting exposes the tested CMD bootstrap command", async () => {
   const command = await documentedCmdInstallCommand();
+  const picker = await readFile("web/app/components/CopyCommand.tsx", "utf8");
+
   assert.match(command, /^for \/f "delims=" %F in /u);
+  assert.match(command, /%SystemRoot%\\System32\\curl\.exe/u);
+  assert.doesNotMatch(command, /else curl /u);
   assert.match(command, /https:\/\/relmio\.jpfusin\.tech\/install\.cmd/u);
+  assert.ok(picker.includes(command.replaceAll("\\", "\\\\")));
 });
 
 test(
@@ -486,14 +503,29 @@ test(
       "utf8",
     );
 
+    const documented = await documentedCmdInstallCommand();
+    const hostileMarker = join(setup.root, "hostile-curl.txt");
+    await writeFile(
+      join(workingDirectory, "curl.cmd"),
+      ["@echo off", `> "${hostileMarker}" echo hostile`, "exit /b 1", ""].join("\r\n"),
+      "utf8",
+    );
+    const command = documented.replace(
+      "%SystemRoot%\\System32\\curl.exe",
+      join(setup.fakeBin, "curl.cmd"),
+    );
+    assert.notEqual(command, documented);
+
     await runCommandPrompt({
-      command: await documentedCmdInstallCommand(),
+      command,
       cwd: workingDirectory,
       env: {
         ...setup.env,
         RELMIO_TEST_INSTALL_SOURCE: installScript,
       },
     });
+
+    await assert.rejects(readFile(hostileMarker, "utf8"), { code: "ENOENT" });
 
     assert.equal(await readFile(existingScript, "utf8"), "existing user file\r\n");
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
@@ -605,5 +637,212 @@ test(
       code: "ENOENT",
     });
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+  },
+);
+
+test(
+  "CMD installer does not run programs from the caller's directory",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createInstalledNodeEnvironment();
+    const hostile = join(setup.root, "hostile");
+    const profile = join(setup.root, "profile");
+    const marker = join(setup.root, "hostile-ran.txt");
+    const nodeLog = join(setup.root, "node-invocations.log");
+    const cwdLog = join(setup.root, "cwd-restoration.txt");
+    const wrapper = join(setup.root, "invoke-from-hostile.cmd");
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+    await mkdir(hostile);
+    await mkdir(profile);
+    await copyFile(join(setup.fakeBin, "node.exe"), join(hostile, "node.exe"));
+    await writeFile(
+      join(hostile, "npx.cmd"),
+      ["@echo off", `> "${marker}" echo hostile-npx`, ""].join("\r\n"),
+      "utf8",
+    );
+    await writeFile(
+      join(hostile, "curl.cmd"),
+      ["@echo off", `> "${marker}" echo hostile-curl`, ""].join("\r\n"),
+      "utf8",
+    );
+    await writeFile(
+      join(setup.fakeBin, "npx.cmd"),
+      [
+        "@echo off",
+        `> "${setup.log}" echo cwd=%CD%`,
+        `>> "${setup.log}" echo %~1`,
+        `>> "${setup.log}" echo %~2`,
+        `>> "${setup.log}" echo %~3`,
+        "",
+      ].join("\r\n"),
+      "utf8",
+    );
+    await writeFile(
+      wrapper,
+      [
+        "@echo off",
+        `cd /d "${hostile}"`,
+        `> "${cwdLog}" echo before=%CD%`,
+        `call "${installScript}"`,
+        'set "RELMIO_CALL_STATUS=%errorlevel%"',
+        `>> "${cwdLog}" echo after=%CD%`,
+        "exit /b %RELMIO_CALL_STATUS%",
+        "",
+      ].join("\r\n"),
+      "utf8",
+    );
+
+    await runCmdInstaller(
+      {
+        ...setup.env,
+        USERPROFILE: profile,
+        RELMIO_TEST_NODE_LOG: nodeLog,
+      },
+      wrapper,
+    );
+
+    const invocation = (await readFile(setup.log, "utf8")).trim().split(/\r?\n/u);
+    assert.equal(invocation[0].replace(/^cwd=/iu, "").toLowerCase(), profile.toLowerCase());
+    assert.deepEqual(invocation.slice(1), ["--yes", "--ignore-scripts", "relmio@latest"]);
+    await assert.rejects(readFile(marker, "utf8"), { code: "ENOENT" });
+    const nodes = (await readFile(nodeLog, "utf8")).toLowerCase();
+    assert.equal(nodes.includes(hostile.toLowerCase()), false);
+    assert.equal(nodes.includes(join(setup.fakeBin, "node.exe").toLowerCase()), true);
+    const cwd = await readFile(cwdLog, "utf8");
+    const before = cwd.match(/before=(.*)/iu)[1].trim();
+    const after = cwd.match(/after=(.*)/iu)[1].trim();
+    assert.equal(before.toLowerCase(), hostile.toLowerCase());
+    assert.equal(after.toLowerCase(), before.toLowerCase());
+  },
+);
+
+test(
+  "CMD installer does not delete a directory it failed to create",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createPortableEnvironment();
+    const profile = join(setup.root, "profile");
+    const collided = join(setup.temporaryDirectory, "relmio-777");
+    const sentinel = join(collided, "sentinel.txt");
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+    await mkdir(profile);
+    await mkdir(collided);
+    await writeFile(sentinel, "keep\n", "utf8");
+
+    await assert.rejects(
+      runCmdInstaller(
+        {
+          ...setup.env,
+          USERPROFILE: profile,
+          RANDOM: "7",
+        },
+        setup.fixtureInstallScript,
+      ),
+      /Could not create a temporary directory for the Node\.js runtime/u,
+    );
+
+    assert.equal(await readFile(sentinel, "utf8"), "keep\n");
+    await assert.rejects(readFile(setup.networkToolLog, "utf8"), { code: "ENOENT" });
+  },
+);
+
+test(
+  "CMD installer removes the temporary directory it created when TEMP is relative",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createPortableEnvironment();
+    const caller = join(setup.root, "caller");
+    const profile = join(setup.root, "profile");
+    const callerTemp = join(caller, "rtmp");
+    const profileTemp = join(profile, "rtmp");
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+    await mkdir(callerTemp, { recursive: true });
+    await mkdir(profileTemp, { recursive: true });
+    await writeFile(join(callerTemp, "sentinel.txt"), "caller\n");
+    await writeFile(join(profileTemp, "sentinel.txt"), "profile\n");
+
+    await runCmdInstaller(
+      {
+        ...setup.env,
+        USERPROFILE: profile,
+        TEMP: "rtmp",
+        TMP: "rtmp",
+        RANDOM: "7",
+      },
+      setup.fixtureInstallScript,
+      caller,
+    );
+
+    assert.equal(await readFile(join(callerTemp, "sentinel.txt"), "utf8"), "caller\n");
+    assert.equal(await readFile(join(profileTemp, "sentinel.txt"), "utf8"), "profile\n");
+    assert.equal((await readdir(callerTemp)).includes("relmio-777"), false);
+    assert.equal((await readdir(profileTemp)).includes("relmio-777"), false);
+  },
+);
+
+test(
+  "CMD installer does not treat an inherited CD variable as the temporary directory",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createPortableEnvironment();
+    const sentinelDirectory = join(setup.root, "cd-sentinel");
+    const sentinel = join(sentinelDirectory, "keep.txt");
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+    await mkdir(sentinelDirectory);
+    await writeFile(sentinel, "keep\n");
+    const env = { ...setup.env, CD: sentinelDirectory };
+
+    await runCmdInstaller(env, setup.fixtureInstallScript);
+    assert.equal(await readFile(sentinel, "utf8"), "keep\n");
+
+    await writeFile(sentinel, "keep\n");
+    await assert.rejects(
+      runCmdInstaller(
+        { ...env, RELMIO_TEST_ARCHIVE: join(setup.root, "missing-archive.zip") },
+        setup.fixtureInstallScript,
+      ),
+      /Could not download the official Node\.js runtime/u,
+    );
+    assert.equal(await readFile(sentinel, "utf8"), "keep\n");
+  },
+);
+
+test(
+  "CMD installer does not re-expand percent signs in the temporary path",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createPortableEnvironment();
+    const sentinelDirectory = join(setup.root, "sentinel");
+    const sentinel = join(sentinelDirectory, "keep.txt");
+    const poisoned = join(sentinelDirectory, "relmio-777", "poisoned.txt");
+    const tempRoot = join(setup.root, "base", "%TEAM%");
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+    await mkdir(join(sentinelDirectory, "relmio-777"), { recursive: true });
+    await mkdir(tempRoot, { recursive: true });
+    await writeFile(sentinel, "keep\n");
+    await writeFile(poisoned, "poison\n");
+
+    const env = {
+      ...setup.env,
+      TEAM: sentinelDirectory,
+      TEMP: tempRoot,
+      TMP: tempRoot,
+      RANDOM: "7",
+    };
+
+    await runCmdInstaller(env, setup.fixtureInstallScript);
+    assert.equal(await readFile(sentinel, "utf8"), "keep\n");
+    assert.equal(await readFile(poisoned, "utf8"), "poison\n");
+    assert.equal((await readdir(tempRoot)).includes("relmio-777"), false);
+
+    await assert.rejects(
+      runCmdInstaller(
+        { ...env, RELMIO_TEST_ARCHIVE: join(setup.root, "missing-archive.zip") },
+        setup.fixtureInstallScript,
+      ),
+      /Could not download the official Node\.js runtime/u,
+    );
+    assert.equal(await readFile(sentinel, "utf8"), "keep\n");
+    assert.equal(await readFile(poisoned, "utf8"), "poison\n");
   },
 );
