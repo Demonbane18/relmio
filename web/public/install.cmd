@@ -91,7 +91,7 @@ set "RELMIO_ARCHIVE_URL=https://nodejs.org/download/release/%RELMIO_NODE_VERSION
 call :message "[1/4] Installing a temporary Node.js 24 runtime. Please wait; this does not install Node.js system-wide."
 call :message "[2/4] Downloading the reviewed official Node.js runtime. Please wait..."
 call :download
-if errorlevel 1 (
+if %errorlevel% neq 0 (
   call :failure "Could not download the official Node.js runtime. Check your HTTPS connection and try again."
   exit /b 1
 )

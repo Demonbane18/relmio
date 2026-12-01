@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -30,6 +30,7 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /^call :download\r?$/mu);
   assert.doesNotMatch(script, /call :(?:remove_temporary_directory|download)[ \t]/u);
   assert.match(script, /rmdir \/s \/q "%RELMIO_TEMPORARY_DIRECTORY%"/u);
+  assert.match(script, /call :download\r?\nif %errorlevel% neq 0 \(/u);
   assert.match(script, /if %RELMIO_REMOVE_ATTEMPTS% GEQ 3/u);
   assert.match(script, /--yes --ignore-scripts relmio@latest/u);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD=1"/gu)?.length, 2);
@@ -705,9 +706,12 @@ test(
     assert.equal(invocation[0].replace(/^cwd=/iu, "").toLowerCase(), profile.toLowerCase());
     assert.deepEqual(invocation.slice(1), ["--yes", "--ignore-scripts", "relmio@latest"]);
     await assert.rejects(readFile(marker, "utf8"), { code: "ENOENT" });
-    const nodes = (await readFile(nodeLog, "utf8")).toLowerCase();
-    assert.equal(nodes.includes(hostile.toLowerCase()), false);
-    assert.equal(nodes.includes(join(setup.fakeBin, "node.exe").toLowerCase()), true);
+    const loggedNodes = (await readFile(nodeLog, "utf8")).split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+    const expectedNode = await realpath(join(setup.fakeBin, "node.exe"));
+    assert.ok(loggedNodes.length > 0);
+    for (const logged of loggedNodes) {
+      assert.equal(await realpath(logged), expectedNode);
+    }
     const cwd = await readFile(cwdLog, "utf8");
     const before = cwd.match(/before=(.*)/iu)[1].trim();
     const after = cwd.match(/after=(.*)/iu)[1].trim();
@@ -798,7 +802,7 @@ test(
     await writeFile(sentinel, "keep\n");
     await assert.rejects(
       runCmdInstaller(
-        { ...env, RELMIO_TEST_ARCHIVE: join(setup.root, "missing-archive.zip") },
+        { ...env, RELMIO_TEST_ARCHIVE: "" },
         setup.fixtureInstallScript,
       ),
       /Could not download the official Node\.js runtime/u,
@@ -837,7 +841,7 @@ test(
 
     await assert.rejects(
       runCmdInstaller(
-        { ...env, RELMIO_TEST_ARCHIVE: join(setup.root, "missing-archive.zip") },
+        { ...env, RELMIO_TEST_ARCHIVE: "" },
         setup.fixtureInstallScript,
       ),
       /Could not download the official Node\.js runtime/u,
