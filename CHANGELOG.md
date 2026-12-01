@@ -44,6 +44,12 @@ repository's fakes.
 - The hosted website moves from Next.js 16.4.2 to 16.4.6, which fixes the
   advisories that affect Next.js 16.0.0 to 16.4.4. Next.js now refuses to
   build an affected version.
+- The `ws` dependency moves from 8.22.0 to 8.23.1, which fixes a high-severity
+  memory exhaustion advisory in its automatic pong responses
+  ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
+  Relmio uses `ws` for the local Codex App Server relay. The VPS ChatGPT
+  sidecar image installs the same pinned version, so an installed VPS bridge
+  reports a sidecar update; applying it needs your confirmation as usual.
 
 ### Changed
 

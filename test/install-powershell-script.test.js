@@ -309,10 +309,16 @@ test("PowerShell installer launches npx from the home directory and restores the
 
   const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split(/\r?\n/u);
   const home = process.env.HOME ?? process.env.USERPROFILE;
-  const { stdout: expectedRegistry } = await execFileAsync("npm", ["config", "get", "registry"], {
-    cwd: home,
-    env: { ...env, PATH: process.env.PATH },
-  });
+  const registryEnv = { ...env, PATH: process.env.PATH };
+  const { stdout: expectedRegistry } = process.platform === "win32"
+    ? await execFileAsync(process.env.ComSpec, ["/d", "/c", "npm config get registry"], {
+      cwd: home,
+      env: registryEnv,
+    })
+    : await execFileAsync("npm", ["config", "get", "registry"], {
+      cwd: home,
+      env: registryEnv,
+    });
   assert.equal(await realpath(recordedCwd), await realpath(home));
   assert.equal(registry.trim(), expectedRegistry.trim());
   const locations = stdout.match(/LOCATION:(.*)\|(.*)/u);

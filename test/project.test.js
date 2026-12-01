@@ -187,31 +187,45 @@ test(
       );
       await rm(npmLog, { force: true });
       await rm(cwdLog, { force: true });
+      let stdout = "";
+      let stderr = "";
+      let exitCode = null;
       await new Promise((resolveRun, rejectRun) => {
-        const child = spawn(
-          process.env.ComSpec,
-          ["/d", "/c", `echo.| call "${wrapper}"`],
-          {
-            cwd: caller,
-            env: { ...process.env, PATH: `${fakeBin};${process.env.PATH}` },
-          },
-        );
+        const child = spawn(process.env.ComSpec, ["/d", "/c", wrapper], {
+          cwd: caller,
+          env: { ...process.env, PATH: `${fakeBin};${process.env.PATH}` },
+        });
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk) => { stdout += chunk; });
+        child.stderr.on("data", (chunk) => { stderr += chunk; });
+        child.stdin.end("\r\n");
         const timer = setTimeout(() => {
           child.kill();
-          rejectRun(new Error("Start Wizard.bat timed out"));
+          rejectRun(new Error(`Start Wizard.bat timed out\nstdout:\n${stdout}\nstderr:\n${stderr}`));
         }, 20_000);
         child.once("error", (error) => {
           clearTimeout(timer);
           rejectRun(error);
         });
-        child.once("close", () => {
+        child.once("close", (code) => {
           clearTimeout(timer);
+          exitCode = code;
           resolveRun();
         });
       });
-      const lines = (await readFile(cwdLog, "utf8")).trim().split(/\r?\n/u);
-      const before = lines.find((line) => line.startsWith("before=")).slice("before=".length);
-      const after = lines.find((line) => line.startsWith("after=")).slice("after=".length);
+      let cwdText;
+      try {
+        cwdText = await readFile(cwdLog, "utf8");
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+        throw new Error(
+          `Start Wizard.bat wrote no directory log (exit ${exitCode}).\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        );
+      }
+      const lines = cwdText.trim().split(/\r?\n/u);
+      const before = lines.find((line) => line.startsWith("before="))?.slice("before=".length);
+      const after = lines.find((line) => line.startsWith("after="))?.slice("after=".length);
       assert.equal(await realpath(before), await realpath(after));
       assert.equal(await realpath(before), await realpath(caller));
     }
