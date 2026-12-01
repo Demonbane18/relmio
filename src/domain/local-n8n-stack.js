@@ -27,6 +27,14 @@ const RESERVED_HOST_SUFFIXES = new Set([
 ]);
 const INSTALL_ID_PATTERN = /^[a-f0-9]{32}$/u;
 const PROJECT_NAME_PATTERN = /^relmio-local-n8n-[a-f0-9]{32}$/u;
+const TIMEZONE_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z][A-Za-z0-9_+-]*)*$/u;
+const TIMEZONE_ALIAS_PATTERN = /^(?:[A-Z][A-Z0-9+-]+|(?:(?:US|[A-Z][a-z]*)\/)*(?:[A-Z][a-z]*)(?:[_-](?:[A-Z][a-z]*|of|au))*)$/u;
+const LEGACY_TIMEZONE_ALIASES = new Set([
+  "America/Argentina/ComodRivadavia", "America/Knox_IN",
+  "Australia/ACT", "Australia/LHI", "Australia/NSW", "Brazil/DeNoronha",
+  "Chile/EasterIsland", "Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0",
+  "Etc/UCT", "Etc/UTC", "GB-Eire", "Mexico/BajaNorte", "Mexico/BajaSur",
+]);
 
 function hasExactKeys(value, keys) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -59,13 +67,18 @@ export function validateAssistantMode(value) {
 }
 
 export function validateTimezone(value) {
-  if (typeof value !== "string" || value.length < 1 || value.length > 128) {
+  if (typeof value !== "string" || value.length > 128 || !TIMEZONE_NAME_PATTERN.test(value)) {
     throw new TypeError("Timezone is invalid.");
   }
   try {
     const timezone = new Intl.DateTimeFormat("en-US", { timeZone: value })
       .resolvedOptions().timeZone;
-    if (timezone !== value) throw new Error("non-canonical");
+    // ICU resolves aliases and incorrect casing alike. Allow IANA's usual
+    // spelling and legacy mixed-case names, but not case-only rewrites.
+    if (timezone !== value && (timezone.toLowerCase() === value.toLowerCase() ||
+        (!TIMEZONE_ALIAS_PATTERN.test(value) && !LEGACY_TIMEZONE_ALIASES.has(value)))) {
+      throw new Error("invalid timezone spelling");
+    }
   } catch {
     throw new TypeError("Timezone is invalid.");
   }
