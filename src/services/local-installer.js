@@ -1157,7 +1157,7 @@ export async function getLocalDockerStatus({
     const dockerVersion = validateVersion(docker.stdout, "Docker");
     const version = /^(\d+)\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u.exec(dockerVersion);
     let loopbackExposure = false;
-    if (version && (Number(version[1]) < 28 || /^28\.0\.0-(?:alpha|beta|rc)/u.test(dockerVersion))) {
+    if (!version || Number(version[1]) < 28 || /^28\.0\.0-(?:alpha|beta|rc)/u.test(dockerVersion)) {
       loopbackExposure = null;
       const info = await runProcess({
         file: "docker", args: ["info", "--format", "{{.OSType}}|{{.OperatingSystem}}"],
@@ -1166,8 +1166,10 @@ export async function getLocalDockerStatus({
       if (info?.code === 0 && typeof info.stdout === "string") {
         const [osType, operatingSystem] = info.stdout.trim().split("|");
         if (osType === "windows") loopbackExposure = false;
-        if (osType === "linux" && operatingSystem?.trim()) {
-          loopbackExposure = !/^(?:Docker Desktop|Podman)\b/iu.test(operatingSystem.trim());
+        const distro = operatingSystem?.trim();
+        if (osType === "linux" && distro) {
+          if (/^(?:Docker Desktop|Podman)\b/iu.test(distro)) loopbackExposure = false;
+          else if (version) loopbackExposure = true;
         }
       }
     }
