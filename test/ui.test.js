@@ -505,78 +505,105 @@ test("failed Docker network refresh stays on selection and invalidates approval"
   assert.equal(elements.get("install-button").disabled, true);
 });
 
-test("VPS integration review can be rendered repeatedly without deleting its summary fields", async () => {
-  const script = await readFile("src/ui/app.js", "utf8");
+test("VPS integration review keeps summary fields and shows the stored sign-in warning for the sidecar", async () => {
+  const [script, html] = await Promise.all([
+    readFile("src/ui/app.js", "utf8"), readFile("src/ui/index.html", "utf8"),
+  ]);
   const functionStart = script.indexOf("function replaceReviewItems(");
   const functionEnd = script.indexOf("const ASSISTANT_SANDBOX_IMAGE", functionStart);
+  const stepStart = script.indexOf("const STEP_LABELS =");
+  const stepEnd = script.indexOf('\ndocument.querySelector(".rm-skip-link")', stepStart);
+  const planStart = script.indexOf("async function reviewPlan(");
+  const planEnd = script.indexOf('\nelement("network-select").addEventListener', planStart);
   assert.ok(functionStart >= 0 && functionEnd > functionStart);
+  assert.ok(stepStart >= 0 && stepEnd > stepStart && planStart >= 0 && planEnd > planStart);
 
-  const elements = new Map(
-    [
-      "review-intro",
-      "review-network",
-      "review-endpoint-label",
-      "review-endpoint",
-      "review-will-list",
-      "review-wont-list",
-      "install-confirm-copy",
-      "install-button",
-      "ssh-session",
-      "ssh-review-identity",
-      "review-build-list",
-      "review-build-details",
-    ].map((id) => [
-      id,
-      {
-        children: [],
-        dataset: {},
-        textContent: "",
-        replaceChildren(...children) {
-          this.children = children;
-        },
-      },
-    ]),
-  );
-  const context = {
-    document: {
-      createElement() {
-        return { textContent: "" };
-      },
-      getElementById(id) {
-        if (!elements.has(id)) elements.set(id, { children: [], dataset: {}, textContent: "",
-          replaceChildren(...children) { this.children = children; } });
-        return elements.get(id);
-      },
+  const panelStart = html.search(/<section\b[^>]*\sdata-step="4"/u);
+  const panelEnd = html.search(/<section\b[^>]*\sdata-step="5"/u);
+  assert.ok(panelStart >= 0 && panelEnd > panelStart, "missing install review step");
+  const elements = new Map();
+  const fakeElement = () => ({
+    children: [], dataset: {}, textContent: "",
+    replaceChildren(...children) { this.children = children; },
+  });
+  // Keep the real markup's parent links and boolean attributes in the injected DOM.
+  const stack = [];
+  const voidTags = new Set("area base br col embed hr img input link meta source track wbr".split(" "));
+  let panel;
+  for (const [token, closing, tag, rawAttrs] of html.slice(panelStart, panelEnd).matchAll(
+    /<!--[\s\S]*?-->|<(\/?)([a-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/giu,
+  )) {
+    if (!tag) continue;
+    if (closing) {
+      stack.pop();
+      continue;
+    }
+    const attrs = new Map();
+    for (const [, name, double, single, bare] of rawAttrs.matchAll(
+      /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu,
+    )) attrs.set(name, double ?? single ?? bare ?? "");
+    const node = { ...fakeElement(), tag, parentElement: stack.at(-1), hidden: attrs.has("hidden") };
+    if (attrs.has("id")) elements.set(attrs.get("id"), node);
+    if (attrs.get("data-step") === "4") {
+      panel = node;
+      panel.dataset.step = attrs.get("data-step");
+      panel.querySelector = () => elements.get("review-title");
+    }
+    if (!voidTags.has(tag) && !token.endsWith("/>")) stack.push(node);
+  }
+  const warning = elements.get("review-signin-storage");
+  assert.ok(panel && warning, "missing review panel or stored sign-in warning");
+  const assertWarningVisible = () => {
+    for (let node = warning; node; node = node.parentElement) {
+      assert.equal(node.hidden, false, `<${node.tag}> hides the stored sign-in warning`);
+      assert.notEqual(node.tag, "details", "stored sign-in warning sits inside a disclosure");
+      if (node === panel) return;
+    }
+    assert.fail("stored sign-in warning is outside the review panel");
+  };
+
+  const document = {
+    body: { dataset: {} },
+    querySelectorAll: (selector) => selector === "[data-step]" ? [panel] : [],
+    createElement: fakeElement,
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, fakeElement());
+      return elements.get(id);
     },
   };
+  const plan = {
+    planId: "reviewed-plan",
+    endpointHostname: "n8n-openai-oauth",
+    operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
+    temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx",
+    networkName: "n8n_default",
+    account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
+  };
+  const state = { integrationKind: "sidecar" };
   const review = vm.runInNewContext(
-    `const state = { integrationKind: "sidecar" };
-     const element = (id) => document.getElementById(id);
+    `const element = (id) => document.getElementById(id);
      ${script.slice(functionStart, functionEnd)}
-     ({ state, renderIntegrationReview });`,
-    { ...context, normalizeSiwcAccount, siwc: { selected: () => siwcAccount },
-      sshSession: { adoptedIdentity: () => rootIdentity }, sameSshIdentity },
+     ${script.slice(stepStart, stepEnd)}
+     ${script.slice(planStart, planEnd)}
+     ({ reviewPlan, renderIntegrationReview });`,
+    { document, state, normalizeSiwcAccount, sameSshIdentity,
+      siwc: { selected: () => siwcAccount, catalog: async () => [{ slug: "fixture-model" }] },
+      sshSession: { adoptedIdentity: () => rootIdentity },
+      api: async () => plan, runOperation: (_button, _label, work) => work(),
+      validatePlanId: (id) => id, SIDECAR_REFUSALS: new Set(),
+      clearError() {}, invalidateReviewedPlan() {}, focusVisible() {}, dismissToast() {}, messageToast: {},
+      showError(error) { throw error; },
+    },
   );
 
-  review.renderIntegrationReview({
-    endpointHostname: "n8n-openai-oauth",
-    operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
-    temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx",
-    networkName: "n8n_default",
-    account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
-  });
-  review.state.integrationKind = "assistant";
+  await review.reviewPlan();
+  assertWarningVisible();
+  state.integrationKind = "assistant";
   review.renderIntegrationReview({ includeSearxng: true, networkName: "n8n_default" });
-  assert.equal(elements.get("review-signin-storage").hidden, true, "the Assistant companion stores no ChatGPT sign-in");
-  review.state.integrationKind = "sidecar";
-  review.renderIntegrationReview({
-    endpointHostname: "n8n-openai-oauth",
-    operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
-    temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx",
-    networkName: "n8n_default",
-    account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
-  });
-  assert.equal(elements.get("review-signin-storage").hidden, false);
+  assert.equal(warning.hidden, true, "the Assistant companion stores no ChatGPT sign-in");
+  state.integrationKind = "sidecar";
+  await review.reviewPlan();
+  assertWarningVisible();
 
   assert.equal(elements.get("review-network").textContent, "n8n_default");
   assert.equal(elements.get("review-endpoint").textContent, "n8n-openai-oauth");
@@ -591,20 +618,9 @@ test("VPS integration review can be rendered repeatedly without deleting its sum
     temporaryBuildStatePath: "/root/.docker/buildx",
   }), /build boundary/u);
   assert.equal(elements.get("review-network").textContent, "n8n_default");
-});
 
-test("the VPS install review states the stored ChatGPT sign-in outside its disclosures", async () => {
-  const html = await readFile("src/ui/index.html", "utf8");
-  const start = html.indexOf('<section class="setup-step" data-step="4"');
-  const end = html.indexOf('<section class="setup-step" data-step="5"', start);
-  assert.ok(start >= 0 && end > start, "missing install review step");
-  const review = html.slice(start, end);
-  assert.match(review, /id="review-signin-storage"/u);
-  // Closed disclosures need a click; the warning must be readable without one.
-  const open = review.replace(/<details\b[\s\S]*?<\/details>/gu, "");
-  const warning = /<[^>]*id="review-signin-storage"[^>]*>/u.exec(open);
-  assert.ok(warning, "the stored sign-in warning sits inside a disclosure");
-  assert.doesNotMatch(warning[0], /\shidden\b/u);
+  warning.parentElement = { tag: "div", hidden: true, parentElement: warning.parentElement };
+  assert.throws(assertWarningVisible, { code: "ERR_ASSERTION", actual: true, expected: false });
 });
 
 test("review recipient follows the adopted guard identity and refuses missing or changed identity", async t => {
