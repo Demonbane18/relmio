@@ -894,7 +894,8 @@ test("SIWC inventory projects active-owner controls and bounded staged recovery 
   const absent = async () => ({ managed: false, state: "absent" });
   const inspectors = { getDockerStatus: async () => ({ dockerAvailable: false }),
     inspectLocalEndpoint: absent, inspectLocalN8nStack: absent, inspectLocalN8nSidecar: absent,
-    inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent, inspectLocalN8nModel: absent };
+    inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent, inspectLocalN8nModel: absent,
+    inspectLocalN8nClaude: absent };
   const snapshot = { target: "codex-chat", endpoint: "http://127.0.0.1:14501",
     registrationId: siwcAccount.registrationId, migrationRequired: false,
     auth: { configured: true, disclosure: "rotate-only", account: { ...siwcAccount, accessToken: "must-not-leak" } },
