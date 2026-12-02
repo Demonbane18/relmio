@@ -127,7 +127,7 @@ export const GUIDE = {
           action: "read",
           title: "Check Assistant module availability",
           say: "No module setting change is needed on n8n 2.35 or later unless the module is disabled. If it is disabled, remove instance-ai from N8N_DISABLED_MODULES, redeploy or restart n8n yourself, then reconnect.",
-          find: "If the module is unavailable on an older release, upgrade n8n.",
+          find: "On an older release that includes the module, add instance-ai to N8N_ENABLED_MODULES and keep the existing entries. Upgrade n8n only if your release does not include it.",
           done: "manual",
         },
         {
