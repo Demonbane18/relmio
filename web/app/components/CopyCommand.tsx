@@ -38,7 +38,7 @@ const installMethods = [
     id: "cmd",
     label: "CMD",
     command:
-      'for /f "delims=" %F in ("%TEMP%\\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else %SystemRoot%\\System32\\curl.exe -fsSL --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F"',
+      'for /f "delims=" %F in ("%TEMP%\\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else ("%SystemRoot%\\System32\\curl.exe" -fsSL --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F")',
     note: "For Command Prompt, not PowerShell. This non-admin bootstrap verifies a temporary runtime when Node.js 24+ is unavailable and runs as a foreground one-shot wizard.",
     prompt: ">",
   },

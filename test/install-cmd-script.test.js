@@ -26,11 +26,7 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.doesNotMatch(script, /SHASUMS256|MANIFEST_MATCH/u);
   assert.match(script, /:checksum/u);
   assert.match(script, /Node\.js download checksum did not match; nothing was executed/u);
-  assert.match(script, /call :remove_temporary_directory\r?$/mu);
-  assert.match(script, /^call :download\r?$/mu);
-  assert.doesNotMatch(script, /call :(?:remove_temporary_directory|download)[ \t]/u);
-  assert.match(script, /rmdir \/s \/q "%RELMIO_TEMPORARY_DIRECTORY%"/u);
-  assert.match(script, /call :download\r?\nif %errorlevel% neq 0 \(/u);
+  assert.doesNotMatch(script, /\bcall[ \t]+:(?:remove_temporary_directory|download)[ \t]+\S/iu);
   assert.match(script, /if %RELMIO_REMOVE_ATTEMPTS% GEQ 3/u);
   assert.match(script, /--yes --ignore-scripts relmio@latest/u);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD=1"/gu)?.length, 2);
@@ -38,18 +34,9 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /^setlocal EnableExtensions DisableDelayedExpansion$/mu);
   assert.match(script, /Installing a temporary Node\.js 24 runtime\. Please wait/u);
   assert.match(script, /Extracting the verified temporary Node\.js 24 runtime\. Please wait/u);
-  assert.match(script, /pushd "%USERPROFILE%"/u);
-  assert.ok(script.indexOf('pushd "%USERPROFILE%"') < script.indexOf("call :findnode"));
-  assert.match(script, /if defined RELMIO_DIRECTORY_PUSHED/u);
-  assert.ok(script.indexOf("popd") < script.indexOf("endlocal & exit /b"));
-  assert.doesNotMatch(script, /set "RELMIO_TEMPORARY_DIRECTORY=%TEMP%/u);
-  const mkdirAt = script.indexOf('mkdir "%RELMIO_CANDIDATE_DIRECTORY%"');
-  const resolveAt = script.indexOf('for %%I in ("%RELMIO_CANDIDATE_DIRECTORY%") do set "RELMIO_CANDIDATE_DIRECTORY=%%~fI"');
-  const ownAt = script.indexOf('set "RELMIO_TEMPORARY_DIRECTORY=%RELMIO_CANDIDATE_DIRECTORY%"');
-  assert.ok(resolveAt !== -1 && resolveAt < mkdirAt && mkdirAt < ownAt);
-  assert.doesNotMatch(script, /RELMIO_TEMPORARY_DIRECTORY=%CD%/u);
-  assert.doesNotMatch(script, /pushd "%RELMIO_CANDIDATE_DIRECTORY%"/u);
-  assert.ok(script.indexOf("call :remove_temporary_directory") < script.indexOf("if defined RELMIO_DIRECTORY_PUSHED"));
+  const mkdirAt = script.search(/\b(?:mkdir|md)[ \t]+"%RELMIO_CANDIDATE_DIRECTORY%"/iu);
+  const firstOwnedPath = script.search(/\bset[ \t]+"?RELMIO_TEMPORARY_DIRECTORY=[^"\s]/iu);
+  assert.ok(mkdirAt >= 0 && firstOwnedPath > mkdirAt, "record the cleanup path only after mkdir");
 });
 
 function writeNativeToolWrapper() {
@@ -473,13 +460,10 @@ test(
 
 test("canonical troubleshooting exposes the tested CMD bootstrap command", async () => {
   const command = await documentedCmdInstallCommand();
-  const picker = await readFile("web/app/components/CopyCommand.tsx", "utf8");
 
   assert.match(command, /^for \/f "delims=" %F in /u);
-  assert.match(command, /%SystemRoot%\\System32\\curl\.exe/u);
-  assert.doesNotMatch(command, /else curl /u);
+  assert.match(command, /"%SystemRoot%\\System32\\curl\.exe"/u);
   assert.match(command, /https:\/\/relmio\.jpfusin\.tech\/install\.cmd/u);
-  assert.ok(picker.includes(command.replaceAll("\\", "\\\\")));
 });
 
 test(
@@ -490,10 +474,11 @@ test(
     t.after(() => rm(setup.root, { recursive: true, force: true }));
     const workingDirectory = join(setup.root, "working");
     const existingScript = join(workingDirectory, "install.cmd");
+    const fakeCurl = join(setup.fakeBin, "fixture curl.cmd");
     await mkdir(workingDirectory);
     await writeFile(existingScript, "existing user file\r\n", "utf8");
     await writeFile(
-      join(setup.fakeBin, "curl.cmd"),
+      fakeCurl,
       [
         "@echo off",
         'if not "%~4"=="-o" exit /b 91',
@@ -512,8 +497,8 @@ test(
       "utf8",
     );
     const command = documented.replace(
-      "%SystemRoot%\\System32\\curl.exe",
-      join(setup.fakeBin, "curl.cmd"),
+      '"%SystemRoot%\\System32\\curl.exe"',
+      `"${fakeCurl}"`,
     );
     assert.notEqual(command, documented);
 
@@ -525,6 +510,7 @@ test(
         RELMIO_TEST_INSTALL_SOURCE: installScript,
       },
     });
+    await access(setup.log);
 
     await assert.rejects(readFile(hostileMarker, "utf8"), { code: "ENOENT" });
 

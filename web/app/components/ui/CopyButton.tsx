@@ -20,20 +20,25 @@ export function CopyButton({ targetId, label, className }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const feedbackTimer = useRef<number | undefined>(undefined);
+  const latestAttempt = useRef(0);
 
   useEffect(() => () => window.clearTimeout(feedbackTimer.current), []);
 
   async function copy() {
+    const attempt = ++latestAttempt.current;
     window.clearTimeout(feedbackTimer.current);
     setAnnouncement("");
     try {
       const text = document.getElementById(targetId)?.textContent;
       if (text === undefined || text === null) throw new Error("Copy target is missing.");
       await navigator.clipboard.writeText(text);
+      // A newer press owns the feedback; drop results from earlier ones.
+      if (attempt !== latestAttempt.current) return;
       setCopied(true);
       setAnnouncement(`Copied ${label}.`);
       feedbackTimer.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
+      if (attempt !== latestAttempt.current) return;
       setCopied(false);
       // Let the cleared status reach the DOM before repeating a synchronous failure.
       feedbackTimer.current = window.setTimeout(() => setAnnouncement(copyFailure), 0);

@@ -36,7 +36,8 @@ state. On a first-run machine with no `.relmio` directory or local n8n stack,
 it still opens and presents missing prerequisites in the browser.
 On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
 a VPS or **Set up on this computer** for local setup.
-Run `relmio local` to open local setup directly.
+Run `relmio local` to open local setup directly. If you use NPX, run
+`npx --yes --ignore-scripts relmio@latest local` instead.
 
 The ChatGPT flow stores each verified registration separately. If the
 provider grants identity but not `chatgpt.tokens.use.direct`, the account

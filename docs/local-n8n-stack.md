@@ -56,8 +56,9 @@ on macOS and Windows.
 
 2. On **Choose your setup**, select **Set up on this computer** to open the
    local dashboard. If you closed the wizard, press Enter in the active
-   foreground terminal to reopen it. Use `relmio open` instead if you already
-   have a persistent dashboard running.
+   foreground terminal to reopen it. If you already have a persistent dashboard
+   running, use `relmio open` instead, or
+   `npx --yes --ignore-scripts relmio@latest open` if you use NPX.
 3. Choose **Add connection**, then **Set up new n8n**.
 4. Choose the local n8n port and timezone. Leave **Public URL with ngrok
    (optional)** off for private access. If enabled, enter the reserved hostname.

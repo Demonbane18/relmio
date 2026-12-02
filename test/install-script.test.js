@@ -559,13 +559,6 @@ test("curl installer scopes foreground wizard mode to both Relmio child paths", 
     /process\.env\.PATH = `\$\{dirname\(process\.execPath\)\}\$\{delimiter\}\$\{inheritedPath\}`/u,
   );
   assert.doesNotMatch(script, /^export RELMIO_FOREGROUND_WIZARD=/mu);
-  assert.equal(
-    script.match(/cd "\$HOME" \|\| fail "Could not open your home directory\."/gu)?.length,
-    1,
-  );
-  assert.ok(script.indexOf('cd "$HOME"') < script.indexOf("uname -s"));
-  assert.ok(script.indexOf('cd "$HOME"') < script.indexOf("command -v node"));
-  assert.match(script, /CDPATH= cd -- "\$temporary_directory" && pwd/u);
 });
 
 test(

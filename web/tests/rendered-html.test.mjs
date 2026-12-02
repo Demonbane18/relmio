@@ -469,6 +469,30 @@ test("copy button copies current code and shows a manual fallback on each failur
   }
 });
 
+test("a late failure from an earlier copy does not replace a later success", async () => {
+  const writes = [];
+  const timers = [];
+  const browser = {
+    document: { getElementById: () => ({ textContent: "command" }) },
+    navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } },
+    clearTimeout() {},
+    setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; },
+  };
+  const render = await buttonFixture("../app/components/ui/CopyButton.tsx", "CopyButton", browser, {
+    targetId: "rendered-code", label: "command",
+  });
+  const first = render()[0].props.onClick();
+  const second = render()[0].props.onClick();
+  writes[1].resolve();
+  await second;
+  writes[0].reject(new Error("Clipboard unavailable"));
+  await first;
+  for (const { callback, delay } of timers) if (delay < 2000) callback();
+  const [button, status] = render();
+  assert.equal(status.props.children, "Copied command.");
+  assert.equal(button.props["data-copied"], "");
+});
+
 test("theme changes crossfade only when supported and motion is allowed", async () => {
   const source = await readFile(new URL("../app/providers.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {

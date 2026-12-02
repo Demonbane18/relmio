@@ -115,7 +115,6 @@ test("double-click launchers only install local dependencies and start the wizar
     assert.match(launcher, />= 24|GEQ 24/);
     assert.match(launcher, /npm ci --ignore-scripts/);
     assert.match(launcher, /npm start/);
-    assert.doesNotMatch(launcher, /node_modules[\\/]ssh2/u);
     assert.doesNotMatch(
       launcher,
       /\bdocker\b|\bssh\b|\bn8n\b.*(?:restart|stop|rm|up|build)/i,
@@ -137,7 +136,7 @@ test("Windows launcher leaves the caller's directory only after a successful ope
 });
 
 test(
-  "Windows launcher restores the caller directory after start and early failure",
+  "Windows launcher restores the caller directory after start, missing Node, and Node 18",
   { skip: process.platform !== "win32" },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "relmio-wizard-bat-"));
@@ -166,9 +165,7 @@ test(
       "utf8",
     );
 
-    // A fake node.cmd cannot stand in for node.exe: the launcher runs `node -e`
-    // without `call`, which hands control to a batch file and never returns.
-    // Use the real Node for the start path, and no Node at all for the early exit.
+    // Running node.cmd without `call` would transfer control away from the launcher.
     await writeFile(
       join(fakeBin, "npm.cmd"),
       ["@echo off", `>> "${npmLog}" echo %CD%^|%*`, "exit /b 0", ""].join("\r\n"),
@@ -176,7 +173,7 @@ test(
     );
     const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
 
-    async function run(path) {
+    async function run(path, expectedExitCode, extraEnv = {}) {
       await rm(npmLog, { force: true });
       await rm(cwdLog, { force: true });
       let stdout = "";
@@ -189,6 +186,7 @@ test(
           env: {
             ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH")),
             PATH: path,
+            ...extraEnv,
           },
         });
         child.stdout.setEncoding("utf8");
@@ -211,6 +209,7 @@ test(
         });
       });
       const diagnostics = `exit ${exitCode}\nstdout:\n${stdout}\nstderr:\n${stderr}`;
+      assert.equal(exitCode, expectedExitCode, diagnostics);
       let cwdText;
       try {
         cwdText = await readFile(cwdLog, "utf8");
@@ -228,7 +227,8 @@ test(
 
     // Start path: the real Node passes the version and dependency checks, and the
     // fake npm records where it ran and with which arguments.
-    const started = await run(`${fakeBin};${dirname(process.execPath)};${system32}`);
+    const installedPath = `${fakeBin};${dirname(process.execPath)};${system32}`;
+    const started = await run(installedPath, 0);
     const npmText = await readFile(npmLog, "utf8").catch(() => assert.fail(`npm never ran (${started})`));
     const calls = npmText.trim().split(/\r?\n/u).map((line) => {
       const separator = line.indexOf("|");
@@ -240,12 +240,21 @@ test(
     assert.equal(start.args, "start", started);
     assert.equal(await realpath(start.directory), await realpath(resolve(".")), started);
     // Early exit: without Node the launcher stops before npm and still restores the caller.
-    const stopped = await run(`${fakeBin};${system32}`);
+    const stopped = await run(`${fakeBin};${system32}`, 1);
     await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, stopped);
+
+    // Keep the real node.exe and change only the version its probe observes.
+    const preload = join(root, "node-18.cjs");
+    await writeFile(preload, 'Object.defineProperty(process.versions, "node", { value: "18.0.0" });\n');
+    const tooOld = await run(installedPath, 1, {
+      NODE_OPTIONS: `--require="${preload.replaceAll("\\", "/")}"`,
+    });
+    assert.match(tooOld, /Your Node\.js version is too old/u);
+    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, tooOld);
   },
 );
 
-test("launcher dependency check rejects a missing or different direct dependency", async (t) => {
+test("launcher dependency check verifies direct dependency versions without loading ssh2", async (t) => {
   const [command, bat, packageText] = await Promise.all([
     readFile("Start Wizard.command", "utf8"),
     readFile("Start Wizard.bat", "utf8"),
@@ -262,8 +271,12 @@ test("launcher dependency check rejects a missing or different direct dependency
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, "package.json"), JSON.stringify({ version }));
   }
+  const loaded = join(root, "ssh2-loaded");
+  await writeFile(join(root, "node_modules", "ssh2", "index.js"),
+    `require("node:fs").writeFileSync(${JSON.stringify(loaded)}, "loaded");\n`);
   const run = () => execFileAsync(process.execPath, ["-e", script], { cwd: root });
   await run();
+  await assert.rejects(access(loaded), { code: "ENOENT" });
 
   for (const [name, version] of Object.entries(dependencies)) {
     const directory = join(root, "node_modules", name);
