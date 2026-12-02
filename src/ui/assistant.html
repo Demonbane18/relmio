@@ -235,7 +235,7 @@
                 <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
                   <summary>How to check the module</summary>
                   <div class="rm-disclosure__body assistant-guidance">
-                    <p>If the module is disabled, remove <code>instance-ai</code> from <code>N8N_DISABLED_MODULES</code>. If you use an older release and the module is unavailable, upgrade n8n.</p>
+                    <p>If the module is disabled, remove <code>instance-ai</code> from <code>N8N_DISABLED_MODULES</code>. On an older release that includes the module, add <code>instance-ai</code> to <code>N8N_ENABLED_MODULES</code> and keep the entries already there. Upgrade n8n only if your release does not include it.</p>
                     <ol class="assistant-steps">
                       <li>Update n8n with your existing deployment workflow.</li>
                       <li>Redeploy or restart n8n, then check that it is healthy.</li>
