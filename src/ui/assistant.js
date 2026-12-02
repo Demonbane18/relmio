@@ -516,7 +516,7 @@ function formatInstanceAiStatus(instanceAi) {
       return "AI Assistant module disabled. Remove instance-ai from N8N_DISABLED_MODULES in your n8n deployment, then redeploy or restart it yourself.";
     case "configured":
     case "missing":
-      return "AI Assistant module availability could not be confirmed. Check your n8n version and module settings. On an older release, add instance-ai to N8N_ENABLED_MODULES, or upgrade n8n if your release does not include it.";
+      return "AI Assistant module availability could not be confirmed. Check your n8n version and module settings. Add instance-ai to N8N_ENABLED_MODULES, keep the entries already there, restart n8n yourself and reconnect. If your n8n release does not include instance-ai, upgrade n8n.";
     default:
       return "AI Assistant prerequisite could not be verified. Relmio does not read file-backed module settings.";
   }
