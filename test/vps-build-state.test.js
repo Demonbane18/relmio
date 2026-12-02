@@ -216,9 +216,11 @@ test("operation error remains primary when verified cleanup succeeds", posix, as
 
 test("bridge lock cleanup failure keeps its existing partial handoff result", async () => {
   const lock = VPS_OPERATION_LOCKS.oauth;
+  const commands = [];
+  const acquire = createVpsLockCommand(lock);
   const remote = { async exec(command) {
-    if (command === createVpsLockCommand(lock)) return { code: 0, stdout: "11:22\n" };
-    assert.equal(command, releaseVpsLockCommand(lock, "11:22"));
+    commands.push(command);
+    if (command === acquire) return { code: 0, stdout: "11:22\n" };
     return { code: 1 };
   } };
   const clientCredential = "fixture-key";
@@ -226,6 +228,7 @@ test("bridge lock cleanup failure keeps its existing partial handoff result", as
     clientCredential, credentialShownOnce: true, deploymentMode: "installed", readiness: "verified",
     migratedLegacy: true, replacedAccount: true,
   }));
+  assert.deepEqual(commands, [acquire, releaseVpsLockCommand(lock, "11:22")]);
   const { finalizationFailure, ...fields } = result;
   assert.deepEqual(fields, {
     clientCredential, credentialShownOnce: true, deploymentMode: "partial", readiness: "unverified",

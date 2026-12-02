@@ -516,11 +516,14 @@ server, so sign out of images first if you want it gone. For errors, see
 Keep workflows that use the sidecar disabled. If you are replacing the ChatGPT
 sign-in, leave the option to start a new image sign-in off. Once the reviewed
 replacement is running, reconnect and choose **Check installed account**. If
-an image sign-in is still shown, use **Sign out of images** and check the
-result before putting the new key in n8n or turning images back on. If you
-cannot check the image state, ask the server administrator to inspect it. If
-you are retiring the sidecar, leave it stopped and ask the administrator to
-verify cleanup.
+an image sign-in is still shown, use **Sign out of images** again. Check the
+result before putting the new key in n8n or turning images back on.
+
+If the retry reports `unknown` or `unavailable`, or you cannot check the
+image state, stop. Keep the workflows disabled. Do not put the new key in
+n8n or turn images back on. Ask the server administrator to inspect the
+image sign-in. If you are retiring the sidecar, leave it stopped and ask
+the administrator to verify cleanup.
 
 ### See models and turn on model checks
 

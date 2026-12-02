@@ -1431,14 +1431,19 @@ test("Docker status marks local Claude unavailable on Windows and only there", a
   assert.deepEqual(await getLocalDockerStatus({ env: {}, platform: "darwin", runProcess: down }), { dockerAvailable: false });
 });
 
-test("Docker status warns only for known pre-28 Linux Engine releases outside Desktop", async () => {
+test("Docker status distinguishes exposed, private and unknown loopback bindings", async () => {
   for (const [version, info, exposed] of [
     ["27.5.1", "linux|Ubuntu 24.04 LTS", true],
     ["27.5.1+dfsg1", "linux|Debian GNU/Linux 12 (bookworm)", true],
+    ["28.0.0-rc.1", "linux|Ubuntu 24.04 LTS", true],
     ["28.0.0", "linux|Ubuntu 24.04 LTS", false],
     ["27.5.1", "linux|Docker Desktop", false],
     ["27.5.1", "windows|Windows Server 2022", false],
-    ["unknown", "linux|Ubuntu 24.04 LTS", false],
+    ["unknown", "linux|Ubuntu 24.04 LTS", null],
+    ["unknown", "linux|Docker Desktop", false],
+    ["unknown", "windows|Windows Server 2022", false],
+    ["unknown", "linux|Podman", false],
+    ["unknown", null, null],
     ["27.5.1", null, null],
     ["27.5.1", "linux|", null],
   ]) {
