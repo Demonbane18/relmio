@@ -27,6 +27,7 @@ const RESERVED_HOST_SUFFIXES = new Set([
 ]);
 const INSTALL_ID_PATTERN = /^[a-f0-9]{32}$/u;
 const PROJECT_NAME_PATTERN = /^relmio-local-n8n-[a-f0-9]{32}$/u;
+const TIMEZONE_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z][A-Za-z0-9_+-]*)*$/u;
 
 function hasExactKeys(value, keys) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -59,17 +60,15 @@ export function validateAssistantMode(value) {
 }
 
 export function validateTimezone(value) {
-  if (typeof value !== "string" || value.length < 1 || value.length > 128) {
+  if (typeof value !== "string" || value.length > 128 || !TIMEZONE_NAME_PATTERN.test(value)) {
     throw new TypeError("Timezone is invalid.");
   }
   try {
-    const timezone = new Intl.DateTimeFormat("en-US", { timeZone: value })
+    return new Intl.DateTimeFormat("en-US", { timeZone: value })
       .resolvedOptions().timeZone;
-    if (timezone !== value) throw new Error("non-canonical");
   } catch {
     throw new TypeError("Timezone is invalid.");
   }
-  return value;
 }
 
 export function createLocalN8nStackPlan({
@@ -175,7 +174,8 @@ export function validateLocalN8nStackMarker(value) {
     publicAccess: plan.publicAccess,
     ngrokHostname: plan.ngrokHostname,
     n8nPort: plan.n8nPort,
-    timezone: plan.timezone,
+    // Keep the installed spelling so ICU updates cannot break exact-file attestation.
+    timezone: value.timezone,
     assistantMode: plan.assistantMode,
   });
 }

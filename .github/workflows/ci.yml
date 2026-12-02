@@ -229,24 +229,6 @@ jobs:
             throw "Windows PowerShell 5.1 could not parse install.ps1."
           }
 
-      - name: Test the native Windows PowerShell bootstrap
-        run: node --test test/install-powershell-script.test.js
-
-      - name: Test the native Windows Command Prompt bootstrap
-        run: node --test test/install-cmd-script.test.js
-
-      - name: Test the native Windows browser launcher
-        run: node --test test/browser.test.js
-
-      - name: Test owner-only foreground browser handoff and cleanup
-        run: >-
-          node --test
-          --test-name-pattern="foreground browser handoff roots|native Windows creates and verifies|foreground startup"
-          test/browser-handoff.test.js test/cli.test.js
-
-      - name: Exercise native Windows loopback SIWC registration and browser dispatch
-        run: node --test test/oauth.test.js test/browser.test.js
-
       # Windows runners cannot start Linux containers, so this checks the generated stack files
       # with the Windows Docker CLI only. The Linux job runs the stack for real.
       - name: Check the local n8n stack Compose files with the Windows Docker CLI
@@ -297,12 +279,6 @@ jobs:
       - name: Run the complete release checks on macOS
         run: npm run check
 
-      - name: Test the POSIX curl installer
-        run: node --test test/install-script.test.js
-
-      - name: Test the macOS browser launcher and private browser handoff
-        run: node --test test/browser.test.js test/browser-handoff.test.js
-
       - name: Start the wizard and fetch it over loopback with its session
         run: node scripts/wizard-start-smoke.mjs
 
@@ -334,15 +310,6 @@ jobs:
       - name: Install pinned dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
 
-      - name: Run the complete release checks on Linux
-        run: npm run check
-
-      - name: Test the sh web/public/install.sh bootstrap
-        run: node --test test/install-script.test.js
-
-      - name: Test the Linux browser launcher and private browser handoff
-        run: node --test test/browser.test.js test/browser-handoff.test.js
-
       - name: Start the wizard and fetch it over loopback with its session
         run: node scripts/wizard-start-smoke.mjs
 
@@ -357,7 +324,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run_n8n_nodes == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Check out the repository

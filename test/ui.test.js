@@ -101,7 +101,6 @@ test("Responses API completion reminder stays until the user dismisses it", asyn
       listeners.set("dismiss", handler);
     },
   };
-  const timers = new WeakMap();
   vm.runInNewContext(`${script.slice(dismissStart, dismissEnd)}\n${script.slice(listenerStart, listenerEnd)}`, {
     document: {
       querySelectorAll(selector) {
@@ -113,14 +112,33 @@ test("Responses API completion reminder stays until the user dismisses it", asyn
       assert.equal(id, "responses-api-notice");
       return notice;
     },
-    window: { clearTimeout() {} },
-    toastTimers: timers,
     handleCopyClick() {},
   }, { filename: "responses-api-notice.vm.js", timeout: 1_000 });
 
   assert.equal(notice.hidden, false);
   listeners.get("dismiss")({ currentTarget: dismissButton });
   assert.equal(notice.hidden, true);
+});
+
+test("the status line stays until a new message replaces it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const script = await readFile("src/ui/app.js", "utf8");
+  const slice = (from, to) => {
+    const start = script.indexOf(from);
+    const end = script.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, `missing ${from}`);
+    return script.slice(start, end);
+  };
+  const messageToast = { hidden: true };
+  const message = { textContent: "" };
+  vm.runInNewContext([
+    slice("function dismissToast(toast)", "\nfunction setCredentialInputsEnabled"),
+    slice("function setMessage(text)", "\nfunction showError("),
+    'setMessage("Reconnect, then press Review replacement.");',
+  ].join("\n"), { messageToast, message, toastTimers: new WeakMap(), window: { setTimeout, clearTimeout } });
+  t.mock.timers.tick(60_000);
+  assert.equal(messageToast.hidden, false, "the instruction is still on screen after the old six-second mark");
+  assert.equal(message.textContent, "Reconnect, then press Review replacement.");
 });
 
 test("VPS disconnect clears only browser connection state after an exact server acknowledgement", async () => {
@@ -272,7 +290,8 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
       ["install-images-consent", { checked: imagesConsent }],
     ]);
     const element = (id) => {
-      if (!nodes.has(id)) nodes.set(id, { hidden: false, disabled: false, textContent: "", className: "", value: "" });
+      if (!nodes.has(id)) nodes.set(id, { hidden: false, disabled: false, textContent: "", className: "", value: "",
+        attributes: new Set(), toggleAttribute(name, on) { if (on) this.attributes.add(name); else this.attributes.delete(name); } });
       return nodes.get(id);
     };
     const state = { planId: "reviewed-plan", reviewedIdentity: rootIdentity, catalogLabels: new Map() };
@@ -299,6 +318,9 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
   const held = await run({ finalizationFailure: { error: "Final journal write failed", recovery: "review-again" } });
   assert.equal(ready.element("result-plan-badge").hidden, false);
   assert.equal(held.element("result-plan-badge").hidden, true);
+  assert.equal(ready.element("sidecar-ready-content").attributes.has("data-key-held"), false);
+  assert.equal(held.element("sidecar-ready-content").attributes.has("data-key-held"), true,
+    "the guide's n8n setup tips read this mark");
   assert.equal(ready.element("result-model-picker").disabled, false);
   assert.equal(ready.element("copy-http-recipe").disabled, false);
   assert.equal(held.element("result-model-picker").disabled, true);
@@ -483,76 +505,105 @@ test("failed Docker network refresh stays on selection and invalidates approval"
   assert.equal(elements.get("install-button").disabled, true);
 });
 
-test("VPS integration review can be rendered repeatedly without deleting its summary fields", async () => {
-  const script = await readFile("src/ui/app.js", "utf8");
+test("VPS integration review keeps summary fields and shows the stored sign-in warning for the sidecar", async () => {
+  const [script, html] = await Promise.all([
+    readFile("src/ui/app.js", "utf8"), readFile("src/ui/index.html", "utf8"),
+  ]);
   const functionStart = script.indexOf("function replaceReviewItems(");
   const functionEnd = script.indexOf("const ASSISTANT_SANDBOX_IMAGE", functionStart);
+  const stepStart = script.indexOf("const STEP_LABELS =");
+  const stepEnd = script.indexOf('\ndocument.querySelector(".rm-skip-link")', stepStart);
+  const planStart = script.indexOf("async function reviewPlan(");
+  const planEnd = script.indexOf('\nelement("network-select").addEventListener', planStart);
   assert.ok(functionStart >= 0 && functionEnd > functionStart);
+  assert.ok(stepStart >= 0 && stepEnd > stepStart && planStart >= 0 && planEnd > planStart);
 
-  const elements = new Map(
-    [
-      "review-intro",
-      "review-network",
-      "review-endpoint-label",
-      "review-endpoint",
-      "review-will-list",
-      "review-wont-list",
-      "install-confirm-copy",
-      "install-button",
-      "ssh-session",
-      "ssh-review-identity",
-      "review-build-list",
-      "review-build-details",
-    ].map((id) => [
-      id,
-      {
-        children: [],
-        dataset: {},
-        textContent: "",
-        replaceChildren(...children) {
-          this.children = children;
-        },
-      },
-    ]),
-  );
-  const context = {
-    document: {
-      createElement() {
-        return { textContent: "" };
-      },
-      getElementById(id) {
-        if (!elements.has(id)) elements.set(id, { children: [], dataset: {}, textContent: "",
-          replaceChildren(...children) { this.children = children; } });
-        return elements.get(id);
-      },
+  const panelStart = html.search(/<section\b[^>]*\sdata-step="4"/u);
+  const panelEnd = html.search(/<section\b[^>]*\sdata-step="5"/u);
+  assert.ok(panelStart >= 0 && panelEnd > panelStart, "missing install review step");
+  const elements = new Map();
+  const fakeElement = () => ({
+    children: [], dataset: {}, textContent: "",
+    replaceChildren(...children) { this.children = children; },
+  });
+  // Keep the real markup's parent links and boolean attributes in the injected DOM.
+  const stack = [];
+  const voidTags = new Set("area base br col embed hr img input link meta source track wbr".split(" "));
+  let panel;
+  for (const [token, closing, tag, rawAttrs] of html.slice(panelStart, panelEnd).matchAll(
+    /<!--[\s\S]*?-->|<(\/?)([a-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/giu,
+  )) {
+    if (!tag) continue;
+    if (closing) {
+      stack.pop();
+      continue;
+    }
+    const attrs = new Map();
+    for (const [, name, double, single, bare] of rawAttrs.matchAll(
+      /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu,
+    )) attrs.set(name, double ?? single ?? bare ?? "");
+    const node = { ...fakeElement(), tag, parentElement: stack.at(-1), hidden: attrs.has("hidden") };
+    if (attrs.has("id")) elements.set(attrs.get("id"), node);
+    if (attrs.get("data-step") === "4") {
+      panel = node;
+      panel.dataset.step = attrs.get("data-step");
+      panel.querySelector = () => elements.get("review-title");
+    }
+    if (!voidTags.has(tag) && !token.endsWith("/>")) stack.push(node);
+  }
+  const warning = elements.get("review-signin-storage");
+  assert.ok(panel && warning, "missing review panel or stored sign-in warning");
+  const assertWarningVisible = () => {
+    for (let node = warning; node; node = node.parentElement) {
+      assert.equal(node.hidden, false, `<${node.tag}> hides the stored sign-in warning`);
+      assert.notEqual(node.tag, "details", "stored sign-in warning sits inside a disclosure");
+      if (node === panel) return;
+    }
+    assert.fail("stored sign-in warning is outside the review panel");
+  };
+
+  const document = {
+    body: { dataset: {} },
+    querySelectorAll: (selector) => selector === "[data-step]" ? [panel] : [],
+    createElement: fakeElement,
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, fakeElement());
+      return elements.get(id);
     },
   };
+  const plan = {
+    planId: "reviewed-plan",
+    endpointHostname: "n8n-openai-oauth",
+    operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
+    temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx",
+    networkName: "n8n_default",
+    account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
+  };
+  const state = { integrationKind: "sidecar" };
   const review = vm.runInNewContext(
-    `const state = { integrationKind: "sidecar" };
-     const element = (id) => document.getElementById(id);
+    `const element = (id) => document.getElementById(id);
      ${script.slice(functionStart, functionEnd)}
-     ({ state, renderIntegrationReview });`,
-    { ...context, normalizeSiwcAccount, siwc: { selected: () => siwcAccount },
-      sshSession: { adoptedIdentity: () => rootIdentity }, sameSshIdentity },
+     ${script.slice(stepStart, stepEnd)}
+     ${script.slice(planStart, planEnd)}
+     ({ reviewPlan, renderIntegrationReview });`,
+    { document, state, normalizeSiwcAccount, sameSshIdentity,
+      siwc: { selected: () => siwcAccount, catalog: async () => [{ slug: "fixture-model" }] },
+      sshSession: { adoptedIdentity: () => rootIdentity },
+      api: async () => plan, runOperation: (_button, _label, work) => work(),
+      validatePlanId: (id) => id, SIDECAR_REFUSALS: new Set(),
+      clearError() {}, invalidateReviewedPlan() {}, focusVisible() {}, dismissToast() {}, messageToast: {},
+      showError(error) { throw error; },
+    },
   );
 
-  review.renderIntegrationReview({
-    endpointHostname: "n8n-openai-oauth",
-    operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
-    temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx",
-    networkName: "n8n_default",
-    account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
-  });
-  review.state.integrationKind = "assistant";
+  await review.reviewPlan();
+  assertWarningVisible();
+  state.integrationKind = "assistant";
   review.renderIntegrationReview({ includeSearxng: true, networkName: "n8n_default" });
-  review.state.integrationKind = "sidecar";
-  review.renderIntegrationReview({
-    endpointHostname: "n8n-openai-oauth",
-    operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
-    temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx",
-    networkName: "n8n_default",
-    account: siwcAccount, containerName: "fixture-n8n", n8nContainerId: "a".repeat(64), networkId: "b".repeat(64),
-  });
+  assert.equal(warning.hidden, true, "the Assistant companion stores no ChatGPT sign-in");
+  state.integrationKind = "sidecar";
+  await review.reviewPlan();
+  assertWarningVisible();
 
   assert.equal(elements.get("review-network").textContent, "n8n_default");
   assert.equal(elements.get("review-endpoint").textContent, "n8n-openai-oauth");
@@ -567,6 +618,9 @@ test("VPS integration review can be rendered repeatedly without deleting its sum
     temporaryBuildStatePath: "/root/.docker/buildx",
   }), /build boundary/u);
   assert.equal(elements.get("review-network").textContent, "n8n_default");
+
+  warning.parentElement = { tag: "div", hidden: true, parentElement: warning.parentElement };
+  assert.throws(assertWarningVisible, { code: "ERR_ASSERTION", actual: true, expected: false });
 });
 
 test("review recipient follows the adopted guard identity and refuses missing or changed identity", async t => {
@@ -2457,6 +2511,23 @@ test("VPS sign-in restores controls after startup and polling failures", async (
   }
 });
 
+test("VPS sign-in keeps waiting past the old page limit until the server ends the attempt", async () => {
+  let polls = 0;
+  const harness = await vpsSignInHarness({ respond(call) {
+    if (call.path === "/api/oauth/login") return { launchMode: "same-browser", attemptId: VPS_OAUTH_ATTEMPT_ID };
+    if (call.path !== "/api/oauth/status") throw new Error(`unexpected ${call.path}`);
+    polls += 1;
+    return polls <= 400 ? { status: "pending", attemptId: VPS_OAUTH_ATTEMPT_ID }
+      : { status: "error", error: "ChatGPT sign-in expired. Start again.", attemptId: VPS_OAUTH_ATTEMPT_ID };
+  } });
+  await harness.signIn();
+  assert.equal(polls, 401, "the page polled past its old 330-poll limit");
+  assert.equal(harness.errors.length, 1);
+  assert.match(harness.errors[0].message, /ChatGPT sign-in expired/u, "the server's expiry ends the wait");
+  assert.equal(harness.authorizedIntents.length, 0);
+  assertVpsSignInIdle(harness);
+});
+
 // Runs the same sign-in handler and lifecycle with refresh bookkeeping and fake services.
 async function refreshSignIn(options) {
   const harness = await vpsSignInHarness(options);
@@ -2496,4 +2567,47 @@ test("a sign-in refresh takes only the sign-in its own button started, for the i
   const allowPlan = await refreshSignIn({ refresh: ready, account: sameEmail,
     intent: { purpose: "enable-plan", registrationId: freshAccount.registrationId } });
   assert.equal(allowPlan.state.vpsSignInRefresh, ready, "allowing plan use for the new sign-in keeps the refresh");
+});
+
+test("VPS sign-out reports the image sign-out result beside the session change", async () => {
+  const script = await readFile("src/ui/app.js", "utf8");
+  const start = script.indexOf("function imagesRevocationText(");
+  const end = script.indexOf("\nfor (const [id, action] of [", start);
+  assert.ok(start >= 0 && end > start, "missing VPS owner actions");
+  const signOut = async (imagesRevocation) => {
+    const nodes = new Map();
+    const element = (id) => {
+      if (!nodes.has(id)) nodes.set(id, { checked: true, textContent: "" });
+      return nodes.get(id);
+    };
+    const messages = [];
+    const context = {
+      state: { vpsOwner: { account: siwcAccount, containerName: "relmio", networkName: "n8n" } },
+      element, clearError() {}, showError(error) { throw error; }, renderVpsOwner() {}, showStep() {},
+      clearEndedVpsConnectionState() {}, setMessage: (text) => messages.push(text),
+      runOperation: async (_button, _label, work) => work(),
+      api: async (path) => path === "/api/disconnect" ? {}
+        : { account: siwcAccount, runtimeStopped: true, revocation: "confirmed", imagesRevocation },
+    };
+    vm.runInNewContext(script.slice(start, end), context);
+    await context.manageVpsOwner("sign-out", {});
+    assert.equal(element("vps-owner-status").textContent, messages.at(-1));
+    return messages.at(-1);
+  };
+  const plain = await signOut(undefined);
+  assert.equal(await signOut("not-applicable"), plain, "no image add-on, nothing to report");
+  const expectations = {
+    confirmed: { says: /OpenAI confirmed its revocation/u, warns: false },
+    unconfirmed: { says: /OpenAI did not confirm its revocation/u, warns: false },
+    unknown: { says: /could not confirm the image sign-out/u, warns: true },
+    unavailable: { says: /image sign-out helper was unavailable/u, warns: true },
+  };
+  for (const [result, { says, warns }] of Object.entries(expectations)) {
+    const text = await signOut(result);
+    assert.ok(text.startsWith(plain) && text.length > plain.length, `${result}: the image result follows the session result`);
+    assert.match(text, says, result);
+    // Only a confirmed result may claim revocation; uncertain results must warn.
+    assert.equal(/OpenAI confirmed its revocation/u.test(text), result === "confirmed", result);
+    assert.equal(/may still be active/u.test(text), warns, result);
+  }
 });

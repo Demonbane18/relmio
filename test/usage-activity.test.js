@@ -45,7 +45,7 @@ async function until(condition) {
 }
 
 // One sidecar process: its discovery with a test clock and write timer. Each record write is one rename.
-function sidecar(storageRoot, { now = T0 } = {}) {
+function sidecar(storageRoot, { now = T0, readNow } = {}) {
   const clock = { t: now };
   const timers = [];
   const writes = [];
@@ -55,7 +55,7 @@ function sidecar(storageRoot, { now = T0 } = {}) {
     getLease: async () => ({ accessToken: 'fake-siwc-access-token-0123456789' }),
     deps: {
       // Lock waits must yield real time: a no-op sleep spends every lock attempt at once on a loaded runner.
-      now: () => clock.t, fileSystem, sleep: () => new Promise(resolve => setTimeout(resolve, 1)),
+      now: readNow ?? (() => clock.t), fileSystem, sleep: () => new Promise(resolve => setTimeout(resolve, 1)),
       fetchImpl: async () => { throw new Error('Counting requests makes no network call.'); },
       setTimer: (callback, ms) => { const timer = { callback, ms, cleared: false, unref() {} }; timers.push(timer); return timer; },
       clearTimer: timer => { timer.cleared = true; },
@@ -135,12 +135,12 @@ test('counts add up per UTC day and model, with tokens only from completed respo
 
 test('a model is named once OpenAI accepts the request or the last catalog lists it; two writers merge', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
-  const { discovery } = sidecar(storageRoot);
+  const { discovery } = sidecar(storageRoot, { readNow: Date.now });
   discovery.recordActivity({ model: 'gpt-6-luna', outcome: 'failed' });
   const listed = createModelDiscovery({
     storageRoot, registrationId: REGISTRATION, pinnedClientVersion: CODEX_CLI_VERSION,
     getLease: async () => ({ accessToken: 'fake-siwc-access-token-0123456789' }),
-    deps: { now: () => T0, sleep: () => new Promise(resolve => setTimeout(resolve, 1)), setTimer: () => ({ unref() {} }), clearTimer: () => {},
+    deps: { now: Date.now, sleep: () => new Promise(resolve => setTimeout(resolve, 1)), setTimer: () => ({ unref() {} }), clearTimer: () => {},
       fetchImpl: async url => new URL(url).origin === 'https://registry.npmjs.org' ? Response.json({ version: CODEX_CLI_VERSION })
         : Response.json({ models: [{ slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' }] }) },
   });
@@ -149,10 +149,9 @@ test('a model is named once OpenAI accepts the request or the last catalog lists
   listed.recordActivity({ model: 'gpt-6-astra', outcome: 'failed' });
   // Both processes write under the record's lock, and neither loses the other's counts.
   await Promise.all([discovery.close(), listed.close()]);
-  assert.deepEqual((await readRecordFile(storageRoot)).days['2026-10-07'], {
-    other: counts({ requests: 2, failed: 2 }),
-    'gpt-6-luna': counts({ requests: 1, failed: 1 }),
-  });
+  const view = usageView(await readRecordFile(storageRoot), { registrationId: REGISTRATION, now: Date.now() });
+  assert.deepEqual(view.totals, counts({ requests: 3, failed: 3 }));
+  assert.deepEqual(Object.fromEntries(view.models.map(({ id, requests }) => [id, requests])), { other: 2, 'gpt-6-luna': 1 });
 });
 
 test('day rollover keeps the 31 most recent UTC days on disk; the view covers the last 30', { skip: containerStoreSkip }, async t => {

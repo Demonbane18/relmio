@@ -1,5 +1,5 @@
 import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
-import { bindWizardNavigation, readWizardSession } from "./session.js";
+import { bindWizardNavigation, flashCopied, readWizardSession } from "./session.js";
 import { clearFieldError, setFieldError } from "./ssh-form.js";
 import {
   INITIAL_CHAT_TESTER_FEEDBACK,
@@ -24,11 +24,14 @@ const CLAUDE_RUNTIME_TEXT = Object.freeze({
   unavailable: "Unavailable. Relmio could not read the companion's status.",
   unconfirmed: "Unknown. Relmio could not confirm the companion's state. Check again with Refresh status on the dashboard.",
 });
-// The logs tell an account lock from other causes. A reinstall keeps the login volume and
-// any lock in it, so the advice is the documented recovery, never a reinstall.
+// The logs tell an account lock from other causes. Only removal or replacement
+// that keeps the login also keeps the lock. Point to the documented recovery, not a reinstall.
 const CLAUDE_NOT_RUNNING_ADVICE =
   "Check its logs with docker logs relmio-claude. If they show account_locked, follow the account-lock recovery guide in the docs only after everything that uses this Claude account has stopped.";
 const claudeKeepsStopping = (runtime) => runtime === "restarting" || runtime === "unhealthy";
+
+const BRIDGE_REMOVAL_BLOCKED =
+  "This bridge keeps an offline legacy credential volume and migration archive. Relmio cannot remove it yet; nothing was deleted.";
 
 const token = readWizardSession();
 
@@ -38,6 +41,7 @@ const state = {
   step: 1,
   target: "xai-grok-build",
   dockerAvailable: false,
+  loopbackExposure: false,
   localN8nStackState: null,
   planId: null,
   plan: null,
@@ -856,7 +860,7 @@ function normalizeDashboardBooleans(value, names) {
   return normalized;
 }
 
-function normalizeInstalledSiwc(snapshot) {
+function normalizeInstalledSiwc(snapshot, interruptedReplacement = false) {
   const legacy = snapshot.migrationRequired;
   if (typeof legacy !== "boolean" || typeof snapshot.auth?.configured !== "boolean") {
     throw dashboardContractError();
@@ -870,7 +874,7 @@ function normalizeInstalledSiwc(snapshot) {
         account?.session === "connected" && account?.planPermission === "granted" &&
         account?.planEnabled === true))) throw dashboardContractError();
   if (snapshot.migrationState !== undefined &&
-      (!legacy || !["incomplete", "prepared", "stopped"].includes(snapshot.migrationState) ||
+      ((!legacy && !interruptedReplacement) || !["incomplete", "prepared", "stopped"].includes(snapshot.migrationState) ||
         snapshot.legacyResourcesPreserved !== true)) throw dashboardContractError();
   return {
     migrationRequired: legacy,
@@ -977,6 +981,7 @@ function normalizeStackDashboardSnapshot(snapshot) {
 function normalizeBridgeDashboardSnapshot(snapshot) {
   assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRefreshCredential",
     "canRemove", "migrationRequired",
+    ...(snapshot.canRemove === false ? ["removalBlockedReason"] : []),
     ...(snapshot.registrationId !== undefined ? ["registrationId"] : []),
     ...(snapshot.migrationState !== undefined ? ["migrationState", "legacyResourcesPreserved"] : [])]);
   assertDashboardKeys(snapshot.auth, ["configured", "disclosure",
@@ -984,8 +989,11 @@ function normalizeBridgeDashboardSnapshot(snapshot) {
   if (snapshot.target !== "n8n-openai-oauth" ||
       snapshot.endpoint !== "http://n8n-openai-oauth:10531/v1" ||
       snapshot.auth.disclosure !== "server-managed" ||
-      snapshot.canRefreshCredential !== false || snapshot.canRemove !== true) throw dashboardContractError();
-  const siwc = normalizeInstalledSiwc(snapshot);
+      snapshot.canRefreshCredential !== false ||
+      typeof snapshot.canRemove !== "boolean" ||
+      snapshot.removalBlockedReason !== (snapshot.canRemove ? undefined : "legacy-archive")) throw dashboardContractError();
+  const siwc = normalizeInstalledSiwc(snapshot, !snapshot.canRemove &&
+    snapshot.auth.configured === false && snapshot.auth.account === undefined);
   return {
     target: "n8n-openai-oauth", endpoint: snapshot.endpoint,
     auth: { configured: siwc.auth.configured, disclosure: "server-managed",
@@ -993,7 +1001,8 @@ function normalizeBridgeDashboardSnapshot(snapshot) {
     ...(siwc.registrationId ? { registrationId: siwc.registrationId } : {}),
     migrationRequired: siwc.migrationRequired,
     ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}),
-    canRefreshCredential: false, canRemove: true,
+    canRefreshCredential: false, canRemove: snapshot.canRemove,
+    ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }
 
@@ -1138,10 +1147,10 @@ function expectedDashboardActions(definition, serviceState, snapshot, provider) 
     actions.push("retry-model");
   }
   if (definition.kind === "n8n-claude") actions.push("manage-claude");
-  if (definition.kind === "n8n-supergrok" && serviceState === "healthy") {
-    return ["sign-in-grok-build", "sign-out-grok-build", "remove-owned-supergrok"];
-  }
-  if (snapshot.canRemove === true) actions.push("remove");
+  if (definition.kind === "n8n-supergrok") {
+    if (serviceState === "healthy") actions.push("sign-in-grok-build", "sign-out-grok-build");
+    if (snapshot.canRemove === true) actions.push("remove-owned-supergrok");
+  } else if (snapshot.canRemove === true) actions.push("remove");
   return actions;
 }
 
@@ -1973,6 +1982,9 @@ function renderDashboardServiceDetail(
   }
   if (service.kind === "n8n-oauth-bridge" && service.snapshot) {
     appendDashboardFact(facts, "Credential", "Server managed; never revealed here");
+    if (service.snapshot.removalBlockedReason === "legacy-archive") {
+      appendDashboardFact(facts, "Removal", BRIDGE_REMOVAL_BLOCKED);
+    }
   }
   if (service.kind === "n8n-supergrok" && service.snapshot) {
     appendDashboardFact(facts, "Client bearer", "Configured; shown only at creation");
@@ -2125,6 +2137,7 @@ function renderDashboardChecking() {
     "rm-badge dashboard-state-token state-checking";
   element("dashboard-environment-state").textContent = "Checking";
   renderDashboardTruth("dashboard-runtime-health", "Checking", "checking");
+  element("dashboard-runtime-detail").textContent = "Runtime health";
   element("dashboard-installed").textContent = "Checking";
   element("dashboard-installed-names").textContent = "Connections";
   renderDashboardTruth("dashboard-inventory-freshness", "Checking", "checking");
@@ -2145,20 +2158,44 @@ function renderDashboardSnapshot(snapshot, { stale = isDashboardSnapshotStale(sn
   document.body.dataset.dashboardStale = String(stale);
   element("dashboard-refresh").setAttribute("aria-busy", "false");
   element("dashboard-services").setAttribute("aria-busy", "false");
-  const tones = snapshot.services.map((service) => dashboardServiceStatus(service).tone);
-  const healthy = tones.filter((tone) => tone === "healthy").length;
-  const attention = tones.filter((tone) => ["stopped", "partial", "unavailable"].includes(tone)).length;
-  const absent = tones.filter((tone) => tone === "absent").length;
+  const statuses = snapshot.services.map(service => ({ service, ...dashboardServiceStatus(service) }));
+  const healthy = statuses.filter(({ tone }) => tone === "healthy").length;
+  const needsAttention = statuses.filter(({ tone }) => ["stopped", "partial", "unavailable"].includes(tone));
+  const attention = needsAttention.length;
+  const absent = statuses.filter(({ tone }) => tone === "absent").length;
   const installed = snapshot.services.filter(({ managed }) => managed);
   const runtimeState = snapshot.previewMode === true || !snapshot.docker.available
       ? "unavailable"
       : attention > 0
         ? "partial"
-        : tones.includes("starting") ? "starting" : "healthy";
+        : statuses.some(({ tone }) => tone === "starting") ? "starting" : "healthy";
   renderDashboardTruth(
     "dashboard-runtime-health",
     runtimeState === "healthy" ? "Healthy" : dashboardStateLabel(runtimeState),
     runtimeState,
+  );
+  element("dashboard-runtime-detail").replaceChildren(
+    "Runtime health",
+    ...(runtimeState === "partial" ? needsAttention.map(({ service, label }) => {
+      const row = document.createElement("div");
+      const link = document.createElement("a");
+      link.className = "rm-link rm-link--standalone";
+      link.href = "#dashboard-connections";
+      link.textContent = `${service.label}: ${label}`;
+      link.addEventListener("click", event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        state.dashboardSelectedTarget = service.target;
+        window.location.hash = link.hash;
+        syncDashboardNavigation(link.hash);
+        if (!state.dashboardBusy) {
+          renderDashboardSnapshot(snapshot, { stale: state.dashboardSnapshotStale || isDashboardSnapshotStale(snapshot) });
+        }
+        element("dashboard-connections-title").focus({ preventScroll: true });
+      });
+      row.append(link);
+      return row;
+    }) : []),
   );
   // The Overview names what is installed and links to its list.
   element("dashboard-installed").textContent = installed.length === 0
@@ -2177,7 +2214,8 @@ function renderDashboardSnapshot(snapshot, { stale = isDashboardSnapshotStale(sn
     localTime(snapshot.generatedAt),
   );
 
-  const environmentState = runtimeState;
+  const environmentState = stale ? "stale"
+    : snapshot.previewMode === true || !snapshot.docker.available ? "unavailable" : "healthy";
   const environment = element("dashboard-environment");
   environment.className = `dashboard-environment state-${environmentState}`;
   environment.replaceChildren(
@@ -2310,6 +2348,7 @@ function renderDashboardFailure() {
   renderDashboardRelayPath(unavailableServices[0], null);
   element("dashboard-service-actions").replaceChildren();
   renderDashboardTruth("dashboard-runtime-health", "Unavailable", "unavailable");
+  element("dashboard-runtime-detail").textContent = "Runtime health";
   element("dashboard-installed").textContent = "Unavailable";
   element("dashboard-installed-names").textContent = "Connections";
   renderDashboardTruth("dashboard-inventory-freshness", "Unavailable", "unavailable");
@@ -2647,7 +2686,7 @@ function imagesRevocationText(revocation) {
   return revocation === "confirmed" ? " The image sign-in was signed out too, and OpenAI confirmed its revocation."
     : revocation === "unconfirmed" ? " The image sign-in was removed too, but OpenAI did not confirm its revocation."
       : revocation === "unknown"
-        ? " Relmio could not run the image sign-out, so an image sign-in, if there was one, was not revoked."
+        ? " Relmio could not confirm the image sign-out. The saved image sign-in or its OpenAI authorization may still be active."
         : "";
 }
 
@@ -3696,7 +3735,7 @@ function disableN8nOAuthRetryControls() {
 }
 
 async function waitForN8nOAuth(expectedAttemptId, generation) {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     const result = await api("/api/oauth/status");
     if (state.n8nOAuthGeneration !== generation) return false;
     if (result.retryBlocked === true) throw oauthRetryBlockedError(result);
@@ -3716,7 +3755,6 @@ async function waitForN8nOAuth(expectedAttemptId, generation) {
     }
     await delay(attempt < 40 ? 250 : 1_000);
   }
-  throw new Error("The sign-in request expired. Start a fresh login.");
 }
 
 function invalidateLocalModelReview() {
@@ -3905,7 +3943,7 @@ function renderTarget() {
     : localModel ? "No host port. Other containers on the selected network can reach the model API, which has no login. Relmio checks memory and disk, then downloads into an owned cache. No cloud fallback."
     : claude ? "Adds only a private, text-only companion on the selected Docker network. After install, sign in in your own terminal. This browser never asks for a Claude login or paste code."
     : n8nSuperGrok ? "Adds only a private sidecar. Run relmio grok login --n8n after install. This browser does not ask for a provider token."
-    : assistant ? "Code Sandbox is included. SearXNG is optional and off by default. The runner is privileged and host-root equivalent. For production, use Daytona. The sandbox key is shown once. Set model credentials in n8n."
+    : assistant ? "Code Sandbox is included. SearXNG is optional and off by default. The runner is privileged and host-root equivalent. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. The sandbox key is shown once. Set model credentials in n8n."
     : grokBuild ? "Private Chat Completions for local apps. Official Grok sign-in uses its own session. Clients use a separate Relmio key."
     : codexChat ? "Exposes POST /chat for a trusted local backend. The selected account's verified SIWC plan is used through public Responses; no browser CORS."
     : "Relays Codex App Server JSON-RPC over WebSocket for a trusted native client, using the selected SIWC plan and public Responses. Browsers cannot connect directly.";
@@ -4055,6 +4093,12 @@ function renderPlan(plan) {
   element("review-assistant-mode-row").hidden = !stack;
   element("review-public-url").textContent = stack ? plan.ngrokPublicUrl ?? "" : "";
   element("review-assistant-mode").textContent = stack ? assistantModeLabel(plan.assistantMode) : "";
+  element("review-timezone-row").hidden = !stack;
+  element("review-timezone").textContent = stack ? plan.timezone : "";
+  const loopbackExposure = (stack || !n8nTarget) && (state.loopbackExposure === true || state.loopbackExposure === null);
+  element("review-loopback-warning").hidden = !loopbackExposure;
+  element("review-loopback-warning-known").hidden = state.loopbackExposure !== true;
+  element("review-loopback-warning-unknown").hidden = state.loopbackExposure !== null;
   element("review-path").textContent = n8nSuperGrok
     ? "~/.relmio/local/n8n-supergrok-oauth"
     : plan.managedPath ?? "Managed by Relmio";
@@ -4075,12 +4119,13 @@ function renderPlan(plan) {
   if (stack) {
     const publicLink = plan.publicAccess === "ngrok";
     for (const id of ["review-n8n-row", "review-network-row", "review-publication-row"]) element(id).hidden = true;
-    replaceListItems(element("review-will"), ["Create a new Relmio-owned n8n stack at the shown path.", `Bind n8n to ${plan.localUrl} on this computer only.`, ...(publicLink ? [`Open ${plan.ngrokPublicUrl} only through ngrok with required Basic Auth.`] : ["Private to this computer. No public URL."]), `Install the selected Assistant mode: ${assistantModeLabel(plan.assistantMode)}.`]);
-    replaceListItems(element("review-will-not"), ["Find, edit, restart, stop, recreate, or reuse any existing n8n.", "Publish the n8n port on your network or the internet.", ...(publicLink ? ["Show the ngrok token, Basic Auth password, or generated n8n encryption key."] : ["Create a public URL."]), "Add the ChatGPT bridge. Choose that later as a separate option."]);
+    const privateLabel = loopbackExposure ? "No public URL." : "Private to this computer. No public URL.";
+    replaceListItems(element("review-will"), ["Create a new Relmio-owned n8n stack at the shown path.", `Bind n8n to ${plan.localUrl} on ${loopbackExposure ? "127.0.0.1" : "this computer only"}.`, ...(publicLink ? [`Open ${plan.ngrokPublicUrl} only through ngrok with required Basic Auth.`] : [privateLabel]), `Install the selected Assistant mode: ${assistantModeLabel(plan.assistantMode)}.`]);
+    replaceListItems(element("review-will-not"), ["Find, edit, restart, stop, recreate, or reuse any existing n8n.", "Configure direct publication of the n8n port on your network or the internet.", ...(publicLink ? ["Show the ngrok token, Basic Auth password, or generated n8n encryption key."] : ["Create a public URL."]), "Add the ChatGPT bridge. Choose that later as a separate option."]);
     element("install-confirm-copy").textContent = publicLink
       ? "I reviewed this exact plan and authorize Relmio to create a new owned n8n stack and a public ngrok URL that requires Basic Auth. Existing n8n stays untouched."
-      : "I reviewed this exact plan and authorize Relmio to create a private n8n on this computer. Existing n8n stays untouched.";
-    appendPolicyNotice(element("review-policy"), publicLink ? "Public link needs Basic Auth" : "Private to this computer. No public URL.", publicLink ? "The ngrok token and Basic Auth are entered only after this review. Code Sandbox, if selected, uses a privileged host-root-equivalent runner. For production, use Daytona." : "Code Sandbox, if selected, uses a privileged host-root-equivalent runner. For production, use Daytona.");
+      : "I reviewed this exact plan and authorize Relmio to create an n8n stack with no public URL. Existing n8n stays untouched.";
+    appendPolicyNotice(element("review-policy"), publicLink ? "Public link needs Basic Auth" : privateLabel, `${publicLink ? "The ngrok token and Basic Auth are entered only after this review. " : ""}Code Sandbox, if selected, uses a privileged host-root-equivalent runner. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.`);
   } else if (sidecar) {
     replaceListItems(element("review-will"), [
       ...(migrating ? ["Stop only the exact old Relmio sidecar. Keep its old auth volume offline."] :
@@ -4123,11 +4168,11 @@ function renderPlan(plan) {
   } else if (assistant) {
     replaceListItems(element("review-will"), ["Create the Code Sandbox API, certificate initializer, and privileged Docker-in-Docker runner. The runner is host-root equivalent.", plan.includeSearxng ? "Create SearXNG with JSON search on the selected private network." : "Leave web search off. No SearXNG service, settings file, or URL is created.", "Join only the sandbox API and optional SearXNG to the selected Docker network.", "Check health and that no host port is published. A health check does not prove an n8n workflow."]);
     replaceListItems(element("review-will-not"), ["Change the selected n8n container or its network.", "Publish sandbox, runner, or SearXNG ports on this computer, your network, ngrok, or the internet.", "Store a model-provider credential for n8n.", "Apply the returned n8n settings or restart n8n for you."]);
-    element("install-confirm-copy").textContent = "I reviewed this exact plan and authorize Relmio to start Code Sandbox with a privileged Docker-in-Docker runner, which is host-root equivalent, and the SearXNG option I chose. This is for local testing. Relmio will not change n8n or publish a companion port. For production, use Daytona.";
-    appendPolicyNotice(element("review-policy"), "Privileged companion; you update n8n", plan.includeSearxng ? "Relmio installs Code Sandbox and private SearXNG. Copy the one-time sandbox key and returned URLs into n8n yourself. Any restart is yours. For production, use Daytona." : "Relmio installs Code Sandbox without web search. Copy the one-time sandbox key and returned URL into n8n yourself. Any restart is yours. For production, use Daytona.");
+    element("install-confirm-copy").textContent = "I reviewed this exact plan and authorize Relmio to start Code Sandbox with a privileged Docker-in-Docker runner, which is host-root equivalent, and the SearXNG option I chose. This is for local testing. Relmio will not change n8n or publish a companion port. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.";
+    appendPolicyNotice(element("review-policy"), "Privileged companion; you update n8n", `Relmio installs Code Sandbox ${plan.includeSearxng ? "and private SearXNG" : "without web search"}. Copy the one-time sandbox key and returned ${plan.includeSearxng ? "URLs" : "URL"} into n8n yourself. Any restart is yours. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.`);
   } else if (grokBuild) {
     replaceListItems(element("review-will"), ["Build one Docker image for this connection.", "Publish the selected port on 127.0.0.1 only.", "Make a separate one-time local key.", "Keep provider sign-in in a private Docker volume."]);
-    replaceListItems(element("review-will-not"), ["Publish the endpoint on your network or the internet.", "Turn provider sign-in into an API key.", "Change or restart n8n.", "Reuse an existing server deployment."]);
+    replaceListItems(element("review-will-not"), ["Configure direct publication on your network or the internet.", "Turn provider sign-in into an API key.", "Change or restart n8n.", "Reuse an existing server deployment."]);
     element("install-confirm-copy").textContent = "I reviewed this exact plan and authorize Relmio to write its managed local files and start this container.";
     appendPolicyNotice(element("review-policy"), "Experimental SuperGrok integration", "Official Grok sign-in uses a fresh private session. Relmio exposes Chat Completions for local apps. It does not take API keys, imported tokens, or switch accounts for you.");
   } else {
@@ -4233,7 +4278,7 @@ function prepareInstallPanel() {
 const ASSISTANT_SANDBOX_IMAGE =
   "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.1.0@sha256:16f62fb90a4ce61ef74925f62ea76bb11eb2a5598888b7c0651100c7944ed2d8";
 const ASSISTANT_N8N_SETTINGS_NOTE =
-  "Copy only the returned settings below into n8n. Keep your N8N_ENABLED_MODULES value and make sure it still includes instance-ai.";
+  "Copy only the returned settings below into n8n, then restart n8n yourself. Keep n8n's module settings as they are if the Assistant module is available (n8n 2.35 and later load it by default). If instance-ai is listed in N8N_DISABLED_MODULES, remove it there and restart n8n yourself.";
 
 function hasExactAssistantSettings(value, expectedSettings) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -4648,7 +4693,8 @@ function renderInstallResult(result) {
   }
   element("install-result-list").hidden = false;
   element("client-warning").hidden = false;
-  element("n8n-sidecar-removal").hidden = !sidecar;
+  element("n8n-sidecar-removal").hidden =
+    !sidecar || result.legacyRetained === true || result.oldHistoryRetained === true;
   element("n8n-supergrok-removal").hidden = !n8nSuperGrok;
   element("n8n-assistant-removal").hidden = !assistant;
   element("n8n-stack-removal").hidden = !stack;
@@ -4813,9 +4859,7 @@ function renderInstallResult(result) {
             : n8nSuperGrok
               ? `${["created", "updated"].includes(result.n8nCredential?.state) ? "In n8n, pick the Relmio SuperGrok credential." : "In n8n, set the base URL to http://n8n-supergrok:14502/v1 and use the one-time local key."} Use Chat Completions. Workflow nodes: turn Use Responses API off and choose From list. Assistant: enter a discovered model name. Chat: turn Use Responses API off in Settings > Chat > OpenAI. No host port is published. Sign out with relmio grok logout --n8n.`
               : assistant
-                ? result.includeSearxng
-                  ? `${ASSISTANT_N8N_SETTINGS_NOTE} Restart n8n yourself. Code Sandbox and SearXNG were checked. No host port is published. The runner is privileged and host-root equivalent. For production, use Daytona.`
-                  : `${ASSISTANT_N8N_SETTINGS_NOTE} Restart n8n yourself. Code Sandbox was checked. SearXNG was not installed. No host port is published. The runner is privileged and host-root equivalent. For production, use Daytona.`
+                ? `${ASSISTANT_N8N_SETTINGS_NOTE} ${result.includeSearxng ? "Code Sandbox and SearXNG were checked." : "Code Sandbox was checked. SearXNG was not installed."} No host port is published. The runner is privileged and host-root equivalent. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.`
                 : grokBuild
                   ? "Use the one-time key only with this Relmio endpoint. Sign-in stays in its private runtime. This binds to 127.0.0.1. A private Docker connection for n8n is a separate reviewed setup."
                   : codexChat
@@ -5055,13 +5099,6 @@ async function copyText(value, trigger) {
   }
   // A generic message avoids repeating sensitive copied values.
   if (!copied) throw new Error("The browser refused clipboard access.");
-}
-
-// Visual confirmation only, drawn by the kit from data-copied. The accessible name never
-// changes; callers announce success through a polite status region.
-function flashCopied(button) {
-  button.setAttribute("data-copied", "");
-  window.setTimeout(() => button.removeAttribute("data-copied"), 1_800);
 }
 
 element("target-form").addEventListener("submit", async (event) => {
@@ -6589,6 +6626,7 @@ async function refreshDockerStatus() {
   clearError();
   const result = await api("/api/local/docker/status");
   state.dockerAvailable = result.dockerAvailable === true;
+  state.loopbackExposure = result.loopbackExposure === null ? null : result.loopbackExposure === true;
   syncClaudeAvailability(result.claudeUnsupportedPlatform === true);
   const indicator = element("docker-indicator");
   const reviewButton = element("review-button");
@@ -6662,7 +6700,9 @@ async function refreshDockerStatus() {
     indicator.classList.remove("ready");
     element("docker-status-title").textContent = "Docker is not available";
     element("docker-status-detail").textContent =
-      "Start Docker Desktop or install Docker Engine with Compose, then reopen this wizard.";
+      result.dockerContextUnsupported === true
+        ? "Relmio needs Docker Desktop's Linux engine. Run docker context use desktop-linux, then check again."
+        : "Start Docker Desktop or install Docker Engine with Compose, then reopen this wizard.";
     reviewButton.disabled = true;
     setMessage("Docker is required before Relmio can create a local endpoint.");
   }
@@ -6688,6 +6728,8 @@ async function initializeLocalWizard() {
   }
 }
 
+const suggestedTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+if (suggestedTimeZone) element("n8n-stack-timezone").value = suggestedTimeZone;
 renderTarget();
 initializeLocalDashboard();
 initializeLocalUsage();

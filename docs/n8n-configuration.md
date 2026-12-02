@@ -243,10 +243,9 @@ Assistant sends its own tools plus any from connected MCP servers.
 
 Image generation works only after you turn on the optional image add-on for
 an installed sidecar, on a VPS or on this computer. It uses a separate Codex
-sign-in, the way Hermes Agent does. OpenAI does not document this route for
-other apps, so it can stop working without notice. Images use your plan's
-Codex limits 3 to 5 times faster than text, then credits, and Free plans can't
-use them. The Codex refresh token is stored on the VPS, or for a local sidecar
+sign-in, the way Hermes Agent does. OpenAI does not document availability or
+charges for Relmio's image route, and it can stop working without notice. The
+Codex refresh token is stored on the VPS, or for a local sidecar
 in its Docker volume on this computer. The ChatGPT plan session is never used
 for images. For setup and sign-out, see
 [Turn on image generation on a VPS](vps-and-n8n.md#turn-on-image-generation-optional)

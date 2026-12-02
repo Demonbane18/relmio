@@ -15,6 +15,7 @@ const N8N_SANDBOX_SERVICE = "sandbox-api";
 const DEFAULT_BRIDGE_OPTION = "com.docker.network.bridge.default_bridge";
 const CONTAINER_ID = /^[a-f0-9]{12,64}$/u;
 const IMAGE_ID = /^(?:sha256:)?[a-f0-9]{12,64}$/u;
+const IMMUTABLE_IMAGE_ID = /^sha256:[a-f0-9]{64}$/u;
 const IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$/u;
 const COMPOSE_PROJECT = /^[a-z0-9][a-z0-9_-]{0,127}$/u;
 const NONE_FOUND_MESSAGE =
@@ -164,22 +165,22 @@ export function createInspectNetworkDetailsCommand(networkNames) {
   if (!Array.isArray(networkNames) || networkNames.length === 0) {
     throw new TypeError("Docker network names are invalid.");
   }
-  return `docker network inspect --format '{{json .Name}}|{{json .Driver}}|{{json .Internal}}|{{json (index .Options "${DEFAULT_BRIDGE_OPTION}")}}' ${networkNames.map(validateDockerName).join(" ")}`;
+  return `docker network inspect --format '{{json .Name}}|{{json .Driver}}|{{json .Internal}}|{{json (index .Options "${DEFAULT_BRIDGE_OPTION}")}}|{{json .Attachable}}|{{json .Ingress}}' ${networkNames.map(validateDockerName).join(" ")}`;
 }
 
 // Marks networks on which a Relmio container certainly cannot work. Docker's
-// predefined networks are known by name alone; `Internal` needs the inspect.
+// predefined networks are known by name alone; other checks need the inspect.
 // A failed or unreadable inspect leaves a network unmarked instead of refused.
 export function parseNetworkSupportOutput(output, networkNames) {
   const records = new Map(networkNames.map((name) => [name, { Name: name }]));
   for (const line of typeof output === "string" ? output.split("\n") : []) {
     const parts = line.trim().split("|");
-    if (parts.length !== 4) continue;
+    if (parts.length !== 6) continue;
     try {
-      const [name, driver, internal, defaultBridge] = parts.map((part) => JSON.parse(part));
+      const [name, driver, internal, defaultBridge, attachable, ingress] = parts.map((part) => JSON.parse(part));
       if (records.has(name)) {
         records.set(name, {
-          Name: name, Driver: driver, Internal: internal,
+          Name: name, Driver: driver, Internal: internal, Attachable: attachable, Ingress: ingress,
           Options: { [DEFAULT_BRIDGE_OPTION]: defaultBridge },
         });
       }
@@ -191,32 +192,57 @@ export function parseNetworkSupportOutput(output, networkNames) {
 
 export function createInspectN8nEnabledModulesCommand(containerName) {
   const safeName = validateDockerName(containerName);
-  return `docker inspect ${safeName} --format '{{range .Config.Env}}{{if eq (index (split . "=") 0) "N8N_ENABLED_MODULES"}}configured|{{println (join (slice (split . "=") 1) "=")}}{{end}}{{end}}'`;
+  return `docker container inspect ${safeName} --format 'image|{{println (json .Image)}}{{range .Config.Env}}{{$parts := split . "="}}{{$key := index $parts 0}}{{if eq $key "N8N_ENABLED_MODULES"}}configured|{{println (json (join (slice $parts 1) "="))}}{{else if eq $key "N8N_DISABLED_MODULES"}}disabled|{{println (json (join (slice $parts 1) "="))}}{{else if eq $key "N8N_ENABLED_MODULES_FILE" "N8N_DISABLED_MODULES_FILE"}}{{println "file-backed"}}{{end}}{{end}}'`;
 }
 
-export function parseN8nEnabledModulesOutput(output) {
-  if (typeof output !== "string" || output.length > 4 * 1024) {
-    throw new Error("The n8n AI Assistant prerequisite could not be verified.");
+function parseN8nModuleSettings(output) {
+  const unverified = () => new Error("The n8n AI Assistant prerequisite could not be verified.");
+  if (typeof output !== "string" || output.length > 4 * 1024) throw unverified();
+  const settings = new Map();
+  try {
+    for (const line of output.trim().split("\n").filter(Boolean)) {
+      if (line === "file-backed") return null;
+      const separator = line.indexOf("|");
+      const key = line.slice(0, separator);
+      if (!["configured", "disabled", "image"].includes(key) || settings.has(key)) throw unverified();
+      const value = JSON.parse(line.slice(separator + 1));
+      if (typeof value !== "string") throw unverified();
+      settings.set(key, value);
+    }
+    return settings;
+  } catch {
+    throw unverified();
   }
-  const lines = output.trim().split("\n").filter(Boolean);
-  if (lines.length === 0) return { status: "missing" };
-  if (lines.length !== 1 || !lines[0].startsWith("configured|")) {
-    throw new Error("The n8n AI Assistant prerequisite could not be verified.");
+}
+
+async function discoverN8nInstanceAi(remote, containerName) {
+  const settings = parseN8nModuleSettings(await runReadOnly(remote,
+    createInspectN8nEnabledModulesCommand(containerName), "n8n AI Assistant prerequisite discovery"));
+  const imageId = settings?.get("image");
+  if (!IMMUTABLE_IMAGE_ID.test(imageId)) return { status: "unknown" };
+  const hasInstanceAi = key => settings.get(key)?.split(",").some(entry => entry.trim() === "instance-ai");
+  if (hasInstanceAi("disabled")) return { status: "disabled" };
+  if (hasInstanceAi("configured")) return { status: "enabled" };
+
+  // Only the image identified by the container's digest can establish a default.
+  // A container label can override the image label, and tags can be moved.
+  const image = await remote.exec(`docker image inspect ${imageId} --format '{{json (index .Config.Labels "org.opencontainers.image.version")}}'`);
+  // The stable release 2.35.0 added instance-ai to the default modules.
+  const version = image.code === 0 && /^"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[a-z\d-]+(?:\.[a-z\d-]+)*)?(?:\+[a-z\d-]+(?:\.[a-z\d-]+)*)?"$/iu.exec(image.stdout.trim());
+  if (version) {
+    const [, major, minor, patch, preRelease] = version;
+    if (+major > 2 || (+major === 2 && (+minor > 35 || (+minor === 35 && (+patch > 0 || !preRelease))))) {
+      return { status: "enabled" };
+    }
   }
-  const modules = lines[0]
-    .slice("configured|".length)
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  return { status: modules.includes("instance-ai") ? "enabled" : "configured" };
+  return { status: settings.has("configured") ? "configured" : "missing" };
 }
 
 export async function discoverNetworks(remote, containerName) {
   const command = createInspectNetworksCommand(containerName);
-  const enabledModulesCommand = createInspectN8nEnabledModulesCommand(containerName);
-  const [output, enabledModulesOutput] = await Promise.all([
+  const [output, instanceAi] = await Promise.all([
     runReadOnly(remote, command, "Docker network discovery"),
-    runReadOnly(remote, enabledModulesCommand, "n8n AI Assistant prerequisite discovery"),
+    discoverN8nInstanceAi(remote, containerName),
   ]);
   const networks = [
     ...new Set(
@@ -237,7 +263,7 @@ export async function discoverNetworks(remote, containerName) {
   return {
     networks,
     recommended: preferred.includes("proxy") ? "proxy" : (preferred[0] ?? null),
-    instanceAi: parseN8nEnabledModulesOutput(enabledModulesOutput),
+    instanceAi,
     support,
   };
 }

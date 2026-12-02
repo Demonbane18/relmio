@@ -14,6 +14,12 @@ const wait = (id) => ({
   done: "hidden:#operation-progress",
 });
 
+// A held result shows the key, but setup needs review before n8n uses it.
+const KEY_HELD = {
+  title: "Save the key; setup needs review",
+  say: "Save the one-time Relmio key somewhere private. Do not enter it in n8n or send a test request yet. Read the result above, resolve any finalization warning, and verify that the installed sidecar is running before using the key.",
+};
+
 export const GUIDE = {
   metadata: HELP_METADATA,
   page: "vps",
@@ -531,7 +537,7 @@ export const GUIDE = {
       tips: [
         {
           id: "model",
-          target: "#result-model-picker",
+          target: "#sidecar-ready-content:not([data-key-held]) #result-model-picker",
           action: "choose",
           title: "Pick a model",
           say: "Choose a model from your account's list and copy its ID into the OpenAI Chat Model node. A listed model can still fail for a request.",
@@ -539,7 +545,7 @@ export const GUIDE = {
         },
         {
           id: "http-recipe",
-          target: "#copy-http-recipe",
+          target: "#sidecar-ready-content:not([data-key-held]) #copy-http-recipe",
           action: "press",
           title: "HTTP Request node recipe",
           say: "Using an HTTP Request node instead? Press Copy recipe and fill in the node with these values.",
@@ -563,7 +569,7 @@ export const GUIDE = {
         },
         {
           id: "usage-limit",
-          target: "#result-readiness-usage",
+          target: "#sidecar-ready-content:not([data-key-held]) #result-readiness-usage",
           action: "press",
           title: "Usage limit reached",
           say: "OpenAI reported a usage limit. It can be your plan's limit or the weekly limit set for this app. Press Manage usage to check which one in ChatGPT.",
@@ -578,8 +584,17 @@ export const GUIDE = {
           done: "clicked",
         },
         {
+          id: "key-held",
+          target: "#sidecar-ready-content[data-key-held] #result-readiness",
+          action: "read",
+          ...KEY_HELD,
+          // Done only once a result no longer holds the key, so a held result never
+          // finishes the guide or earns the n8n badge.
+          done: "visible:#sidecar-ready-content:not([data-key-held]) #result-readiness",
+        },
+        {
           id: "credential",
-          target: "#copy-settings",
+          target: "#sidecar-ready-content:not([data-key-held]) #copy-settings",
           action: "press",
           title: "Fill in the n8n credential",
           say: "In n8n, create an OpenAI credential. Paste the Base URL and use the Relmio key as the API key. Leave Organization ID empty.",
@@ -588,7 +603,7 @@ export const GUIDE = {
         },
         {
           id: "responses",
-          target: "#responses-api-notice",
+          target: "#sidecar-ready-content:not([data-key-held]) #responses-api-notice",
           action: "read",
           title: "Turn Use Responses API on",
           say: "In the OpenAI Chat Model node, version 1.3, turn Use Responses API on. Then pick a model from the list.",
@@ -596,7 +611,7 @@ export const GUIDE = {
         },
         {
           id: "test",
-          target: "#result-readiness",
+          target: "#sidecar-ready-content:not([data-key-held]) #result-readiness",
           action: "read",
           title: "Run a first test",
           say: "In n8n, send a short prompt and check for a real answer. A model in the list is not proof that a request will finish.",
@@ -613,7 +628,7 @@ export const GUIDE = {
         },
         {
           id: "another",
-          target: "#setup-another-vps",
+          target: ":root:not(:has(#sidecar-ready-content[data-key-held])) #setup-another-vps",
           action: "press",
           title: "Set up something else",
           say: "Press Set up another option to add Grok, Claude, a local model or another route. The sidecar keeps running when you close this wizard.",
@@ -624,12 +639,22 @@ export const GUIDE = {
   ],
   finish: {
     title: "Setup complete",
-    say: "n8n on your server can now use your ChatGPT plan through the private sidecar. You can close this wizard with Control+C, and the sidecar keeps running.",
+    say: "Sidecar installed. Save the credential in n8n, then run a short test workflow.",
     next: [
       "Paste the Base URL and Relmio key into an n8n OpenAI credential",
       "Turn Use Responses API on in the OpenAI Chat Model node",
       "Run a short test workflow",
       "Open Manage usage in ChatGPT to watch usage and limits",
     ],
+    // While the result holds the key, the finish and its next steps say this instead.
+    held: {
+      when: "#sidecar-ready-content[data-key-held]",
+      ...KEY_HELD,
+      next: [
+        "Save the one-time Relmio key somewhere private",
+        "Do not enter it in n8n or send a test request yet",
+        "Read the result above, resolve any finalization warning, and verify that the installed sidecar is running before using the key",
+      ],
+    },
   },
 };

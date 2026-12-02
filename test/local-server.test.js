@@ -640,6 +640,25 @@ test("local Docker status exposes the native Windows support boundary", async (t
   });
 });
 
+test("local Docker status carries the loopback warning and only a known wrong-context flag", async t => {
+  let status = { dockerAvailable: true, dockerVersion: "27.5.1", composeVersion: "2.39.1", loopbackExposure: true };
+  const wizard = await startLocalWizard(t, { getLocalDockerStatus: async () => status });
+  const read = async () => {
+    const response = await api(wizard, "/api/local/docker/status");
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await read()).loopbackExposure, true);
+  status.loopbackExposure = false;
+  assert.equal((await read()).loopbackExposure, false);
+  status.loopbackExposure = null;
+  assert.equal((await read()).loopbackExposure, null);
+  status = { dockerAvailable: false, dockerContextUnsupported: true, reason: "internal Docker output" };
+  assert.deepEqual(await read(), { dockerAvailable: false, dockerContextUnsupported: true });
+  status.dockerContextUnsupported = "true";
+  assert.deepEqual(await read(), { dockerAvailable: false });
+});
+
 test("local chat tester APIs keep the setup-token boundary and return no credentials", async (t) => {
   const received = [];
   let adapterInstalled = false;
@@ -1460,7 +1479,16 @@ test("local dashboard returns only the fixed sanitized inventory contract", asyn
             },
             actions: ["resume", "remove"],
           },
-          absent("n8n-openai-oauth", "OpenAI OAuth bridge", "n8n-oauth-bridge"),
+          {
+            target: "n8n-openai-oauth", label: "ChatGPT plan sidecar", kind: "n8n-oauth-bridge",
+            managed: true, state: "healthy", actions: ["setup"],
+            snapshot: {
+              target: "n8n-openai-oauth", endpoint: "http://n8n-openai-oauth:10531/v1",
+              auth: { configured: false, disclosure: "server-managed" },
+              registrationId: siwcAccount.registrationId, migrationRequired: false,
+              canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive", archivePath: canary,
+            },
+          },
           absent("local-n8n-assistant", "AI Assistant tools", "n8n-assistant"),
           {
             target: "n8n-supergrok-oauth",
@@ -1551,7 +1579,16 @@ test("local dashboard returns only the fixed sanitized inventory contract", asyn
         },
         actions: ["resume", "remove"],
       },
-      absent("n8n-openai-oauth", "ChatGPT plan sidecar", "n8n-oauth-bridge"),
+      {
+        target: "n8n-openai-oauth", label: "ChatGPT plan sidecar", kind: "n8n-oauth-bridge",
+        managed: true, state: "healthy", actions: ["setup"],
+        snapshot: {
+          target: "n8n-openai-oauth", endpoint: "http://n8n-openai-oauth:10531/v1",
+          auth: { configured: false, disclosure: "server-managed" },
+          registrationId: siwcAccount.registrationId, migrationRequired: false,
+          canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive",
+        },
+      },
       absent("local-n8n-assistant", "AI Assistant tools", "n8n-assistant"),
       {
         target: "n8n-supergrok-oauth",
@@ -3379,6 +3416,39 @@ test("local credential rotation is setup-token protected, live-only, rate-limite
   });
   assert.equal(disabled.status, 403);
   assert.match((await disabled.json()).error, /disabled in sanitized preview mode/iu);
+});
+
+test("standalone SuperGrok activation takes the installation binding only from the staged review", async t => {
+  const target = "xai-grok-build";
+  const expectedInstallId = "b".repeat(32);
+  const previousTokenSha256 = "c".repeat(64);
+  const tokenSha256 = "d".repeat(64);
+  const clientCredential = "synthetic-replacement-client-key";
+  const endpoint = "http://127.0.0.1:14502";
+  const protocol = "relmio-grok-build-chat-http";
+  let activation;
+  const wizard = await startLocalWizard(t, {
+    async prepareLocalClientCredentialRotation() {
+      return { target, endpoint, protocol, clientCredential, credentialShownOnce: true,
+        deploymentMode: "staged", expectedInstallId, previousTokenSha256, tokenSha256 };
+    },
+    async activateLocalClientCredentialRotation(input) {
+      activation = input;
+      return { target, endpoint, protocol, deploymentMode: "updated" };
+    },
+  });
+  const stage = await postJson(wizard, "/api/local/client-credential/rotate", { target });
+  assert.equal(stage.status, 200);
+  const staged = await stage.text();
+  for (const privateValue of [expectedInstallId, previousTokenSha256, tokenSha256]) {
+    assert.equal(staged.includes(privateValue), false);
+  }
+  const activated = await postJson(wizard, "/api/local/client-credential/activate", {
+    rotationId: JSON.parse(staged).rotationId, clientCredential,
+    expectedInstallId: "e".repeat(32), previousTokenSha256: "f".repeat(64),
+  });
+  assert.equal(activated.status, 200);
+  assert.deepEqual(activation, { target, clientCredential, tokenSha256, expectedInstallId, previousTokenSha256 });
 });
 
 test("dashboard discard invalidates plans and keys without treating the installed owner as signed out", async (t) => {

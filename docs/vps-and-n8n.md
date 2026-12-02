@@ -20,7 +20,9 @@ guidance, not credentials to try automatically.
 
 The local plan route is not an OpenAI Platform API key. ChatGPT identity,
 plan-use permission, model availability, and successful requests are distinct.
-See the [2026-11-11 source check](openai-source-check-2026-11-11.md) for the current comparison. The [2026-10-04 source check](openai-source-check-2026-10-04.md) is historical.
+See the [2026-12-02 source check](openai-source-check-2026-12-02.md) for the
+current comparison. The [2026-10-04 source check](openai-source-check-2026-10-04.md)
+is historical.
 
 Relmio's managed files stay below `/docker/n8n-openai-oauth`. The root-owned,
 non-symlink `/docker` parent must already exist, and Relmio does not create it.
@@ -48,6 +50,13 @@ same UID could read the session through a mode-`0755` parent. After the
 parent is `0700`, that account cannot traverse it. Root, a Docker
 administrator and a backup of the folder can still read the files. This is
 file permission, not encryption.
+
+The folder mode does not isolate the running containers from host processes
+with the same numeric UID and GID. On Linux without Docker user-namespace
+remapping, an unconfined host process running as `1000:1000` can read the
+ChatGPT, Codex image and VPS SuperGrok sign-ins through `/proc/<pid>/root`.
+SuperGrok stores its sign-in in a separate Docker volume. Do not run any
+other host account or service with UID or GID `1000`.
 
 Docker manages the companion's approved images, containers and volumes in its
 own data root. Relmio does not edit, rebuild, recreate, execute inside, stop,
@@ -365,24 +374,30 @@ through the reviewed replacement:
    Relmio reuses the verified SSH connection while it is open.
 3. On **Choose your n8n**, the main button reads **Continue sign-in refresh**
    and opens the installed account's controls. Select the approval box and
-   choose **Sign out and revoke**. Relmio stops only the sidecar, signs out the
-   old sign-in and disconnects.
+   choose **Sign out and revoke**. Relmio stops only the sidecar and tries to
+   sign out the image session before signing out the ChatGPT session. Check
+   both results. If you did not get a ChatGPT result, reconnect and check the
+   installed account before continuing.
 4. Reconnect to the same server and choose **Review replacement** within four
    minutes of the sign-out. After that, Relmio first asks for a one-off
    inspection of the stopped sidecar. Keep the account from the new sign-in
    selected: during a refresh, Relmio refuses to review the replacement with
    any other account saved on this computer.
-5. Review the plan, select the replacement approval and the other approvals,
-   and choose **Replace the sidecar**.
-6. Copy the new one-time Relmio key into your n8n OpenAI credential, and into
-   the Assistant's API key if you use it. The old key no longer works.
-7. If you used image generation, turn it on again under
-   [Turn on image generation](#turn-on-image-generation-optional). **Sign out
-   and revoke** also signed out of images.
+5. Review the plan and select the replacement and other approvals. If the
+   image result was `unknown` or `unavailable`, keep workflows that use the
+   sidecar disabled and leave the option to start a new image sign-in off.
+   Choose **Replace the sidecar**.
+6. If the image result was `unknown` or `unavailable`,
+   [check for a leftover image sign-in](#check-for-a-leftover-image-sign-in)
+   before entering the new key. Copy the one-time Relmio key into your n8n
+   OpenAI credential and the Assistant's API key if you use it. The old key
+   no longer works.
+7. If you need image generation again, follow
+   [Turn on image generation](#turn-on-image-generation-optional).
 
 The sidecar is unavailable from the sign-out until the replacement finishes.
-n8n is not stopped or restarted. The old registration's mapping stays offline
-on the server, and its tokens and history are not reused.
+n8n is not stopped or restarted. The old ChatGPT registration's mapping stays
+offline on the server, and its ChatGPT tokens and history are not reused.
 
 Revoking the old sign-in does not remove its connection from ChatGPT. Once
 the replacement works, you can disconnect the old Relmio connection under
@@ -402,8 +417,10 @@ Read these points before you turn it on:
   text.
 - OpenAI does not document this route for other apps. It can stop working at
   any time without notice. OpenAI recommends an API key for automation.
-- Images use your plan's Codex limits 3 to 5 times faster than text, then
-  credits. Free plans can't use it.
+- OpenAI says built-in Codex image generation is unavailable on Free and uses
+  included limits about 3 to 5 times faster, on average, than comparable turns
+  without images. It can draw on credits after included limits are reached.
+  OpenAI does not document availability or charges for Relmio's image route.
 - Device code sign-in must be on in ChatGPT security settings, or allowed by
   your workspace admin.
 - Sign in with the same ChatGPT account as the sidecar.
@@ -415,6 +432,10 @@ Read these points before you turn it on:
   older mode-`0755` parent. Root, a Docker administrator, or a copy of that
   folder can still read the tokens. Checking status, reviewing a plan,
   sign-in polling and cancelling an image sign-in never change the mode.
+  On Linux without Docker user-namespace remapping, an unconfined host process
+  running as `1000:1000` can still read the running sidecar's image sign-in
+  through `/proc/<pid>/root`. Keep UID and GID `1000` free of other host
+  accounts and services.
 
 The easiest time to turn it on is while you install the sidecar. On the
 **Review** step, open **Image generation (optional)**, read the notes and
@@ -425,8 +446,8 @@ the Codex sign-in code**, choose **Open the Codex sign-in page** and enter the
 code at `https://auth.openai.com/codex/device`. Relmio keeps the SSH
 connection open until you finish or cancel, so keep the tab open. When you
 approve, the Ready step says `Codex image sign-in complete`. Leave the box
-unticked to install without images; the install is the same either way, and
-a failed image sign-in never fails the install.
+unticked to skip starting a new image sign-in. A failed image sign-in does
+not fail the install.
 
 To turn it on later for an installed sidecar, connect to the server and
 select its n8n container and network, then:
@@ -476,11 +497,33 @@ Relmio deletes the Codex sign-in from the server and asks OpenAI to revoke
 it. If OpenAI does not confirm the revocation, the panel says so; the files
 are deleted anyway. Relmio then disconnects from the VPS.
 
-The image controls need a running sidecar. **Sign out and revoke** first
-signs out of images too, as a best effort. **Pause plan use** stops the
-sidecar and keeps the Codex image sign-in on the server, so sign out of
-images first if you want it gone. For errors, see
+The standalone image controls need a running sidecar. **Sign out and revoke**
+also tries to sign out the Codex image session if it is set up, even if the
+sidecar is already stopped. Check the separate image result. `unavailable`
+means the image helper module was missing. `unknown` means Relmio could not
+confirm that image sign-out finished, for example because Docker could not
+start the helper or the helper returned an unrecognized result. Neither
+result confirms image sign-out or revocation. The image sign-in may still
+be saved on the VPS and authorized at OpenAI; the separate ChatGPT sign-out
+does not clear or revoke it.
+
+**Pause plan use** stops the sidecar and keeps the Codex image sign-in on the
+server, so sign out of images first if you want it gone. For errors, see
 [Troubleshooting](troubleshooting.md#symptom-table).
+
+#### Check for a leftover image sign-in
+
+Keep workflows that use the sidecar disabled. If you are replacing the ChatGPT
+sign-in, leave the option to start a new image sign-in off. Once the reviewed
+replacement is running, reconnect and choose **Check installed account**. If
+an image sign-in is still shown, use **Sign out of images** again. Check the
+result before putting the new key in n8n or turning images back on.
+
+If the retry reports `unknown` or `unavailable`, or you cannot check the
+image state, stop. Keep the workflows disabled. Do not put the new key in
+n8n or turn images back on. Ask the server administrator to inspect the
+image sign-in. If you are retiring the sidecar, leave it stopped and ask
+the administrator to verify cleanup.
 
 ### See models and turn on model checks
 

@@ -40,7 +40,7 @@ export const RULES = [
   [/^src\/ui\/local-model-vps/u, ["wizard-ui", "local-model", "vps"]],
   [/^src\/ui\/supergrok-vps/u, ["wizard-ui", "supergrok", "vps"]],
   [/^src\/ui\/assistant/u, ["wizard-ui", "assistant"]],
-  [/^src\/ui\/(siwc|oauth-popup)/u, ["wizard-ui", "siwc-auth"]],
+  [/^src\/ui\/siwc/u, ["wizard-ui", "siwc-auth"]],
   [/^src\/ui\//u, ["wizard-ui"]],
   [/^src\/services\/(ui-preferences|project-meta)\.js$/u, ["wizard-ui"]],
 
@@ -80,6 +80,8 @@ export const RULES = [
 
   // Local Docker stack and dashboard.
   [/^src\/(domain\/local-n8n-stack|services\/local-n8n-stack-installer|services\/local-n8n-stack-credentials)\.js$/u, ["local-docker"]],
+  // The node compatibility harness also runs against the stack image pinned here.
+  [/^src\/templates\/local-n8n-stack\/index\.js$/u, ["local-docker", "sidecar"]],
   [/^src\/templates\/local-n8n-stack\//u, ["local-docker"]],
   [/^src\/services\/(local-dashboard|local-dashboard-control|local-integration-lifecycle-lock)\.js$/u, ["local-docker"]],
 

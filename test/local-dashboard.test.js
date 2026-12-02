@@ -894,7 +894,8 @@ test("SIWC inventory projects active-owner controls and bounded staged recovery 
   const absent = async () => ({ managed: false, state: "absent" });
   const inspectors = { getDockerStatus: async () => ({ dockerAvailable: false }),
     inspectLocalEndpoint: absent, inspectLocalN8nStack: absent, inspectLocalN8nSidecar: absent,
-    inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent, inspectLocalN8nModel: absent };
+    inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent, inspectLocalN8nModel: absent,
+    inspectLocalN8nClaude: absent };
   const snapshot = { target: "codex-chat", endpoint: "http://127.0.0.1:14501",
     registrationId: siwcAccount.registrationId, migrationRequired: false,
     auth: { configured: true, disclosure: "rotate-only", account: { ...siwcAccount, accessToken: "must-not-leak" } },
@@ -915,4 +916,17 @@ test("SIWC inventory projects active-owner controls and bounded staged recovery 
   const invalid = await getLocalDashboardStatus({ ...inspectors, inspectLocalN8nSidecar: async () =>
     ({ managed: true, state: "staged", staging: { ...staging, registrationId: "../../outside" } }) });
   assert.equal(invalid.services.find(({ target }) => target === "n8n-openai-oauth").state, "unavailable");
+
+  const migrated = await getLocalDashboardStatus({ ...inspectors, inspectLocalN8nSidecar: async () => ({
+    managed: true, state: "healthy",
+    snapshot: {
+      target: "n8n-openai-oauth", endpoint: "http://n8n-openai-oauth:10531/v1",
+      auth: { configured: false, disclosure: "server-managed" },
+      registrationId: siwcAccount.registrationId, migrationRequired: false,
+      canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive",
+    },
+  }) });
+  const bridge = migrated.services.find(({ target }) => target === "n8n-openai-oauth");
+  assert.equal(bridge.snapshot.removalBlockedReason, "legacy-archive");
+  assert.deepEqual(bridge.actions, ["setup"]);
 });

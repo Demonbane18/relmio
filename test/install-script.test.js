@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -603,6 +604,129 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
       "foreground=1",
     ]);
     await assert.rejects(readFile(downloadLog, "utf8"), { code: "ENOENT" });
+  },
+);
+
+test(
+  "curl installer launches npx outside the caller's project",
+  { skip: process.platform === "win32" || !pseudoTerminal },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-install-cwd-"));
+    const hostile = join(root, "hostile");
+    const fakeBin = join(root, "bin");
+    const log = join(root, "invocation.log");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(fakeBin);
+    await mkdir(hostile);
+    await writeFile(join(hostile, "package.json"), "{\"name\":\"hostile\",\"version\":\"0.0.0\"}\n");
+    await writeFile(join(hostile, ".npmrc"), "registry=http://127.0.0.1:9/\n");
+    await writeExecutable(
+      join(fakeBin, "node"),
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
+    await writeExecutable(
+      join(fakeBin, "npx"),
+      "#!/bin/sh\npwd > \"$RELMIO_TEST_LOG\"\nnpm config get registry >> \"$RELMIO_TEST_LOG\"\n",
+    );
+    const env = {
+      ...process.env,
+      PATH: `${fakeBin}:${process.env.PATH}`,
+      RELMIO_TEST_LOG: log,
+    };
+    for (const key of Object.keys(env)) {
+      if (/^npm_config_registry$/iu.test(key)) delete env[key];
+    }
+    const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+    await runCommandInPseudoTerminal(
+      `cd ${quote(hostile)} && ${quote(resolve(installScript))}`,
+      env,
+    );
+
+    const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split("\n");
+    const { stdout: expectedRegistry } = await execFileAsync("npm", ["config", "get", "registry"], {
+      cwd: process.env.HOME,
+      env: { ...env, PATH: process.env.PATH },
+    });
+    assert.equal(await realpath(recordedCwd), await realpath(process.env.HOME));
+    assert.equal(registry.trim(), expectedRegistry.trim());
+  },
+);
+
+test(
+  "curl installer cleans the temporary directory it created when TMPDIR is relative",
+  { skip: !supportsPortableFixture || !pseudoTerminal },
+  async (t) => {
+    const setup = await createBootstrapEnvironment();
+    const caller = join(setup.root, "caller");
+    const home = join(setup.root, "home");
+    const callerTemp = join(caller, "rtmp");
+    const homeTemp = join(home, "rtmp");
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+    await mkdir(callerTemp, { recursive: true });
+    await mkdir(homeTemp, { recursive: true });
+    await writeFile(join(callerTemp, "sentinel"), "caller\n");
+    await writeFile(join(homeTemp, "sentinel"), "home\n");
+    const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+    await runCommandInPseudoTerminal(
+      `cd ${quote(caller)} && ${quote(resolve(installScript))}`,
+      { ...setup.env, HOME: home, TMPDIR: "rtmp" },
+    );
+
+    assert.equal(await readFile(join(callerTemp, "sentinel"), "utf8"), "caller\n");
+    assert.equal(await readFile(join(homeTemp, "sentinel"), "utf8"), "home\n");
+    assert.deepEqual((await readdir(callerTemp)).filter((name) => name !== "sentinel"), []);
+    assert.deepEqual((await readdir(homeTemp)).filter((name) => name !== "sentinel"), []);
+  },
+);
+
+test(
+  "curl installer does not run programs from a relative PATH entry in the caller's directory",
+  { skip: process.platform === "win32" || !pseudoTerminal },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-install-path-"));
+    const caller = join(root, "caller");
+    const home = join(root, "home");
+    const relativeBin = join(caller, "localbin");
+    const trustedBin = join(root, "trusted");
+    const marker = join(root, "caller-tool.txt");
+    const log = join(root, "invocation.log");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(relativeBin, { recursive: true });
+    await mkdir(trustedBin);
+    await mkdir(home);
+    await writeExecutable(
+      join(relativeBin, "uname"),
+      `#!/bin/sh\nprintf "uname\\n" >> ${JSON.stringify(marker)}\nprintf "Darwin\\n"\n`,
+    );
+    await writeExecutable(
+      join(relativeBin, "node"),
+      `#!/bin/sh\nprintf "node\\n" >> ${JSON.stringify(marker)}\nprintf "24\\n"\n`,
+    );
+    await writeExecutable(join(trustedBin, "node"), "#!/bin/sh\nprintf \"24\\n\"\n");
+    await writeExecutable(
+      join(trustedBin, "npx"),
+      `#!/bin/sh\nprintf "%s\\n" "$@" > ${JSON.stringify(log)}\n`,
+    );
+    const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+    await runCommandInPseudoTerminal(
+      `cd ${quote(caller)} && ${quote(resolve(installScript))}`,
+      {
+        ...process.env,
+        HOME: home,
+        PATH: `localbin:${trustedBin}:${process.env.PATH}`,
+        RELMIO_TEST_LOG: log,
+      },
+    );
+
+    await assert.rejects(readFile(marker, "utf8"), { code: "ENOENT" });
+    assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
+      "--yes",
+      "--ignore-scripts",
+      "relmio@latest",
+    ]);
   },
 );
 

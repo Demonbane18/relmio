@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -224,6 +224,147 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
   },
 );
 
+test("PowerShell installer launches npx from the home directory and restores the caller", async (t) => {
+  const powershell = await findPowerShell();
+  if (!powershell) {
+    t.skip("PowerShell is not installed");
+    return;
+  }
+
+  const root = await mkdtemp(join(tmpdir(), "relmio-powershell-cwd-"));
+  const hostile = join(root, "hostile");
+  const fakeBin = join(root, "bin");
+  const log = join(root, "invocation.log");
+  const wrapper = join(root, "invoke-installer.ps1");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(hostile);
+  await mkdir(fakeBin);
+  await writeFile(join(hostile, "package.json"), "{\"name\":\"hostile\",\"version\":\"0.0.0\"}\n");
+  await writeFile(join(hostile, ".npmrc"), "registry=http://127.0.0.1:9/\n");
+  if (process.platform === "win32") {
+    await writeFile(
+      join(fakeBin, "node.cmd"),
+      ["@echo off", "echo v24.16.0", "exit /b 0", ""].join("\r\n"),
+      "utf8",
+    );
+    await writeFile(
+      join(fakeBin, "npx.cmd"),
+      [
+        "@echo off",
+        `> "${log}" echo %CD%`,
+        "npm config get registry >> \"%RELMIO_TEST_LOG%\"",
+        "",
+      ].join("\r\n"),
+      "utf8",
+    );
+  } else {
+    await writeExecutable(
+      join(fakeBin, "node"),
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "--version" ]; then',
+        '  printf "v24.16.0\\n"',
+        "  exit 0",
+        "fi",
+        `exec ${JSON.stringify(process.execPath)} "$@"`,
+        "",
+      ].join("\n"),
+    );
+    await writeExecutable(
+      join(fakeBin, "npx"),
+      "#!/bin/sh\npwd > \"$RELMIO_TEST_LOG\"\nnpm config get registry >> \"$RELMIO_TEST_LOG\"\n",
+    );
+  }
+  await writeFile(
+    wrapper,
+    [
+      "$before = (Get-Location).Path",
+      "Invoke-Expression (Get-Content -LiteralPath $env:RELMIO_INSTALL_SCRIPT -Raw)",
+      "$after = (Get-Location).Path",
+      "Write-Output \"LOCATION:$before|$after\"",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const env = {
+    ...process.env,
+    PATH: `${fakeBin}${delimiter}${process.env.PATH}`,
+    RELMIO_INSTALL_SCRIPT: resolve(installScript),
+    RELMIO_TEST_LOG: log,
+  };
+  for (const key of Object.keys(env)) {
+    if (/^npm_config_registry$/iu.test(key)) delete env[key];
+  }
+
+  const { stdout } = await execFileAsync(
+    powershell,
+    ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
+    { cwd: hostile, env },
+  );
+
+  const [recordedCwd, registry] = (await readFile(log, "utf8")).trim().split(/\r?\n/u);
+  const home = process.platform === "win32" ? process.env.USERPROFILE : process.env.HOME;
+  const registryEnv = { ...env, PATH: process.env.PATH };
+  const { stdout: expectedRegistry } = process.platform === "win32"
+    ? await execFileAsync(process.env.ComSpec, ["/d", "/c", "npm config get registry"], {
+      cwd: home,
+      env: registryEnv,
+    })
+    : await execFileAsync("npm", ["config", "get", "registry"], {
+      cwd: home,
+      env: registryEnv,
+    });
+  assert.equal(await realpath(recordedCwd), await realpath(home));
+  assert.equal(registry.trim(), expectedRegistry.trim());
+  const locations = stdout.match(/LOCATION:(.*)\|(.*)/u);
+  assert.equal(await realpath(locations[1]), await realpath(locations[2]));
+});
+
+test(
+  "Windows PowerShell ignores caller-local Node and npx on a relative PATH",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-powershell-path-"));
+    const log = join(root, "programs.log");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    for (const bin of ["caller", "trusted"]) {
+      await mkdir(join(root, bin));
+      for (const tool of ["node", "npx"]) {
+        await writeFile(join(root, bin, `${tool}.cmd`), [
+          "@echo off",
+          `>> "%RELMIO_TEST_LOG%" echo ${bin}/${tool}`,
+          tool === "node" ? "echo v24.16.0" : "",
+          "exit /b 0",
+          "",
+        ].join("\r\n"));
+      }
+    }
+
+    await execFileAsync(nativeWindowsPowerShell(), [
+      "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", [
+        "$ErrorActionPreference = 'Stop'",
+        "$env:Path = '.;' + $env:RELMIO_TRUSTED_BIN",
+        "foreach ($tool in 'node', 'npx.cmd') {",
+        "  $first = Get-Command $tool -CommandType Application | Select-Object -First 1",
+        "  if ((Split-Path -Parent $first.Source) -ne $PWD.Path) { throw 'Caller fixture is not first on PATH' }",
+        "}",
+        "function Invoke-WebRequest { throw 'Unexpected download' }",
+        "& $env:RELMIO_INSTALL_SCRIPT",
+      ].join("\n"),
+    ], {
+      cwd: join(root, "caller"),
+      env: {
+        ...process.env,
+        USERPROFILE: root,
+        RELMIO_TRUSTED_BIN: join(root, "trusted"),
+        RELMIO_INSTALL_SCRIPT: resolve(installScript),
+        RELMIO_TEST_LOG: log,
+      },
+    });
+    assert.deepEqual((await readFile(log, "utf8")).trim().split(/\r?\n/u), ["trusted/node", "trusted/npx"]);
+  },
+);
+
 test(
   "Windows PowerShell 5 executes the verified portable runtime fallback",
   { skip: process.platform !== "win32" },
@@ -294,6 +435,7 @@ test(
             '$pathBefore = $env:Path',
             'try { & $env:RELMIO_INSTALL_SCRIPT } finally {',
             '  Set-Content -LiteralPath $env:RELMIO_RESTORATION_LOG -Value ((Test-Path Env:RELMIO_FOREGROUND_WIZARD).ToString() + ":" + $env:RELMIO_FOREGROUND_WIZARD + ":" + ($env:Path -ceq $pathBefore).ToString())',
+            '  Add-Content -LiteralPath $env:RELMIO_RESTORATION_LOG -Value (Get-Location).Path',
             '}',
             "",
           ].join("\r\n"),
@@ -301,6 +443,7 @@ test(
         );
 
         const options = {
+          cwd: root,
           env: {
             ...process.env,
             RELMIO_ARCHIVE: archive,
@@ -333,7 +476,6 @@ test(
           assert.match(invocation.execPath, /relmio-[a-f0-9]+[\\/]node-v24\.99\.0-win-(?:x64|arm64)[\\/]node\.exe$/iu);
           // npm's .cmd bin shims resolve `node` from PATH; the portable runtime must come first.
           assert.equal(invocation.firstPathEntry.toLowerCase(), dirname(invocation.execPath).toLowerCase());
-          assert.equal((await readFile(restorationLog, "utf8")).trim(), "True:caller-portable:True");
         } else if (scenario === "child failure") {
           await assert.rejects(run(), (error) => {
             const output = `${error?.stdout ?? ""}\n${error?.stderr ?? ""}`;
@@ -341,7 +483,6 @@ test(
             return true;
           });
           JSON.parse(await readFile(invocationLog, "utf8"));
-          assert.equal((await readFile(restorationLog, "utf8")).trim(), "True:caller-portable:True");
         } else {
           await assert.rejects(run(), (error) => {
             const output = `${error?.stdout ?? ""}\n${error?.stderr ?? ""}`;
@@ -350,6 +491,9 @@ test(
           });
           await assert.rejects(() => readFile(invocationLog, "utf8"), { code: "ENOENT" });
         }
+        const [environment, location] = (await readFile(restorationLog, "utf8")).trim().split(/\r?\n/u);
+        assert.equal(environment, "True:caller-portable:True");
+        assert.equal(await realpath(location), await realpath(root));
 
         const manifestDestination = (await readFile(temporaryPathLog, "utf8")).trim();
         await assert.rejects(() => lstat(resolve(manifestDestination, "..")), { code: "ENOENT" });

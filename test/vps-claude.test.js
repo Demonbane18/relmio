@@ -65,7 +65,8 @@ const companionVolume = () => ({
 
 // A small model of the VPS: the companion folder, its container and volume, and the n8n network.
 // Every command that would change the VPS fails unless the test opened `writable`.
-function createVps({ arch = "x86_64", foreignAlias = false } = {}) {
+function createVps({ arch = "x86_64", foreignAlias = false, selection = selected } = {}) {
+  const { containerName, networkName } = selection;
   const vps = {
     writable: false, root: false, files: new Map(), container: null, volume: null,
     calls: [], inputs: [], uploads: [], builds: [], restarts: 0,
@@ -95,12 +96,12 @@ function createVps({ arch = "x86_64", foreignAlias = false } = {}) {
           .map((path) => `${sha256(vps.files.get(path).contents)}  ${path}`).join("\n"));
       }
       if (command === "uname -m") return ok(`${arch}\n`);
-      if (command.startsWith(`docker container inspect ${selected.containerName} `)) {
-        return ok(`${JSON.stringify(n8nId)}|true|${JSON.stringify({ [selected.networkName]: { NetworkID: networkId } })}`);
+      if (command.startsWith(`docker container inspect ${containerName} `)) {
+        return ok(`${JSON.stringify(n8nId)}|true|${JSON.stringify({ [networkName]: { NetworkID: networkId } })}`);
       }
-      if (command.startsWith(`docker network inspect ${selected.networkName} `)) {
-        return ok(JSON.stringify({ Id: networkId, Name: selected.networkName, Internal: vps.internalNetwork, Containers: {
-          [n8nId]: { Name: selected.containerName },
+      if (command.startsWith(`docker network inspect ${networkName} `)) {
+        return ok(JSON.stringify({ Id: networkId, Name: networkName, Driver: "bridge", Internal: vps.internalNetwork, Containers: {
+          [n8nId]: { Name: containerName },
           ...(foreignAlias ? { [foreignId]: { Name: "other-helper" } } : {}),
           ...(vps.container ? { [vps.container.Id]: { Name: "relmio-claude" } } : {}),
         } }));
@@ -108,7 +109,7 @@ function createVps({ arch = "x86_64", foreignAlias = false } = {}) {
       const networks = /^docker container inspect ([a-f0-9]{64}) --format '\{\{json \.NetworkSettings\.Networks\}\}'$/u.exec(command);
       if (networks) {
         const claims = networks[1] === foreignId || networks[1] === vps.container?.Id;
-        return ok(JSON.stringify({ [selected.networkName]: { Aliases: claims ? ["relmio-claude"] : ["n8n"] } }));
+        return ok(JSON.stringify({ [networkName]: { Aliases: claims ? ["relmio-claude"] : ["n8n"] } }));
       }
       const claude = /^docker exec -w \/data\/account\/empty ([a-f0-9]{64}) env -i .+ auth (status --json|logout)$/u.exec(command);
       if (claude && claude[1] === vps.container?.Id) {
@@ -130,7 +131,8 @@ function createVps({ arch = "x86_64", foreignAlias = false } = {}) {
       if (command.startsWith(`${SHARED_ROOT_COMMAND} && `) || command === SHARED_ROOT_TIGHTEN_COMMAND) return ok();
       if (command === createVpsLockCommand(LOCK)) return ok("11:22\n");
       if (command === createVpsBuildStateCommand(LOCK, "11:22")) return ok("11:33\n");
-      if (command === cleanupVpsBuildStateCommand(LOCK, "11:22", "11:33") || command === releaseVpsLockCommand(LOCK, "11:22")) return ok();
+      if (command === cleanupVpsBuildStateCommand(LOCK, "11:22", "11:33")) return ok();
+      if (command === releaseVpsLockCommand(LOCK, "11:22")) return vps.lockReleaseFails ? failed : ok();
       if (command.includes(" BUILDX_CONFIG=")) {
         vps.builds.push(command);
         return ok();
@@ -181,6 +183,7 @@ function createVps({ arch = "x86_64", foreignAlias = false } = {}) {
           network: /N8N_DOCKER_NETWORK=(\S+)/u.exec(env)[1],
         });
         vps.volume ??= companionVolume();
+        if (vps.startupError) throw vps.startupError;
         if (vps.upFails) return { code: 1, stdout: "", stderr: "unhealthy" };
         return ok();
       }
@@ -307,6 +310,7 @@ test("confirmed install writes the marker first, keeps the key out of the VPS an
   const marker = JSON.parse(vps.files.get(".managed-by-relmio.json").contents);
   assert.equal(marker.kind, "relmio-claude-companion");
   assert.equal(marker.tokenSha256, sha256(result.clientKey));
+  assert.equal(result.installId, marker.installId, "the result names the installation its key belongs to");
   assert.equal(Object.hasOwn(marker.files, "launch.json"), false);
   const launch = vps.files.get("launch.json");
   assert.deepEqual([launch.owner, launch.mode], ["10001:10001", "600"]);
@@ -320,7 +324,7 @@ test("confirmed install writes the marker first, keeps the key out of the VPS an
 
   assert.deepEqual(await getVpsClaudeStatus({ remote: vps.remote, now }), {
     state: "installed",
-    installation: { network: selected.networkName, arch: "amd64", models, expiresAt: result.expiresAt, approvalExpired: false, container: "running", endpoint: ENDPOINT },
+    installation: { installId: marker.installId, network: selected.networkName, arch: "amd64", models, expiresAt: result.expiresAt, approvalExpired: false, container: "running", endpoint: ENDPOINT },
     candidate: { version: "2.1.317", arch: "amd64", platform: "linux-x64", executableSha256: plan.executableSha256 },
   });
   await assert.rejects(reviewVpsClaude({ remote: vps.remote, action: "install", ...selected, models, review, now }), /not ready/u);
@@ -608,6 +612,29 @@ test("a failed VPS install after start removes the companion, volume and files a
   assert.ok(n8nUntouched(vps));
 });
 
+test("Claude retains a started deployment when startup acknowledgement is lost", async () => {
+  const vps = createVps();
+  const error = Object.assign(new Error("Lost startup acknowledgement"), { remoteOutcomeUnknown: true });
+  vps.startupError = error;
+  await assert.rejects(install(vps), failure =>
+    failure === error && failure.remoteOutcomeUnknown === true && failure.operationLockRetained === true);
+  assert.ok(vps.container);
+  assert.ok(vps.volume);
+  assert.equal(vps.root, true);
+  assert.equal(vps.calls.some(command => command.startsWith("docker rm -f ") ||
+    command.startsWith("docker volume rm ") || command.endsWith(`rmdir ${ROOT}`)), false);
+});
+
+test("Claude returns its usable one-time key when operation lock release fails", async () => {
+  const vps = createVps();
+  vps.lockReleaseFails = true;
+  const { result } = await install(vps);
+  assert.equal(result.state, "installed");
+  assert.equal(result.credentialShownOnce, true);
+  assert.equal(result.operationLockRetained, true);
+  assert.equal(sha256(result.clientKey), JSON.parse(vps.files.get(".managed-by-relmio.json").contents).tokenSha256);
+});
+
 test("a failed VPS replace after start removes the new companion files but keeps the login volume", async () => {
   const vps = createVps();
   await install(vps);
@@ -728,6 +755,15 @@ test("internal or unknown VPS networks are rejected before review and again befo
   await assert.rejects(() => applyVpsClaude({ remote: vps.remote, plan, confirmed: true }, { now }), /no outbound route/u);
   assert.equal(vps.root, false);
   assert.equal(vps.uploads.length, 0);
+});
+
+test("Claude review rejects Docker's default bridge", async () => {
+  const selection = { ...selected, networkName: "bridge" };
+  const vps = createVps({ selection });
+  await assert.rejects(reviewVpsClaude({
+    remote: vps.remote, action: "install", ...selection, models, review, now,
+  }), { code: "vps_network_unsupported", reason: "default-bridge" });
+  assert.equal(vps.root, false);
 });
 
 test("auth status accepts only native success and signed-out exit codes", async () => {
@@ -909,13 +945,29 @@ test("the Claude API needs the session token and the four answers, shows only th
 
   const applied = await f.post("/api/vps/claude/apply", { planId, confirmed: true });
   assert.equal(applied.status, 200);
-  assert.deepEqual(await applied.json(), { state: "installed", clientKey: "k".repeat(43), expiresAt: approvalUntil(NOW) });
+  assert.deepEqual(await applied.json(), { state: "installed", clientKey: "k".repeat(43), installId: "f".repeat(32), expiresAt: approvalUntil(NOW) });
   assert.equal(f.calls.apply.length, 1);
   assert.equal(f.calls.apply[0].confirmed, true);
   assert.equal(Object.hasOwn(f.calls.apply[0].plan, "planId"), false);
   assert.deepEqual(f.calls.apply[0].plan.review, review);
   assert.notEqual((await f.post("/api/vps/claude/apply", { planId, confirmed: true })).status, 200);
   assert.equal(f.calls.apply.length, 1);
+});
+
+test("Claude apply returns its one-time key even when the operation lock was retained", async t => {
+  const clientKey = "k".repeat(43);
+  const f = await serverFixture(t, services => {
+    services.applyVpsClaude = async () => ({
+      state: "installed", clientKey, credentialShownOnce: true,
+      expiresAt: approvalUntil(NOW), operationLockRetained: true,
+    });
+  });
+  const { planId } = await (await f.post("/api/vps/claude/plan", { action: "install", ...selected, models, review })).json();
+  const applied = await f.post("/api/vps/claude/apply", { planId, confirmed: true });
+  assert.equal(applied.status, 200);
+  const result = await applied.json();
+  assert.equal(result.clientKey, clientKey);
+  assert.equal(result.operationLockRetained, true);
 });
 
 test("a replaced n8n container, rediscovery and other provider reviews invalidate a reviewed Claude plan", async (t) => {
@@ -975,6 +1027,36 @@ test("the Claude status route passes the restarting and unhealthy container valu
   for (const value of ["healthy", "starting", undefined]) {
     container = value;
     assert.equal((await f.get("/api/vps/claude/status")).status, 502, String(value));
+  }
+});
+
+// The page restores a saved one-time key only for the installation it was issued for.
+test("Claude status and apply pass a well-formed install ID to the browser and drop any other", async (t) => {
+  let installId = "a".repeat(32);
+  const f = await serverFixture(t, (services) => {
+    services.getVpsClaudeStatus = async () => ({
+      state: "installed",
+      installation: { installId, network: selected.networkName, arch: "amd64", models, expiresAt: approvalUntil(NOW), approvalExpired: false, container: "running", endpoint: ENDPOINT },
+      candidate: { version: "2.1.317", arch: "amd64", platform: "linux-x64", executableSha256: "e".repeat(64) },
+    });
+    services.applyVpsClaude = async () => ({ state: "installed", installId, clientKey: "k".repeat(43), credentialShownOnce: true, expiresAt: approvalUntil(NOW) });
+  });
+  const install = { action: "install", ...selected, models, review };
+  const read = async () => {
+    const status = (await (await f.get("/api/vps/claude/status")).json()).installation;
+    const { planId } = await (await f.post("/api/vps/claude/plan", install)).json();
+    const applied = await (await f.post("/api/vps/claude/apply", { planId, confirmed: true })).json();
+    return [status, applied];
+  };
+  const [status, applied] = await read();
+  assert.equal(status.installId, installId);
+  assert.equal(applied.installId, installId);
+  for (const invalid of ["A".repeat(32), "a".repeat(31), `${"a".repeat(31)}g`, 7, null]) {
+    installId = invalid;
+    const [status, applied] = await read();
+    assert.equal(Object.hasOwn(status, "installId"), false, String(invalid));
+    assert.equal(Object.hasOwn(applied, "installId"), false, String(invalid));
+    assert.equal(applied.clientKey, "k".repeat(43));
   }
 });
 

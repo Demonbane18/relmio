@@ -1,6 +1,6 @@
 {
   "name": "relmio",
-  "version": "0.25.0",
+  "version": "0.25.1",
   "description": "Connect provider OAuth sign-in to private local apps and self-hosted n8n.",
   "keywords": [
     "relmio",
@@ -65,6 +65,6 @@
   "dependencies": {
     "jose": "6.2.12",
     "ssh2": "1.17.0",
-    "ws": "8.22.0"
+    "ws": "8.23.1"
   }
 }

@@ -111,6 +111,9 @@ export async function withVpsOperationLock(remote, lock, operation, { resumeIden
       delete partial.replacedAccount;
       return partial;
     }
+    if (!primary && result?.credentialShownOnce === true && typeof result.clientKey === "string") {
+      return { ...result, operationLockRetained: true };
+    }
     if (primary) {
       // Keep the primary exception and recovery classification; add only fixed,
       // safe cleanup text, never remote command output or credential material.

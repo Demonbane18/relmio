@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { chmod, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -432,38 +434,58 @@ test('with checks on, n8n keeps the full list until a model answers, from one ba
   assert.deepEqual(ids(await discovery.listModels()), ['delta']);
 });
 
+// Keep the real store semantics but complete filesystem operations in microtasks. With the
+// harness's in-memory HTTP responses and no-op sleep, one event-loop turn drains the run.
+const inlineFileSystem = {
+  lstat: async (...args) => fsSync.lstatSync(...args),
+  mkdir: async (...args) => fsSync.mkdirSync(...args),
+  readFile: async (...args) => fsSync.readFileSync(...args),
+  rename: async (...args) => fsSync.renameSync(...args),
+  rm: async (...args) => fsSync.rmSync(...args),
+  async open(...args) {
+    const fd = fsSync.openSync(...args);
+    return {
+      stat: async () => fsSync.fstatSync(fd),
+      readFile: async () => fsSync.readFileSync(fd),
+      writeFile: async bytes => fsSync.writeFileSync(fd, bytes),
+      sync: async () => fsSync.fsyncSync(fd),
+      close: async () => fsSync.closeSync(fd),
+    };
+  },
+};
+
 test('a background run that stops or leaves a model unanswered pauses background checks for an hour', { timeout: 30_000, skip: containerStoreSkip }, async t => {
+  const deps = { fileSystem: inlineFileSystem };
   for (const [name, answer, probed] of [['usage limit', apiError(429, { code: 'rate_limit_exceeded' }), 1], ['server error', apiError(503, { code: 'busy' }), 2]]) {
     const storageRoot = await root(t);
     await seedStore(storageRoot, { checksEnabled: true });
-    const { clock, calls, routes, discovery } = harness({ storageRoot, catalog: [entry('alpha'), entry('beta')], probe: answer });
+    const { clock, calls, routes, discovery } = harness({ storageRoot, catalog: [entry('alpha'), entry('beta')], probe: answer, deps });
     await discovery.listModels();
-    await until(() => calls.probe.length === probed);
-    // Wait for the run to save its pause and release the store lock; a fixed delay races under load.
-    await until(() => idle(storageRoot));
-    await settle();
+    await nextTurn();
     assert.equal(calls.probe.length, probed, name);
     clock.t = T0 + HOUR - 1;
     await discovery.listModels();
-    await settle();
+    await nextTurn();
     assert.equal(calls.probe.length, probed, `${name}: a run started within the hour`);
     clock.t = T0 + HOUR;
     routes.probe = completed;
     await discovery.listModels();
-    await until(() => calls.probe.length === probed + 2);
+    await nextTurn();
+    assert.equal(calls.probe.length, probed + 2, name);
   }
 
   // A run that saved every answer leaves no pause: a new model is checked as soon as it appears.
   const storageRoot = await root(t);
   await seedStore(storageRoot, { checksEnabled: true });
-  const { clock, calls, routes, discovery } = harness({ storageRoot, catalog: [entry('alpha')] });
+  const { clock, calls, routes, discovery } = harness({ storageRoot, catalog: [entry('alpha')], deps });
   await discovery.listModels();
-  await until(async () => (await readStoreFile(storageRoot)).models.alpha?.state === 'verified' && await idle(storageRoot));
-  await settle();
+  await nextTurn();
+  assert.equal((await readStoreFile(storageRoot)).models.alpha?.state, 'verified');
   routes.catalog = () => Response.json({ models: [entry('alpha'), entry('beta')] });
   clock.t = T0 + CATALOG_TTL_MS;
   await discovery.listModels();
-  await until(() => calls.probe.length === 2);
+  await nextTurn();
+  assert.equal(calls.probe.length, 2);
   assert.equal(calls.probe[1].body.model, 'beta');
 });
 

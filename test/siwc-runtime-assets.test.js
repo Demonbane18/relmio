@@ -19,7 +19,7 @@ import {
   commitAuthorization, ensureSiwcHost, prepareAuthHandoff, readPendingAuthHandoff, setPlanEnabled,
 } from '../src/services/siwc-session.mjs';
 
-const dependencies = { jose: '6.2.12', ws: '8.22.0' };
+const dependencies = { jose: '6.2.12', ws: '8.23.1' };
 const execFileAsync = promisify(execFile);
 
 test('generated runtime package has pinned production closure and fixed credential-free assets', async () => {

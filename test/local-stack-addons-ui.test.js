@@ -98,11 +98,16 @@ test("ngrok fields are hidden and inert unless public access is checked", () => 
 test("stack review omits exposure confirmation for private mode", () => {
   for (const publicLink of [false, true]) {
     const { element } = nodes();
+    element("n8n-stack-timezone").value = "Us/Eastern";
     const plan = { ...stack, publicAccess: publicLink ? "ngrok" : "none",
+      timezone: "America/New_York",
       ngrokPublicUrl: publicLink ? "https://work.example.ngrok.app" : null };
+    const state = { loopbackExposure: false };
     const render = runInNewContext(`${source('function renderPlan(plan)', '\nfunction prepareInstallPanel')}; renderPlan`, {
+      state,
       element, document: { createElement: () => ({ textContent: "" }) }, ...predicates,
       isN8nDockerTarget: () => false,
+      isGrokBuild: target => target === "xai-grok-build",
       selectedManagedStack: () => null,
       normalizeSiwcAccount() {}, accountUiState() {}, validateLocalModelPlan() {},
       assistantModeLabel: () => "Disabled", modelGigabytes: String,
@@ -112,14 +117,30 @@ test("stack review omits exposure confirmation for private mode", () => {
     render(plan);
     assert.equal(element("review-endpoint").textContent, stack.localUrl);
     assert.equal(element("review-public-url-row").hidden, !publicLink);
+    assert.equal(element("review-timezone-row").hidden, false);
+    assert.equal(element("review-timezone").textContent, "America/New_York");
     assert.equal(element("install-confirm-copy").textContent.includes("public ngrok URL"), publicLink);
     if (!publicLink) assert.ok(element("review-will").children.includes("Private to this computer. No public URL."));
+    assert.equal(element("review-loopback-warning").hidden, true);
+    state.loopbackExposure = true;
+    render(plan);
+    assert.equal(element("review-loopback-warning").hidden, false);
+    render({ target: "xai-grok-build", endpoint: "http://127.0.0.1:14502" });
+    assert.equal(element("review-loopback-warning").hidden, false);
+    assert.equal(element("review-timezone-row").hidden, true);
+    state.loopbackExposure = null;
+    render(plan);
+    assert.equal(element("review-loopback-warning").hidden, false);
+    assert.equal(element("review-loopback-warning-known").hidden, true);
+    assert.equal(element("review-loopback-warning-unknown").hidden, false);
+    assert.doesNotMatch(element("review-will").children.join(" "), /computer only|Private to this computer/u);
   }
 });
 
 test("managed ChatGPT review shows credential access and token boundaries before approval", () => {
   const { element } = nodes();
   const render = runInNewContext(`${source('function renderPlan(plan)', '\nfunction prepareInstallPanel')}; renderPlan`, {
+    state: { loopbackExposure: true },
     element, document: { createElement: () => ({ textContent: "" }) }, ...predicates,
     isN8nDockerTarget: () => true,
     selectedManagedStack: () => ({ n8nContainerName: stack.n8nContainerName }),
@@ -136,6 +157,7 @@ test("managed ChatGPT review shows credential access and token boundaries before
   assert.match(notice.detail, /Anyone allowed to use this credential can send requests/u);
   assert.match(notice.detail, /own approved workflows/u);
   assert.match(notice.detail, /Docker users and backups/u);
+  assert.equal(element("review-loopback-warning").hidden, true);
 });
 
 test("Ready opens local n8n and offers matching add-ons only", () => {

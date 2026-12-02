@@ -104,7 +104,7 @@ export const GUIDE = {
           action: "read",
           title: "The companion is not running",
           say: "Inspect the companion's logs before choosing a repair. If they say account_locked, follow the documented lock recovery after every process or container using that account has stopped. Replacement keeps the sign-in and does not clear that lock.",
-          find: "The Account-lock recovery guide link under this message opens the steps. If you cannot confirm cleanup, leave the companion stopped and its lock intact.",
+          find: "The account-lock recovery guide is linked in the notes beside the steps. If you cannot confirm cleanup, leave the companion stopped and its lock intact.",
           done: "manual",
         },
         {
@@ -113,7 +113,7 @@ export const GUIDE = {
           action: "choose",
           title: "Pick your n8n",
           say: "This list shows n8n containers running on your server. A container is a sealed box that runs one app, like n8n. Pick the one you use.",
-          find: "Only running n8n is listed. Start n8n the way you normally do, then reload this page so Relmio looks for it again.",
+          find: "Only running n8n is listed. Start n8n the way you normally do, then press Refresh status so Relmio looks for it again.",
           done: "manual",
         },
         {

@@ -612,6 +612,41 @@ body[data-current-step="5"] [data-step-actions="5"] {
   gap: var(--rm-space-2);
 }
 
+/* Keep the transfer warning in sight before approval. The plan facts span the
+   panel, with the change lists beside the optional details and warning. */
+@media (min-width: 64rem) {
+  .setup-step:has(#review-signin-storage:not([hidden])) > .rm-panel__body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    align-items: start;
+    gap: var(--rm-space-2) var(--rm-space-4);
+    padding-block-end: var(--rm-space-2);
+  }
+
+  .setup-step:has(#review-signin-storage:not([hidden])) .setup-review-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--rm-space-1) var(--rm-space-4);
+    grid-column: 1 / -1;
+  }
+
+  .setup-step:has(#review-signin-storage:not([hidden])) .setup-review-facts > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--rm-space-2);
+  }
+
+  #review-warnings {
+    grid-column: 1 / -1;
+  }
+
+  .setup-step:has(#review-signin-storage:not([hidden])) .setup-review-lists {
+    grid-row: span 3;
+    column-gap: var(--rm-space-3);
+  }
+}
+
 .setup-list {
   display: grid;
   gap: var(--rm-space-1);
@@ -676,6 +711,15 @@ body[data-current-step="5"] [data-step-actions="5"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--rm-space-4) var(--rm-space-6);
+}
+
+/* Keep the one-time key available without offering setup or test instructions. */
+#sidecar-ready-content[data-key-held] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#sidecar-ready-content[data-key-held] :is(.setup-results__side, #copy-settings, .setup-values > div:not(:has(#result-key))) {
+  display: none;
 }
 
 .setup-results__main,

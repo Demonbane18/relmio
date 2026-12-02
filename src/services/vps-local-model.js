@@ -9,6 +9,7 @@ import { requireSupportedVpsCpu } from "../domain/vps-build-state.js";
 import { createLocalN8nModelPlan, createLocalN8nModelComposeFile, createLocalN8nModelAcquisitionDockerfile, createLocalN8nModelDockerignore, getLocalModelDefinition, hasEnabledNoNewPrivileges, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_N8N_MODEL_TARGET, LOCAL_MODEL_RUNTIME_IMAGE } from "../domain/local-n8n-model.js";
 import { parseLocalModelOperationStatus } from "../local-model/acquisition.mjs";
 import { assertLocalModelNetworkEligibility } from "../domain/local-model-network.js";
+import { assertVpsNetworkSupported } from "../domain/vps-network.js";
 import { withVpsOperationLock } from "./vps-operation-lock.js";
 
 export const VPS_LOCAL_MODEL_ROOT = `${INSTALL_ROOT}/local-model`;
@@ -207,6 +208,7 @@ async function boundary(remote, containerName, networkName, expected = null) {
   if (parse(running) !== true || !members?.[network]) throw new Error("The selected n8n container or network changed. Review again.");
   const net = parse(await run(remote, `docker network inspect ${network} --format '{{json .}}'`));
   const networkId = validateDockerObjectId(net.Id, "network");
+  assertVpsNetworkSupported(net);
   assertLocalModelNetworkEligibility(net);
   if (net.Name !== network ||
       !members[network] || members[network].NetworkID !== networkId ||
@@ -265,9 +267,9 @@ function isCachedRetry(marker, status) {
     status.operation.writerMayBeActive === false;
 }
 
-async function operationStatus(remote, marker, inspected = null) {
+async function operationStatus(remote, marker, inspected) {
   if (!marker.operationId) return null;
-  const item = inspected ?? (await attestResources(remote, marker)).operation;
+  const item = inspected === undefined ? (await attestResources(remote, marker)).operation : inspected;
   if (!item) return { state: "partial", phase: "unknown", completedBytes: null, totalBytes: null, modelDigest: null, errorCode: null, writerMayBeActive: true };
   const output = await run(remote, `docker logs --tail 12 ${validateDockerObjectId(item.Id, "acquisition container")}`);
   if (output === "") return { state: item.State?.Running ? "downloading" : "partial", phase: "unknown",
@@ -285,13 +287,13 @@ async function operationStatus(remote, marker, inspected = null) {
 }
 
 async function inspectInstalled(remote, marker) {
-  await attestFiles(remote, marker, { partial: true });
   const found = await attestResources(remote, marker);
+  const healthy = found.container?.State?.Running === true && found.container?.State?.Health?.Status === "healthy" &&
+    marker.runtimeImageId && marker.helperImageId;
+  await attestFiles(remote, marker, { partial: !healthy });
   const operation = await operationStatus(remote, marker, found.operation);
   let state = "partial";
-  if (found.container?.State?.Running === true && found.container?.State?.Health?.Status === "healthy" &&
-      marker.runtimeImageId && marker.helperImageId) {
-    await attestFiles(remote, marker);
+  if (healthy) {
     state = !operation ? "runtime-ready" : operation.state === "model-ready" && (!marker.modelDigest || operation.modelDigest === marker.modelDigest) ? "model-ready" : operation.state === "model-error" ? "model-error" : operation.state === "partial" ? "partial" : "downloading";
   }
   return { state, containerId: marker.containerId, networkId: marker.networkId, installId: marker.installId,

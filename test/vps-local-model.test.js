@@ -100,6 +100,17 @@ test("VPS review rejects unknown and insufficient resources, foreign networks, a
   assert.ok(malicious.calls.every(command => !command.includes("touch")));
 });
 
+test("VPS model refuses Swarm-only overlays at review and before install writes", async () => {
+  const plan = await reviewVpsLocalModel({ remote: remoteFixture(), ...selection, action: "install", modelId: "qwen3:0.6b" });
+  for (const networkFlags of [{ Attachable: false, Ingress: false }, { Attachable: true, Ingress: true }]) {
+    const remote = remoteFixture({ networkDriver: "overlay", networkFlags });
+    const refusal = { code: "vps_network_unsupported", reason: "swarm-only" };
+    await assert.rejects(() => reviewVpsLocalModel({ remote, ...selection, action: "install", modelId: "qwen3:0.6b" }), refusal);
+    await assert.rejects(() => installVpsLocalModel({ remote, plan, confirmed: true }), refusal);
+    assert.ok(remote.calls.every(command => !/\b(?:mkdir|rm|stop|start|build|pull)\b/u.test(command)));
+  }
+});
+
 test("VPS model review rejects unsafe active bridge options without remote writes", async () => {
   const unsafeOptions = [
     { "com.docker.network.bridge.gateway_mode_ipv4": "nat-unprotected" },
@@ -208,7 +219,7 @@ test("a replaced n8n/network identity is rejected before any remote write", asyn
 });
 
 function installedFixture({ phase = "model-ready", foreignVolume = false, foreignImage = false,
-  foreignDigest = false, n8nMissing = false } = {}) {
+  foreignDigest = false, n8nMissing = false, missingHelper = false } = {}) {
   const calls = [];
   const installId = "c".repeat(32);
   const operationId = "d".repeat(32);
@@ -263,6 +274,7 @@ function installedFixture({ phase = "model-ready", foreignVolume = false, foreig
     if (command.includes("find /docker/n8n-openai-oauth/local-model")) return { code: 0, stdout: `${Object.keys(marker.files).join("\n")}\n.managed-by-relmio.json` };
     if (command.startsWith("docker container inspect ")) {
       const resource = command.includes(names.container) ? runtime : helper;
+      if (resource === helper && missingHelper) return { code: 1, stdout: "" };
       return { code: 0, stdout: JSON.stringify([resource]) };
     }
     if (command.startsWith("docker volume inspect ")) return { code: 0, stdout: JSON.stringify([volume]) };
@@ -270,7 +282,9 @@ function installedFixture({ phase = "model-ready", foreignVolume = false, foreig
       Id: marker.helperImageId, Config: { Labels: { "io.relmio.managed": "true",
         "io.relmio.target": "n8n-local-model", "io.relmio.install": foreignImage ? "other-owner" : marker.installId } },
     }) };
-    if (command.startsWith("docker ps -a --filter label=")) return { code: 0, stdout: `${names.container}\n${names.operation}` };
+    if (command === "docker ps -a --format '{{.Names}}'" && missingHelper) return { code: 0, stdout: names.container };
+    if (command.startsWith("docker ps -a --filter label=")) return { code: 0,
+      stdout: missingHelper ? names.container : `${names.container}\n${names.operation}` };
     if (command.startsWith("docker volume ls --filter label=")) return { code: 0, stdout: names.volume };
     if (command.startsWith("docker logs --tail 12 ")) return { code: 0, stdout: record };
     if (command.startsWith("docker inspect n8n-fixture")) return n8nMissing ? { code: 1, stdout: "" } :
@@ -1029,11 +1043,6 @@ async function modelServer(t, remote, overrides = {}) {
 
 test("a model download poll makes one inspection pass and keeps selection and ownership refusals", async t => {
   const f = installedFixture({ phase: "downloading" });
-  // Reproduce the previous route's two passes with the same fake remote and public services.
-  const previous = await inspectVpsLocalModel({ remote: f.remote, ...selection });
-  await getVpsLocalModelOperationStatus({ remote: f.remote, installId: previous.installId });
-  assert.equal(f.remote.calls.length, 46); // 46 + K; this network fixture has no member entries.
-  f.remote.calls.length = 0;
   const post = await modelServer(t, f.remote);
   const poll = body => post("/api/vps/local-model/operation-status", { ...selection, installId: f.marker.installId, ...body });
   const response = await poll({});
@@ -1041,7 +1050,7 @@ test("a model download poll makes one inspection pass and keeps selection and ow
   const status = await response.json();
   assert.equal(status.state, "downloading");
   assert.equal(status.operation.completedBytes, 23000);
-  assert.equal(f.remote.calls.length, 22);
+  assert.equal(f.remote.calls.length, 15);
 
   const moved = await poll({ networkName: "other-net", installId: "0".repeat(32) });
   assert.equal(moved.status, 400);
@@ -1054,6 +1063,14 @@ test("a model download poll makes one inspection pass and keeps selection and ow
   assert.equal(unsafe.status, 400);
   assert.match((await unsafe.json()).error, /ownership or safety check/u);
   assert.ok(f.remote.calls.every(command => !command.includes("mkdir") && !command.startsWith("docker rm ")));
+});
+
+test("a model download poll keeps an absent acquisition helper partial without rechecking resources", async () => {
+  const f = installedFixture({ phase: "downloading", missingHelper: true });
+  const status = await getVpsLocalModelOperationStatus({ remote: f.remote, installId: f.marker.installId });
+  assert.equal(status.state, "partial");
+  assert.equal(status.operation.writerMayBeActive, true);
+  assert.equal(f.remote.calls.length, 15);
 });
 
 test("the model prerequisite and unsupported CPU explanations reach the browser with their codes", async t => {

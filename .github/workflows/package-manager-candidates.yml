@@ -30,6 +30,10 @@ on:
         description: Validated npm dist-tag for a release (latest or experimental)
         required: false
         type: string
+      tarball_integrity:
+        description: SHA-512 integrity of the reviewed npm tarball
+        required: true
+        type: string
   workflow_dispatch:
 
 permissions:
@@ -308,6 +312,8 @@ jobs:
 
       - name: Download the exact published npm tarball
         shell: bash
+        env:
+          EXPECTED_INTEGRITY: ${{ inputs.tarball_integrity }}
         run: |
           set -eu
           version="$(node -p "require('./package.json').version")"
@@ -324,6 +330,11 @@ jobs:
             sleep 10
           done
           test -s "$tarball"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+          if [[ "$integrity" != "$EXPECTED_INTEGRITY" ]]; then
+            echo "The downloaded npm tarball does not match the release build." >&2
+            exit 1
+          fi
           node scripts/generate-package-manager-manifests.js \
             --npm-tarball "$tarball" \
             --output-dir .homebrew-release-candidate

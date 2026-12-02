@@ -2348,6 +2348,18 @@ a.rm-chip:hover {
   font-size: var(--rm-text-sm);
 }
 
+/* A disclosure that holds a check result carries its worst issue in
+   data-level="fail" or "warn". The summary words already say it; the tone
+   keeps a failed check from reading as optional detail. Pass keeps the
+   default look. */
+.rm-disclosure[data-level="fail"] > summary {
+  color: var(--rm-danger);
+}
+
+.rm-disclosure[data-level="warn"] > summary {
+  color: var(--rm-warning);
+}
+
 /* A bounded region in a disclosure body. It scrolls by itself, so opening the
    disclosure adds at most this height to the view. Give it tabindex="0", a
    role and a name. */

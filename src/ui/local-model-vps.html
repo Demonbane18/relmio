@@ -80,7 +80,7 @@
             <li class="rm-stepper__item" data-stage-marker="3"><span class="rm-stepper__link"><span class="rm-stepper__marker">3</span><span class="rm-stepper__label">Review</span></span></li>
             <li class="rm-stepper__item" data-stage-marker="4"><span class="rm-stepper__link"><span class="rm-stepper__marker">4</span><span class="rm-stepper__label">Connect n8n</span></span></li>
           </ol>
-          <p id="message" class="rm-callout rm-callout--neutral route-status" role="status" aria-live="polite">Check the server identity to begin.</p>
+          <p id="message" class="rm-callout rm-callout--neutral route-status" role="status" aria-live="polite" tabindex="-1">Check the server identity to begin.</p>
           <div id="progress" class="rm-callout route-status" hidden>
             <div class="rm-callout__content route-download">
               <p id="progress-text" role="status" aria-live="polite"></p>
@@ -113,7 +113,7 @@
                       <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" min="1" max="65535" value="22" required /></label>
                       <button id="scan" class="rm-button route-target__scan" type="button"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Check this server</button>
                     </div>
-                    <label id="fingerprint-box" class="rm-check rm-check--boxed" hidden><input id="trust" type="checkbox" /><span>I checked this server identity. This is the server I mean to use.<span class="rm-check__hint">SSH fingerprint <code id="fingerprint" class="route-fingerprint"></code></span></span></label>
+                    <label id="fingerprint-box" class="rm-check rm-check--boxed" hidden><input id="trust" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span class="rm-check__hint">SSH fingerprint <code id="fingerprint" class="route-fingerprint"></code></span><span id="fingerprint-hint" class="rm-check__hint">Compare this fingerprint with a trusted record for your server, such as your provider's console, before you approve it.</span></span></label>
                     <div class="rm-form-grid route-signin">
                       <label class="rm-field"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required /></label>
                       <label class="rm-field"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>

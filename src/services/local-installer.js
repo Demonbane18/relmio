@@ -1109,8 +1109,13 @@ async function resolveLocalDockerHost({
   }
   if (platform === "win32" && dockerHost.startsWith("npipe:")) {
     const selectedContext = await runProcess({ file: "docker", args: ["context", "show"], cwd });
-    if (selectedContext.code !== 0 || selectedContext.stdout.trim() !== "desktop-linux") {
+    if (selectedContext.code !== 0) {
       throw new Error("Docker Desktop's local Linux engine must be selected.");
+    }
+    if (selectedContext.stdout.trim() !== "desktop-linux") {
+      throw Object.assign(new Error("Docker Desktop's local Linux engine must be selected."), {
+        dockerContextUnsupported: true,
+      });
     }
   }
   return dockerHost;
@@ -1149,16 +1154,37 @@ export async function getLocalDockerStatus({
     if (docker.code !== 0 || compose.code !== 0) {
       throw new Error();
     }
+    const dockerVersion = validateVersion(docker.stdout, "Docker");
+    const version = /^(\d+)\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u.exec(dockerVersion);
+    let loopbackExposure = false;
+    if (!version || Number(version[1]) < 28 || /^28\.0\.0-(?:alpha|beta|rc)/u.test(dockerVersion)) {
+      loopbackExposure = null;
+      const info = await runProcess({
+        file: "docker", args: ["info", "--format", "{{.OSType}}|{{.OperatingSystem}}"],
+        cwd, dockerHost,
+      }).catch(() => null);
+      if (info?.code === 0 && typeof info.stdout === "string") {
+        const [osType, operatingSystem] = info.stdout.trim().split("|");
+        if (osType === "windows") loopbackExposure = false;
+        const distro = operatingSystem?.trim();
+        if (osType === "linux" && distro) {
+          if (/^(?:Docker Desktop|Podman)\b/iu.test(distro)) loopbackExposure = false;
+          else if (version) loopbackExposure = true;
+        }
+      }
+    }
     return {
       dockerAvailable: true,
-      dockerVersion: validateVersion(docker.stdout, "Docker"),
+      dockerVersion,
+      loopbackExposure,
       composeVersion: validateVersion(compose.stdout, "Docker Compose"),
       dockerHost,
       ...claudeAvailability,
     };
-  } catch {
+  } catch (error) {
     return {
       dockerAvailable: false,
+      ...(error?.dockerContextUnsupported === true ? { dockerContextUnsupported: true } : {}),
       ...claudeAvailability,
     };
   }
@@ -2194,7 +2220,9 @@ async function attestManagedLocalEndpoint(
     dockerHost: managed.marker.dockerHost,
     installId: managed.marker.installId,
     projectName: managed.marker.projectName,
-    ...(safeTarget === "xai-grok-build" ? {} : { authBinding: managed.marker.authBinding }),
+    ...(safeTarget === "xai-grok-build"
+      ? { tokenSha256: managed.marker.tokenSha256 }
+      : { authBinding: managed.marker.authBinding }),
     running: true,
   };
 }
@@ -2279,7 +2307,7 @@ export async function prepareLocalClientCredentialRotation(
     ...(selectedAccount ? {
       registrationId: selectedAccount.registrationId,
       expectedGeneration: selectedAccount.generation,
-    } : {}),
+    } : { expectedInstallId: attested.installId, previousTokenSha256: attested.tokenSha256 }),
     credentialShownOnce: true,
     models: [],
     deploymentMode: "staged",
@@ -2289,7 +2317,7 @@ export async function prepareLocalClientCredentialRotation(
 }
 
 export async function activateLocalClientCredentialRotation(
-  { target, clientCredential, tokenSha256, registrationId, expectedGeneration },
+  { target, clientCredential, tokenSha256, registrationId, expectedGeneration, expectedInstallId, previousTokenSha256 },
   {
     fileSystem = defaultFileSystem,
     env = process.env,
@@ -2350,6 +2378,18 @@ export async function activateLocalClientCredentialRotation(
     previousCompose = await fileSystem.readFile(composePath, "utf8");
   } catch {
     throw new Error("The managed local endpoint configuration is invalid.");
+  }
+  const markerPath = join(installDirectory, MANAGED_MARKER);
+  let previousMarker, replacementMarker;
+  if (safeTarget === "xai-grok-build") {
+    await assertRegularManagedMarker(fileSystem, markerPath, "The managed local endpoint marker is invalid.");
+    previousMarker = await fileSystem.readFile(markerPath, "utf8");
+    const marker = JSON.parse(previousMarker);
+    if (attested.installId !== expectedInstallId || attested.tokenSha256 !== previousTokenSha256 ||
+        marker.installId !== expectedInstallId || marker.tokenSha256 !== previousTokenSha256) {
+      throw Object.assign(new Error("The SuperGrok installation or its key changed. Review the rotation again."), { statusCode: 409 });
+    }
+    replacementMarker = `${JSON.stringify({ ...marker, tokenSha256: safeVerifier })}\n`;
   }
 
   const replacementCompose = replaceClientCredentialVerifier({
@@ -2422,6 +2462,9 @@ export async function activateLocalClientCredentialRotation(
   try {
     await writeManagedFile(fileSystem, composePath, replacementCompose, 0o600);
     configurationWritten = true;
+    if (replacementMarker !== undefined) {
+      await writeManagedFile(fileSystem, markerPath, replacementMarker, 0o600);
+    }
     await validateCompose();
     await runOrThrow(
       runProcess,
@@ -2471,6 +2514,9 @@ export async function activateLocalClientCredentialRotation(
 
     try {
       await writeManagedFile(fileSystem, composePath, previousCompose, 0o600);
+      if (previousMarker !== undefined) {
+        await writeManagedFile(fileSystem, markerPath, previousMarker, 0o600);
+      }
       await validateCompose();
       await runOrThrow(
         runProcess,

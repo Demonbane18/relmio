@@ -220,7 +220,8 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
   // operation lock disables its buttons, so a due welcome waits until both clear.
   function showWelcome(trigger = null) {
     welcomeDue = welcomePending() && !dialog.open;
-    if (!welcomeDue || !root.checkVisibility?.() || document.body?.dataset.operationBusy === "true") return;
+    if (!welcomeDue || !(root.checkVisibility ? root.checkVisibility() : root.getClientRects().length > 0) ||
+      document.body?.dataset.operationBusy === "true") return;
     welcomeDue = false;
     welcomeTrigger = trigger;
     dialog.showModal();

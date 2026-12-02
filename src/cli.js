@@ -94,6 +94,7 @@ async function runForegroundWizard({
   open,
   attachReopen,
   createBrowserLaunchRoot,
+  platform,
 }) {
   const sessionToken = randomBytes(32).toString("base64url");
   const browserLaunchRoot = await createBrowserLaunchRoot({ env });
@@ -164,9 +165,11 @@ async function runForegroundWizard({
   }
   if (!browserOpened) {
     await close();
-    throw new Error(
-      "Relmio could not open the private setup page. Check the Windows default browser, then run the installer again.",
-    );
+    const fix = platform === "win32" ? "Check the Windows default browser, then run the installer again."
+      : platform === "darwin"
+        ? "Check that the macOS open command can open your default browser, then run the command that started Relmio again."
+        : "Check that xdg-open can open your default browser, then run the command that started Relmio again.";
+    throw new Error(`Relmio could not open the private setup page. ${fix}`);
   }
   try {
     detachBrowserReopen = attachReopen({ prepareLaunch, open });
@@ -195,6 +198,7 @@ export async function runCli({
   argumentsList = process.argv.slice(2),
   commandName = basename(process.argv[1] ?? "relmio"),
   env = process.env,
+  platform = process.platform,
   log = console.log,
   readPackage = () => readFile(packageJsonUrl, "utf8"),
   isInteractive = hasInteractiveTerminal,
@@ -347,6 +351,7 @@ export async function runCli({
       open,
       attachReopen,
       createBrowserLaunchRoot,
+      platform,
     });
   }
 

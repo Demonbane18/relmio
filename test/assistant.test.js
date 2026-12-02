@@ -104,9 +104,11 @@ function createFakeRemote({
         return { code, stdout, stderr: "" };
       }
       if (command.includes(" up -d --wait --wait-timeout 90 ")) {
+        if (startResult instanceof Error) throw startResult;
         return startResult;
       }
       if (command.includes(" exec -T relmio-sandbox-api ")) {
+        if (healthResult instanceof Error) throw healthResult;
         return healthResult;
       }
       if (command.includes(" ps --status running --services")) {
@@ -120,6 +122,7 @@ function createFakeRemote({
         command.endsWith(" down --volumes") ||
         command.endsWith(" rm -sf relmio-searxng")
       ) {
+        if (cleanupResult instanceof Error) throw cleanupResult;
         return cleanupResult;
       }
       return { code: 0, stdout: "", stderr: "" };
@@ -854,6 +857,57 @@ test("AI Assistant makes one ownership-attested cleanup attempt for every post-s
     /cleanup could not be confirmed/i,
   );
   assert.equal(cleanupFailure.commands.filter((command) => command.endsWith(" down --volumes")).length, 1);
+});
+
+test("AI Assistant does not remove the deployment after losing startup or health acknowledgement", async () => {
+  for (const phase of ["startResult", "healthResult"]) {
+    const error = Object.assign(new Error("Lost VPS acknowledgement"), { remoteOutcomeUnknown: true, timedOut: true });
+    const remote = createFakeRemote({ [phase]: error });
+    await assert.rejects(installAssistant({
+      remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
+    }), failure => failure === error && failure.remoteOutcomeUnknown === true && failure.timedOut === true);
+    assert.equal(remote.commands.some(command => command.endsWith(" down --volumes")), false);
+  }
+});
+
+test("AI Assistant keeps the startup error if confirmed startup failure also fails cleanup", async () => {
+  const error = Object.assign(new Error("Startup failed"), { code: "fixture_startup_failure" });
+  const remote = createFakeRemote({ startResult: error, cleanupResult: { code: 1, stdout: "", stderr: "" } });
+  await assert.rejects(installAssistant({
+    remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
+  }), failure => {
+    assert.equal(failure, error);
+    assert.equal(failure.code, "fixture_startup_failure");
+    assert.match(failure.safeMessage, /cleanup could not be confirmed/i);
+    return true;
+  });
+  assert.equal(remote.commands.filter(command => command.endsWith(" down --volumes")).length, 1);
+});
+
+test("AI Assistant retains a cleanup timeout after startup exits nonzero", async () => {
+  const cleanupError = Object.assign(new Error("Cleanup acknowledgement lost"), { remoteOutcomeUnknown: true, timedOut: true });
+  const remote = createFakeRemote({ startResult: { code: 1, stdout: "", stderr: "" }, cleanupResult: cleanupError });
+  await assert.rejects(installAssistant({
+    remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
+  }), error => error !== cleanupError && error.remoteOutcomeUnknown === true && error.timedOut === true);
+  assert.equal(remote.commands.filter(command => command.endsWith(" down --volumes")).length, 1);
+});
+
+test("AI Assistant retains the startup failure and re-attestation uncertainty without removing the companion", async () => {
+  const startup = new Error("Startup failed");
+  const recheck = Object.assign(new Error("Ownership recheck outcome unknown"), { remoteOutcomeUnknown: true, timedOut: true });
+  const remote = createFakeRemote({ startResult: startup });
+  const exec = remote.exec.bind(remote);
+  let started = false;
+  remote.exec = async command => {
+    if (started && command.includes("io.relmio.ai-assistant.install-id")) throw recheck;
+    if (command.includes(" up -d --wait --wait-timeout 90 ")) started = true;
+    return exec(command);
+  };
+  await assert.rejects(installAssistant({
+    remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes(),
+  }), error => error === startup && error.remoteOutcomeUnknown === true && error.timedOut === true);
+  assert.ok(!remote.commands.some(command => command.endsWith(" down --volumes")));
 });
 
 test("assistant route requires a fresh discovered network plan before installation", async (t) => {

@@ -249,7 +249,7 @@ caller in both apps.
 | Definition list | `rm-dl` | Review facts and results |
 | Table | `rm-table-wrap`, `rm-table` | Tabular data; the wrap scrolls sideways on narrow screens |
 | Terminal | `rm-terminal`, `__bar`, `__actions`, `__body`, `__prompt`, `__note` | Commands; always dark |
-| Disclosure | `rm-disclosure`, `--plain`, `--compact`, `rm-disclosure__body`, `__region`, `__list` | Optional detail. `--compact` is a one-line summary in small text. `__region` is a box in the body, at most 6rem tall, that scrolls by itself; `__list` is a short list inside it |
+| Disclosure | `rm-disclosure`, `--plain`, `--compact`, `rm-disclosure__body`, `__region`, `__list`, `[data-level="fail"\|"warn"]` | Optional detail. `--compact` is a one-line summary in small text. `__region` is a box in the body, at most 6rem tall, that scrolls by itself; `__list` is a short list inside it. `data-level` tints the summary with the danger or warning color when the detail reports a failure or warning |
 | Prose | `rm-prose` | Generated Markdown and long text |
 | Type | `rm-display`, `rm-h1`, `rm-h2`, `rm-h3`, `rm-eyebrow`, `rm-lede`, `rm-muted`, `rm-small` | Text styles |
 | Icon | `rm-icon` plus `rm-icon--<name>`, sizes `--xs`, `--sm`, `--lg` | Lucide icons drawn in `currentColor` |
@@ -313,9 +313,9 @@ Component rules:
   definition lists).
 - The server check on the wizard's server pages is a disclosure that never
   opens by itself. Closed, it is one line that counts the warnings and names a
-  failed check, for example "Server check: Network problem, 1 warning". Opened
-  by the person, its details scroll inside an `rm-disclosure__region`, never
-  the page.
+  failed check, for example "Server check: Network problem, 1 warning", and its
+  `data-level` gives the summary the danger or warning color. Opened by the
+  person, its details scroll inside an `rm-disclosure__region`, never the page.
 
 Example step panel:
 

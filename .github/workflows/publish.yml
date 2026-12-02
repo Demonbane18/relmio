@@ -20,6 +20,7 @@ jobs:
 
     outputs:
       release_channel: ${{ steps.channel.outputs.dist_tag }}
+      tarball_integrity: ${{ steps.registry.outputs.integrity }}
 
     steps:
       - name: Check out the release tag
@@ -67,7 +68,14 @@ jobs:
         run: |
           RELEASE_VERSION="$(node -p "require('./package.json').version")"
           echo "version=${RELEASE_VERSION}" >> "$GITHUB_OUTPUT"
+          integrity="sha512-$(openssl dgst -sha512 -binary ".release/relmio-${RELEASE_VERSION}.tgz" | openssl base64 -A)"
+          echo "integrity=${integrity}" >> "$GITHUB_OUTPUT"
           if npm view "relmio@${RELEASE_VERSION}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            published_integrity="$(npm view "relmio@${RELEASE_VERSION}" dist.integrity --registry=https://registry.npmjs.org)"
+            if [[ "$published_integrity" != "$integrity" ]]; then
+              echo "The published npm tarball does not match the release build." >&2
+              exit 1
+            fi
             echo "published=true" >> "$GITHUB_OUTPUT"
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
@@ -91,3 +99,4 @@ jobs:
     with:
       release_tag: ${{ github.event.release.tag_name }}
       release_channel: ${{ needs.publish.outputs.release_channel }}
+      tarball_integrity: ${{ needs.publish.outputs.tarball_integrity }}

@@ -3,9 +3,9 @@
 export const HELP_METADATA = Object.freeze({
   schema: 1,
   revision: 2,
-  sourceVersion: "0.25.0",
-  sourceCommit: "364b46516c9e15bab80eca281ba71943a28ffcbb",
-  reviewedOn: "2026-11-10",
+  sourceVersion: "0.25.1",
+  sourceCommit: "ba9c94dd67288b9f688a988fb4472802fb0f62a0",
+  reviewedOn: "2026-12-02",
   sources: Object.freeze([
     "docs/getting-started.md", "docs/faq.md", "docs/security.md",
     "docs/vps-and-n8n.md", "docs/local-dashboard.md", "docs/troubleshooting.md",

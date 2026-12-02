@@ -128,14 +128,21 @@ export default async function Home() {
             </p>
             <noscript>
               <p className={styles.cleanupText}>
-                Removing it needs JavaScript. You can also clear this site&apos;s data in your
-                browser settings.
+                Without JavaScript, clear this site&apos;s data in your browser settings.
               </p>
             </noscript>
             <SavedSignInCleanup />
+            <p className={styles.cleanupText}>
+              This clears the saved sign-in for this site only. If you signed in at{" "}
+              <code>relmio.vercel.app</code> or a preview address, clear that address&apos;s site
+              data in your browser settings too.
+            </p>
             <p className="rm-small rm-muted">
-              This does not revoke access at OpenAI. To end it there, sign out of your other
-              sessions in ChatGPT under Settings &gt; Security and login.
+              This does not revoke access at OpenAI. If the connection appears under ChatGPT
+              Settings, Security and login, Login connections, use Disconnect if available. The
+              former demo used a Codex sign-in; logging out of other ChatGPT sessions does not
+              confirm that grant was revoked. If you cannot identify the connection, contact
+              OpenAI Support.
             </p>
           </div>
         </div>

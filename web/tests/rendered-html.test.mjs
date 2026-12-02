@@ -155,7 +155,12 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";
   assert.ok(notice, "the #chat anchor still lands on a section");
   assert.match(notice, /href="\/install"/u);
-  assert.match(notice, /<button[^>]*type="button"[^>]*>Remove saved sign-in from this browser<\/button>/u);
+  const visibleNotice = notice.replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gu, "");
+  assert.match(visibleNotice, /<button[^>]*type="button"[^>]*>[^<]*saved sign-in[^<]*this site[^<]*<\/button>/iu);
+  const visibleText = visibleNotice.replace(/<[^>]*>/gu, "");
+  assert.match(visibleText, /relmio\.vercel\.app[^.]*preview address[^.]*browser settings/iu);
+  assert.match(visibleText, /Login connections[^.]*Disconnect if available/iu);
+  assert.match(visibleText, /logging out[^.]*does not confirm[^.]*revoked/iu);
   assert.match(notice, /role="status"[^>]*aria-live="polite"/u);
   assert.doesNotMatch(html, /Hosted chat console|chromewebstore\.google\.com|addons\.mozilla\.org|EvanZhouDev\/openai-oauth/u);
   assert.doesNotMatch(html, /href="\/#chat"/u, "no link points at the retired chat");
@@ -346,55 +351,146 @@ test("marks the experimental Claude guide in the guide list and on its page", as
   assert.match(indexHtml, /href="\/docs\/claude-subscription"[^>]*>.*?Claude subscription<span class="rm-badge rm-badge--accent">Experimental<\/span>/su);
 });
 
-test("copy button copies current displayed code after it changes", async () => {
-  const source = await readFile(new URL("../app/components/ui/CopyButton.tsx", import.meta.url), "utf8");
+async function buttonFixture(path, component, browser, props) {
+  const source = await readFile(new URL(path, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
   const jsx = (type, props) => ({ type, props });
-  let announcement = "";
-  let copied = "";
-  let hasCopied = false;
-  let copyFails = false;
-  let resetCopy;
-  const code = { textContent: "old command" };
-  runInNewContext(compiled, {
+  const slots = [];
+  let slot;
+  runInNewContext(compiled, Object.assign(browser, {
+    window: browser,
     exports,
     require(name) {
       if (name === "react") return {
-        useEffect() {}, useRef: () => ({ current: undefined }),
-        useState: (initial) => [
-          typeof initial === "string" ? announcement : hasCopied,
-          (value) => { if (typeof initial === "string") announcement = value; else hasCopied = value; },
-        ],
+        useEffect() {},
+        useRef(initial) { return slots[slot++] ??= { current: initial }; },
+        useState(initial) {
+          const index = slot++;
+          slots[index] ??= initial;
+          return [slots[index], (value) => { slots[index] = value; }];
+        },
       };
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "fragment" };
       if (name === "./classNames") return { classNames: (...names) => names.join(" ") };
       if (name === "./Icon") return { Icon: () => null };
       throw new Error(`Unexpected import: ${name}`);
     },
+  }));
+  return () => {
+    slot = 0;
+    return exports[component](props).props.children;
+  };
+}
+
+test("saved sign-in cleanup confirms removal only when both stores are clear", async () => {
+  const removed = new Set();
+  let request;
+  const sessionStorage = { removeItem(key) { removed.add(key); } };
+  const browser = {
+    sessionStorage,
+    indexedDB: { deleteDatabase(name) { removed.add(name); return (request = {}); } },
+  };
+  const render = await buttonFixture("../app/components/SavedSignInCleanup.tsx", "SavedSignInCleanup", browser);
+  const press = () => render()[0].props.onClick();
+  function assertFinished(pattern) {
+    const [button, status] = render();
+    assert.ok(!button.props["aria-busy"]);
+    assert.match(status.props.children, pattern);
+  }
+
+  press();
+  assert.deepEqual(removed, new Set(["openai-oauth:pending-login", "openai-oauth"]));
+  request.onblocked();
+  assert.equal(render()[0].props["aria-busy"], true);
+  assert.match(render()[1].props.children, /close other tabs/iu);
+  request.onsuccess();
+  assertFinished(/removed from this site/iu);
+
+  const denied = () => { throw new Error("Storage unavailable"); };
+  const unchecked = /could not check.*clear this site.*browser settings/iu;
+  browser.sessionStorage = { removeItem: denied };
+  press();
+  request.onsuccess();
+  assertFinished(unchecked);
+
+  browser.sessionStorage = sessionStorage;
+  const failed = /could not remove.*clear this site.*browser settings/iu;
+  press();
+  request.onerror();
+  assertFinished(failed);
+  browser.indexedDB.deleteDatabase = denied;
+  press();
+  assertFinished(failed);
+  delete browser.indexedDB;
+  press();
+  assertFinished(unchecked);
+  Object.defineProperty(browser, "indexedDB", { get: denied });
+  press();
+  assertFinished(unchecked);
+});
+
+test("copy button copies current code and shows a manual fallback on each failure", async () => {
+  const code = { textContent: "old command" };
+  let copied;
+  let fireTimer;
+  const browser = {
     document: { getElementById: () => code },
-    navigator: { clipboard: { async writeText(text) {
-      if (copyFails) throw new Error("Clipboard unavailable.");
-      copied = text;
-    } } },
-    window: { clearTimeout() {}, setTimeout(callback) { resetCopy = callback; return 1; } },
+    navigator: { clipboard: { async writeText(text) { copied = text; } } },
+    clearTimeout() {},
+    setTimeout(callback) { fireTimer = callback; return 1; },
+  };
+  const render = await buttonFixture("../app/components/ui/CopyButton.tsx", "CopyButton", browser, {
+    targetId: "rendered-code", label: "command",
   });
-  const rendered = exports.CopyButton({ targetId: "rendered-code", label: "command" });
-  const button = rendered.props.children[0];
+  const [button] = render();
   code.textContent = "displayed command";
   await button.props.onClick();
   assert.equal(copied, "displayed command");
-  assert.equal(announcement, "Copied command.");
+  assert.equal(render()[1].props.children, "Copied command.");
   assert.equal(button.props["aria-label"], "Copy command");
-  assert.equal(exports.CopyButton({ targetId: "rendered-code", label: "command" }).props.children[0].props["data-copied"], "");
-  resetCopy();
-  assert.equal(exports.CopyButton({ targetId: "rendered-code", label: "command" }).props.children[0].props["data-copied"], undefined);
-  copyFails = true;
-  await button.props.onClick();
-  assert.equal(hasCopied, false, "a failed copy must not show success");
-  assert.match(announcement, /Copy failed/u);
+  assert.equal(render()[0].props["data-copied"], "");
+  fireTimer();
+  assert.equal(render()[0].props["data-copied"], undefined);
+
+  for (const clipboard of [{ async writeText() { throw new Error("Clipboard unavailable"); } }, undefined]) {
+    browser.navigator.clipboard = clipboard;
+    await render()[0].props.onClick();
+    assert.equal(render()[1].props.children, "", "clear the previous result before announcing a failure");
+    fireTimer();
+    const [copyButton, status] = render();
+    assert.equal(copyButton.props["data-copied"], undefined);
+    assert.equal(status.props.role, "status");
+    assert.doesNotMatch(status.props.className ?? "", /rm-visually-hidden/u);
+    assert.match(status.props.children, /copy failed.*copy it manually/iu);
+    assert.equal(code.textContent, "displayed command");
+  }
+});
+
+test("a late failure from an earlier copy does not replace a later success", async () => {
+  const writes = [];
+  const timers = [];
+  const browser = {
+    document: { getElementById: () => ({ textContent: "command" }) },
+    navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } },
+    clearTimeout() {},
+    setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; },
+  };
+  const render = await buttonFixture("../app/components/ui/CopyButton.tsx", "CopyButton", browser, {
+    targetId: "rendered-code", label: "command",
+  });
+  const first = render()[0].props.onClick();
+  const second = render()[0].props.onClick();
+  writes[1].resolve();
+  await second;
+  writes[0].reject(new Error("Clipboard unavailable"));
+  await first;
+  for (const { callback, delay } of timers) if (delay < 2000) callback();
+  const [button, status] = render();
+  assert.equal(status.props.children, "Copied command.");
+  assert.equal(button.props["data-copied"], "");
 });
 
 test("theme changes crossfade only when supported and motion is allowed", async () => {

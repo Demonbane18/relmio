@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const maximumReadmeImageDimension = 10_000;
@@ -115,6 +122,177 @@ test("double-click launchers only install local dependencies and start the wizar
   }
 });
 
+test("Windows launcher leaves the caller's directory only after a successful open", async () => {
+  const launcher = await readFile("Start Wizard.bat", "utf8");
+  const finish = launcher.indexOf(":finish");
+
+  assert.match(launcher, /pushd "%~dp0"/u);
+  assert.doesNotMatch(launcher, /cd \/d "%~dp0"/u);
+  assert.match(launcher, /Could not open the wizard folder\./u);
+  assert.ok(finish > launcher.indexOf('pushd "%~dp0"'));
+  assert.ok(launcher.indexOf("popd", finish) > finish);
+  assert.equal(launcher.slice(0, finish).match(/exit \/b/gu)?.length, 1);
+  assert.equal(launcher.slice(finish).match(/exit \/b/gu)?.length, 1);
+});
+
+test(
+  "Windows launcher restores the caller directory after start, missing Node, and Node 18",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-wizard-bat-"));
+    const caller = join(root, "caller");
+    const fakeBin = join(root, "bin");
+    const npmLog = join(root, "npm.log");
+    const cwdLog = join(root, "cwd.txt");
+    const wrapper = join(root, "invoke.cmd");
+    const bat = resolve("Start Wizard.bat");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(caller);
+    await mkdir(fakeBin);
+    await writeFile(
+      wrapper,
+      [
+        "@echo off",
+        `cd /d "${caller}"`,
+        `> "${cwdLog}" echo before=%CD%`,
+        `call "${bat}"`,
+        "set \"STATUS=%errorlevel%\"",
+        `>> "${cwdLog}" echo after=%CD%`,
+        `>> "${cwdLog}" echo status=%STATUS%`,
+        "exit /b %STATUS%",
+        "",
+      ].join("\r\n"),
+      "utf8",
+    );
+
+    // Running node.cmd without `call` would transfer control away from the launcher.
+    await writeFile(
+      join(fakeBin, "npm.cmd"),
+      ["@echo off", `>> "${npmLog}" echo %CD%^|%*`, "exit /b 0", ""].join("\r\n"),
+      "utf8",
+    );
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+
+    async function run(path, expectedExitCode, extraEnv = {}) {
+      await rm(npmLog, { force: true });
+      await rm(cwdLog, { force: true });
+      let stdout = "";
+      let stderr = "";
+      let exitCode = null;
+      await new Promise((resolveRun, rejectRun) => {
+        const child = spawn(process.env.ComSpec, ["/d", "/c", wrapper], {
+          cwd: caller,
+          // Drop every spelling of PATH so the launcher sees only the PATH under test.
+          env: {
+            ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH")),
+            PATH: path,
+            ...extraEnv,
+          },
+        });
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk) => { stdout += chunk; });
+        child.stderr.on("data", (chunk) => { stderr += chunk; });
+        child.stdin.end("\r\n");
+        const timer = setTimeout(() => {
+          child.kill();
+          rejectRun(new Error(`Start Wizard.bat timed out\nstdout:\n${stdout}\nstderr:\n${stderr}`));
+        }, 20_000);
+        child.once("error", (error) => {
+          clearTimeout(timer);
+          rejectRun(error);
+        });
+        child.once("close", (code) => {
+          clearTimeout(timer);
+          exitCode = code;
+          resolveRun();
+        });
+      });
+      const diagnostics = `exit ${exitCode}\nstdout:\n${stdout}\nstderr:\n${stderr}`;
+      assert.equal(exitCode, expectedExitCode, diagnostics);
+      let cwdText;
+      try {
+        cwdText = await readFile(cwdLog, "utf8");
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+        throw new Error(`Start Wizard.bat wrote no directory log (${diagnostics})`);
+      }
+      const lines = cwdText.trim().split(/\r?\n/u);
+      const before = lines.find((line) => line.startsWith("before="))?.slice("before=".length);
+      const after = lines.find((line) => line.startsWith("after="))?.slice("after=".length);
+      assert.equal(await realpath(before), await realpath(after), diagnostics);
+      assert.equal(await realpath(before), await realpath(caller), diagnostics);
+      return diagnostics;
+    }
+
+    // Start path: the real Node passes the version and dependency checks, and the
+    // fake npm records where it ran and with which arguments.
+    const installedPath = `${fakeBin};${dirname(process.execPath)};${system32}`;
+    const started = await run(installedPath, 0);
+    const npmText = await readFile(npmLog, "utf8").catch(() => assert.fail(`npm never ran (${started})`));
+    const calls = npmText.trim().split(/\r?\n/u).map((line) => {
+      const separator = line.indexOf("|");
+      return { directory: line.slice(0, separator), args: line.slice(separator + 1).trim() };
+    });
+    // An optional dependency repair may run first; the wizard must then start from the checkout.
+    assert.ok(calls.every(({ args }) => args === "start" || args === "ci --ignore-scripts"), started);
+    const start = calls.at(-1);
+    assert.equal(start.args, "start", started);
+    assert.equal(await realpath(start.directory), await realpath(resolve(".")), started);
+    // Early exit: without Node the launcher stops before npm and still restores the caller.
+    const stopped = await run(`${fakeBin};${system32}`, 1);
+    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, stopped);
+
+    // Keep the real node.exe and change only the version its probe observes.
+    const preload = join(root, "node-18.cjs");
+    await writeFile(preload, 'Object.defineProperty(process.versions, "node", { value: "18.0.0" });\n');
+    const tooOld = await run(installedPath, 1, {
+      NODE_OPTIONS: `--require="${preload.replaceAll("\\", "/")}"`,
+    });
+    assert.match(tooOld, /Your Node\.js version is too old/u);
+    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, tooOld);
+  },
+);
+
+test("launcher dependency check verifies direct dependency versions without loading ssh2", async (t) => {
+  const [command, bat, packageText] = await Promise.all([
+    readFile("Start Wizard.command", "utf8"),
+    readFile("Start Wizard.bat", "utf8"),
+    readFile("package.json", "utf8"),
+  ]);
+  const script = command.match(/node -e "([^"]+)"/u)?.[1];
+  assert.equal(bat.match(/node -e "([^"]+)"/u)?.[1], script);
+  const root = await mkdtemp(join(tmpdir(), "relmio-launcher-deps-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dependencies = JSON.parse(packageText).dependencies;
+  await writeFile(join(root, "package.json"), JSON.stringify({ dependencies }));
+  for (const [name, version] of Object.entries(dependencies)) {
+    const directory = join(root, "node_modules", name);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "package.json"), JSON.stringify({ version }));
+  }
+  const loaded = join(root, "ssh2-loaded");
+  await writeFile(join(root, "node_modules", "ssh2", "index.js"),
+    `require("node:fs").writeFileSync(${JSON.stringify(loaded)}, "loaded");\n`);
+  const run = () => execFileAsync(process.execPath, ["-e", script], { cwd: root });
+  await run();
+  await assert.rejects(access(loaded), { code: "ENOENT" });
+
+  for (const [name, version] of Object.entries(dependencies)) {
+    const directory = join(root, "node_modules", name);
+    const packagePath = join(directory, "package.json");
+    await rm(directory, { recursive: true });
+    await assert.rejects(run());
+    await mkdir(directory, { recursive: true });
+    await writeFile(packagePath, JSON.stringify({ version }));
+
+    await writeFile(packagePath, JSON.stringify({ version: "0.0.0" }));
+    await assert.rejects(run());
+    await writeFile(packagePath, JSON.stringify({ version }));
+  }
+  await run();
+});
+
 test("shared ignore policy excludes local maintainer artifacts", async () => {
   const gitignore = await readFile(".gitignore", "utf8");
 
@@ -170,6 +348,66 @@ test("trusted publishing uses short-lived GitHub OIDC credentials", async () => 
     maintainerGuide,
     /NPM_CREATE_ACCESS_TOKEN|NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|^npm (?:login|whoami|publish)\b/mu,
   );
+});
+
+test("release workflows reject npm bytes that differ from the reviewed tarball", {
+  skip: process.platform === "win32" && "The integrity steps use Bash on Ubuntu.",
+}, async (t) => {
+  const [publish, packageManagers] = await Promise.all([
+    readFile(".github/workflows/publish.yml", "utf8"),
+    readFile(".github/workflows/package-manager-candidates.yml", "utf8"),
+  ]);
+  const bashBody = (workflow, marker) => {
+    const step = workflow.split(/^      - /mu).find((part) => part.includes(marker));
+    const body = step?.match(/^        run: \|\r?\n((?: {10}[^\r\n]*\r?\n)+)/mu)?.[1];
+    assert.ok(body);
+    return body;
+  };
+  const registry = bashBody(publish, "id: registry");
+  const homebrew = bashBody(packageManagers, "EXPECTED_INTEGRITY:");
+  const root = await mkdtemp(join(tmpdir(), "relmio-release-integrity-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, ".release"));
+  const built = join(root, ".release", "relmio-1.2.3.tgz");
+  const reviewed = "reviewed package bytes";
+  const integrityOf = (bytes) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+  const env = {
+    ...process.env,
+    BASH_ENV: "",
+    GITHUB_OUTPUT: join(root, "outputs"),
+    EXPECTED_INTEGRITY: integrityOf(reviewed),
+  };
+  await writeFile(join(root, "package.json"), '{"version":"1.2.3"}');
+  await writeFile(built, reviewed);
+  const run = (script, extra) => execFileAsync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+    cwd: root, env: { ...env, ...extra }, timeout: 10_000,
+  });
+  const checkRegistry = (bytes) => run(`
+    npm() {
+      case "$3" in
+        version) printf '1.2.3\\n';;
+        dist.integrity) printf '%s\\n' "$REGISTRY_INTEGRITY";;
+        *) return 64;;
+      esac
+    }
+    ${registry}`, { REGISTRY_INTEGRITY: integrityOf(bytes) });
+  const checkHomebrew = (bytes) => run(`
+    curl() { while [ "$#" -gt 1 ]; do shift; done; printf '%s' "$REGISTRY_BYTES" > "$1"; }
+    node() {
+      case "$1" in
+        -p) command node "$@";;
+        scripts/generate-package-manager-manifests.js) printf 'formula generated\\n';;
+        *) return 64;;
+      esac
+    }
+    ${homebrew}`, { REGISTRY_BYTES: bytes });
+
+  const mismatched = "different package bytes";
+  await assert.rejects(checkRegistry(mismatched), { code: 1 });
+  await assert.rejects(checkHomebrew(mismatched), { code: 1 });
+  await checkRegistry(reviewed);
+  assert.match(await readFile(env.GITHUB_OUTPUT, "utf8"), /^published=true$/mu);
+  assert.equal((await checkHomebrew(reviewed)).stdout.trim(), "formula generated");
 });
 
 test("hosted CMD installer is checked out with Windows line endings", async () => {

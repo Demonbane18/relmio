@@ -178,6 +178,7 @@ test("the complete script renders a healthy OAuth inventory instead of falling b
     URL, URLSearchParams, AbortController, Date, Intl, JSON, Math, Promise, TextDecoder, TextEncoder, Uint8Array, btoa(value) { return value; }, clearFieldError, clearTimeout() {}, crypto: { getRandomValues() {}, subtle: {} }, document, fetch, navigator: {}, setFieldError, setTimeout() { return 1; }, window }, { filename: "local-healthy-dashboard.vm.js", timeout: 1_000 });
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(element("n8n-stack-timezone").value, Intl.DateTimeFormat().resolvedOptions().timeZone);
   assert.equal(element("dashboard-runtime-health").textContent, "Healthy");
   // The Overview names what is installed instead of a constant provider line.
   assert.equal(element("dashboard-installed").textContent, "4 connections installed");

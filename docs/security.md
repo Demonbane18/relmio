@@ -17,9 +17,9 @@ rotating token data. It keeps credentials on their owning local or installed
 runtime and disables plan use after terminal refresh failure or lost permission.
 The one-hour access-token and rotating 30-day refresh-token values in OpenAI's
 documentation describe SIWC; they are not lifetimes for a personal Codex
-credential. See the [current source check](openai-source-check-2026-11-11.md).
-The [2026-10-05 source check](openai-source-check-2026-10-05.md) is the
-previous record.
+credential. See the [2026-11-11 source check](openai-source-check-2026-11-11.md)
+for those lifetimes and the [2026-10-05 source check](openai-source-check-2026-10-05.md)
+for the earlier record.
 
 ## Hosted chat demo
 
@@ -30,10 +30,11 @@ contract.
 
 The former hosted demo used a third-party Codex sign-in and kept encrypted
 session data in browser IndexedDB. That is historical behavior, not the current
-local registration flow. If a browser still contains the old saved sign-in,
-the website's cleanup control or clearing site data removes local browser
-state; neither operation revokes the old provider session. Hosting/provider
-logs and retention from that period remain unknown.
+local registration flow. The website button clears the saved sign-in for
+that site only. If you signed in at `relmio.vercel.app` or a preview address,
+clear that site's data in your browser settings. Neither step revokes the old
+provider session. Hosting and provider logs and retention from that period
+remain unknown.
 
 ## Provider authentication boundaries
 
@@ -287,14 +288,16 @@ conversational contract for a trusted local backend.
   root-owned mode-`0600` regular files with a single hard link; the marker is
   re-attested before and after transfer and promoted only after its content and
   parent identity match. Runtime files are checked against recorded hashes.
-- Across VPS OAuth bridge, local-model, SuperGrok and Claude operations, a classified
-  unknown SSH command result or interrupted SFTP write prevents automatic
-  cleanup/release of the operation lock and any Buildx state. This includes an
-  unconfirmed OAuth post-install publication/model check; a later responsive
-  SSH session does not prove the earlier call's outcome. A partial uploaded
-  file may remain. Verified nonzero exits and SFTP setup failures before writing
-  starts remain known outcomes and follow normal cleanup. Errors are sanitized;
-  raw remote command output is not included. Every SSH command has a finite
+- Across VPS OAuth bridge, local-model, SuperGrok and Claude operations, Relmio
+  keeps the operation lock and any Buildx state when the operation reports an
+  unknown SSH command result or interrupted SFTP write. The bridge reports an
+  unconfirmed post-install model check as a catalog failure and an unconfirmed
+  journal or migration marker write as partial finalization. Neither result
+  alone retains the lock; Relmio still attempts normal cleanup and release.
+  A later responsive SSH session does not prove the earlier call's outcome.
+  A partial uploaded file may remain. Verified nonzero exits and SFTP setup
+  failures before writing starts are known outcomes and follow normal cleanup.
+  Errors are sanitized and omit raw output. Every SSH command has a finite
   deadline (45 minutes by default, 30 minutes for an image build, 2 minutes
   for handoff acceptance, 5 minutes for managed-file publication). A deadline
   closes that command's channel, reports an unknown outcome, and is not
@@ -329,8 +332,10 @@ conversational contract for a trusted local backend.
   They require a fresh SIWC sign-in and separately reviewed migration.
 - The separate `n8n-ai-assistant` option always installs Code Sandbox and adds
   SearXNG only after an explicit boolean opt-in. Its privileged
-  Docker-in-Docker runner is for local development and testing, not production;
-  use Daytona for the production sandbox boundary.
+  Docker-in-Docker runner is for local development and testing. For production,
+  [n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant)
+  its sandbox service with Sysbox runners on infrastructure you control, or
+  Daytona if a third party may process workflow data.
 - Assistant services use exact ownership labels and generated identities,
   attach only to the reviewed existing Docker network, and publish no host port
   or reverse-proxy route. Relmio returns the sandbox key and n8n settings once,
@@ -350,6 +355,10 @@ conversational contract for a trusted local backend.
   ngrok route. Long-running stack services restart with Docker unless stopped.
   Removal verifies ownership and refuses while add-ons remain attached.
   Basic Auth does not authorize other people to use your ChatGPT plan.
+
+  On Linux, Docker Engine versions before 28.0 let machines on the same local
+  network segment reach ports published on `127.0.0.1`. Relmio warns at review;
+  update Docker Engine to 28.0 or later.
 - SIWC registration records stay in protected runtime storage. Compose includes
   registration/runtime IDs, storage location, and a local bearer verifier, not
   provider tokens. The local bearer is shown once and may also be imported into
@@ -587,9 +596,9 @@ The optional image add-on signs in a second time, with OpenAI's Codex
 device-code flow and the Codex CLI's public client ID
 (`app_EMoamEEZ73f0CkXaXp7hrann`), the way Hermes Agent's "OpenAI (Codex
 auth)" provider does. It is not Sign in with ChatGPT. OpenAI does not
-document this image route for other apps, so it can stop working without
-notice, and Relmio does not claim OpenAI approval for it. Images count against
-the plan's Codex limits. Owner-facing setup is in
+document this route for other apps or say when it is available or how it is
+charged. It can stop working without notice, and Relmio does not claim OpenAI
+approval. Setup is in
 [Turn on image generation on a VPS](vps-and-n8n.md#turn-on-image-generation-optional)
 and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
 
@@ -610,6 +619,15 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   user's UID could read the session through a mode-`0755` parent. Root, a
   Docker administrator, and any backup of that folder can still read the
   refresh token.
+
+  Mode `0700` blocks direct traversal of the shared host folder. It does not
+  isolate running containers from host processes with the same numeric UID
+  and GID. On Linux without Docker user-namespace remapping, an unconfined
+  host process running as `1000:1000` can read the ChatGPT, Codex image and VPS
+  SuperGrok sign-ins through `/proc/<pid>/root`. SuperGrok uses a separate
+  Docker volume. Do not run any other host account or service with UID or GID
+  `1000`.
+
   On this computer, the sidecar's `siwc-store` Docker volume holds the same
   files under `codex-images`. Administrators and Docker users on this
   computer, and any backup of Docker's data, can read the refresh token.
@@ -631,8 +649,10 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   sidecar's store. On this computer, the dashboard runs the add-on's CLI with
   `docker compose exec` in the owned running sidecar and reads only its
   one-line status.
-- **Logs:** the sidecar's image errors are fixed text. Tokens, prompts and
-  image data are removed from any error it passes on.
+- **Logs:** the image sign-in helper uses fixed error messages. For some image
+  request failures, the sidecar returns bounded OpenAI error fields after
+  attempting to redact the known bearer tokens and prompt. Treat errors and
+  n8n execution logs as potentially sensitive.
 - **Refresh:** Relmio treats refresh tokens as single use and marks a
   refresh as in progress before sending it. If OpenAI rejects the token as
   expired, reused or invalid, or the outcome is unknown, the add-on needs a
@@ -798,35 +818,27 @@ model may repeat its content. Share the key only with trusted callers.
 - OpenAI can change service behavior and applies its account, workspace,
   usage-policy, and Terms requirements.
 
-These code limits are not additional commercial or partner requirements for
-the documented local open-source SIWC flow: it needs no commercial approval,
-partner-issued client ID, or client secret. The user still separately grants
-ChatGPT plan use. Account eligibility and applicable Terms remain distinct;
-the VPS token-storage question is unresolved. See the
-[2026-11-11 source check](openai-source-check-2026-11-11.md). The
-[2026-10-05 source check](openai-source-check-2026-10-05.md) remains the
-previous record.
-
 ### Policy evidence and scope
 
-The [current source check](openai-source-check-2026-11-11.md) records the
-official SIWC and plan-usage sources together with the corresponding local
-implementation and open questions:
+The [2026-12-02 source check](openai-source-check-2026-12-02.md) compares
+OpenAI's current sources with Relmio's implementation. The
+[2026-11-11 source check](openai-source-check-2026-11-11.md) is historical.
 
 | Recorded source finding | Scope |
 | --- | --- |
-| The local open-source SIWC flow uses dynamic registration, protected local storage, a verified identity, a separate ChatGPT plan grant, and the public Responses API. No commercial approval, partner client ID, or client secret is required. | Local/self-hosted documented flow only; eligibility, requested/granted plan permission, model access, and successful inference remain separate checks. |
+| OpenAI documents dynamic registration for local open-source apps without a partner-issued client ID or client secret. | Relmio verifies identity, checks the separate ChatGPT plan grant, and uses the public Responses API. Eligibility, plan permission, model access, and successful inference are separate checks. |
 | The website's `/api/chat` returns `410 Gone`; the local path does not enable it. OpenAI's public cookbook request-access note applies to paid or remotely hosted apps. | Hosted site work is outside this migration. |
-| SIWC Terms §1, effective November 4, 2026, says persistent authentication tokens must be local and user-controlled, not in a remote or managed environment. The self-hosted VM guide describes a protected transfer. Service Terms updated November 10, 2026 incorporate the SIWC Terms. | Those texts do not resolve persistent VPS storage. No provider-approval claim is made. |
-| SIWC Terms §3.1, effective November 4, 2026, limits plan use to the authenticated user's activity or expressly authorized automation, on a runtime only that user controls, inside the connected application. A consent checkbox does not authorize another person's triggers or unrelated-tool access. Relmio is absent from the partner directory returned on 2026-11-11. | Whether an OpenAI-compatible endpoint for n8n fits that rule is open. This review claims no Terms compliance. |
+| SIWC Terms §1, effective November 4, 2026, says persistent authentication tokens must be local and user-controlled, not in a remote or managed environment. The self-hosted VM guide describes a protected transfer. [Service Terms](https://openai.com/policies/service-terms/) section 15, updated November 13, 2026, incorporates the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). | Those texts do not resolve persistent VPS storage. No provider-approval claim is made. |
+| SIWC Terms §3.1, effective November 4, 2026, limits plan use to the authenticated user's activity or expressly authorized automation, on a runtime only that user controls, inside the connected application. A consent checkbox does not authorize another person's triggers or unrelated-tool access. | Whether an OpenAI-compatible endpoint for n8n fits that rule is open. This review claims no Terms compliance. |
+| OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/), effective November 20, 2026, require prior review and approval for services that give third parties direct access to OpenAI models. An app does not need that review merely because it uses models for its own features. | The source check does not establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved it. |
 
 These findings are source observations, not legal advice, runtime acceptance,
 or an interpretation of an owner's separate hosted application.
 
 Relmio applies the documented distinctions as engineering controls:
 
-- The local open-source path uses SIWC registration and plan consent; it does
-  not require a commercial approval or partner credential.
+- The local open-source path uses dynamic SIWC registration and checks the
+  plan grant separately.
 - The direct Codex client and read-only Chat Adapter remain separate local
   contracts; the raw App Server route is high trust.
 - The n8n SIWC sidecar uses the selected registration and public Responses API
@@ -847,7 +859,7 @@ responsibility.
 ## Dependency policy
 
 The current package requires Node.js 24 or newer and pins `jose` `6.2.12`,
-`ws` `8.22.0`, and `ssh2` `1.17.0`. The SIWC runtime collector packages an
+`ws` `8.23.1`, and `ssh2` `1.17.0`. The SIWC runtime collector packages an
 explicit source allowlist with a generated lock for pinned runtime
 dependencies. Do not substitute moving package versions or include credentials
 in a build context. Follow the upgrade checklist in [maintenance.md](maintenance.md).
