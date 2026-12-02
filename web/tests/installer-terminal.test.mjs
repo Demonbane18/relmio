@@ -23,9 +23,6 @@ test("keeps every supported installer method and exact public command", async ()
     assert.ok(picker.includes(command), `missing installer command: ${command}`);
   }
 
-  assert.ok(picker.includes(String.raw`%SystemRoot%\\System32\\curl.exe`));
-  assert.doesNotMatch(picker, /else curl /u);
-
   assert.doesNotMatch(picker, /winget install/iu);
   assert.doesNotMatch(picker, /brew trust Demonbane18\/relmio(?:\s|$)/u);
 });
@@ -49,6 +46,8 @@ test("moves between installation method tabs with wrapping arrows, Home and End"
 
 test("Windows gets PowerShell after hydration without replacing an explicit tab choice", async () => {
   const source = await appFile("components/CopyCommand.tsx");
+  const guide = await readFile(new URL("../../docs/troubleshooting.md", import.meta.url), "utf8");
+  const documentedCmd = guide.match(/Windows Command Prompt:\s+```bat\r?\n([^\r\n]+)\r?\n```/u)[1];
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
@@ -89,6 +88,7 @@ test("Windows gets PowerShell after hydration without replacing an explicit tab 
       },
     });
     const render = () => [...elements(exports.CopyCommand())];
+    assert.equal(render().find((element) => element.props.id === "install-method-cmd-command").props.children, documentedCmd);
     const selectedId = () => render().find((element) => element.props.role === "tab" && element.props["aria-selected"]).props.id;
     assert.equal(selectedId(), "install-method-posix-tab", "server HTML always starts with POSIX");
     hydrated = true;

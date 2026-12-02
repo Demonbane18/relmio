@@ -161,8 +161,11 @@ committed. The open questions under "Remaining unknowns" are unchanged.
 - (a) SOA-1: `src/ui/app.js` and `src/ui/local.js` use the required `unknown`
   text, and `src/ui/app.js` uses the required `unavailable` text.
   `docs/vps-and-n8n.md` says `unavailable` confirms neither the sidecar's age
-  nor revocation. The parser still maps an unrecognized nonzero exit to
-  `unavailable`; the copy no longer claims more than that.
+  nor revocation. After code review, the stopped-sidecar VPS sign-out reports
+  `unavailable` only for the missing image-helper module (node exit 1 naming
+  `/app/services/codex-images.mjs`); a Docker start failure or any other
+  unrecognized nonzero result reports `unknown` (`src/services/installer.js`).
+  The shared parser is unchanged for its other callers.
 - (b) ARA-4: no wording change was needed.
 - (c) UXJ-2: while the key is held, Help, the finish panel and its next steps
   show the required held-state text (`src/ui/guide/content-vps.js`). The model
