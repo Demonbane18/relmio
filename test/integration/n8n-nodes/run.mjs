@@ -98,7 +98,11 @@ async function runImage(image) {
   const summary = [`## n8n node compatibility: \`${image}\` (${Math.round((Date.now() - started) / 1000)}s)`, "",
     "| Workflow | Result | Time | Upstream requests |", "| --- | --- | --- | --- |", ...rows, ""].join("\n");
   process.stdout.write(summary);
-  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    // A failed summary write must not stop the next image from being tested.
+    try { await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`); }
+    catch (error) { console.error(`Could not write the step summary: ${error.message}`); process.exitCode = 1; }
+  }
   if (results.length !== WORKFLOWS.length || results.some(({ problems }) => problems.length)) process.exitCode = 1;
 }
 

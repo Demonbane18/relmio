@@ -480,10 +480,11 @@ credential.
 First run the sidecar-only `down` command above. To remove only the bridge,
 stop there and disable the workflows that use it.
 
-`/docker/n8n-openai-oauth` also holds the Claude, SuperGrok and local model
-companions and their operation locks. Move the whole folder to a dated backup
-only when none of those companions is installed. If any are installed, remove
-each one from its own wizard page first.
+`/docker/n8n-openai-oauth` also holds the Claude, SuperGrok, local model and
+AI Assistant companions, the shared root marker and the operation locks. Move
+the whole folder to a dated backup only when none of those companions is
+installed. If any are installed, remove each one from its own wizard page
+first.
 
 SuperGrok removal deletes its session volume. VPS Claude removal deletes its
 login volume; **Keep my Claude sign-in for a reinstall** is only available on
