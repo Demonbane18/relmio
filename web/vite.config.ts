@@ -14,6 +14,9 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const localBindingConfig = {
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  // Production is this Worker on its custom domain; the workers.dev address is off.
+  routes: [{ pattern: "relmio.jpfusin.tech", custom_domain: true }],
+  workers_dev: false,
   d1_databases: d1
     ? [
         {
