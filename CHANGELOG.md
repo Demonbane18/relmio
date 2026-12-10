@@ -7,6 +7,23 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- After an upgrade, Relmio refused to manage companions on this computer that
+  an earlier version set up, because it compared their files with what the new
+  version would write. Codex and Codex Chat Adapter endpoints showed as
+  unavailable and refused key rotation, sign-out and plan changes, and
+  SuperGrok sign-in (`relmio grok login`, with or without `--n8n`) and key
+  rotation failed. Every upgrade did this, back to the releases that added these
+  companions. Relmio now accepts the exact files any release from 0.20.0 on
+  generated, so you do not need to set these companions up again. A file edited
+  after setup is still refused.
+- If a later Relmio pins a newer Claude Code release, a local Claude companion
+  built with the earlier one keeps its status, sign-out and removal. Renewal,
+  sign-in and model checks ask you to remove it with **Keep my Claude sign-in
+  for a reinstall** and set it up again. Before, every local Claude action,
+  including removal, would have refused.
+
 ### Security
 
 - Relmio now follows the Node.js security releases of October 21, November 11
@@ -41,8 +58,7 @@ checks the registry separately after publication.
     before its runtime started under 0.25.1 cannot be retried with this
     version; remove it and set it up again.
 
-  Installed companions keep working until then. SuperGrok sign-in and key
-  rotation on this computer accept exactly the Dockerfile that 0.25.1 wrote.
+  Installed companions keep working and stay manageable until then.
   Versions, checksums and digests are in
   `docs/node24-luna-source-check-2026-09-14.md`.
 

@@ -10,9 +10,21 @@ export const GROK_BUILD_CLI_VERSION = "1.0.13";
 // multi-arch index digest Docker Hub serves for each tag. Raise both with each release.
 export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8";
 export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070";
-// The floating base that Relmio 0.25.1 wrote into Grok images. Sign-in still accepts that
-// exact generated Dockerfile so an existing install keeps working until it is installed again.
-export const PREVIOUS_GROK_BASE_IMAGE = "node:22-bookworm-slim";
+// What earlier releases wrote into the files they generated: their version and the Grok image base.
+// Attestation also accepts the exact files each of them generated, so an upgrade keeps their installs
+// manageable. Releases before 0.20.0 are not listed: some of their files differ in more than these
+// values. Add every release when it is published; a test compares this list with CHANGELOG.md.
+export const PREVIOUS_RELEASES = Object.freeze([
+  ["0.20.0", "node:22-bookworm-slim"],
+  ["0.21.0", "node:22-bookworm-slim"],
+  ["0.22.0", "node:22-bookworm-slim"],
+  ["0.22.1", "node:22-bookworm-slim"],
+  ["0.22.2", "node:22-bookworm-slim"],
+  ["0.23.0", "node:22-bookworm-slim"],
+  ["0.24.0", "node:22-bookworm-slim"],
+  ["0.25.0", "node:22-bookworm-slim"],
+  ["0.25.1", "node:22-bookworm-slim"],
+].map(([version, grokBaseImage]) => Object.freeze({ version, grokBaseImage })));
 export const GROK_BUILD_REQUIREMENTS_TOML = [
   "[ui]",
   "disable_bypass_permissions_mode = true",
@@ -30,6 +42,10 @@ export const GROK_BUILD_REQUIREMENTS_TOML = [
   "",
 ].join("\n");
 const PACKAGE_VERSION = packageManifest.version;
+// This version's values first, then each earlier release's.
+export const GENERATED_RELEASES = Object.freeze([
+  Object.freeze({ version: PACKAGE_VERSION, grokBaseImage: NODE_22_IMAGE }), ...PREVIOUS_RELEASES,
+]);
 
 function createLocalTargetDefinition(targetId, runtimeMetadata) {
   const binding = getProviderTargetBinding(targetId);
@@ -188,7 +204,7 @@ ENTRYPOINT ["node", "/app/gateway.js"]
 `;
 }
 
-export function createGrokBuildComposeFile({ port, tokenSha256, installId }) {
+export function createGrokBuildComposeFile({ port, tokenSha256, installId, version = PACKAGE_VERSION }) {
   const safePort = validateLocalPort(port);
   const safeVerifier = validateSha256Verifier(tokenSha256);
   const safeInstallId = validateInstallId(installId);
@@ -202,7 +218,7 @@ export function createGrokBuildComposeFile({ port, tokenSha256, installId }) {
     init: true
     environment:
       RELMIO_GATEWAY_TOKEN_SHA256: ${safeVerifier}
-      RELMIO_GATEWAY_VERSION: ${PACKAGE_VERSION}
+      RELMIO_GATEWAY_VERSION: ${version}
       RELMIO_GATEWAY_HOST: 0.0.0.0
       RELMIO_GATEWAY_PORT: "14502"
       RELMIO_GATEWAY_PUBLIC_PORT: "${safePort}"
@@ -448,7 +464,7 @@ ENTRYPOINT ["node", "/app/gateway/codex-chat.js"]
 `;
 }
 
-export function createCodexChatComposeFile({ port, tokenSha256, installId, registrationId }) {
+export function createCodexChatComposeFile({ port, tokenSha256, installId, registrationId, version = PACKAGE_VERSION }) {
   const safePort = validateLocalPort(port);
   const safeVerifier = validateSha256Verifier(tokenSha256);
   const safeInstallId = validateInstallId(installId);
@@ -467,7 +483,7 @@ export function createCodexChatComposeFile({ port, tokenSha256, installId, regis
       RELMIO_GATEWAY_TOKEN_SHA256: ${safeVerifier}
       RELMIO_GATEWAY_HOST: 0.0.0.0
       RELMIO_GATEWAY_PORT: "14501"
-      RELMIO_PACKAGE_VERSION: "${PACKAGE_VERSION}"
+      RELMIO_PACKAGE_VERSION: "${version}"
       N8N_OPENAI_OAUTH_HOME: /home/node/.relmio-siwc
       RELMIO_REGISTRATION_ID: "${safeRegistrationId}"
       RELMIO_RUNTIME_ID: "${safeInstallId}"
@@ -540,7 +556,7 @@ volumes:
 `;
 }
 
-export function createCodexComposeFile({ port, tokenSha256, installId, registrationId }) {
+export function createCodexComposeFile({ port, tokenSha256, installId, registrationId, version = PACKAGE_VERSION }) {
   const safePort = validateLocalPort(port);
   const safeVerifier = validateSha256Verifier(tokenSha256);
   const safeInstallId = validateInstallId(installId);
@@ -557,7 +573,7 @@ export function createCodexComposeFile({ port, tokenSha256, installId, registrat
       RELMIO_GATEWAY_TOKEN_SHA256: ${safeVerifier}
       RELMIO_GATEWAY_HOST: 0.0.0.0
       RELMIO_GATEWAY_PORT: "4500"
-      RELMIO_PACKAGE_VERSION: "${PACKAGE_VERSION}"
+      RELMIO_PACKAGE_VERSION: "${version}"
       N8N_OPENAI_OAUTH_HOME: /home/node/.relmio-siwc
       RELMIO_REGISTRATION_ID: "${safeRegistrationId}"
       RELMIO_RUNTIME_ID: "${safeInstallId}"
