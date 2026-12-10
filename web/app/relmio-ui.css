@@ -2388,6 +2388,13 @@ a.rm-chip:hover {
   padding-inline-start: 1.125rem;
 }
 
+/* A fingerprint or another long ID shown in groups for comparing by eye. The
+   groups are spans with space between them, so a copied selection is still
+   the exact value. */
+.rm-fingerprint > span + span {
+  margin-inline-start: 0.4ch;
+}
+
 /* Long-form text such as generated Markdown. */
 .rm-prose {
   max-width: var(--rm-reading-width);
