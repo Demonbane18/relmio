@@ -2,87 +2,69 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { jsx, jsxs } from "react/jsx-runtime";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { documentationBySlug } from "../app/docs/generated-content.ts";
 
-function* elements(node) {
-  if (Array.isArray(node)) {
-    for (const child of node) yield* elements(child);
-  } else if (node && typeof node === "object" && node.props) {
-    yield node;
-    yield* elements(node.props.children);
-  }
-}
-
-test("all connection buttons update one panel and keep the Claude notice visible once", async () => {
-  const source = await readFile(new URL("../app/components/relay/SignalPlotter.tsx", import.meta.url), "utf8");
+async function renderHowItWorks() {
+  const source = await readFile(new URL("../app/components/relay/HowItWorks.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   const exports = {};
-  let activeRoute;
   runInNewContext(compiled, {
     exports,
     require(name) {
-      if (name === "react") return {
-        useState(initial) {
-          activeRoute ??= initial;
-          return [activeRoute, (value) => { activeRoute = value; }];
-        },
-      };
-      if (name === "react/jsx-runtime") return { jsx, jsxs };
+      if (name === "react/jsx-runtime") return { Fragment, jsx, jsxs };
       if (name === "next/link") return { __esModule: true, default: "a" };
       if (name.endsWith(".module.css")) return { __esModule: true, default: {} };
       if (name === "../ui/classNames") return { classNames: (...names) => names.filter(Boolean).join(" ") };
       if (name === "../ui/Icon") return { Icon: "span" };
+      if (name === "../ui/Figure") return { Figure: ({ name: figure, label }) => jsx("figure", { "data-figure": figure, "aria-label": label }) };
+      if (name === "../WhatYouNeed") return { WhatYouNeed: () => jsx("section", { "data-what-you-need": "" }) };
       throw new Error(`Unexpected import: ${name}`);
     },
   });
-  const initial = exports.SignalPlotter({});
-  const group = [...elements(initial)].find((element) => element.props.role === "group");
-  assert.equal(group.props["aria-label"], "Setup options");
-  const buttons = [...elements(group)].filter((element) => element.type === "button");
-  assert.equal(buttons.length, 7);
-  assert.equal(buttons.filter((button) => button.props["aria-pressed"]).length, 1);
-  const sources = [...elements(initial)].filter((element) => element.type === "circle" && element.props.r === "6");
-  assert.equal(sources.length, buttons.length);
-  assert.ok(sources.every((element) => element.props.cy >= 6 && element.props.cy <= 298), "all seven sources fit inside the 304-unit map");
+  return renderToStaticMarkup(exports.HowItWorks({}));
+}
 
+test("How it works lists every route once, for n8n and for developers, with guide links that resolve", async () => {
+  const html = await renderHowItWorks();
   const sections = JSON.parse(await readFile(new URL("../app/docs/generated-sections.json", import.meta.url), "utf8"));
-  for (const button of [...buttons, buttons[0]]) {
-    button.props.onClick();
-    const tree = exports.SignalPlotter({});
-    const rendered = [...elements(tree)];
-    const selected = rendered.filter((element) => element.type === "button" && element.props["aria-pressed"]);
-    assert.equal(selected.length, 1);
-    assert.equal(selected[0].key, button.key);
-    assert.equal(selected[0].props["aria-controls"], "relay-route-detail");
-    const panel = rendered.find((element) => element.props.id === "relay-route-detail");
-    assert.equal(panel.props["aria-live"], "polite");
-    const articles = [...elements(panel)].filter((element) => element.type === "article");
-    assert.equal(articles.length, 1, "old content is removed without waiting for an exit animation");
-    const guide = [...elements(panel)].find((element) => element.type === "a");
-    const [slug, fragment] = guide.props.href.slice("/docs/".length).split("#");
-    assert.ok(documentationBySlug.has(slug), `${guide.props.href} resolves to a guide`);
-    if (fragment) {
-      assert.ok(sections.some((s) => s.slug === slug && s.id === fragment), `${guide.props.href} resolves to a section`);
-    }
-    const html = renderToStaticMarkup(tree);
-    assert.equal((html.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
-    if (button.key === "claude") {
-      const detail = renderToStaticMarkup(panel);
-      assert.match(detail, /Claude for n8n/u);
-      assert.match(detail, />Experimental<\/span>/u);
-      assert.match(detail, /your own personal use only/u);
-      assert.match(detail, /official Claude Code in your own terminal/u);
-      assert.match(detail, /VPS route and Hosting options are available from any wizard/u);
-      assert.match(detail, /companion on this computer and the relmio claude commands require macOS or Linux/u);
-      assert.match(detail, /VPS Claude page is untested on Windows/u);
-      assert.equal(guide.props.href, "/docs/claude-subscription");
-    }
+  const groups = [...html.matchAll(/<section[^>]*aria-labelledby="(routes-[a-z0-9]+)"[^>]*>([\s\S]*?)<\/section>/gu)];
+  assert.deepEqual(groups.map(([, id]) => id), ["routes-n8n", "routes-developers"]);
+  const titles = groups.map(([, , body]) =>
+    [...body.matchAll(/<h4[^>]*>([\s\S]*?)<\/h4>/gu)].map(([, title]) => title.replace(/<[^>]*>/gu, "").trim()),
+  );
+  assert.deepEqual(titles, [
+    ["n8n with ChatGPT sign-in", "SuperGrok for n8n Experimental", "Claude for n8n Experimental", "Local model for n8n", "n8n Code Sandbox"],
+    ["SuperGrok OAuth Experimental", "Codex Chat Adapter Experimental", "Codex App Server Experimental"],
+  ]);
+
+  const links = [...html.matchAll(/<a[^>]*href="([^"]+)"/gu)].map(([, href]) => href);
+  assert.equal(links.length, 8, "one guide link per route");
+  for (const href of links) {
+    const [slug, fragment] = href.slice("/docs/".length).split("#");
+    assert.ok(href.startsWith("/docs/") && documentationBySlug.has(slug), `${href} resolves to a guide`);
+    if (fragment) assert.ok(sections.some((s) => s.slug === slug && s.id === fragment), `${href} resolves to a section`);
   }
+
+  // The Claude notice shows once, and the Claude route keeps its platform facts.
+  assert.equal((html.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
+  assert.match(html, /For your own\s+personal use only/u);
+  const claude = html.match(/<li\b[^>]*>(?:(?!<\/li>)[\s\S])*?Claude for n8n[\s\S]*?<\/li>/u)?.[0] ?? "";
+  for (const fact of [
+    /official Claude Code in your own terminal/u,
+    /VPS route and Hosting options are available from any wizard/u,
+    /companion on this computer and the relmio claude commands require macOS or Linux/u,
+    /VPS Claude page is untested on Windows/u,
+  ]) {
+    assert.match(claude, fact);
+  }
+  assert.match(claude, /href="\/docs\/claude-subscription"/u);
+  assert.match(html, /<figure data-figure="connect" aria-label="How the pieces connect: [^"]+"/u);
+  assert.match(html, /<section data-what-you-need="">/u);
 });
 
 test("app modules and package manifests do not depend on Motion or Tailwind", async () => {

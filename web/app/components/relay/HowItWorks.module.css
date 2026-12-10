@@ -1,0 +1,226 @@
+/* "How it works" on the home page: intro and the "What you need" card, the
+   connect figure, the routes for n8n and for developers, then the Claude
+   notice. Kit tokens only. */
+
+.layout {
+  display: grid;
+  grid-template-areas:
+    "intro"
+    "needs"
+    "figure"
+    "groups"
+    "notice";
+  gap: var(--rm-space-8);
+}
+
+.intro {
+  display: grid;
+  grid-area: intro;
+  align-content: start;
+  justify-items: start;
+  gap: var(--rm-space-3);
+  max-width: 46rem;
+}
+
+.needs {
+  grid-area: needs;
+}
+
+.figure {
+  --rm-figure-max: 54rem;
+
+  grid-area: figure;
+  padding-block: var(--rm-space-4);
+}
+
+.groups {
+  display: grid;
+  grid-area: groups;
+  gap: var(--rm-space-8) var(--rm-space-12);
+}
+
+.group {
+  display: grid;
+  align-content: start;
+  gap: var(--rm-space-2);
+  min-width: 0;
+}
+
+.groupTitle {
+  color: var(--rm-ink);
+  font-family: var(--rm-font-display);
+  font-size: var(--rm-text-2xl);
+  font-weight: 760;
+  letter-spacing: -0.015em;
+}
+
+/* Routes: an editorial list with dividers, not a card grid. */
+.routes {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rm-line-strong);
+  list-style: none;
+}
+
+.route {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: var(--rm-space-1) var(--rm-space-4);
+  min-width: 0;
+  padding-block: var(--rm-space-5);
+  border-bottom: 1px solid var(--rm-line-strong);
+}
+
+.route > :not(.routeIcon) {
+  grid-column: 2;
+  margin: 0;
+}
+
+.routeIcon {
+  display: grid;
+  grid-row: span 4;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--rm-line-strong);
+  border-radius: var(--rm-radius-sm);
+  background: var(--rm-surface);
+  color: var(--rm-ink-muted);
+}
+
+.routeTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+  color: var(--rm-ink);
+  font-size: var(--rm-text-lg);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.routeText {
+  max-width: 40rem;
+  color: var(--rm-ink);
+  font-size: var(--rm-text-base);
+  line-height: 1.5;
+}
+
+.routeNote {
+  max-width: 40rem;
+  color: var(--rm-ink-muted);
+  font-size: var(--rm-text-sm);
+  line-height: 1.5;
+}
+
+.routeLink {
+  justify-self: start;
+  margin-top: var(--rm-space-1);
+  font-size: var(--rm-text-md);
+}
+
+.claudeNotice {
+  grid-area: notice;
+  max-width: var(--rm-reading-width);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 64rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+    grid-template-areas:
+      "intro needs"
+      "figure figure"
+      "groups groups"
+      "notice notice";
+    gap: var(--rm-space-10) var(--rm-space-12);
+  }
+
+  .groups {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  }
+}
+
+/* One packet trip on the connect figure, the first time it comes into view.
+   A scroll-driven animation flips --connect-seen to 1 once the figure is in
+   view; the style query then starts a timed trip from n8n through the doorway
+   to the plan, using the kit's motion tokens, once. It replays only after the
+   figure has left the screen below. Without support for both, or with reduced
+   motion, the figure stays still and the packet stays hidden. Transform and
+   opacity only. */
+@property --connect-seen {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .figure {
+      animation: connect-seen linear both;
+      animation-timeline: view();
+      animation-range: entry 70% entry 100%;
+    }
+  }
+
+  @container style(--connect-seen: 1) {
+    .figure :global(.rm-fig--wide) :global(.rm-fig-packet) {
+      animation: packet-wide calc(4 * var(--rm-duration-slow)) var(--rm-ease-in-out) var(--rm-duration) both;
+    }
+
+    .figure :global(.rm-fig--narrow) :global(.rm-fig-packet) {
+      animation: packet-narrow calc(4 * var(--rm-duration-slow)) var(--rm-ease-in-out) var(--rm-duration) both;
+    }
+  }
+}
+
+@keyframes connect-seen {
+  to {
+    --connect-seen: 1;
+  }
+}
+
+/* From beside n8n to beside the plan, in the drawings' own units. */
+@keyframes packet-wide {
+  from {
+    opacity: 0;
+    transform: translateX(0);
+  }
+
+  12%,
+  88% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(-366px);
+  }
+}
+
+@keyframes packet-narrow {
+  from {
+    opacity: 0;
+    transform: translateY(0);
+  }
+
+  12%,
+  88% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-204px);
+  }
+}
+
+@media (forced-colors: active) {
+  .routes,
+  .route {
+    border-color: CanvasText;
+  }
+}

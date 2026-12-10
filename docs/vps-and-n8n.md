@@ -82,6 +82,11 @@ The browser wizard has five steps: **Choose setup**, **Check server**,
 **Choose n8n**, **Review**, and **Ready**. The route chooser appears before
 ChatGPT sign-in. It is available from stable `@latest` and hosted installers.
 
+The wizard runs on this computer. It checks the server's SSH identity before it
+signs in, then sets up the companion next to n8n on your server.
+
+![This computer runs the Relmio wizard. It reaches your server over an SSH connection whose fingerprint is checked first. On the server, n8n and the Relmio companion run side by side.](../src/ui/figures/computer-server.svg)
+
 1. Choose the ChatGPT route and complete SIWC sign-in on this computer before
    choosing the server. An identity-only registration stays connected but
    cannot use models until you separately allow plan use in ChatGPT. SuperGrok

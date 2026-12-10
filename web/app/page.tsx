@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { SavedSignInCleanup } from "./components/SavedSignInCleanup";
 import { DoorwayHero } from "./components/relay/DoorwayHero";
-import { SignalPlotter } from "./components/relay/SignalPlotter";
+import { HowItWorks } from "./components/relay/HowItWorks";
 import { classNames } from "./components/ui/classNames";
 import { Icon } from "./components/ui/Icon";
 import { creatorLinks } from "./components/ui/SiteFooter";
@@ -81,8 +81,9 @@ export default async function Home() {
               Bring your AI <span className={styles.highlight}>sign-ins</span> to your tools.
             </h1>
             <p className={`rm-lede ${styles.lede}`}>
-              Keep every credential where it belongs. Relmio guides you through sign-in and
-              setup for n8n and local tools.
+              Use your own ChatGPT, Claude or SuperGrok plan, or a local model, in your
+              self-hosted n8n. Relmio sets up a private companion next to n8n and changes
+              nothing until you approve.
             </p>
             <div className={styles.actions}>
               <Link className={`rm-button rm-button--primary ${styles.cta}`} href="/install">
@@ -99,7 +100,7 @@ export default async function Home() {
         <DoorwayHero className={styles.scene} />
       </section>
 
-      <SignalPlotter className={classNames(site.hillEdge, styles.how)} />
+      <HowItWorks className={classNames(site.hillEdge, styles.how)} />
 
       <section className={styles.chat} id="chat" aria-labelledby="chat-title">
         <div className={`rm-container ${styles.chatGrid}`}>

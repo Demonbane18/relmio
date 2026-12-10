@@ -12,6 +12,7 @@ import {
   resolveNpmInvocation,
   stageNpmPackage,
 } from "../scripts/build-npm-package.js";
+import { FIGURE_NAMES } from "../src/ui/figures.js";
 
 const execFileAsync = promisify(execFile);
 // The complete set of published binary files. Screenshots and source art stay in the repository only.
@@ -179,6 +180,10 @@ test("npm package contains only allowed files and every advertised local script"
   assert.ok(packedPaths.includes("src/ui/guide/context.js"), "missing bundled contextual help");
   for (const path of claudeAdapterFiles) {
     assert.ok(packedPaths.includes(path), `missing Claude adapter file: ${path}`);
+  }
+  // The wizard inlines these, and published guides display the wide drawings.
+  for (const path of ["src/ui/figures.js", ...FIGURE_NAMES.flatMap((name) => [`src/ui/figures/${name}.svg`, `src/ui/figures/${name}-narrow.svg`])]) {
+    assert.ok(packedPaths.includes(path), `missing shared figure file: ${path}`);
   }
 
   const manifest = JSON.parse(await readFile(join(stagingDirectory, "package.json"), "utf8"));

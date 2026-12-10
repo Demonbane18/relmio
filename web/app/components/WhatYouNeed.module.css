@@ -1,0 +1,65 @@
+/* "What you need": a short checklist card. Items fill as many columns as fit,
+   so the home page's side card stacks and the install page runs in a row.
+   Kit tokens only. */
+
+.needs {
+  display: grid;
+  align-content: start;
+  gap: var(--rm-space-4);
+  min-width: 0;
+}
+
+.title {
+  color: var(--rm-ink);
+  font-family: var(--rm-font-display);
+  font-size: var(--rm-text-xl);
+  font-weight: 760;
+  letter-spacing: -0.01em;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--rm-space-4) var(--rm-space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 0.125rem var(--rm-space-3);
+}
+
+.check {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--rm-accent-soft);
+  color: var(--rm-accent-ink);
+}
+
+.text {
+  padding-top: 0.125rem;
+  color: var(--rm-ink);
+  font-size: var(--rm-text-base);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.hint {
+  color: var(--rm-ink-muted);
+  font-size: var(--rm-text-md);
+  line-height: 1.5;
+}
+
+@media (forced-colors: active) {
+  .check {
+    border: 1px solid CanvasText;
+  }
+}
