@@ -46,6 +46,10 @@ export function containerArgs(project, gateway, harnessDir, encryptionKey, image
     "--mount", `type=bind,src=${harnessDir},dst=/harness,readonly`,
     "--env", `N8N_ENCRYPTION_KEY=${encryptionKey}`, "--env", "N8N_LOG_FORMAT=json", "--env", "N8N_DIAGNOSTICS_ENABLED=false",
     "--env", "N8N_VERSION_NOTIFICATIONS_ENABLED=false", "--env", "N8N_COMMUNITY_PACKAGES_ENABLED=false",
+    // n8n 3 encrypts new credentials with a data key that only a started server creates, so
+    // `import:credentials` fails with "No active encryption key found". This documented switch makes
+    // it use the instance key, as n8n 2 does. Older images ignore it.
+    "--env", "N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false",
     // No n8n server runs: each CLI command below is its own process, so they never share a database or task broker port.
     "--entrypoint", "node", image, "-e", "setInterval(() => {}, 1 << 30)"];
 }
