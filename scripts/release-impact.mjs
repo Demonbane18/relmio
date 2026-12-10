@@ -88,6 +88,8 @@ export const RULES = [
   // Hosting profiles and VPS access.
   [/^src\/domain\/hosting-/u, ["hosting"]],
   [/^src\/(infrastructure\/ssh|services\/vps-operation-lock|services\/discovery|domain\/vps-host-report|domain\/vps-network)/u, ["vps"]],
+  // Connection codes and n8n probe parsing, read by the SSH client, server discovery, the Assistant check and local discovery.
+  [/^src\/domain\/(connect-codes|n8n-probe)\.js$/u, ["vps", "assistant", "local-docker"]],
 ];
 
 export function areasForPath(path) {
