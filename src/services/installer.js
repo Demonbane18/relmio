@@ -27,13 +27,13 @@ import {
   validateSiwcRegistrationId,
 } from "../domain/safety.js";
 import {
-  SIDECAR_HOSTNAME,
   attestVpsSiwcCompose,
   attestVpsSiwcContainer,
   attestVpsSiwcImage,
   createComposeFile,
   createDockerfile,
 } from "../domain/templates.js";
+import { privateBaseUrl } from "../domain/provider-lifecycle.js";
 import { validateDockerName } from "../domain/validation.js";
 import { readCodexImagesCliResult } from "../domain/codex-images.js";
 
@@ -693,7 +693,7 @@ export async function installSidecar({
     } catch (error) {
       if (!transferred || !credentialPublicationStarted) throw error;
       return partialFinalization({
-        baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`, clientCredential,
+        baseUrl: privateBaseUrl("n8n-openai-oauth"), clientCredential,
         credentialShownOnce: true, useResponsesApi: true, models: [], account: resumedAccount,
         runtimeState: error?.remoteOutcomeUnknown ? "unknown" : "stopped",
         hostPublication: error?.remoteOutcomeUnknown ? "unknown" : "none",
@@ -826,7 +826,7 @@ async function startTransferredSidecar({
   } catch (error) {
     const stopped = await stopAttestedService(remote, reviewedTarget);
     return {
-      baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`,
+      baseUrl: privateBaseUrl("n8n-openai-oauth"),
       clientCredential, credentialShownOnce: true, useResponsesApi: true,
       models: [], deploymentMode: "partial", account: accepted.account,
       hostPublication: stopped ? "none" : "unknown",
@@ -864,14 +864,14 @@ async function startTransferredSidecar({
       status.account.ownerRuntimeId !== runtimeId ||
       status.account.ownership !== "owned")) {
     return partialFinalization({
-      baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`, clientCredential,
+      baseUrl: privateBaseUrl("n8n-openai-oauth"), clientCredential,
       credentialShownOnce: true, useResponsesApi: true, models: [],
       account, runtimeState: "running", hostPublication: "none",
     }, "The destination account could not be attested. Do not use this credential until recovery is reviewed.");
   }
   if (status) account = status.account;
   return {
-    baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`,
+    baseUrl: privateBaseUrl("n8n-openai-oauth"),
     clientCredential, credentialShownOnce: true, useResponsesApi: true,
     models, deploymentMode, account,
     hostPublication: "none",

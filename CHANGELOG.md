@@ -7,6 +7,29 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Added
+
+- `relmio doctor` checks Node.js, Docker and the Relmio connections on this
+  computer and changes nothing. It reports a companion that publishes a host
+  port it should not and an install made by another Relmio version, with one
+  next step for each finding. `relmio doctor --json` prints the same report as a
+  versioned object (`schema: 1`) with fixed finding codes for scripts and
+  agents. It exits with 0 whenever the check ran. The codes are in the
+  troubleshooting guide.
+- The n8n configuration guide covers Claude and Gemini with your own API key in
+  n8n's own credentials, including the free-tier and region limits Google sets.
+  Relmio runs nothing for these routes and never sees the key. The guide also
+  says why Relmio offers no Google plan sign-in.
+
+### Changed
+
+- One provider registry now describes every connection Relmio ships, including
+  the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
+  the label, hosts, private address, health path, wire protocols, model source,
+  sign-in and who keeps the credentials. Capabilities are true, false or
+  unknown, and each known one names its source. Generated files are byte for
+  byte the same as before, so installed connections keep working unchanged.
+
 ### Security
 
 - Relmio now follows the Node.js security releases of October 21, November 11

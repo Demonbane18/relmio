@@ -2,22 +2,24 @@ import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateDockerName } from "./validation.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
 import { createGrokBuildDockerfile, createLocalDockerignore, validateInstallId, validateSha256Verifier } from "./local-endpoints.js";
+import { getProviderTargetBinding, privateBaseUrl } from "./provider-lifecycle.js";
 import packageManifest from "../../package.json" with { type: "json" };
 
 export const LOCAL_N8N_SUPERGROK_TARGET = "n8n-supergrok-oauth";
-export const LOCAL_N8N_SUPERGROK_HOSTNAME = "n8n-supergrok";
-export const LOCAL_N8N_SUPERGROK_PORT = 14_502;
-export const LOCAL_N8N_SUPERGROK_ENDPOINT = "http://n8n-supergrok:14502/v1";
+const BINDING = getProviderTargetBinding(LOCAL_N8N_SUPERGROK_TARGET);
+export const LOCAL_N8N_SUPERGROK_HOSTNAME = BINDING.address.host;
+export const LOCAL_N8N_SUPERGROK_PORT = BINDING.address.port;
+export const LOCAL_N8N_SUPERGROK_ENDPOINT = privateBaseUrl(LOCAL_N8N_SUPERGROK_TARGET);
 
 export function createLocalN8nSuperGrokPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName }) {
   return {
     kind: "n8n-supergrok",
     target: LOCAL_N8N_SUPERGROK_TARGET,
-    label: "SuperGrok for n8n",
+    label: BINDING.label,
     endpoint: LOCAL_N8N_SUPERGROK_ENDPOINT,
     baseUrl: LOCAL_N8N_SUPERGROK_ENDPOINT,
-    protocol: "openai-chat-completions",
-    upstreamAuth: "provider-owned-oauth",
+    protocol: BINDING.protocol,
+    upstreamAuth: BINDING.upstreamAuth,
     dockerHost: validateLocalDockerHost(dockerHost),
     n8nContainerId: validateDockerObjectId(n8nContainerId, "n8n container"),
     n8nContainerName: validateDockerName(n8nContainerName),

@@ -1,8 +1,9 @@
 import { INSTALL_ROOT, validateSiwcRegistrationId, validateSiwcRuntimeId } from "./safety.js";
 import { NODE_24_IMAGE, validateSha256Verifier } from "./local-endpoints.js";
+import { getProviderTargetBinding } from "./provider-lifecycle.js";
 import { validateDockerName } from "./validation.js";
 
-export const SIDECAR_HOSTNAME = "n8n-openai-oauth";
+export const SIDECAR_HOSTNAME = getProviderTargetBinding("n8n-openai-oauth").address.host;
 export const SIDECAR_IMAGE = "n8n-openai-oauth:local";
 export const SIDECAR_ENTRYPOINT = ["node", "/app/gateway/openai-oauth-sidecar.mjs"];
 
