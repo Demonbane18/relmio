@@ -252,7 +252,8 @@ tools. Function tools go upstream in one `additional_tools` item, and n8n runs
 the tools itself. Limits are 32 tool calls, 128 KiB of arguments per call, and
 2 MiB of streamed arguments in total. It sends system messages upstream as
 developer messages and rejects a named `tool_choice`, tool namespaces, custom
-tools in streamed requests, and unsupported request fields. Chat clients
+tools in streamed requests, and unsupported request fields. The Responses
+route also sends system message items upstream as developer messages. Chat clients
 receive only final-answer text;
 reasoning items and intermediate commentary are not passed on. On 2026-10-05
 a two-turn LangChain tool test passed through the real gateway on one ChatGPT

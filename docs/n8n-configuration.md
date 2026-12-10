@@ -33,14 +33,15 @@ entitlement or host admission.
 
 Which node and credential to use depends on the n8n version:
 
-- Before n8n 2.50: an OpenAI credential with **Base URL**
+- On any n8n version: an OpenAI credential with **Base URL**
   `http://n8n-openai-oauth:10531/v1` and the Relmio key, used by the OpenAI
   Chat Model node.
 - From n8n 2.50.0 or 3.4.0 you can instead use a **Custom Model Endpoint**
   credential with **Bearer Token** authentication, the same Base URL and key,
   and the **Custom Endpoint Chat Model** node in either API format. By default
   that node also sends the headers `x-n8n-workflow-id`, `x-n8n-workflow-name`
-  and `x-n8n-execution-id`. The sidecar ignores them.
+  and `x-n8n-execution-id`. The sidecar ignores them: it does not forward, log
+  or store them.
 - On n8n 2.50.9 and 3.x, AI Agent node versions 1 to 2.3 send an OpenAI Chat
   Model on a custom Base URL to `/v1/chat/completions`, even with **Use
   Responses API** on. AI Agent 3 and 3.1 keep the selected API.
@@ -195,7 +196,8 @@ Limits:
 
 The Chat Completions route rejects a named `tool_choice`, tool namespaces, and
 custom tools in streamed requests. Both routes send system messages upstream
-as developer messages: Sign in with ChatGPT rejects system-role input, and
+as developer messages: Sign in with ChatGPT accepts `instructions` or
+developer messages and rejects explicit system-role message items, and
 OpenAI documents both roles as developer-provided instructions. Responses
 requests can use namespaces and `additional_tools` items directly. On the Chat
 Completions route, reasoning items and `commentary` text are skipped; clients

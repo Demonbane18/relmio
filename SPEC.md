@@ -203,7 +203,8 @@ The sidecar requires a generated Relmio bearer and serves:
   accepted and dropped. Messages are text `user`, `assistant`, `developer`, or
   `system` messages, assistant `tool_calls`, and matching `tool` results;
   every call needs exactly one result. System messages are sent upstream as
-  developer messages, because Sign in with ChatGPT rejects system-role input.
+  developer messages, because Sign in with ChatGPT accepts `instructions` or
+  developer messages and rejects explicit system-role message items.
   Function and custom tools are sent upstream in one developer
   `additional_tools` input item, with omitted function `parameters` and
   `strict` sent as `null`. Limits are 128 tools, 32 tool calls per message or

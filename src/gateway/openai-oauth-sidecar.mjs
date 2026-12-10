@@ -146,8 +146,8 @@ function additionalTool(tool) {
   return tool?.type === "function" && (tool.parameters === undefined || tool.strict === undefined)
     ? { ...tool, parameters: tool.parameters ?? null, strict: tool.strict ?? null } : tool;
 }
-// SIWC rejects system-role input and asks for developer messages instead; OpenAI documents both roles as
-// developer-provided instructions. LangChain sends a system prompt as "system" to model ids it does not know.
+// SIWC accepts `instructions` or developer messages and rejects explicit system-role message items; OpenAI
+// documents both roles as developer-provided instructions. LangChain sends "system" to model ids it does not know.
 const asDeveloper = (item) => isObject(item) && item.role === "system" && (item.type === undefined || item.type === "message")
   ? { ...item, role: "developer" } : item;
 function checkInput(input) {

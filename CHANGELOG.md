@@ -11,13 +11,15 @@ checks the registry separately after publication.
 
 - The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
   developer messages on `/v1/chat/completions` and `/v1/responses`. Sign in
-  with ChatGPT rejects system-role input. LangChain sends a system prompt with
+  with ChatGPT accepts `instructions` or developer messages and rejects
+  explicit system-role message items. LangChain sends a system prompt with
   role `system` to model IDs that do not start with `gpt-5` or `o` and a
-  digit, such as `gpt-6-astra`, so n8n's AI Agent failed whenever it had a
-  system message. The same refusal broke the n8n Assistant's self-hosted model
+  digit, such as `gpt-6-astra`, so n8n's AI Agent failed with those model IDs
+  whenever it had a system message. The same refusal broke the n8n Assistant's
+  self-hosted model
   from n8n 2.43.7, which uses Chat Completions, AI Agent 2.x on n8n 2.50.9 and
   3.x, which n8n reroutes to Chat Completions, and System messages in the
-  OpenAI node.
+  OpenAI node. The dated check is `docs/openai-source-check-2026-12-11.md`.
 
 ### Changed
 

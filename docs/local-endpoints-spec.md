@@ -99,7 +99,8 @@ See [discovery rules](n8n-configuration.md#model-discovery-and-checks).
 
 The compatibility route accepts text user, assistant, developer, and system
 messages, assistant tool calls, and matching tool results. System messages go
-upstream as developer messages. Function tools go upstream in one developer
+upstream as developer messages, on the Responses route too. Function tools go
+upstream in one developer
 `additional_tools` input item; n8n executes them, not the gateway. Limits are
 32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
 in total. A named `tool_choice`, tool namespaces, and custom tools in streamed

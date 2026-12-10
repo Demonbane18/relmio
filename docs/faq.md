@@ -2,8 +2,9 @@
 
 Answers about ChatGPT sign-in and plan use, usage limits, image generation,
 local connections, SuperGrok, Claude, and private models. Read the
-[2026-12-02 OpenAI source check](openai-source-check-2026-12-02.md) for the
-current comparison. The [2026-11-11](openai-source-check-2026-11-11.md) and
+[2026-12-11 OpenAI source check](openai-source-check-2026-12-11.md) for the
+current comparison. The [2026-12-02](openai-source-check-2026-12-02.md),
+[2026-11-11](openai-source-check-2026-11-11.md) and
 [2026-10-05](openai-source-check-2026-10-05.md) checks are historical. The
 [Claude wizard source check](claude-wizard-source-check-2026-11-04.md) covers
 the Claude questions below.
@@ -67,7 +68,8 @@ Relmio bearer. It also translates `POST /v1/chat/completions` requests into a
 real Responses request. That route accepts text messages from `user`,
 `assistant`, `developer`, or `system` roles, plus function tools, assistant
 tool calls, and tool results. System messages go upstream as developer
-messages. Function tools go upstream in one `additional_tools` item; n8n runs
+messages on both routes. Function tools go upstream in one `additional_tools`
+item; n8n runs
 the tools, not the gateway. Limits are 32 tool calls, 128 KiB of arguments
 per call, and 2 MiB of streamed arguments in total. The route rejects a named
 `tool_choice`, tool namespaces, custom tools in streamed requests, and other
@@ -152,7 +154,7 @@ No. The website's `/api/chat` returns `410 Gone`; local sign-in does not
 enable hosted chat. OpenAI documents dynamic registration for local
 open-source apps without a partner-issued client ID or client secret.
 Relmio checks the ChatGPT plan grant separately. See the
-[2026-12-02 source check](openai-source-check-2026-12-02.md).
+[2026-12-11 source check](openai-source-check-2026-12-11.md).
 
 ## Is a VPS transfer approved by OpenAI?
 
