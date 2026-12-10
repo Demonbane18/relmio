@@ -345,10 +345,11 @@ test("PowerShell installer refuses a latest-v24.x manifest older than the patche
     powershell,
     ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
     {
+      // Native Windows keeps its own architecture variables; overriding them there made the
+      // installer report an unsupported architecture. The manifest lists both architectures.
       env: {
         ...process.env,
-        PROCESSOR_ARCHITECTURE: "AMD64",
-        PROCESSOR_ARCHITEW6432: "",
+        ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: "AMD64" }),
         RELMIO_DOWNLOAD_LOG: downloadLog,
         RELMIO_INSTALL_SCRIPT: resolve(installScript),
         RELMIO_MANIFEST: manifest,
