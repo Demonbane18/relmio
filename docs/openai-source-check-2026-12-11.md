@@ -290,3 +290,240 @@ The findings above describe the branch as it was read. These changes were made a
 Not changed by this follow-up: the open provider questions listed under Decision, and the pending work listed above, which still needs its own dated check.
 
 Line references in this record point at commit 47ee263, the branch as it was read. The follow-up changes moved some of those lines by one to three; the quoted text is unchanged. An independent boundary audit of the pull request on the same day found no safety boundary broken and asked for two wording corrections, which are applied: the AI Agent version range for n8n 2.50.9 in `docs/n8n-configuration.md`, and this note.
+
+## Addendum: changes written after this record
+
+Check date: 2026-12-11 (UTC+08:00). Base: `origin/main` 28c0f28, Relmio 0.25.1.
+
+This addendum covers the four items listed under "Pending changes not covered", one pull request written since this record, and a recheck of PR #139. Findings earlier in this record stand unless this section says otherwise. The wizard page work on `feat/wizard-guided-setup` and the Ask Relmio groundwork are not covered here; each has its own record.
+
+| Section | Pull request and branch | Head read | Compared with | Pending item |
+| --- | --- | --- | --- | --- |
+| (f) | #145 `feat/adaptive-connect` | c4afa94 | 28c0f28 | Read-only server discovery |
+| (g) | #142 `fix/upgrade-attestation`, stacked on #139 | 44126de | `fix/node-security-pins` | Recognizing existing local installs |
+| (h) | #146 `feat/site-refresh` | 9b9d203 | 28c0f28 | Site and docs visuals |
+| (i) | #143 `feat/agentic-n8n` | d4706af | 28c0f28 | Guide for n8n's own MCP server |
+| (j) | #148 `feat/provider-kit`, stacked on #139 | bc60650 | `fix/node-security-pins` | None; written after this record |
+| (k) | #139 `fix/node-security-pins` | c82c3b8 | d0bc3bf, the head read above | Recheck |
+
+**How it was read.** This check had no shell, so `git diff` and `git log` were not run. Each head comes from the worktree reflog and matches the local branch and the remote-tracking ref. The diffs were read from the public pull requests on GitHub, which compare the same heads with the bases above. Files were read in the worktrees at those heads; line references point there. Uncommitted edits in the worktrees were not checked.
+
+The labels and limits are the record's. No files were edited. No credentials were opened. No sign-in, provider API call, form submission, SSH or Docker operation, browser run, test or build was performed. External requests were public-document and public pull request reads. Tests named below were read, not run; results are as the pull requests report them. This is an engineering comparison, not legal advice, OpenAI approval or proof of entitlement.
+
+### Decision
+
+- **#145 can ship on this evidence.** No new probe returns a sign-in file, a token, or any environment value other than six named n8n settings. New facts travel only over the existing SSH session to the wizard and on to the owner's browser. Nothing new reaches OpenAI or another service. One optional Help wording change is in (f).
+- **#142 can ship on this evidence.** It accepts only files that a listed release generated, and it adopts or imports no credential. Release it together with #139. Without it, **Sign out and revoke**, the first rebuild option #139 gives for local Codex endpoints, refuses endpoints made by an earlier release.
+- **#146 can ship on this evidence.** No figure or label uses an OpenAI mark or implies endorsement, and the ChatGPT route keeps its "unofficial, private and policy-uncertain" note. Two optional wording changes are in (h).
+- **#143 can ship after two wording fixes.** The guide and skill keep Codex away from Relmio's SIWC token and image route. The skill's `images_off` row drops the caveat Relmio's docs give the image add-on, and the examples README misstates where a ChatGPT plan prompt goes. See (i).
+- **#148 can ship on this evidence.** `relmio doctor` prints no token, key, account identifier or link, and a test covers secret-shaped input.
+- **#139: this record's finding still holds.** One statement in (d) is out of date: the 0.25.1 Grok Dockerfile exception was removed. Release it together with #142.
+- **The open provider questions stay open.** This group does not change them: persistent VPS storage under SIWC Terms §1, the connected-application rule in §3.1, the Usage Policies rule for model-access intermediaries, and the Codex image route. #143 documents a new way to build workflows that reach the same sidecar from n8n; it adds no route [INFERENCE]. The OpenAI sentence this record recommended for `npm/README.md` is still missing in all six worktrees read.
+
+### Sources rechecked
+
+All pages were fetched on 2026-12-11. The Help Center article was fetched first. "Not shown" means the page displays no date.
+
+| Source | Displayed date | Result |
+| --- | --- | --- |
+| [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt) | Updated: 9 days ago | Success, fetched first. Same label as this record's fetch, and every sentence the record quotes is still present word for word. A later revision would show a shorter age, so none is indicated [INFERENCE]. |
+| [SIWC index](https://developers.openai.com/siwc/llms.txt) | Not shown | Success. It also lists a Quickstart and "Request a client ID", which no earlier record names, so this check cannot say whether they are new. Neither bears on this group. |
+| [Overview](https://developers.openai.com/siwc/token-sharing-open-source.md) | Not shown | Success. The open-source scope sentence and host-ID guidance read as this record quotes them. |
+| [Token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference.md) | Not shown | Success. Lifetimes unchanged: "Access tokens are valid for one hour (`expires_in: 3600`)." and "Refresh tokens are valid for 30 days." |
+| [Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions.md) | Not shown | Success. The storage sentence this record quotes is unchanged. |
+| [Errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery.md) | Not shown | Success. Read for the new Help entries in (f). |
+| [UI/UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines.md) | Not shown | Success. Read for (h); no finding. |
+| [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) | Effective: November 4, 2026 | Success. Same date. §1, §3.1 and §5 read as this record quotes them. |
+| [OpenAI Design Guidelines](https://openai.com/brand/) | Not shown | Success. First cited here. Read for (h). |
+| [Codex authentication](https://developers.openai.com/codex/auth.md), served from `learn.chatgpt.com/docs/auth.md` | Not shown | Success. The sentence this record quotes is unchanged. Read for (i). |
+| [Codex MCP](https://developers.openai.com/codex/mcp.md), served from `learn.chatgpt.com/docs/extend/mcp.md?surface=cli` | Not shown | Success. First cited here. Read for (i). |
+
+Not refetched, because no item touches them: the plan article, Preview limitations, Models and inference, Registration and sign-in, Self-hosted VMs, Codex App Server, Service Terms, Usage Policies, Terms of Use, the privacy policies, the TTS guide and the Codex for Open Source pages. The readings earlier in this record stand.
+
+**What changed since this record's fetch.** No change that bears on Relmio was found. Sentences below that no earlier record quotes are marked; this check cannot say whether they are new.
+
+Quotes this addendum relies on, all fetched 2026-12-11:
+
+- Help Center (Updated: 9 days ago): "You can complete identity sign-in without approving subscription sharing." Its sign-in steps include: "Review and approve any additional permissions separately."
+- SIWC Terms (Effective: November 4, 2026), §5: "Use OpenAI names, logos, and buttons only as authorized. Do not imply OpenAI sponsorship or endorsement without OpenAI’s prior written permission." §3.1: "**User authorization.** Requests must be for the authenticated user and arise from their activity or expressly authorized automations or background processes. Obtain express consent before background use."
+- Design Guidelines (no date shown), first cited here. Under "Do": "Use the logo only when it directly relates to OpenAI services." Under "Don't": "Misrepresent your relationship with OpenAI, imply endorsement, or confuse users about sponsorship."
+- Accounts and sessions (no date shown), not quoted before: "Keep tokens out of browser storage, source control, logs, analytics, and support transcripts." And: "Send an ID token as `id_token_hint` only to the OpenAI authorization endpoint, and redact authorization URLs containing that hint from logs and diagnostics."
+- Errors and recovery (no date shown), not quoted before: "If the result contains a valid ID token without that permission, retain the sign-in but mark ChatGPT plan usage as disabled." For `subscription_sharing_usage_unavailable`: "Usage availability could not be checked. Preserve credentials and retry later with bounded backoff." For `subscription_sharing_user_unavailable`: "User/workspace information is temporarily unavailable. Preserve credentials and retry with bounded backoff." For an unusable refresh token: "Clear unusable tokens and repeat OAuth with the saved issued client ID."
+- The same page, not quoted before: "Request consent with `force_reconsent=true` only after OpenAI confirms deployment for your integration; the existing OAuth `prompt=consent` mechanism remains supported before that rollout." Relmio sends `prompt=consent` for enable-plan (Data handling above, `src/services/oauth.js:10-12,205-213`). Nothing needs to change.
+- Overview (no date shown), not quoted before: "In this dynamic-registration flow, each issued `client_id` is bound to the authenticated user and the workspace selected during registration."
+- Codex authentication (no date shown): "The ChatGPT desktop app, Codex CLI, and IDE extension support both sign-in methods for local work." "Use API key authentication for programmatic Codex CLI workflows, such as CI/CD jobs. Don't expose Codex execution in untrusted or public environments." "Enable device code login in your ChatGPT security settings (personal account) or ChatGPT workspace permissions (workspace admin)."
+- Codex MCP (no date shown), first cited here: "For a server that supports OAuth, run `codex mcp login <server-name>`." On the `auth` setting: "Use `oauth` (the default) for stored MCP OAuth credentials. Use `chatgpt` to use the current ChatGPT session for the trusted first-party ChatGPT origin, with stored OAuth as a fallback."
+
+### The three checks for this group
+
+- **Identity sign-in. Confirmed** as in Check 1. **Observed:** no item changes `src/services/oauth.js`, `src/services/siwc-session.mjs`, `src/gateway/openai-oauth-sidecar.mjs`, `src/services/codex-images.mjs`, `src/services/model-discovery.mjs` or the Codex gateways, per the pull request file lists. The requested scopes stay `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`.
+- **Separately approved permissions. Observed:** no item changes how Relmio reads or checks granted scopes. #142 makes **Sign out and revoke**, **Pause plan use** and **Use ChatGPT plan** work again for local Codex endpoints from earlier releases; those flows are unchanged. **Open:** the §1, §3.1 and Usage Policies questions in Check 2.
+- **Model, image and TTS capability. Observed:** no item adds a model, image or TTS route. #148 records capability facts with their source (`src/domain/provider-lifecycle.js:21-26,57-77`): ChatGPT plan tool calls are `observed` on one account, and image generation is `implemented` through the add-on. These are Relmio's facts, not OpenAI entitlements. **Open:** no inference, image or TTS request was made.
+
+### Data handling for this group
+
+Only what is new is listed. Everything else is as "Data handling and receiving parties" above describes.
+
+| Item | Reads | Stores | Transmits | Logs | OAuth scopes | New receiving parties |
+| --- | --- | --- | --- | --- | --- | --- |
+| #145 | VPS Docker metadata only; see (f). On this computer, one optional `docker ps` when no n8n runs, and the version label from an inspect Relmio already made (`src/services/local-n8n-sidecar-installer.js:713-716,853-865`). No sign-in file, token or registration. | Wizard memory only (`src/web/server.js:5835`). | Command output over the existing SSH session to the wizard; a summary to the owner's browser (`src/services/discovery.js:95-106,205-212`; `src/web/server.js:2562-2591`). | No new log line. SSH failures map to codes from the library's `code` and `level` only (`src/infrastructure/ssh.js:51-61`). | Unchanged | None |
+| #142 | The same installed files as before, compared against more releases (`src/services/local-installer.js:1591-1614,2067-2099`; `src/services/local-n8n-supergrok-installer.js:170-174`). | Nothing new | Nothing new | Nothing new | Unchanged | None |
+| #146 | Figures from Relmio's own origin (`src/ui/figures.js:22-23`; `src/web/server.js:1718,1733-1742`). The site copies no documentation image (`web/app/docs/generated-content.ts:104-105`). | Nothing | Nothing | Nothing | Unchanged | None |
+| #143 | No runtime change. The guide has the owner's Codex or Claude Code sign in to n8n's MCP server with n8n's own OAuth (`docs/agentic-n8n.md:66-69,100-107`). | The npm package gains `skills` and `examples` (`package.json:48-49`). | When run in n8n, the ChatGPT example sends one fixed prompt along the existing sidecar path (`examples/n8n/chatgpt-plan.json:12-35`). | Nothing new | Unchanged | None for Relmio |
+| #148 | Two `docker ps` reads (`src/services/doctor.js:15-19`); the version line of four installed Compose files (`:20-26,42-52`); the dashboard's existing inventory (`:73-76`), which reads the Codex SIWC account view (`src/services/local-installer.js:1806-1815`). | Nothing | Report to the local terminal only (`src/cli.js:258-264`). | The report, with fixed codes and texts (`src/domain/doctor.js:10-34,96-133`). | Unchanged; registry values give the same addresses (`src/domain/provider-lifecycle.js:309-325`). | None |
+| #139 | As in (d) | As in (d) | As in (d); the macOS and Linux installer now refuses download redirects | As in (d) | Unchanged | None |
+
+### (f) #145: read-only server discovery and coded failures
+
+**Observed, what the new probes read on a VPS.**
+
+- One `docker container inspect` covers the selected n8n and at most 15 peers (`src/services/discovery.js:114-130`). Its template prints the container ID, name, image ID, running state, network names, and only the literal command words `worker`, `webhook` and `start`.
+- From the environment it prints values for six keys: `EXECUTIONS_MODE`, `N8N_ENABLED_MODULES`, `N8N_DISABLED_MODULES`, `N8N_SSRF_PROTECTION_ENABLED`, `N8N_SSRF_ALLOWED_HOSTNAMES` and `N8N_UNVERIFIED_PACKAGES_ENABLED`. It prints only the names of their `_FILE` forms and of `N8N_CONFIG_FILES`, and only the presence of `N8N_SSRF_ALLOWED_IP_RANGES` (`src/domain/n8n-probe.js:39-45`; template at `discovery.js:119-122`). Docker applies that list inside its own process, so no other variable is printed. None of the six holds a sign-in file, token or key by its n8n meaning [INFERENCE].
+- The parser refuses any line the template never prints and any key outside the list (`n8n-probe.js:272-287,305-331`). The allow list becomes a count, a wildcard flag and a yes or no per companion hostname (`:443-449`). Only that summary is returned (`:506-528`; `discovery.js:205-212`).
+- Only running containers from the official n8n image can be selected or probed as peers (`n8n-probe.js:151-153`; `src/web/server.js:1557-1561`). Relmio's sidecar does not use that image, so the probe never inspects the sidecar or its `siwc` folder [INFERENCE from the image filter]. No new command reads a file, a Compose or `.env` file, or anything under `/docker/n8n-openai-oauth`.
+- The container list prints ID, state, image, names and five labels read by name (`discovery.js:18-19`). When no n8n runs, one more read prints fixed hint words only (`:22-31`). New administrative probe branches run only after a check has failed and report through exit codes (`src/infrastructure/ssh-administration.js:52-71`).
+- On this computer, the new values returned are container names, images, states and fixed reasons. The server checks them against closed lists before the page sees them (`src/services/local-n8n-sidecar-installer.js:702-716,834-865`; `src/web/server.js:2562-2591`).
+
+**Observed, tests.**
+
+- `test/n8n-probe.test.js:143-153` feeds lines the template never prints, such as `env N8N_ENCRYPTION_KEY "private-encryption-key"`, and checks that each is refused and its value dropped.
+- `:155-168` gives two containers an encryption key, a database password, an n8n API key and a runner token, and checks that none reaches the summary.
+- `test/adaptive-connect.test.js:42,66` runs discovery end to end and checks that no `private-` value or path reaches the response. `:195-215` checks the report rows.
+- `test/discovery.test.js:125-134` checks that error messages carry no Docker output.
+- The pull request says the test covers "any response, error or log". The tests cover responses, report rows and errors. No test checks a log, and the new modules contain no log call.
+
+**Open.** The fake Docker reads the three lists from the command and renders them in JavaScript (`test/helpers/fake-docker.js:17-40`). So the tests prove Relmio's lists and parser, not Docker's own rendering. The pull request says the template was not run against a real container. An OpenAI API key in n8n's environment would stay unprinted by this design [INFERENCE]; that was not observed on real Docker.
+
+**Help entries for OpenAI flows**, new in `src/ui/guide/errors.js`:
+
+| Entry and line | Status | Note or replacement |
+| --- | --- | --- |
+| `subscription_sharing_usage_unavailable` (`:910-914`) and `subscription_sharing_user_unavailable` (`:915-919`) | **Confirmed.** "Try again later with the same account." matches the Errors page quotes above. | None. |
+| `access_denied` (`:887-894`) | **Confirmed.** "A declined plan request leaves your existing sign-in as it was." matches "retain the sign-in". Code: `src/services/oauth.js:135-140`. | None. |
+| `invalid_grant` (`:1006-1010`) | **Imprecise.** "OpenAI no longer accepts this sign-in, so Relmio cleared it." fits a failed refresh, where Relmio drops the tokens (`src/services/siwc-session.mjs:676-678,776-777`). The same code can come from the first code exchange (`oauth.js:28-29`), when nothing was stored. | Optional: "OpenAI did not accept this sign-in or its renewal, so Relmio cannot use it." |
+| `images_login_failed` and `images_device_login_disabled` (`:960-969`) | **Confirmed** for Codex device code sign-in by the Codex authentication quote above. Whether that sign-in may serve Relmio's image route stays **Open**. | None. |
+
+No new entry claims OpenAI approval or support.
+
+**Finding.** No new probe reads a sign-in file or token, and the environment allowlist keeps every other value inside Docker. New facts reach only the wizard and the owner's browser.
+
+### (g) #142: installs from earlier releases
+
+**Observed.**
+
+- `PREVIOUS_RELEASES` lists nine releases, 0.20.0 to 0.25.1, each with its version and Grok base image (`src/domain/local-endpoints.js:17-27`). `GENERATED_RELEASES` adds the current version first (`:46-48`). The generators gain only a `version` or `baseImage` parameter (`:207,467,559`).
+- Local Codex and Codex Chat Adapter: the check reads `~/.relmio/local/<target>/docker-compose.yml` (install root from `src/services/local-installer.js:140-168`). It regenerates that file from the marker's port, install ID and registration ID and the file's own key verifier, once per listed release, and accepts only an exact match (`:1591-1614`). The marker check that sends native Codex logins to a fresh SIWC sign-in is unchanged (`:1592-1594`).
+- The regenerated file still mounts `codex-state`, `siwc-store` and `codex-workspace`, and still sets `N8N_OPENAI_OAUTH_HOME: /home/node/.relmio-siwc` and the registration ID (`local-endpoints.js:486-495,576-585`).
+- Grok Build and SuperGrok for n8n need Dockerfile and Compose file from the same listed release (`local-installer.js:2089-2097`; `src/services/local-n8n-supergrok-installer.js:170-174`). The Claude companion is checked against the Claude Code release it was built with (`src/services/local-n8n-claude-installer.js:18,122-135,487`). These are xAI and Anthropic flows.
+- No changed line reads `~/.codex`, a SIWC registration or a token, and none grants, moves or imports a credential. A search of the two changed files on the Codex path, `local-installer.js` and `local-endpoints.js`, for `.codex/auth.json` and `codex login` found nothing.
+- Tests change one byte, write version 0.22.9, which no release wrote, and edit the marker schema or registration ID. Every path still refuses them (`test/local-installer.test.js:455-476,531-556`; `test/local-n8n-supergrok-installer.test.js:202-231`).
+
+**Finding.** Only the exact files a listed release generated for that install are accepted. Nothing adopts or imports a credential. Scopes, registration ownership, token storage, transfer and attestation of SIWC registrations are unchanged. On the local Codex path, the change only reads and compares each install folder's Compose file.
+
+**Observed, release order.** At #139's head the Codex check compares with the current version only (`src/services/local-installer.js:1608-1611` in that worktree). `manageLocalSiwcInstallation` runs sign-out, pause and resume for a local Codex endpoint and calls that check first (`:3738-3784`). Once a release with #139 changes the version, **Sign out and revoke** refuses a Codex endpoint made earlier. That is the first rebuild option #139 gives (`docs/maintenance.md:192`; `CHANGELOG.md:33-35`). #142's description reports the same failure. Release the two together.
+
+### (h) #146: website, install page and docs figures
+
+**Observed.**
+
+- The five figures contain no OpenAI logo, wordmark or button. They are original drawings with the Relmio doorway and mascot, and their labels are text. "ChatGPT" appears only in "ChatGPT, Claude or SuperGrok" under "Your AI plan" (`src/ui/figures/connect.svg:54-55`; `connect-narrow.svg:52-53`). The install page's three frames are drawings, not screenshots (`web/app/install/page.tsx:77-78`).
+- The home page's ChatGPT route (`web/app/components/relay/HowItWorks.tsx:22-27`) says: "Use your ChatGPT plan in n8n. Sign in with ChatGPT on this computer, then allow plan use as a separate step. A private sidecar next to n8n keeps the sign-in." Its note: "This option is unofficial, private and policy-uncertain. It does not turn ChatGPT sign-in into a Platform API key." The note is the removed `SignalPlotter.tsx` note, word for word. The old "Unofficial n8n option" badge is gone; the note keeps the word.
+- "Then allow plan use as a separate step" matches the wizard (`src/ui/guide/content-vps.js:119-120`) and the Help Center quotes above. Relmio still requests both scopes in one authorization (Check 1), so the plan approval can come in the same OpenAI consent flow [INFERENCE].
+- The removed text said "Your ChatGPT/Codex sign-in stays in a private sidecar volume". The new text drops "Codex", which fits the current SIWC flow.
+- The Codex routes keep "It is not an OpenAI-compatible Platform endpoint." and "Relmio does not make this a shared or public service." (`HowItWorks.tsx:77-78,86-87`).
+- The hero (`web/app/page.tsx:84-86`) names the plans and claims no OpenAI support.
+
+**Finding.** No image or label implies OpenAI sponsorship or endorsement under SIWC Terms §5 or the Design Guidelines, and no required notice was dropped.
+
+**Optional wording.**
+
+| File and line | Status | Replacement |
+| --- | --- | --- |
+| `web/app/components/relay/HowItWorks.tsx:143` and `docs/getting-started.md:30` | **Imprecise** for the ChatGPT route: "your AI plan signs in to the Relmio companion on your server". ChatGPT sign-in happens in the wizard on this computer, before the server is chosen (`docs/vps-and-n8n.md:90-91`). | Replace that clause with "the Relmio companion on your server keeps your AI plan's sign-in". Then run `npm run docs:generate` in `web/`. |
+| `web/app/components/relay/HowItWorks.tsx:150-153` | The section says "Not affiliated with or endorsed by Anthropic." and has no OpenAI sentence, though the ChatGPT route comes first. The Terms do not require one [INFERENCE]. | Add before the Claude sentence: "Relmio is an unofficial, community-maintained project. It is not affiliated with, endorsed by, or sponsored by OpenAI." It is the README's sentence. |
+
+### (i) #143: coding-agent guide, public skill and example workflows
+
+**Observed.**
+
+- The guide connects Codex to n8n's MCP server with `codex mcp add n8n --url ...` and `codex mcp login n8n`, and Claude Code with `claude mcp add` and `/mcp` (`docs/agentic-n8n.md:66-69,100-107`). The token involved is n8n's own; Relmio never sees it (`:3-7,257-259`).
+- The guide says: "The agent never talks to a companion, and Relmio never talks to the agent." (`:29`). It lists "call a Relmio companion" among things an agent cannot do (`:254-255`). The skill says "You never call a companion yourself" (`skills/relmio-n8n/SKILL.md:11-12`) and forbids asking for, reading or storing keys and tokens (`:37-41`).
+- No step points Codex at the ChatGPT sidecar, the Codex App Server or Chat Adapter, the image add-on, a SIWC registration or `~/.codex/auth.json`. The sidecar address appears only as the Base URL of an n8n credential (`examples/n8n/chatgpt-plan.json:23-35` and the guide and skill tables).
+- The guide: "Relmio is an independent project. It is not affiliated with n8n, OpenAI or Anthropic." (`agentic-n8n.md:9-10`). The skill: "Relmio is an independent project and is not affiliated with n8n, OpenAI or Anthropic." (`SKILL.md:13-14`).
+- Agents must ask before any run that may reach a model (`agentic-n8n.md:150-151`; `SKILL.md:32-33`). That fits the §3.1 consent sentence quoted above [INFERENCE].
+- **Provisional:** the guide's Codex 0.142.0 requirement for n8n's skills comes from n8n's README, not OpenAI.
+
+**Confirmed, Codex.** The Codex MCP page documents `codex mcp add <name> --url ...` and `codex mcp login`. By default Codex uses stored MCP OAuth credentials. It sends the ChatGPT session only with `auth = "chatgpt"`, and only to the trusted first-party ChatGPT origin. The guide sets no `auth`, so n8n gets its own OAuth token and never the owner's ChatGPT session [INFERENCE from the default].
+
+**Compared with the Codex authentication page.** The page supports both sign-in methods for local work. It asks for an API key for programmatic workflows such as CI/CD, and says not to expose Codex execution in untrusted or public environments. The guide describes interactive use on the owner's computer, signed in "the way you normally use it" (`agentic-n8n.md:60`). It suggests no CI, schedule, unattended run or public exposure, and it tells the agent to treat workflow text and execution data as data (`:165-168`). **Finding:** consistent [INFERENCE]. The optional sentence below makes the boundary explicit.
+
+**Finding, Codex route.** Neither the guide nor the skill routes Codex through Relmio's SIWC token or image route.
+
+**Required wording fixes.**
+
+1. `skills/relmio-n8n/SKILL.md:133`. **Drops a notice.** The row tells the agent "The user turns it on in Relmio." without the caveat Relmio's docs give the image add-on (`docs/faq.md:100-102`; `docs/n8n-configuration.md:244-247`). The skill is public, agents act on it, and the image route's permission is Open. Replacement row:
+
+   ```text
+   | `404 images_off` from the ChatGPT sidecar | The optional image add-on is off. It uses a separate Codex sign-in that OpenAI does not document for other apps, so it can stop working without notice. | Tell the user. Only the user decides whether to turn it on in Relmio. |
+   ```
+
+2. `examples/n8n/README.md:34-36`. **Misstates the ChatGPT route.** "a paid OpenAI API key would send the prompt to OpenAI instead of your companion" suggests the companion keeps prompts away from OpenAI. The ChatGPT plan sidecar sends them to OpenAI (Data handling above, "Text requests"). Replacement: "Check the credential every time. These nodes accept any OpenAI credential, and a paid OpenAI API key would send the prompt straight to the OpenAI API, billed to that key, instead of through your companion."
+
+**Optional.** `docs/agentic-n8n.md:60`: "- Your own Codex or Claude Code, signed in the way you normally use it and run by you on your computer. For unattended or CI runs, Codex's authentication guide asks for an API key and says not to expose Codex execution in untrusted or public environments." Run `npm run docs:generate` in `web/` after editing the guide.
+
+### (j) #148: provider registry, n8n instructions and `relmio doctor`
+
+**Observed, registry and instructions.**
+
+- OpenAI-related addresses and labels now come from the registry and give the same values as before, such as `http://n8n-openai-oauth:10531/v1` (`src/domain/provider-lifecycle.js:309-325`; `src/domain/local-n8n-sidecar.js:8-12`; `src/services/installer.js:696,829,867,874`). A golden test compares 54 generated files with digests taken at d0bc3bf (`test/fixtures/generated-files.mjs:1-5`).
+- The custody summaries match this record. For the sidecar: "Your ChatGPT sign-in moves into the sidecar's private storage, with the image add-on's Codex sign-in if you turn it on. n8n uses a separate one-time Relmio key." (`provider-lifecycle.js:324`). The Codex endpoints say the same for their own runtime (`:223,239`).
+- The guidance-only entries are an Anthropic API key and a Google Gemini API key, each kept in n8n's own credential, plus a reserved Google slot (`:146-203`). None is an OpenAI route or claims OpenAI approval. Asking the runtime for one fails with its stated reason (`:365-366`).
+- The instruction module holds no secret. The key field is `{ ref: "key" }` for the page to fill (`src/domain/n8n-connect-instructions.js:55-59`). Its notes give n8n facts and Relmio's test coverage only (`:31-39`). The OpenAI credential recipe stays primary, and the Custom Endpoint recipe is marked untested.
+- The pull request lists account pools, key rotation on rate limits, client impersonation, token import and cross-provider failover as rejected. That fits SIWC Terms §3.1 on rotating accounts and pooling tokens.
+- Pre-existing and not shown to users: the `openai-codex` profile still says `custody: "provider-agent-runtime"` (`provider-lifecycle.js:44`). For the Codex endpoints the SIWC registration sits in Relmio's `siwc-store`, as the bindings say. Nothing reads the field now that the policy tables are deleted. Optional: change it to `"relmio-runtime"`.
+
+**Observed, doctor.**
+
+- Its own reads are two `docker ps` reads that print `<target>|<ports>` (`src/services/doctor.js:15-19`), and the version line of four Compose files under `~/.relmio/local/` (`:20-26,42-52`).
+- It also calls the dashboard's existing inventory (`:73-76`). For a running Codex endpoint, that inventory runs `account-live` in the container and reads the SIWC account view, email included (`src/services/local-installer.js:1806-1815`). That read is not new. The doctor keeps only the target, the state and the service label. A label must match `^[A-Za-z0-9][A-Za-z0-9 ()-]{0,63}$`, which rules out `@`, `.`, `/` and `:` (`src/domain/doctor.js:35-38,100-104`).
+- Messages and next steps are fixed text. Only a label, a version or a target is filled in (`:10-34,106-110`). No message contains a URL. Output goes to the local terminal (`src/cli.js:258-264`).
+- `test/doctor.test.js:138-160` puts a value made of `sk-proj-` and 40 `Z` characters into Docker output, a Compose file's `OPENAI_API_KEY` line, and the inventory's account label and email (`:10,49`). It checks that neither output form contains that value, the key verifier or the Docker host. No test injects a sign-in link; the report has no field that could carry one.
+
+**Confirmed.** This matches the Accounts and sessions quotes above on keeping tokens out of logs and support transcripts and on redacting authorization URLs.
+
+**Observed, GitGuardian.** GitGuardian flagged a "Generic High Entropy Secret" in `test/fixtures/generated-files.mjs` at 493e4dd. The file holds SHA-256 digests of files generated from placeholder inputs (`:9-12,130-166`). No OpenAI credential is in it [INFERENCE from the content]. The owner can close the alert after a look.
+
+**Finding.** No OpenAI flow changes. The doctor prints no token, key, account identifier or sign-in link.
+
+### (k) #139 recheck
+
+**Observed.**
+
+- Commits after d0bc3bf: 06179df "Say what to do when revocation cannot be confirmed", 7b3761b "Tie each installer to one Node.js runtime and drop an exception that could not apply", 67ef06c "Name a relative PATH entry before testing the node file in install.ps1", and c82c3b8 "Reword an installer comment to what was observed".
+- The pull request now changes 48 files. `oauth.js`, `siwc-session.mjs`, `openai-oauth-sidecar.mjs`, `codex-images.mjs`, `model-discovery.mjs`, the Codex gateways, `local-installer.js` and `local-n8n-supergrok-installer.js` are not among them.
+- The installers now check only the `node` the shell runs, from an absolute PATH entry, run only the `npx` in its folder, and refuse download redirects (`CHANGELOG.md:13-26` in that worktree). They still fetch Node.js from nodejs.org. A search of `web/public/install.*` and both launchers found no OpenAI, ChatGPT, Codex or token reference.
+- Both SuperGrok images get the pinned base through `createGrokBuildDockerfile` in `src/domain/local-endpoints.js`, so `local-n8n-supergrok.js` no longer changes.
+- This record's optional sentence is in: "If Relmio cannot confirm revocation, disconnect the old connection in ChatGPT under Settings, Security and login." (`docs/maintenance.md:192`). `CHANGELOG.md:33-35` does not repeat it.
+
+**Finding.** The conclusion for change 2 holds. Nothing Relmio reads, stores, transmits or logs for an OpenAI flow changes, and scopes and receiving parties are unchanged. One sentence in (d) is out of date: the exception that accepted the 0.25.1 Grok Dockerfile in `local-installer.js` and `local-n8n-supergrok-installer.js` was removed. Release with #142, as (g) explains.
+
+### Seen in passing, not OpenAI questions
+
+- Tested n8n versions disagree. #145 says 2.36 to 2.42 (`src/domain/n8n-probe.js:383-387`). #148's module says tests ran on 2.36.8 to 2.46.4 (`src/domain/n8n-connect-instructions.js:9`). The AI Agent reroute starts at 2.43 in #145's troubleshooting row (`docs/troubleshooting.md:364`) and at 2.49.0 and 3.2.2 in #143's guide (`docs/agentic-n8n.md:220-222`).
+- Once #142 lands, #148's `connection_unavailable` row ("its files no longer match what this Relmio generates") and its `install_older_version` next step describe behavior #142 removes.
+- Pre-existing, not changed by #146: `web/app/install/page.tsx:201-202` says the Codex guide "gives no fixed lifetime" for ChatGPT/Codex tokens. The SIWC Token reference gives one hour for access tokens and 30 days for refresh tokens.
+
+### Remaining unknowns for this addendum
+
+- Docker's real output for #145's instance-probe template, and SSH library error codes on real networks.
+- Whether n8n's `test_workflow` calls the companion (#143). The guide and skill tell the agent to ask first.
+- The other reads of the dashboard inventory that #148 reuses, beyond the Codex account view.
+- Live behavior of every item. No test, build, sign-in or request ran here.
+- Uncommitted edits in the worktrees.
+- The open provider questions and the missing OpenAI sentence in `npm/README.md`, both carried from this record.
+
+### Follow-up to the addendum
+
+Applied on the same day, in #143: the skill's `images_off` row now carries the image add-on's caveat, the examples README says a paid OpenAI API key sends the prompt straight to the OpenAI API and bills that key, and the guide says it describes interactive use on the owner's computer and points to Codex's authentication guide for unattended runs.
+
+Not applied here, because they are release decisions: shipping #139 and #142 in the same release. The wizard page work on `feat/wizard-guided-setup` is still not covered by any record.
