@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest a provider, an n8n feature, a host or a setup improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task, not the solution. For example "use my Claude plan in the n8n AI Agent node".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today?
+      description: The workaround, or where you got stuck.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea (optional)
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Relmio's limits
+      description: Requests outside these limits are closed.
+      options:
+        - label: This does not need shared, pooled or resold provider accounts, and it does not work around a provider's limits.
+          required: true
+        - label: This does not need Relmio to edit, restart or rebuild an existing n8n.
+          required: true

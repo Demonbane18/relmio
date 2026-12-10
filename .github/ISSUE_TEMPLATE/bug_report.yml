@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in the wizard, a companion, an installer or the website does not work.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove tokens, one-time keys, passwords, server addresses, hostnames and account emails before you post. Screenshots count too.
+  - type: input
+    id: version
+    attributes:
+      label: Relmio version
+      description: Shown in the wizard's top bar, or run `relmio --version`.
+      placeholder: "0.25.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: Where it happened
+      options:
+        - ChatGPT for n8n on a VPS
+        - ChatGPT for n8n on this computer
+        - Claude for n8n
+        - SuperGrok for n8n
+        - Local model for n8n
+        - n8n AI Assistant tools
+        - New local n8n stack
+        - Codex App Server or Chat Adapter
+        - Installer (curl, PowerShell, CMD, Homebrew, npx)
+        - Hosting options
+        - Website or docs
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your computer
+      description: Operating system and version, and the browser if the wizard page is involved.
+      placeholder: "Windows 11, Chrome 141"
+    validations:
+      required: true
+  - type: input
+    id: n8n
+    attributes:
+      label: n8n version and where it runs
+      placeholder: "n8n 2.42.5, Docker Compose on a Hostinger KVM VPS (Ubuntu 24.04)"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The step you were on, what you clicked, and what you saw. Copy the message and its error code if one is shown.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: server-check
+    attributes:
+      label: Server check details (optional)
+      description: For server routes, open **Server check** after connecting and paste what it lists. Remove the server address first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I updated to the latest release and the problem is still there.
+          required: true
+        - label: I removed tokens, keys, passwords, addresses and hostnames from this report.
+          required: true

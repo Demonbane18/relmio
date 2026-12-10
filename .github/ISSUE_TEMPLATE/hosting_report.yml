@@ -1,0 +1,74 @@
+name: My n8n host is not supported
+description: Relmio refused your server or n8n setup, or it has no route for how your n8n is hosted.
+labels: ["hosting"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports decide which hosts Relmio learns next. Remove server addresses, hostnames, passwords and keys before you post.
+  - type: input
+    id: version
+    attributes:
+      label: Relmio version
+      placeholder: "0.25.1"
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Hosting provider or platform
+      placeholder: "Hetzner Cloud, Render, Coolify on a home server, Kubernetes, ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: n8n-runs
+    attributes:
+      label: How n8n runs there
+      options:
+        - Docker Compose
+        - Plain docker run
+        - A panel (Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS)
+        - Native install (npm, pnpm, systemd, pm2)
+        - Kubernetes or Helm
+        - A managed platform (Railway, Render, Fly.io, Elestio)
+        - Podman or rootless Docker
+        - I am not sure
+    validations:
+      required: true
+  - type: input
+    id: n8n-version
+    attributes:
+      label: n8n version
+      placeholder: "2.42.5"
+  - type: dropdown
+    id: access
+    attributes:
+      label: Server access you have
+      options:
+        - Root over SSH
+        - A normal user with sudo
+        - A normal user without sudo
+        - Only the provider's web console
+        - No shell access
+    validations:
+      required: true
+  - type: textarea
+    id: refusal
+    attributes:
+      label: What Relmio said
+      description: The message and error code from the wizard, and the **Server check** details if you got that far.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to connect
+      description: For example ChatGPT, Claude, SuperGrok or a local model, and which n8n feature will use it.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed addresses, hostnames, passwords and keys from this report.
+          required: true
