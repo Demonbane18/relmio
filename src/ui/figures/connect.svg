@@ -9,6 +9,8 @@
     <path d="M142 74l-6 6 6 6"/>
     <path d="M422 74l-6 6 6 6"/>
   </g>
+  <!-- One request travels from n8n to the plan. Hidden unless a page animates it. -->
+  <circle class="rm-fig-dot rm-fig-packet" fill="#7d6200" opacity="0" cx="504" cy="80" r="6"/>
   <g class="rm-fig-tile rm-fig-line" fill="#f4fbe3" stroke="#515242" stroke-width="2">
     <rect x="50" y="42" width="76" height="76" rx="18"/>
     <rect x="514" y="42" width="76" height="76" rx="18"/>

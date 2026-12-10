@@ -144,10 +144,79 @@
   }
 }
 
-/* The connect figure is still. A packet trip was tried twice, once started by
-   an animated custom property with a style query and once tied to a view
-   timeline. Both stopped headless Chrome 150 from producing frames in every
-   tab as soon as the animation applied, so the figure carries no animation. */
+/* One packet trip on the connect figure, the first time it comes into view.
+   A scroll-driven animation flips --connect-seen to 1 once the figure is in
+   view; the style query then starts a timed trip from n8n through the doorway
+   to the plan, using the kit's motion tokens, once. It replays only after the
+   figure has left the screen below. Without support for both, or with reduced
+   motion, the figure stays still and the packet stays hidden. Transform and
+   opacity only. */
+@property --connect-seen {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .figure {
+      animation: connect-seen linear both;
+      animation-timeline: view();
+      animation-range: entry 70% entry 100%;
+    }
+  }
+
+  @container style(--connect-seen: 1) {
+    .figure :global(.rm-fig--wide) :global(.rm-fig-packet) {
+      animation: packet-wide calc(4 * var(--rm-duration-slow)) var(--rm-ease-in-out) var(--rm-duration) both;
+    }
+
+    .figure :global(.rm-fig--narrow) :global(.rm-fig-packet) {
+      animation: packet-narrow calc(4 * var(--rm-duration-slow)) var(--rm-ease-in-out) var(--rm-duration) both;
+    }
+  }
+}
+
+@keyframes connect-seen {
+  to {
+    --connect-seen: 1;
+  }
+}
+
+/* From beside n8n to beside the plan, in the drawings' own units. */
+@keyframes packet-wide {
+  from {
+    opacity: 0;
+    transform: translateX(0);
+  }
+
+  12%,
+  88% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(-366px);
+  }
+}
+
+@keyframes packet-narrow {
+  from {
+    opacity: 0;
+    transform: translateY(0);
+  }
+
+  12%,
+  88% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-204px);
+  }
+}
 
 @media (forced-colors: active) {
   .routes,
