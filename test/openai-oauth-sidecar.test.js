@@ -332,6 +332,7 @@ test("rejects unsupported parameters, tools, routes, and storage before provider
     [{ ...base, store: "yes" }, "store"],
     [{ ...base, previous_response_id: "resp" }, "previous_response_id"], [{ ...base, tools: [{ type: "image_generation" }] }, "tools"],
     [{ ...base, input: [{ type: "additional_tools", role: "system", tools: [{ type: "function", name: "get" }] }] }, "input"],
+    [{ ...base, input: [{ type: "function_call", role: "system", call_id: "call_1", name: "get", arguments: "{}" }] }, "input"],
     [{ ...base, include: ["file_search_call.results"] }, "include"],
     [{ ...base, input: [{ role: "user", content: [{ type: "input_audio", data: "AA==" }] }] }, "input"],
   ]) {
@@ -523,7 +524,7 @@ test("chat compatibility preserves text history and translates flat client tools
   assert.equal(calls.length, 2);
 });
 
-// SIWC rejects system-role input and asks for instructions or developer messages; OpenAI documents both roles as
+// SIWC accepts instructions or developer messages and rejects explicit system-role message items; OpenAI documents both roles as
 // developer-provided instructions. LangChain sends role "system" for ids such as gpt-6-astra, and the AI SDK's
 // OpenAI-compatible provider, which n8n's Assistant uses from 2.43.7, always does.
 test("system messages reach upstream as developer messages on both text routes", async () => {

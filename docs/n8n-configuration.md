@@ -44,9 +44,9 @@ Which node and credential to use depends on the n8n version:
   that node also sends the headers `x-n8n-workflow-id`, `x-n8n-workflow-name`
   and `x-n8n-execution-id`. The sidecar ignores them: it does not forward, log
   or store them.
-- On n8n 2.50.9 and 3.x, AI Agent node versions 1 to 2.3 send an OpenAI Chat
-  Model on a custom Base URL to `/v1/chat/completions`, even with **Use
-  Responses API** on. AI Agent 3 and 3.1 keep the selected API.
+- On n8n 3.x, AI Agent node versions 1 to 2.3 (2 to 2.3 on n8n 2.50.9) send an
+  OpenAI Chat Model on a custom Base URL to `/v1/chat/completions`, even with
+  **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
 
 These request shapes were checked against the sidecar with the client
 libraries that n8n 2.50.9 and 3.5.6 use, not with a live n8n.

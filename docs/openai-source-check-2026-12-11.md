@@ -288,3 +288,5 @@ The findings above describe the branch as it was read. These changes were made a
 - The two debug scripts were never committed. They are untracked files in one working copy and are not part of the pull request.
 
 Not changed by this follow-up: the open provider questions listed under Decision, and the pending work listed above, which still needs its own dated check.
+
+Line references in this record point at commit 47ee263, the branch as it was read. The follow-up changes moved some of those lines by one to three; the quoted text is unchanged. An independent boundary audit of the pull request on the same day found no safety boundary broken and asked for two wording corrections, which are applied: the AI Agent version range for n8n 2.50.9 in `docs/n8n-configuration.md`, and this note.
