@@ -104,7 +104,8 @@ export async function generatedFileDigests(sourceRoot = new URL("../../src/", im
   });
   for (const { path, contents } of bundle.files) files[`n8n-claude-oauth/${path}`] = contents;
   for (const path of IMAGE_SOURCES) files[`source/${path}`] = await readFile(new URL(path, sourceRoot), "utf8");
-  return Object.fromEntries(Object.entries(files).map(([name, text]) => [name, sha256(withoutVersion(text))]));
+  // A Windows checkout may hold CRLF in files read from disk; the recorded digests are of LF text.
+  return Object.fromEntries(Object.entries(files).map(([name, text]) => [name, sha256(withoutVersion(text.replaceAll("\r\n", "\n")))]));
 }
 
 export const GENERATED_FILE_SHA256 = Object.freeze({
