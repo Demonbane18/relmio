@@ -117,11 +117,13 @@ for /f "delims=" %F in ("%TEMP%\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") 
 
 These commands do not require Node.js to be installed. The curl (outside Git
 Bash), PowerShell, and Command Prompt options reuse an installed Node.js 24
-(24.24.0 or newer) or Node.js 26 (26.15.0 or newer) when `npx` is also
-installed. With an older or other Node.js, or without `npx`, they say why, for
-example `Installed Node.js v24.22.1 is older than the patched 24.24.0; using a
-verified temporary runtime.`, and continue with that runtime. The native
-Windows options do not require Git Bash.
+(24.24.0 or newer) or Node.js 26 (26.15.0 or newer) when `npx` is in the same
+folder. They check only the `node` your shell runs (in Command Prompt, the
+first `node.exe`), never a shell function, alias or relative PATH entry, and
+run only that folder's `npx`. Otherwise they say why, for example `Installed
+Node.js v24.22.1 is older than the patched 24.24.0; using a verified temporary
+runtime.`, and continue with that runtime. The native Windows options do not
+require Git Bash.
 Git Bash always uses a verified temporary runtime through its bundled `winpty`
 bridge so the native Node child receives terminal handles. Every portable path
 shows staged **Please wait** messages while it downloads, verifies, and extracts
@@ -221,9 +223,9 @@ bypassed.
 | `curl` or `sh` is not recognized on Windows | The macOS/Linux command was pasted into a native Windows terminal. | Use the PowerShell command in PowerShell or the collision-safe temporary-file command shown above in Command Prompt. Git Bash is not required. If Command Prompt does not have `curl`, update Windows or use the PowerShell route. |
 | Git Bash reports that stdin or stdout is not a TTY | Direct NPX on older Git Bash can pass mintty pipes to native Node.js. | Use `curl -fsSL https://relmio.jpfusin.tech/install.sh \| sh`; the hosted launcher uses the bundled `winpty` bridge. For direct NPX on Git Bash 2.38.1 only, prefix the process with `MSYS=enable_pcon`. Do not add a global Git setting. |
 | Windows cannot locate its built-in security tool or apply owner-only protection | The bootstrap may have started successfully, but the running wizard could not use the inbox Windows PowerShell security API to protect and verify its local files. | Setup stops before saving secrets. Ask the Windows administrator to allow the inbox security API, then retry. PowerShell, Command Prompt, `npx`, and other Windows launch methods all use this same check and do not bypass it. |
-| The bootstrap stays on a `Please wait` stage | Node.js is missing, older than the patched 24.24.0 or 26.15.0, another release line, or has no `npx`, so the bootstrap is downloading, checking, or extracting a temporary Node.js 24 runtime. | Keep the terminal open while the deterministic stage messages advance. The runtime is verified before it runs, is removed after the wizard exits, and is not installed system-wide. |
+| The bootstrap stays on a `Please wait` stage | Node.js is missing, older than the patched 24.24.0 or 26.15.0, another release line, not a program file on an absolute PATH entry, or has no `npx` in its folder, so the bootstrap is downloading, checking, or extracting a temporary Node.js 24 runtime. | Keep the terminal open while the deterministic stage messages advance. The runtime is verified before it runs, is removed after the wizard exits, and is not installed system-wide. |
 | A bootstrap reports a checksum mismatch | The Node.js download did not match its reviewed official SHA-256 checksum, so it was not executed. | Retry on a trusted connection. Do not bypass the check. If it repeats, use an existing Node.js 24.24.0+ or 26.15.0+ installation and report the sanitized error. |
-| A bootstrap says `The Node.js manifest offered v24.x.y, which is older than the patched 24.24.0.` | The official `latest-v24.x` checksum list named a release without the security fixes, for example from a stale mirror or cache. Nothing was downloaded or run. | Retry later on a trusted connection. Do not bypass the check. |
+| A bootstrap says `The Node.js manifest offered v24.x.y, which is older than the patched 24.24.0.` | The official `latest-v24.x` checksum list named a release without the security fixes, for example from a stale mirror or cache. No runtime was downloaded or run. | Retry later on a trusted connection. Do not bypass the check. |
 | Windows PowerShell shows `[eval]:1` before the wizard starts | An older bootstrap passed a JavaScript expression through `node -p`; PowerShell native-argument handling can alter that expression. | Update to the latest `relmio@latest` and rerun the same PowerShell or Command Prompt command. The current bootstrap parses the literal `node --version` output and reuses only a patched Node.js 24 or 26. |
 | Windows reports `spawn EINVAL` when starting ChatGPT sign-in | An older wizard tried to execute `npx.cmd` directly; Windows requires the current Node runtime to launch npm's JavaScript CLI. | Update to the latest `relmio@latest` release and restart the setup command. The current wizard keeps the macOS/Linux/WSL/Git Bash `npx` path unchanged. |
 | The Windows package launcher reports `Relmio installation paths are too long` before the wizard opens | Its fixed `MAX_PATH`-sized buffers cannot represent the installed runtime or CLI path. This limitation is specific to that launcher and does not establish general Windows long-path support. | Use the PowerShell or Command Prompt bootstrap above, which runs a verified temporary runtime. Do not change the Windows long-path registry setting as a workaround. |

@@ -171,27 +171,6 @@ test("stored ownership keeps a previous package configuration removable", async 
   assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
 });
 
-test("a bridge built by 0.25.1 still attests only its exact previous Dockerfile", async (t) => {
-  const directory = await home(t); const runProcess = runner();
-  await installLocalN8nSuperGrok({ plan: plan(), confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess }));
-  const root = await resolveLocalN8nSuperGrokInstallRoot({ homeDirectory: directory, env: {} });
-  const current = await fs.readFile(join(root, "Dockerfile"), "utf8");
-  assert.match(current, /^FROM node:22\.24\.0-bookworm-slim@sha256:[a-f0-9]{64}$/mu);
-  const dockerignore = await fs.readFile(join(root, ".dockerignore"), "utf8");
-  const compose = await fs.readFile(join(root, "docker-compose.yml"), "utf8");
-  const marker = JSON.parse(await fs.readFile(join(root, ".managed-by-relmio.json"), "utf8"));
-  // Stored hashes stay self-consistent, as for a bridge that 0.25.1 wrote.
-  const store = async (dockerfile) => {
-    marker.configSha256 = createHash("sha256").update(`${dockerfile}\n${dockerignore}\n${compose}`).digest("hex");
-    await fs.writeFile(join(root, "Dockerfile"), dockerfile);
-    await fs.writeFile(join(root, ".managed-by-relmio.json"), `${JSON.stringify(marker)}\n`);
-  };
-  await store(current.replace(/^FROM \S+$/mu, "FROM node:22-bookworm-slim"));
-  assert.equal((await attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess }))).installDirectory, root);
-  await store(current.replace(/^FROM \S+$/mu, "FROM node:22-bookworm"));
-  await assert.rejects(() => attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })), /configuration changed/u);
-});
-
 test("owned cleanup does not require the original n8n container", async (t) => {
   const directory = await home(t); const runProcess = runner();
   await installLocalN8nSuperGrok({ plan: plan(), confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess }));

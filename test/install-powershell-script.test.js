@@ -288,7 +288,7 @@ test("PowerShell installer reuses only a patched Node.js 24 or 26 runtime with n
     ["v26.14.0", true, `Installed Node.js v26.14.0 is older than the patched 26.15.0${portable}`],
     ["v25.9.0", true, `Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
     ["24", true, `Installed Node.js reported a version Relmio does not recognize${portable}`],
-    ["v24.24.0", false, `Installed Node.js v24.24.0 has no npx${portable}`],
+    ["v24.24.0", false, `Installed Node.js v24.24.0 has no ${process.platform === "win32" ? "npx.cmd" : "npx"} in its folder${portable}`],
   ].entries()) {
     await t.test(`${version}${hasNpx ? "" : " without npx"}`, async () => {
       const result = await runInstallerWithFakeNode(powershell, root, `case-${index}`, version, hasNpx);
@@ -303,6 +303,117 @@ test("PowerShell installer reuses only a patched Node.js 24 or 26 runtime with n
       if (!hasNpx) assert.doesNotMatch(result.stdout, /older than the patched/u);
     });
   }
+});
+
+const npxName = process.platform === "win32" ? "npx.cmd" : "npx";
+
+// A fake node prints its version; a fake npx records which folder it came from.
+async function writeFakeRuntime(directory, { version = null, npx = null } = {}) {
+  await mkdir(directory, { recursive: true });
+  if (process.platform === "win32") {
+    if (version) await writeFile(join(directory, "node.cmd"), ["@echo off", `echo ${version}`, "exit /b 0", ""].join("\r\n"), "utf8");
+    if (npx) await writeFile(join(directory, "npx.cmd"), ["@echo off", `>> "%RELMIO_TEST_LOG%" echo ${npx}`, "exit /b 0", ""].join("\r\n"), "utf8");
+  } else {
+    if (version) await writeExecutable(join(directory, "node"), `#!/bin/sh\nprintf "%s\\n" ${JSON.stringify(version)}\n`);
+    if (npx) await writeExecutable(join(directory, "npx"), `#!/bin/sh\nprintf "%s\\n" ${JSON.stringify(npx)} >> "$RELMIO_TEST_LOG"\n`);
+  }
+  return join(directory, process.platform === "win32" ? "node.cmd" : "node");
+}
+
+async function runInstallerWithPath(powershell, scenario, path, prelude = []) {
+  const log = join(scenario, "npx.log");
+  const downloadLog = join(scenario, "download.log");
+  const wrapper = join(scenario, "invoke-installer.ps1");
+  await writeFile(
+    wrapper,
+    [
+      ...prelude,
+      'function Invoke-WebRequest { Add-Content -LiteralPath $env:RELMIO_DOWNLOAD_LOG -Value "called"; throw "The test refused a download." }',
+      "Invoke-Expression (Get-Content -LiteralPath $env:RELMIO_INSTALL_SCRIPT -Raw)",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH")),
+    PATH: path.join(delimiter),
+    HOME: scenario,
+    RELMIO_INSTALL_SCRIPT: resolve(installScript),
+    RELMIO_DOWNLOAD_LOG: downloadLog,
+    RELMIO_TEST_LOG: log,
+    ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: "AMD64" }),
+  };
+  const result = await execFileAsync(
+    powershell,
+    ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
+    { cwd: scenario, env },
+  ).catch((error) => error);
+  const read = (file) => readFile(file, "utf8").then((text) => text.trim().split(/\r?\n/u), () => null);
+  return { stdout: result.stdout, npx: await read(log), downloads: await read(downloadLog) };
+}
+
+test("PowerShell installer reuses only the node program it runs and the npx beside it", async (t) => {
+  const powershell = await findPowerShell();
+  if (!powershell) {
+    t.skip("PowerShell is not installed");
+    return;
+  }
+  const root = await mkdtemp(join(tmpdir(), "relmio-powershell-runtime-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const portable = "; using a verified temporary runtime.";
+  const assertFallback = (result, reason) => {
+    assert.ok(result.stdout.includes(`Relmio installer: ${reason}${portable}`), result.stdout);
+    assert.equal(result.npx, null);
+    assert.deepEqual(result.downloads, ["called"]);
+  };
+
+  await t.test("a function named node", async () => {
+    const scenario = join(root, "function");
+    const patched = join(scenario, "patched");
+    await writeFakeRuntime(patched, { version: "v24.24.0", npx: "patched" });
+    const result = await runInstallerWithPath(powershell, scenario, [patched], ['function node { "v24.24.0" }']);
+    assertFallback(result, "The node command is not a program file");
+  });
+
+  await t.test("an alias named node", async () => {
+    const scenario = join(root, "alias");
+    const patched = join(scenario, "patched");
+    const node = await writeFakeRuntime(patched, { version: "v24.24.0", npx: "patched" });
+    const result = await runInstallerWithPath(powershell, scenario, [patched], [`Set-Alias -Name node -Value '${node}'`]);
+    assertFallback(result, "The node command is not a program file");
+  });
+
+  await t.test("a node from a relative PATH entry", async () => {
+    const scenario = join(root, "relative");
+    const patched = join(scenario, "patched");
+    await writeFakeRuntime(join(scenario, "localbin"), { version: "v24.24.0", npx: "relative" });
+    await writeFakeRuntime(patched, { version: "v24.24.0", npx: "patched" });
+    const result = await runInstallerWithPath(powershell, scenario, ["localbin", patched]);
+    assertFallback(result, "The node command comes from a relative PATH entry");
+  });
+
+  await t.test("a directory named node is skipped and the next node uses its own npx", async () => {
+    const scenario = join(root, "directory");
+    const decoy = join(scenario, "decoy");
+    const patched = join(scenario, "patched");
+    await writeFakeRuntime(decoy, { npx: "decoy" });
+    await mkdir(join(decoy, process.platform === "win32" ? "node.cmd" : "node"));
+    await writeFakeRuntime(patched, { version: "v24.24.0", npx: "patched" });
+    const result = await runInstallerWithPath(powershell, scenario, [decoy, patched]);
+    assert.ok(result.stdout.includes("Relmio installer: Using installed Node.js v24.24.0 runtime."), result.stdout);
+    assert.deepEqual(result.npx, ["patched"]);
+    assert.equal(result.downloads, null);
+  });
+
+  await t.test("an npx from another folder", async () => {
+    const scenario = join(root, "other-npx");
+    const patched = join(scenario, "patched");
+    const old = join(scenario, "old");
+    await writeFakeRuntime(patched, { version: "v24.24.0" });
+    await writeFakeRuntime(old, { version: "v24.22.1", npx: "old" });
+    const result = await runInstallerWithPath(powershell, scenario, [patched, old]);
+    assertFallback(result, `Installed Node.js v24.24.0 has no ${npxName} in its folder`);
+  });
 });
 
 test("PowerShell installer refuses a latest-v24.x manifest older than the patched floor", async (t) => {

@@ -418,26 +418,6 @@ test("standalone SuperGrok rotation revokes the old bearer and restores both fil
   assert.equal(await verify(rejected.clientCredential), 401);
 });
 
-test("a Grok Build endpoint built by 0.25.1 still attests only its exact previous Dockerfile", async t => {
-  const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-previous-")));
-  t.after(() => rm(homeDirectory, { recursive: true, force: true }));
-  const target = "xai-grok-build";
-  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
-  const dependencies = deps(homeDirectory, fakeDocker({ target }));
-  await installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, dependencies);
-  const dockerfile = join(root, "Dockerfile");
-  const current = await readFile(dockerfile, "utf8");
-  assert.match(current, /^FROM node:22\.24\.0-bookworm-slim@sha256:[a-f0-9]{64}$/mu);
-
-  await writeFile(dockerfile, current.replace(/^FROM \S+$/mu, "FROM node:22-bookworm-slim"));
-  assert.equal((await prepareLocalClientCredentialRotation({ target }, dependencies)).target, target);
-  await writeFile(dockerfile, current.replace(/^FROM \S+$/mu, "FROM node:22-bookworm"));
-  await assert.rejects(
-    () => prepareLocalClientCredentialRotation({ target }, dependencies),
-    /managed Grok Build files changed/u,
-  );
-});
-
 test("Codex endpoints transfer only the selected verified session into fresh protected volumes", async t => {
   for (const target of ["codex-chat", "codex-chatgpt"]) {
     const fixtureT = await fixture(t, target);

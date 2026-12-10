@@ -35,13 +35,18 @@ checks the registry separately after publication.
 - Relmio now follows the Node.js security releases of October 21, November 11
   and December 9, 2026. The hosted installers and the Start Wizard launchers
   reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
-  Node.js 26 (26.15.0 or newer) and has `npx`. Otherwise the installers say
-  why and use a checksum-verified temporary runtime, and the launchers ask you
-  to update. The macOS/Linux and PowerShell installers refuse an official
-  `latest-v24.x` list older than 24.24.0, and the Command Prompt installer
-  pins Node.js 24.24.0. `relmio` prints a warning on any other Node.js version
-  and still starts. `engines.node` is `^24.24.0 || ^26.15.0`, and CI and
-  publishing use Node.js 24.24.0.
+  Node.js 26 (26.15.0 or newer). The installers check only the `node` your
+  shell runs (in Command Prompt, the first `node.exe`) and run only the `npx`
+  in its folder, so npm and Relmio use the Node.js that was checked. A shell
+  function, alias or relative PATH entry named `node` is not reused.
+  Otherwise the installers say why and use a checksum-verified temporary
+  runtime, and the launchers ask you to update. The macOS/Linux and
+  PowerShell installers refuse an official `latest-v24.x` list older than
+  24.24.0, and the Command Prompt installer pins Node.js 24.24.0. `relmio`
+  prints a warning on any other Node.js version and still starts.
+  `engines.node` is `^24.24.0 || ^26.15.0`, and CI and publishing use Node.js
+  24.24.0. Like the Windows installers, the macOS/Linux installer now refuses
+  download redirects.
 - Generated images pin `node:24.24.0-bookworm-slim`, or
   `node:22.24.0-bookworm-slim` for SuperGrok, by index digest. Before, a
   floating tag could reuse an old base from the Docker cache. A companion you
@@ -64,8 +69,9 @@ checks the registry separately after publication.
     before its runtime started under 0.25.1 cannot be retried with this
     version; remove it and set it up again.
 
-  Installed companions keep working until then. SuperGrok sign-in and key
-  rotation on this computer accept exactly the Dockerfile that 0.25.1 wrote.
+  Installed companions keep running until then. A SuperGrok or Grok Build
+  connection on this computer made by an earlier version must be set up again
+  before you sign in or rotate its key, as after every earlier upgrade.
   Versions, checksums and digests are in
   `docs/node24-luna-source-check-2026-09-14.md`.
 

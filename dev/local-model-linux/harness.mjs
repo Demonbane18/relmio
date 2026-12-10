@@ -17,6 +17,7 @@ import {
   installLocalN8nModel,
   reviewLocalN8nModelAction,
 } from "../../src/services/local-n8n-model-installer.js";
+import { isPatchedNodeRuntime } from "../../src/cli.js";
 import { createCacheInventoryProgram, validatePartialInventory } from "./cache-inventory.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -494,7 +495,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     return;
   }
   requireThat(argv.length === 1 && commands.has(command), "Unknown command or extra arguments; use --help. Approval flags are not supported.");
-  requireThat(Number(process.versions.node.split(".")[0]) >= 24, "Node.js 24 or newer is required.");
+  requireThat(isPatchedNodeRuntime(process.versions.node), "Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer) is required.");
   const engine = await preflight();
   if (command === "preflight") { emit("preflight-ok", engine); return; }
   await secureDirectory(runtime, command === "fixture");
