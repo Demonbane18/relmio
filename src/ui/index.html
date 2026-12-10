@@ -164,7 +164,7 @@
                     <p class="setup-question__note rm-small rm-muted">Using a Gemini API key? n8n connects to Gemini on its own, with no Relmio companion. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/n8n-configuration#gemini" target="_blank" rel="noopener noreferrer">How to set it up<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
                   </fieldset>
                   <section id="setup-match" class="setup-match" aria-labelledby="setup-match-title" hidden>
-                    <h3 id="setup-match-title" class="setup-match__title"><span class="rm-badge rm-badge--success">Matches your answers</span></h3>
+                    <h3 id="setup-match-title" class="rm-visually-hidden">Matches your answers</h3>
                     <div id="setup-match-routes" class="setup-routes"></div>
                   </section>
                   <details id="setup-other" class="rm-disclosure rm-disclosure--plain setup-other">
@@ -232,12 +232,12 @@
                       </a>
                     </div>
                   </div>
-                    </div>
-                  </details>
                   <p class="setup-hosting rm-small rm-muted">
                     <span id="hosting-route-detail">Need another hosting option?</span>
                     <a id="hosting-options-link" class="rm-link rm-link--standalone" aria-describedby="hosting-route-detail">Compare hosting routes</a>
                   </p>
+                    </div>
+                  </details>
                 </div>
               </div>
 
@@ -315,7 +315,11 @@
                   <h2 id="vps-title" class="rm-h1" tabindex="-1">Check your server</h2>
                   <p class="rm-muted">Check the server identity before you connect to the server.</p>
                 </div>
-                <label class="rm-field setup-hosting-product"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
+                <div class="setup-hosting-product">
+                  <label class="rm-field setup-hosting-product__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
+                  <span id="hosting-summary" class="rm-field__hint"></span>
+                  <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+                </div>
               </header>
 
               <form id="vps-form" class="setup-view">
@@ -335,10 +339,6 @@
                       </label>
                       <button id="fingerprint-button" class="rm-button setup-server-row__check" type="button">Check this server</button>
                     </div>
-                    <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness>
-                      <summary>What this server needs</summary>
-                      <div class="rm-disclosure__body"></div>
-                    </details>
                     <div id="fingerprint-box" class="setup-fingerprint" hidden>
                       <p class="setup-fingerprint__value"><span class="setup-fingerprint__name">SSH fingerprint</span> <code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
                       <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
@@ -388,7 +388,7 @@
                     <div class="setup-signin-notes">
                       <p id="ssh-session" class="setup-session" role="status"></p>
                       <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
-                      <details class="rm-disclosure rm-disclosure--plain">
+                      <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
                         <summary>More details about SSH sign-in</summary>
                         <div class="rm-disclosure__body">
                           <p>Passwordless sudo works only on the local model page.</p>

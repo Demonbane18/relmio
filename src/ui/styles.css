@@ -205,6 +205,11 @@ body[data-current-step="5"] [data-step-actions="5"] {
   }
 }
 
+/* An error replaces the stale status line, as on the route wizards. */
+.setup-panel:has(> .setup-error:not([hidden])) .setup-message {
+  display: none;
+}
+
 @media (min-width: 64rem) {
   .setup-panel {
     display: grid;
@@ -231,14 +236,19 @@ body[data-current-step="5"] [data-step-actions="5"] {
     margin: var(--rm-space-5) var(--rm-space-6) var(--rm-space-4) 0;
   }
 
+  /* The step label and hint step aside while an error shows, so the title
+     and the error keep the body's height. */
+  .setup-panel:has(> .setup-error:not([hidden])) .rm-panel__heading > :not(.rm-h1) {
+    display: none;
+  }
+
   .setup-footer {
     grid-area: 3 / 1 / 4 / 3;
   }
 }
 
 /* From 1024 to 1279px the header is narrow, so the error takes its own
-   full-width row under the step title, and the step label and hint step
-   aside while it shows. */
+   full-width row under the step title. */
 @media (min-width: 64rem) and (max-width: 79.99rem) {
   .setup-panel {
     grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -262,25 +272,22 @@ body[data-current-step="5"] [data-step-actions="5"] {
     grid-area: 4 / 1 / 5 / 3;
   }
 
-  .setup-panel:has(> .setup-error:not([hidden])) .rm-panel__heading > :not(.rm-h1) {
-    display: none;
-  }
-
   .setup-panel:has(> .setup-error:not([hidden])) .setup-step > .rm-panel__header {
     padding-bottom: 0;
   }
 
-  /* The status line takes its own row above the actions while an error shows,
-     instead of wrapping into a tall column between the buttons. */
-  .setup-panel:has(> .setup-error:not([hidden])) .setup-message {
-    order: -1;
-    flex-basis: 100%;
+  /* The error row costs height here, so the hosting summary and checklist
+     step aside too. The error's next step says what to do. */
+  .setup-panel:has(> .setup-error:not([hidden])) .setup-hosting-product > :not(.setup-hosting-product__field) {
+    display: none;
   }
 }
 
+/* A wider error is shorter, so a next step with a command fits beside the
+   title and the hosting product. */
 @media (min-width: 80rem) {
   .setup-error {
-    width: 26rem;
+    width: 32rem;
   }
 }
 
@@ -345,9 +352,11 @@ body[data-current-step="5"] [data-step-actions="5"] {
   font-weight: 650;
 }
 
+/* Each column takes its answer's width, so a row of short answers stays one
+   line from 1024 px; a long answer wraps inside its card before a row breaks. */
 .setup-answers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), auto));
   gap: var(--rm-space-2) var(--rm-space-3);
 }
 
@@ -373,16 +382,6 @@ body[data-current-step="5"] [data-step-actions="5"] {
 
 .setup-question__note {
   margin-top: var(--rm-space-2);
-}
-
-.setup-match {
-  display: grid;
-  gap: var(--rm-space-2);
-}
-
-.setup-match__title {
-  margin: 0;
-  font-size: var(--rm-text-sm);
 }
 
 .setup-routes {
@@ -479,9 +478,27 @@ body[data-current-step="5"] [data-step-actions="5"] {
 
 /* Step 2: check the server ----------------------------------------------- */
 
-/* The hosting product sits beside the step title, so its summary costs no row of the form. */
+/* The hosting product sits beside the step title with its summary and what
+   this server needs, so they cost no row of the form. The label sits beside
+   the select, and the summary shares a line with the closed disclosure. */
 .setup-hosting-product {
-  flex: 0 1 16rem;
+  display: flex;
+  flex: 0 1 20.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  min-width: 0;
+}
+
+.setup-hosting-product__field,
+.setup-hosting-product > details[open] {
+  flex-basis: 100%;
+}
+
+.setup-hosting-product__field {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--rm-space-2);
 }
 
 .setup-server-row,
@@ -525,9 +542,18 @@ body[data-current-step="5"] [data-step-actions="5"] {
   }
 }
 
+/* The value and "Where do I find it?" share a line when there is room. The
+   opened help and the confirmation take full lines. */
 .setup-fingerprint {
-  display: grid;
-  gap: var(--rm-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-4);
+}
+
+.setup-fingerprint > .rm-check,
+.setup-fingerprint > details[open] {
+  flex-basis: 100%;
 }
 
 .setup-fingerprint__label {
@@ -546,6 +572,20 @@ body[data-current-step="5"] [data-step-actions="5"] {
 .setup-fingerprint__name {
   color: var(--rm-ink-muted);
   font-size: var(--rm-text-sm);
+}
+
+/* What to do next, under the n8n choice or the error. The command and the
+   links share a line when there is room. */
+.setup-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.setup-next > p:first-child {
+  flex-basis: 100%;
 }
 
 .setup-next > p,

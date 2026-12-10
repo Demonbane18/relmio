@@ -98,7 +98,11 @@
                 <h2 id="ssh-title" class="rm-h1" tabindex="-1">Check your server</h2>
                 <p class="rm-muted">Check the server identity before you connect to the server.</p>
               </div>
-              <label class="rm-field route-hosting"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
+              <div class="route-hosting">
+                <label class="rm-field route-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
+                <span id="hosting-summary" class="rm-field__hint"></span>
+                <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+              </div>
             </header>
             <form id="ssh-form" class="route-form">
               <div class="rm-panel__body">
@@ -109,7 +113,6 @@
                       <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" value="22" min="1" max="65535" required /></label>
                       <button id="scan-button" class="rm-button route-target__scan" type="button"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Check this server</button>
                     </div>
-                    <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
                     <div id="fingerprint-box" class="route-fingerprint-box" hidden>
                       <p class="route-fingerprint-value"><span class="rm-small rm-muted">SSH fingerprint</span> <code id="fingerprint" class="route-fingerprint rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
                       <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">

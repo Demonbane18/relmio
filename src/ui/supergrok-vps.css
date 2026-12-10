@@ -40,9 +40,16 @@
     grid-area: 1 / 2 / 3 / 3;
   }
 
+  /* A long error with its next step scrolls inside these notes, so the step
+     panel and its actions stay put. The padding keeps the focused error's
+     outline inside the scroll box. */
   .route-rail-foot {
+    position: relative;
     grid-area: 2 / 1;
-    align-self: start;
+    min-height: 0;
+    margin: -0.25rem;
+    padding: 0.25rem;
+    overflow-y: auto;
   }
 }
 
@@ -145,9 +152,10 @@
   }
 }
 
+/* The notes column stays narrow, so the fingerprint keeps one line beside them. */
 @container (min-width: 52rem) {
   .route-columns--form {
-    grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.6fr);
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.45fr);
   }
 }
 
@@ -163,10 +171,11 @@
   container-type: inline-size;
 }
 
-/* Server address, port and the identity check share one row when there is room. */
+/* Server address, port and the identity check share one row when there is
+   room. The port column fits its label on one line. */
 .route-target {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.5rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
   align-items: end;
   gap: var(--rm-space-3);
 }
@@ -178,7 +187,7 @@
 
 @container (min-width: 30rem) {
   .route-target {
-    grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+    grid-template-columns: minmax(0, 1fr) 7.5rem auto;
   }
 
   .route-target__scan {
@@ -195,15 +204,42 @@
   font-size: var(--rm-text-sm);
 }
 
-/* The hosting product sits beside the step title, so its summary costs no row of the form. */
+/* The hosting product sits beside the step title with its summary and what
+   this server needs, so they cost no row of the form. The label sits beside
+   the select, and the summary shares a line with the closed disclosure. */
 .route-hosting {
-  flex: 0 1 16rem;
+  display: flex;
+  flex: 0 1 20.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  min-width: 0;
 }
 
-/* The fingerprint, its helper and the confirmation stay together. */
+.route-hosting__field,
+.route-hosting > details[open] {
+  flex-basis: 100%;
+}
+
+.route-hosting__field {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--rm-space-2);
+}
+
+/* The fingerprint, its helper and the confirmation stay together. The value
+   and "Where do I find it?" share a line when there is room; the opened help
+   and the confirmation take full lines. */
 .route-fingerprint-box {
-  display: grid;
-  gap: var(--rm-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-4);
+}
+
+.route-fingerprint-box > .rm-check,
+.route-fingerprint-box > details[open] {
+  flex-basis: 100%;
 }
 
 .route-fingerprint-value {
@@ -219,11 +255,18 @@
   margin: 0;
 }
 
-/* What to do next, under the n8n choice or the error. */
+/* What to do next, under the n8n choice or the error. The command and the
+   links share a line when there is room. */
 .route-next {
-  display: grid;
-  gap: var(--rm-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
   overflow-wrap: anywhere;
+}
+
+.route-next > p:first-child {
+  flex-basis: 100%;
 }
 
 /* The session line carries the SSH fingerprint, which has no spaces. */

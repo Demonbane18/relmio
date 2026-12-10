@@ -124,7 +124,11 @@
               <span class="rm-eyebrow">Step 1 of 4</span>
               <h2 id="vps-title" class="rm-h1" tabindex="-1">Check your server</h2>
             </div>
-            <label class="rm-field assistant-hosting"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
+            <div class="assistant-hosting">
+              <label class="rm-field assistant-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
+              <span id="hosting-summary" class="rm-field__hint"></span>
+              <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+            </div>
           </header>
 
           <form id="vps-form" class="assistant-form">
@@ -132,10 +136,10 @@
               <div class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Preview and privileged runner warning">
                 <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
                 <div class="rm-callout__content">
-                  <p><strong class="rm-callout__title">n8n marks AI Assistant as Preview.</strong> This privileged runner is for testing. Treat it like host root.</p>
+                  <p><strong class="rm-callout__title">n8n marks AI Assistant as Preview.</strong> This privileged runner is for testing.</p>
                   <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
                     <summary>Details</summary>
-                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p></div>
+                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker, so treat it like host root. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p></div>
                   </details>
                 </div>
               </div>
@@ -153,7 +157,6 @@
                 </div>
                 <button id="fingerprint-button" class="rm-button assistant-check" type="button">Check this server</button>
               </div>
-              <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
 
               <div id="fingerprint-box" class="assistant-fingerprint" hidden>
                 <p class="assistant-fingerprint__value"><span>SSH fingerprint</span> <code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
@@ -180,16 +183,7 @@
                 <div class="rm-field">
                   <label class="rm-field__label" for="username">Sign-in name</label>
                   <input id="username" class="rm-input" name="username" autocomplete="username" value="root" aria-describedby="username-hint" required />
-                  <div class="assistant-field__more">
-                    <p id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</p>
-                    <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                      <summary>More details about SSH sign-in</summary>
-                      <div class="rm-disclosure__body">
-                        <p>Passwordless sudo works only on the local model page.</p>
-                        <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
-                      </div>
-                    </details>
-                  </div>
+                  <p id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</p>
                 </div>
                 <div class="rm-field">
                   <label class="rm-field__label" for="ssh-authentication">SSH authentication</label>
@@ -418,6 +412,13 @@
             <p id="ssh-session" class="assistant-session__text" role="status"></p>
             <button id="ssh-disconnect" class="rm-button rm-button--sm" type="button" hidden>Disconnect from VPS</button>
           </div>
+          <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact assistant-signin-more">
+            <summary>More details about SSH sign-in</summary>
+            <div class="rm-disclosure__body">
+              <p>Passwordless sudo works only on the local model page.</p>
+              <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
+            </div>
+          </details>
           <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
 
           <div class="assistant-safety">
