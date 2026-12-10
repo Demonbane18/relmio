@@ -23,6 +23,12 @@ billing. The website's `/api/chat` returns `410 Gone`; local SIWC setup does
 not enable hosted inference. See the
 [2026-10-05 source check](openai-source-check-2026-10-05.md).
 
+For n8n, Relmio runs a private companion next to it. The companion keeps your
+plan's sign-in, and n8n reaches it with a one-time Relmio key: the local
+Relmio bearer named in the table. The companion publishes no port.
+
+![How the pieces connect: your AI plan signs in to the Relmio companion on your server, which sits on a private network with no public port. Your n8n stays unchanged and reaches the companion with the Relmio key.](../src/ui/figures/connect.svg)
+
 ## Install
 
 On macOS, Linux, or WSL with Node.js 24 or newer:

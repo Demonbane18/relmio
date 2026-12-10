@@ -101,13 +101,19 @@ tokens, kit components, top bar and themes as the wizard.
   window height.
 - Home runs top to bottom: the hero with the Doorway scene, How it works
   (`#how-it-works`), the hosted chat notice (`#chat`), the safety boundary
-  (`#security`), then the footer. Hosted chat and its ChatGPT sign-in stay off
+  (`#security`), then the footer. The hero's sub-line names the plans and the
+  target: ChatGPT, Claude, SuperGrok or a local model in self-hosted n8n. How
+  it works holds the connect figure, What you need, and the routes in two
+  lists, For n8n and For developers. Hosted chat and its ChatGPT sign-in stay off
   until OpenAI approves access; see
   [issue #95](https://github.com/Demonbane18/relmio/issues/95). The notice links
   to the local wizard and offers to remove an old saved sign-in from the
   browser. Install, docs, changelog and the 404 page follow the same rhythm: a
-  large title, generous sections, the footer. Docs and changelog keep their
-  sidebar in view while the page scrolls.
+  large title, generous sections, the footer. Install repeats What you need and
+  draws what happens after the command in three frames. Docs and changelog keep
+  their sidebar in view while the page scrolls. The changelog shows the newest
+  three releases and folds older notes into a closed disclosure under each
+  release heading, so every anchor stays in place.
 - Full-width bands carry the sections. A soft hill edge joins one band to the
   next. The safety boundary is a night band that re-points the ink, accent
   and focus tokens to the terminal values, which stay dark in both themes.
@@ -253,6 +259,7 @@ caller in both apps.
 | Prose | `rm-prose` | Generated Markdown and long text |
 | Type | `rm-display`, `rm-h1`, `rm-h2`, `rm-h3`, `rm-eyebrow`, `rm-lede`, `rm-muted`, `rm-small` | Text styles |
 | Icon | `rm-icon` plus `rm-icon--<name>`, sizes `--xs`, `--sm`, `--lg` | Lucide icons drawn in `currentColor` |
+| Figure | `rm-figure`, `rm-figure__art`, `rm-fig`, `rm-fig--wide`, `rm-fig--narrow` | A shared drawing from `src/ui/figures`; see [Figures](#figures) |
 | Utilities | `rm-cluster`, `rm-grid`, `rm-push`, `rm-fade-in`, `rm-visually-hidden`, `rm-skip-link` | Layout, reveal and accessibility helpers |
 
 Icon names: monitor, sun, moon, menu, x, check, check-circle, alert, info,
@@ -520,6 +527,7 @@ BRANDKIT.md.
 | `--rm-terminal-*` | Terminal and code blocks, dark in both themes |
 | `--rm-terminal-hover` | Terminal copy-button hover in both themes |
 | `--rm-brand-*` | Logo colors and the mascot's sleep cap (`--rm-brand-cap`), for illustration only, never for UI state |
+| `--rm-figure-sage`, `--rm-figure-gold` | Line icons and captions in the shared figures, illustration only |
 
 Light theme: pastel green surfaces, warm black ink, black primary buttons
 with pale green text. Dark theme: black surfaces with no green tint, warm white
@@ -581,6 +589,13 @@ characters per line. Use sentence case for headings, buttons and labels.
   within 5 seconds.
 - Hosted-site sections may rise into view as they scroll in. With reduced
   motion they are simply there.
+- The connect figure on the home page makes one packet trip from n8n to the
+  plan the first time it comes into view. A scroll-driven animation flips a
+  custom property, and a container style query then starts a timed trip of
+  four `--rm-duration-slow` steps with `--rm-ease-in-out`, after one
+  `--rm-duration` delay. It runs again only after the figure has left the
+  screen below. With reduced motion, or without scroll-driven animation and
+  style queries, the figure stays still and the packet stays hidden.
 
 ## Copy
 
@@ -702,7 +717,7 @@ For each changed view, before handing off:
 ## Home illustration
 
 The home page keeps the Doorway scene: the green two-eyed mascot, its cream
-doorway, a VPS cloud and a local workshop, drawn as original vectors. It is
+doorway, a cloud and a workshop, drawn as original vectors. It is
 the hero of the scrolling home page, an unboxed landscape below the headline
 and the install action. Let it span the page width and blend into the canvas,
 without a card background, border, rounded clipping, shadow or backing sheet
@@ -712,7 +727,97 @@ Preserve the original logo files exactly; the scene is separate artwork. Its
 backdrop follows the theme: pastel green sky and darker green hills by day,
 black sky and charcoal hills by night. Night mode may add a moon, stars, a lit
 window and the mascot's sleep cap. Keep the pause control and the still
-fallback described under Motion.
+fallback described under Motion. Cream pill labels name the three parts by
+role: Your AI plan on the cloud, Relmio above the doorway and Your n8n above
+the workshop. They are page text placed over the scene, so they stay readable
+at every width, and they are hidden from assistive technology with the scene;
+the sub-line above says the same.
+
+## Figures
+
+Shared figures explain a setup step with a picture. Both apps use the same
+files in `src/ui/figures`:
+
+| Figure | Files | Shows |
+| --- | --- | --- |
+| How the pieces connect | `connect.svg`, `connect-narrow.svg` | Your AI plan, sign-in, the Relmio companion on a private network with no public port, the Relmio key, your unchanged n8n |
+| Your computer and your server | `computer-server.svg`, `computer-server-narrow.svg` | The wizard on this computer, the checked SSH connection, n8n and the companion side by side |
+| Docker network | `docker-network.svg`, `docker-network-narrow.svg` | n8n and the companion on one private Docker network, nothing published |
+| Shown once | `key-once.svg`, `key-once-narrow.svg` | The key appears once, you copy it, you paste it into n8n's API Key field |
+| Fingerprint match | `fingerprint.svg`, `fingerprint-narrow.svg` | The same SSH fingerprint in Relmio and in the host's console |
+
+How they work:
+
+- Each figure has a wide drawing, 640 units across, and a narrow one, 280
+  units across. A container query on `.rm-figure` shows the narrow drawing when
+  the figure is under 520 px wide, so labels stay between about 12 and 17 px
+  from a 240 px help dock to a 720 px reading column.
+- Pages inline the drawings instead of loading them as images. The kit then
+  repaints them from theme tokens, which follow the explicit Light and Dark
+  choice as well as System, labels use the page font, and labels stay real
+  text that a later translation can replace.
+- Each file also carries the light colors as presentation attributes, so
+  GitHub and the npm package show it as an ordinary image. Inline, the kit's
+  `rm-fig-*` classes override those attributes without `!important`.
+- Site: `npm run ui:sync` turns the files into `web/app/figures.ts`, and the
+  server component `Figure` in `web/app/components/ui/Figure.tsx` inlines
+  them. It adds no client JavaScript.
+- Wizard: put an empty slot in the page, `<div class="rm-figure__art"
+  role="img" aria-label="…" data-figure="connect">` inside `<figure
+  class="rm-figure">`, and call `renderFigures()` from `/figures.js`. It
+  fetches both drawings from the wizard's own origin and imports them with
+  `DOMParser`, so the strict policy holds. A drawing that fails to load leaves
+  the slot empty.
+- Docs: show the wide file as a Markdown image,
+  `![What it shows](../src/ui/figures/connect.svg)`. GitHub and the npm package
+  display the file. `web/scripts/generate-docs.mjs` points the image at the
+  figure, and the docs renderer inlines it with the alt text as its label.
+  Other guide images must be PNG or SVG files under `docs/`; the generator
+  copies them to `web/public/docs-images` and records their size, and images
+  after the first section heading load lazily. Every image needs alt text.
+
+Mechanisms compared before choosing:
+
+| Mechanism | Theme | Labels | Verdict |
+| --- | --- | --- | --- |
+| `<img>` or a CSS background of the SVG files | Sees only the system preference inside the image, never `data-theme` | Not page text, no page fonts, one fixed size | Only where nothing else can show: GitHub and the npm package |
+| SVG sprite with `<use>` | Custom properties inherit into the copy, but per-part colors from an external sprite are unreliable across browsers | Inside a shadow tree, one fixed layout | Rejected |
+| Inline SVG from the shared files | Kit classes and tokens, so both theme choices work | Real text in the page font, a layout for each width | Chosen. All ten drawings add about 4.7 KB gzip to the site bundle |
+
+Rules for a drawing:
+
+- The root is `<svg xmlns="http://www.w3.org/2000/svg" class="rm-fig
+  rm-fig--wide" viewBox="0 0 W H" width="W" height="H" aria-hidden="true">`,
+  with `rm-fig--narrow` on the narrow file.
+- No `<script>`, `<style>`, `style` attributes, event handlers,
+  `<foreignObject>`, `<image>`, `<use>`, links, ids or outside URLs.
+  `test/figures.test.js` checks this.
+- Paint with the classes `rm-fig-bg`, `rm-fig-tile`, `rm-fig-zone`,
+  `rm-fig-line`, `rm-fig-sage`, `rm-fig-gold`, `rm-fig-dot`, `rm-fig-ink`,
+  `rm-fig-muted` and `rm-fig-caption`, with the light color beside each as a
+  presentation attribute. The doorway, the mascot and terminal panels keep
+  their own colors in both themes.
+- Labels are `<text>` elements on one line each: 15 units semibold for names,
+  13 for details and 12 for small labels. Keep each label inside its tile in
+  both drawings.
+- The drawings are hidden from assistive technology. Give the slot `role="img"`
+  and an `aria-label` that says what the figure shows, or put the meaning in
+  the text beside it.
+- In forced colors the kit repaints outlines and labels in system colors.
+- Figures are still. A page may animate a drawing's packet (`rm-fig-packet`,
+  hidden by default) with transform and opacity only; see Motion.
+
+To add a figure:
+
+1. Draw `<name>.svg` and `<name>-narrow.svg` in `src/ui/figures` by the rules
+   above.
+2. Add the name to `FIGURE_NAMES` in `src/ui/figures.js`, and both files to the
+   server file map in `src/web/server.js`.
+3. Run `npm run ui:sync` in `web/`.
+4. Use it: `<Figure name="…" label="…" />` on the site, a `data-figure` slot in
+   the wizard, or a Markdown image in a guide.
+5. Run `node --test test/figures.test.js test/package-contents.test.js` and the
+   web tests.
 
 ## Do and don't
 

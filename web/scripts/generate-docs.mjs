@@ -1,5 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { markdownSections } from "../app/docs/markdownText.ts";
 
@@ -8,6 +9,10 @@ const repositoryRoot = resolve(webRoot, "..");
 const outputPath = resolve(webRoot, "app/docs/generated-content.ts");
 // The docs search loads this index on first use, so it stays out of the pages.
 const sectionsPath = resolve(webRoot, "app/docs/generated-sections.json");
+// Images a guide shows are copied here; shared figures are inlined instead.
+const imagesRoot = resolve(webRoot, "public/docs-images");
+const docsRoot = resolve(repositoryRoot, "docs");
+const figuresRoot = resolve(repositoryRoot, "src/ui/figures");
 
 const pages = [
   {
@@ -116,7 +121,66 @@ function normalizeLineEndings(markdown) {
   return markdown.replace(/\r\n?/gu, "\n");
 }
 
-function renderGeneratedModule(entries, changelogContent) {
+const imagePattern = /!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/gu;
+
+/** Width and height of a PNG or SVG, so the rendered image reserves its space. */
+function imageSize(path, contents) {
+  if (extname(path) === ".png" && contents.toString("latin1", 12, 16) === "IHDR") {
+    return { width: contents.readUInt32BE(16), height: contents.readUInt32BE(20) };
+  }
+  if (extname(path) === ".svg") {
+    const root = contents.toString("utf8").match(/<svg\b[^>]*>/u)?.[0] ?? "";
+    const [width, height] = ["width", "height"].map((name) =>
+      Number(root.match(new RegExp(`\\s${name}="(\\d+(?:\\.\\d+)?)"`, "u"))?.[1]),
+    );
+    if (width > 0 && height > 0) return { width, height };
+  }
+  throw new Error(`${relative(repositoryRoot, path)}: use a PNG, or an SVG with width and height.`);
+}
+
+/** Points each image in a guide at the site. A shared figure from src/ui/figures
+    becomes /figures/<name>.svg, which the renderer inlines so it follows the
+    theme. Any other image must be a PNG or SVG under docs/; it is copied to
+    public/docs-images and its size recorded. Every image needs alt text. The
+    Markdown keeps relative paths, so GitHub and the npm package show the same
+    files. Code blocks are left alone. */
+function rewriteImages(markdown, sourcePath, images, copies) {
+  let fence = null;
+  return markdown.split("\n").map((line) => {
+    const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
+    if (marker) {
+      if (fence === null) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+      return line;
+    }
+    if (fence !== null) return line;
+    return line.replace(imagePattern, (match, alt, target, title = "") => {
+      if (alt.trim() === "") throw new Error(`${sourcePath}: the image ${target} needs alt text.`);
+      if (/^[a-z][a-z0-9+.-]*:|^\//iu.test(target)) {
+        throw new Error(`${sourcePath}: the image ${target} must use a relative path in the repository.`);
+      }
+      const file = resolve(repositoryRoot, dirname(sourcePath), target.split("#", 1)[0]);
+      if (dirname(file) === figuresRoot) {
+        const name = basename(file, ".svg");
+        if (extname(file) !== ".svg" || name.endsWith("-narrow") || !existsSync(file)) {
+          throw new Error(`${sourcePath}: ${target} is not a shared figure. Point at src/ui/figures/<name>.svg.`);
+        }
+        return `![${alt}](/figures/${name}.svg${title})`;
+      }
+      const local = relative(docsRoot, file);
+      if (local.startsWith("..") || !existsSync(file)) {
+        throw new Error(`${sourcePath}: the image ${target} must be a file under docs/.`);
+      }
+      const contents = readFileSync(file);
+      const url = `/docs-images/${local.split(sep).join("/")}`;
+      images[url] = imageSize(file, contents);
+      copies.set(resolve(imagesRoot, local), contents);
+      return `![${alt}](${url}${title})`;
+    });
+  }).join("\n");
+}
+
+function renderGeneratedModule(entries, changelogContent, images) {
   return `/*
  * @generated from repository Markdown by web/scripts/generate-docs.mjs.
  * DO NOT EDIT. Edit the listed docs/*.md source and run npm run docs:generate.
@@ -125,6 +189,9 @@ function renderGeneratedModule(entries, changelogContent) {
 export const documentationPages = ${JSON.stringify(entries, null, 2)} as const;
 
 export const changelogContent = ${JSON.stringify(changelogContent)};
+
+/** Size of each copied image, by its site path. Shared figures are not listed. */
+export const documentationImages: Readonly<Record<string, { width: number; height: number }>> = ${JSON.stringify(images, null, 2)};
 
 export type DocumentationSlug = (typeof documentationPages)[number]["slug"];
 
@@ -143,14 +210,21 @@ function renderSectionIndex(entries) {
 }
 
 async function generate() {
+  const images = {};
+  const copies = new Map();
   const [entries, changelogContent] = await Promise.all([
     Promise.all(
       pages.map(async (page) => ({
         ...page,
-        content: rewriteRepositoryLinks(
-          normalizeLineEndings(
-            await readFile(resolve(repositoryRoot, page.sourcePath), "utf8"),
+        content: rewriteImages(
+          rewriteRepositoryLinks(
+            normalizeLineEndings(
+              await readFile(resolve(repositoryRoot, page.sourcePath), "utf8"),
+            ),
           ),
+          page.sourcePath,
+          images,
+          copies,
         ),
       })),
     ),
@@ -159,21 +233,25 @@ async function generate() {
     ),
   ]);
   return new Map([
-    [outputPath, renderGeneratedModule(entries, changelogContent)],
+    [outputPath, renderGeneratedModule(entries, changelogContent, images)],
     [sectionsPath, renderSectionIndex(entries)],
+    ...copies,
   ]);
 }
 
 const outputs = await generate();
 if (process.argv.includes("--check")) {
   for (const [path, output] of outputs) {
-    let checkedIn = "";
+    let checkedIn = null;
     try {
-      checkedIn = await readFile(path, "utf8");
+      checkedIn = await readFile(path);
     } catch {
       // The comparison below reports the same clear generated-output drift.
     }
-    if (normalizeLineEndings(checkedIn) !== output) {
+    const current = checkedIn !== null && (typeof output === "string"
+      ? normalizeLineEndings(checkedIn.toString("utf8")) === output
+      : output.equals(checkedIn));
+    if (!current) {
       process.exitCode = 1;
     }
   }
@@ -183,6 +261,6 @@ if (process.argv.includes("--check")) {
     );
   }
 } else {
-  await mkdir(dirname(outputPath), { recursive: true });
-  await Promise.all([...outputs].map(([path, output]) => writeFile(path, output, "utf8")));
+  for (const path of outputs.keys()) await mkdir(dirname(path), { recursive: true });
+  await Promise.all([...outputs].map(([path, output]) => writeFile(path, output)));
 }

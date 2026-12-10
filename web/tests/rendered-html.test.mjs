@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import test from "node:test";
-import { documentationBySlug } from "../app/docs/generated-content.ts";
-import { matchingSections, sectionHref } from "../app/docs/markdownText.ts";
+import { changelogContent, documentationBySlug } from "../app/docs/generated-content.ts";
+import { changelogReleases, matchingSections, sectionHref } from "../app/docs/markdownText.ts";
 
 async function requestApp(path = "/", init = {}) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
@@ -124,32 +124,47 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   assert.match(text, /Bring your AI sign-ins to your tools\./);
   assertSharedTopBar(html, "Home");
 
-  assert.match(html, /<figure[^>]*data-scene-running[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>/u);
-  assert.match(html, /<div\b[^>]*role="group"[^>]*aria-label="Setup options"/u);
-  assert.doesNotMatch(html, /<nav\b[^>]*aria-label="Setup options"/u);
-  assert.match(html, /aria-pressed="true"/);
-  for (const option of [
+  const hero = html.match(/<section\b[^>]*aria-labelledby="home-title"[\s\S]*?<\/section>/u)?.[0] ?? "";
+  assert.match(
+    hero.replace(/<[^>]*>/gu, " ").replace(/\s+/gu, " "),
+    /Use your own ChatGPT, Claude or SuperGrok plan, or a local model, in your self-hosted n8n\./u,
+  );
+  assert.match(hero, /<figure[^>]*data-scene-running[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>/u);
+  // The scene's role labels are page text, hidden with the decorative scene.
+  const roles = hero.match(/<div aria-hidden="true">([\s\S]*?)<\/div>/u)?.[1] ?? "";
+  assert.deepEqual([...roles.matchAll(/<span[^>]*>([^<]+)<\/span>/gu)].map(([, label]) => label), ["Your AI plan", "Relmio", "Your n8n"]);
+  assert.doesNotMatch(hero, />(?:VPS|Local)</u);
+
+  // Home keeps its documented order: hero, How it works, hosted chat, safety.
+  const [howAt, chatAt, securityAt] = ['id="how-it-works"', 'id="chat"', 'id="security"'].map((id) => html.indexOf(id));
+  assert.ok(howAt > 0 && howAt < chatAt && chatAt < securityAt, "section order");
+  const how = html.slice(howAt, chatAt);
+  for (const heading of ["For n8n", "For developers", "What you need"]) {
+    assert.match(how, new RegExp(`<h3[^>]*>${heading}</h3>`, "u"));
+  }
+  for (const route of [
     "n8n with ChatGPT sign-in",
-    "SuperGrok OAuth",
+    "SuperGrok for n8n",
     "Claude for n8n",
+    "Local model for n8n",
     "n8n Code Sandbox",
+    "SuperGrok OAuth",
     "Codex Chat Adapter",
     "Codex App Server",
-    "Local model for n8n",
   ]) {
-    assert.match(html, new RegExp(option, "u"));
+    assert.match(how, new RegExp(`<h4[^>]*>${route}(?:<|$)`, "u"), route);
   }
-  const selector = html.match(/<section\b[^>]*id="how-it-works"[\s\S]*?<\/section>/u)?.[0] ?? "";
-  const claudeButton = [...selector.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/gu)]
-    .map(([button]) => button)
-    .find((button) => button.includes("Claude for n8n"));
-  assert.ok(claudeButton, "Claude is a selectable route");
-  assert.match(claudeButton, />Experimental<\/span>/u);
-  assert.equal((selector.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
-  const claudeHref = selector.match(/href="([^"]+)"[^>]*>Read the Claude guide<\/a>/u)?.[1];
+  assert.equal((how.match(/>Experimental<\/span>/gu) ?? []).length, 5);
+  assert.equal((how.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
+  const claudeHref = how.match(/href="([^"]+)"[^>]*>Read the Claude guide/u)?.[1];
   assert.equal(claudeHref, "/docs/claude-subscription");
   assert.ok(documentationBySlug.has(claudeHref.slice("/docs/".length)), "Claude guide slug exists");
   assert.equal((await requestApp(claudeHref)).status, 200);
+  // The connect figure is inline, so the theme recolors it; a text alternative names it.
+  const figure = how.match(/<div class="rm-figure__art" role="img" aria-label="How the pieces connect: [^"]+">([\s\S]*?)<\/div>/u)?.[1] ?? "";
+  assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
+  assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--narrow"[^>]*aria-hidden="true"/u);
+  assert.match(figure, /class="rm-fig-dot rm-fig-packet"/u);
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";
@@ -628,6 +643,15 @@ test("renders a command-first self-hosted n8n install page", async () => {
   assert.match(installScript, /--ignore-scripts relmio@latest/);
   assert.match(commandPromptInstallScript, /--ignore-scripts relmio@latest/u);
   assert.match(powerShellInstallScript, /--ignore-scripts/);
+  assert.match(html, /<h2[^>]*>What you need<\/h2>/u);
+  const afterRun = html.match(/<section[^>]*aria-labelledby="after-run-title"[\s\S]*?<\/section>/u)?.[0] ?? "";
+  assert.match(afterRun, />After you run the command</u);
+  assert.deepEqual(
+    [...afterRun.matchAll(/<li>[\s\S]*?<\/div><strong>([^<]+)<\/strong>/gu)].map(([, title]) => title),
+    ["Relmio starts in your terminal", "Your browser opens the wizard", "Choose your setup"],
+  );
+  assert.equal((afterRun.match(/aria-hidden="true"/gu) ?? []).length, 3, "the drawn frames are hidden from screen readers");
+  assert.doesNotMatch(afterRun, /<img\b/u, "frames are drawn, not screenshots");
 });
 
 test("renders the generated repository changelog as a hosted release-notes page", async () => {
@@ -642,6 +666,30 @@ test("renders the generated repository changelog as a hosted release-notes page"
   assert.match(html, /0\.10\.0/u);
   assert.match(html, /0\.9\.1/u);
   assert.match(html, /href="\/docs"[^>]*>Docs<\/a>/u);
+  // Every release keeps its heading and anchor. The newest three stay open;
+  // older notes fold into a closed disclosure under their heading.
+  const article = html.match(/<article[\s\S]*?<\/article>/u)?.[0] ?? "";
+  const releases = changelogReleases(changelogContent).flatMap((group) => group.releases);
+  for (const release of releases) {
+    assert.match(article, new RegExp(`<h2 id="${release.id}"`, "u"), release.version);
+  }
+  const folded = [...article.matchAll(/<h2 id="([^"]+)"[^>]*>(?:(?!<\/h2>)[\s\S])*<\/h2>\s*<details class="rm-disclosure rm-disclosure--plain">/gu)]
+    .map(([, id]) => id);
+  assert.deepEqual(folded, releases.slice(3).map((release) => release.id));
+  assert.doesNotMatch(article, /<details\b[^>]*\bopen\b/u);
+});
+
+test("guides inline their shared figures with the Markdown alt text, outside paragraphs", async () => {
+  for (const [slug, figure] of [["getting-started", "connect"], ["vps-and-n8n", "computer-server"], ["n8n-configuration", "docker-network"]]) {
+    const html = await (await requestApp(`/docs/${slug}`)).text();
+    const alt = documentationBySlug.get(slug).content.match(new RegExp(`!\\[([^\\]]+)\\]\\(/figures/${figure}\\.svg\\)`, "u"))?.[1];
+    assert.ok(alt, `${slug} shows ${figure}`);
+    const art = html.match(/<figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="([^"]+)">([\s\S]*?)<\/div><\/figure>/u);
+    assert.equal(art?.[1], alt, slug);
+    assert.match(art[2], /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
+    assert.match(art[2], /<svg[^>]*class="rm-fig rm-fig--narrow"[^>]*aria-hidden="true"/u);
+    assert.doesNotMatch(html, /<p>\s*<figure/u, slug);
+  }
 });
 
 test("returns current repository stars and npm version for the GitHub control", async (t) => {

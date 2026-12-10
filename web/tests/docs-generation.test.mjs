@@ -23,54 +23,55 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+const guideNames = [
+  "getting-started.md",
+  "local-dashboard.md",
+  "local-endpoints.md",
+  "local-models.md",
+  "hosting-compatibility.md",
+  "local-n8n-stack.md",
+  "vps-and-n8n.md",
+  "n8n-configuration.md",
+  "vps-supergrok.md",
+  "claude-subscription.md",
+  "ai-assistant.md",
+  "troubleshooting.md",
+  "faq.md",
+  "security.md",
+  "reference.md",
+];
+
+/** A repository with the generator, its helper, every listed guide and a
+    changelog. `files` adds or replaces files by repository path. Returns the
+    generator's path. */
+async function writeFixture(fixtureRoot, files = {}) {
+  const generatorPath = join(fixtureRoot, "web", "scripts", "generate-docs.mjs");
+  const helperPath = join(fixtureRoot, "web", "app", "docs", "markdownText.ts");
+  await mkdir(dirname(generatorPath), { recursive: true });
+  await mkdir(dirname(helperPath), { recursive: true });
+  await copyFile(new URL("../scripts/generate-docs.mjs", import.meta.url), generatorPath);
+  await copyFile(new URL("../app/docs/markdownText.ts", import.meta.url), helperPath);
+  const contents = {
+    ...Object.fromEntries(guideNames.map((name) => [
+      `docs/${name}`,
+      `# ${name}\r\n\r\nSee [Getting started](./getting-started.md).\r\n`,
+    ])),
+    "CHANGELOG.md": "# Changelog\r\n\r\n- Fixture entry: [Getting started](docs/getting-started.md) and " +
+      "[Shutdown and account-lock recovery](docs/claude-native-prompt.md#shutdown-and-account-lock-recovery).\r\n",
+    ...files,
+  };
+  for (const [path, content] of Object.entries(contents)) {
+    await mkdir(dirname(join(fixtureRoot, path)), { recursive: true });
+    await writeFile(join(fixtureRoot, path), content);
+  }
+  return generatorPath;
+}
 
 test("normalizes generated Markdown content to LF across host checkouts", async () => {
   const fixtureRoot = await mkdtemp(join(tmpdir(), "relmio-docs-generation-"));
 
   try {
-    const generatorPath = join(fixtureRoot, "web", "scripts", "generate-docs.mjs");
-    const sourceGenerator = await readFile(
-      new URL("../scripts/generate-docs.mjs", import.meta.url),
-      "utf8",
-    );
-    await mkdir(dirname(generatorPath), { recursive: true });
-    await mkdir(join(fixtureRoot, "docs"), { recursive: true });
-    const helperPath = join(fixtureRoot, "web", "app", "docs", "markdownText.ts");
-    await mkdir(dirname(helperPath), { recursive: true });
-    await copyFile(new URL("../app/docs/markdownText.ts", import.meta.url), helperPath);
-    await writeFile(generatorPath, sourceGenerator, "utf8");
-    await Promise.all(
-      [
-        "getting-started.md",
-        "local-dashboard.md",
-        "local-endpoints.md",
-        "local-models.md",
-        "hosting-compatibility.md",
-        "local-n8n-stack.md",
-        "vps-and-n8n.md",
-        "n8n-configuration.md",
-        "vps-supergrok.md",
-        "claude-subscription.md",
-        "ai-assistant.md",
-        "troubleshooting.md",
-        "faq.md",
-        "security.md",
-        "reference.md",
-      ].map((documentName) =>
-        writeFile(
-          join(fixtureRoot, "docs", documentName),
-          `# ${documentName}\r\n\r\nSee [Getting started](./getting-started.md).\r\n`,
-          "utf8",
-        ),
-      ),
-    );
-    await writeFile(
-      join(fixtureRoot, "CHANGELOG.md"),
-      "# Changelog\r\n\r\n- Fixture entry: [Getting started](docs/getting-started.md) and " +
-        "[Shutdown and account-lock recovery](docs/claude-native-prompt.md#shutdown-and-account-lock-recovery).\r\n",
-      "utf8",
-    );
-
+    const generatorPath = await writeFixture(fixtureRoot);
     await execFileAsync(process.execPath, [generatorPath]);
     const generated = await import(
       pathToFileURL(join(fixtureRoot, "web", "app", "docs", "generated-content.ts")).href
@@ -117,6 +118,71 @@ test("normalizes generated Markdown content to LF across host checkouts", async 
     );
     await writeFile(sectionsPath, sectionsSource.replace(/\n/gu, "\r\n"), "utf8");
     await execFileAsync(process.execPath, [generatorPath, "--check"]);
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+/** The first bytes of a PNG: enough for the generator to read its size. */
+function pngHeader(width, height) {
+  const header = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header);
+  header.writeUInt32BE(13, 8);
+  header.write("IHDR", 12, "latin1");
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+}
+
+test("points guide images at the site: shared figures by name, other images copied with their size", async () => {
+  const fixtureRoot = await mkdtemp(join(tmpdir(), "relmio-docs-images-"));
+  const guide = (body) => ({ "docs/getting-started.md": `# Start\n\n${body}\n` });
+  const generate = (generatorPath, ...args) => execFileAsync(process.execPath, [generatorPath, ...args]);
+
+  try {
+    const diagram = pngHeader(320, 200);
+    const generatorPath = await writeFixture(fixtureRoot, {
+      ...guide([
+        "![How the pieces connect](../src/ui/figures/connect.svg)",
+        "",
+        "## Install",
+        "",
+        '![A small diagram](images/diagram.png "Diagram")',
+        "",
+        "```md",
+        "![Shown as code](images/not-copied.png)",
+        "```",
+      ].join("\n")),
+      "src/ui/figures/connect.svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" width="640" height="200"/>',
+      "docs/images/diagram.png": diagram,
+    });
+    await generate(generatorPath);
+    const generated = await import(
+      pathToFileURL(join(fixtureRoot, "web", "app", "docs", "generated-content.ts")).href
+    );
+    const content = generated.documentationBySlug.get("getting-started").content;
+    assert.match(content, /!\[How the pieces connect\]\(\/figures\/connect\.svg\)/u);
+    assert.match(content, /!\[A small diagram\]\(\/docs-images\/images\/diagram\.png "Diagram"\)/u);
+    assert.match(content, /!\[Shown as code\]\(images\/not-copied\.png\)/u, "code blocks stay as written");
+    assert.deepEqual({ ...generated.documentationImages }, { "/docs-images/images/diagram.png": { width: 320, height: 200 } });
+    const copy = join(fixtureRoot, "web", "public", "docs-images", "images", "diagram.png");
+    assert.deepEqual(await readFile(copy), diagram);
+    await generate(generatorPath, "--check");
+
+    // A stale copy fails the check like any other generated file.
+    await writeFile(copy, pngHeader(1, 1));
+    await assert.rejects(generate(generatorPath, "--check"), (error) => error.code === 1);
+
+    for (const [body, message] of [
+      ["![](images/diagram.png)", /needs alt text/u],
+      ["![Remote](https://example.com/x.png)", /relative path/u],
+      ["![Narrow](../src/ui/figures/connect-narrow.svg)", /not a shared figure/u],
+      ["![Missing](images/missing.png)", /must be a file under docs\//u],
+      ["![Outside](../README.md)", /must be a file under docs\//u],
+    ]) {
+      await writeFixture(fixtureRoot, guide(body));
+      await assert.rejects(generate(generatorPath), (error) => message.test(error.stderr), body);
+    }
   } finally {
     await rm(fixtureRoot, { recursive: true, force: true });
   }

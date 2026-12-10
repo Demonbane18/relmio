@@ -25,6 +25,8 @@ The sidecar publishes no host port. From n8n, use its private Docker hostname:
 http://n8n-openai-oauth:10531/v1
 ```
 
+![n8n and the Relmio companion share one private Docker network on your server. The companion publishes no port to the internet, so it is reachable only on that network, at its private address.](../src/ui/figures/docker-network.svg)
+
 In the n8n OpenAI credential, enter the one-time Relmio bearer shown by the
 wizard in the API key field. It authorizes the sidecar, not OpenAI. On OpenAI
 Chat Model node version 1.3, turn **Use Responses API** on. The wizard's model

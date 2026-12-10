@@ -5,10 +5,11 @@ import { classNames } from "../ui/classNames";
 import styles from "./DoorwayHero.module.css";
 /*
  * DoorwayHero: the home page Doorway scene. It sits below the headline as a
- * wide, unboxed landscape: an AI cloud on the left, the cream doorway with the
- * teal mascot in the middle, and a local workshop on the right. One message
- * glides the full loop and returns. The scene is decoration; the headline and
- * actions above it carry the meaning.
+ * wide, unboxed landscape: a cloud for your AI plan on the left, the cream
+ * doorway with the teal mascot (Relmio) in the middle, and a workshop for your
+ * n8n on the right. Text labels name the three roles. One message glides the
+ * full loop and returns. The scene is decoration; the headline and sub-line
+ * above it carry the meaning.
  *
  * Motion model:
  * - Gentle sapling sway and the workshop gear use CSS keyframes.
@@ -81,7 +82,6 @@ export function DoorwayHero({ className }: { className?: string }) {
             svg.pauseAnimations();
             svg.setCurrentTime(0);
             trip.beginElement();
-            svg.querySelectorAll<SVGAnimationElement>("animate[data-arrival-animation]").forEach((label) => label.beginElement());
             packetRef.current?.removeAttribute("transform");
             initialized.current = true;
         }
@@ -93,6 +93,7 @@ export function DoorwayHero({ className }: { className?: string }) {
             svg.pauseAnimations();
     }, [running, reducedMotion]);
     return (<figure ref={stageRef} className={classNames(styles.stage, className)} data-scene-running={running ? "true" : "false"}>
+        <div className={styles.art}>
         <svg ref={svgRef} className={styles.sceneSvg} viewBox="180 250 840 350" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
           <defs>
             <linearGradient id="doorway-night-sky" x1="0" y1="0" x2="0" y2="1">
@@ -183,16 +184,15 @@ export function DoorwayHero({ className }: { className?: string }) {
               <circle className={styles.paintInk} r="3"/>
             </g></g>
           </g>
-          {/* Arrival labels share the traveller's SMIL clock, including pause. */}
-          {[{ name: "VPS", x: 330, y: 276, times: "0;.86;.88;.95;.97;1" },
-            { name: "Local", x: 880, y: 388, times: "0;.32;.34;.40;.42;1" }].map(({ name, x, y, times }) => (
-            <g key={name} data-arrival-label={name} transform={`translate(${x} ${y})`} opacity="0">
-              <rect className={styles.paintBrandCream} x="-34" y="-23" width="68" height="31" rx="15.5"/>
-              <text className={styles.arrivalLabel} textAnchor="middle">{name}</text>
-              <animate data-arrival-animation="" attributeName="opacity" values="0;0;1;1;0;0" keyTimes={times} begin="indefinite" dur="13s" repeatCount="indefinite"/>
-            </g>
-          ))}
         </svg>
+          {/* Role labels are page text, so they stay readable at every width.
+              The sub-line above the scene names the same roles. */}
+          <div aria-hidden="true">
+            <span className={`${styles.role} ${styles.rolePlan}`}>Your AI plan</span>
+            <span className={`${styles.role} ${styles.roleRelmio}`}>Relmio</span>
+            <span className={`${styles.role} ${styles.roleN8n}`}>Your n8n</span>
+          </div>
+        </div>
 
         <button type="button" className={`rm-button rm-button--sm ${styles.pauseButton}`} aria-label={!smilSupported ? "Motion off: animation unavailable" : reducedMotion ? "Motion off: reduced motion" : userPaused ? "Play animation" : "Pause animation"} disabled={!smilSupported || reducedMotion} onClick={() => setUserPaused((paused) => !paused)}>
           {userPaused ? (<Play aria-hidden="true" size={16} strokeWidth={1.75}/>) : (<Pause aria-hidden="true" size={16} strokeWidth={1.75}/>)}

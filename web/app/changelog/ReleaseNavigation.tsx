@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { ReleaseSeries } from "../docs/markdownText";
 import { useActiveSection } from "../docs/useActiveSection";
 import styles from "../docs/docs.module.css";
@@ -11,6 +11,12 @@ type ReleaseNavigationProps = {
   track: boolean;
 };
 
+/** Opens the folded notes under a release heading, when it has them. */
+function openReleaseNotes(id: string) {
+  const notes = id ? document.getElementById(id)?.nextElementSibling : null;
+  if (notes instanceof HTMLDetailsElement) notes.open = true;
+}
+
 /** Every release, one row per minor series, linking to its heading. */
 export function ReleaseNavigation({ groups, track }: ReleaseNavigationProps) {
   const ids = useMemo(
@@ -18,6 +24,16 @@ export function ReleaseNavigation({ groups, track }: ReleaseNavigationProps) {
     [groups],
   );
   const activeId = useActiveSection(ids, track);
+
+  // A link to an older release, from this list or anywhere else, opens its notes.
+  useEffect(() => {
+    if (!track) return;
+    // Release ids are ASCII slugs, so the hash needs no decoding.
+    const openTarget = () => openReleaseNotes(window.location.hash.slice(1));
+    openTarget();
+    window.addEventListener("hashchange", openTarget);
+    return () => window.removeEventListener("hashchange", openTarget);
+  }, [track]);
 
   return (
     <nav className={styles.releaseNav} aria-label="Releases">

@@ -37,11 +37,47 @@
   margin: 0;
 }
 
+.art {
+  position: relative;
+}
+
 .sceneSvg {
   display: block;
   width: 100%;
   height: auto;
   aspect-ratio: 84 / 35;
+}
+
+/* Role labels sit over the scene at fixed points of the 840 x 350 drawing:
+   on the cloud, above the doorway and above the workshop roof. */
+.role {
+  position: absolute;
+  padding: 0.15em 0.75em;
+  border: 2px solid var(--doorway-scene-ink);
+  border-radius: var(--rm-radius-pill);
+  background: var(--doorway-brand-cream);
+  color: var(--doorway-scene-ink);
+  font-family: var(--doorway-font-body);
+  font-size: clamp(0.75rem, 0.6rem + 0.45vw, 1.0625rem);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.rolePlan {
+  top: 40%;
+  left: 18.2%;
+}
+
+.roleRelmio {
+  top: 24%;
+  left: 50%;
+}
+
+.roleN8n {
+  top: 36%;
+  left: 83.3%;
 }
 
 .pauseButton {
@@ -138,13 +174,6 @@
   stroke-linecap: round;
   stroke-dasharray: 1 15;
   opacity: 0.75;
-}
-
-.arrivalLabel {
-  fill: var(--doorway-scene-ink);
-  font-family: var(--doorway-font-body);
-  font-size: 18px;
-  font-weight: 600;
 }
 
 /* ---------- Ambient animation ---------- */

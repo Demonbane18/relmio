@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="rm-fig rm-fig--narrow" viewBox="0 0 280 348" width="280" height="348" aria-hidden="true" font-family="Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <rect class="rm-fig-bg" width="280" height="348" rx="16" fill="#e5f4ce"/>
+  <!-- The wizard on this computer, the checked SSH connection, n8n and the companion on your server -->
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 7">
+    <path d="M56 92V144"/>
+  </g>
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M50 96l6-6 6 6"/>
+    <path d="M50 140l6 6 6-6"/>
+    <path d="M132 204H148"/>
+  </g>
+  <g class="rm-fig-tile rm-fig-line" fill="#f4fbe3" stroke="#515242" stroke-width="2">
+    <rect x="18" y="18" width="76" height="52" rx="8"/>
+    <path d="M6 70h100l-8 10h-84z"/>
+    <rect x="12" y="156" width="256" height="132" rx="20"/>
+    <rect x="28" y="172" width="104" height="64" rx="14"/>
+    <rect x="148" y="172" width="104" height="64" rx="14"/>
+    <circle cx="56" cy="118" r="15"/>
+  </g>
+  <g class="rm-fig-sage" fill="none" stroke="#46704f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="26" y="26" width="60" height="36" rx="4"/>
+    <path d="M26 35h60"/>
+    <rect x="33" y="38" width="8" height="8" rx="2"/>
+    <rect x="33" y="50" width="8" height="8" rx="2"/>
+    <path d="M48 42h24"/>
+    <path d="M48 54h24"/>
+    <g transform="translate(66 190) scale(1.17)" stroke-width="1.71"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></g>
+  </g>
+  <g class="rm-fig-dot" fill="#7d6200">
+    <circle cx="32" cy="30.5" r="1.6"/>
+    <circle cx="38" cy="30.5" r="1.6"/>
+    <circle cx="44" cy="30.5" r="1.6"/>
+  </g>
+  <g transform="translate(177.6 182) scale(0.2)">
+    <path fill="#f6f0e9" stroke="#12211f" stroke-width="12.5" stroke-linejoin="round" d="M0 220V102C0 39 42 0 112 0s112 39 112 102v118h-46V108c0-40-22-63-66-63s-66 23-66 63v112z"/>
+    <path fill="#087f7b" d="M64 220v-79c0-30 18-47 48-47s48 17 48 47v79z"/>
+    <circle fill="#f6f0e9" cx="94" cy="141" r="10"/>
+    <circle fill="#f6f0e9" cx="130" cy="141" r="10"/>
+  </g>
+  <g class="rm-fig-gold" fill="none" stroke="#7d6200" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34.5 42l2 2 3.5-4"/>
+    <path d="M34.5 54l2 2 3.5-4"/>
+    <g transform="translate(47.5 109.5) scale(0.71)" stroke-width="2.82"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></g>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="12" font-weight="600" text-anchor="start">
+    <text x="82" y="114">Checked SSH connection</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="12" font-weight="600" text-anchor="middle">
+    <text x="80" y="260">n8n</text>
+    <text x="200" y="260">Relmio companion</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="12" text-anchor="start">
+    <text x="82" y="132">Fingerprint checked first</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" font-weight="600" text-anchor="start">
+    <text x="114" y="40">This computer</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" font-weight="600" text-anchor="middle">
+    <text x="140" y="314">Your server</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="13" text-anchor="start">
+    <text x="114" y="58">Runs the Relmio wizard</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="13" text-anchor="middle">
+    <text x="140" y="333">n8n and the companion side by side</text>
+  </g>
+</svg>
