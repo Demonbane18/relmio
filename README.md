@@ -29,8 +29,10 @@ the current comparison. The
 [2026-10-05 source check](docs/openai-source-check-2026-10-05.md) and
 [v0.22.2 addendum](docs/openai-source-check-2026-10-07.md#addendum-v0222-release)
 are historical. The
-[Claude wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
-covers the Claude path. Persistent VPS token storage and the
+[2026-12-11 Claude source check](docs/claude-source-check-2026-12-11.md)
+covers the Claude path; the
+[2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
+is historical. Persistent VPS token storage and the
 connected-application question remain unresolved. This check makes no claim
 of Terms compliance.
 
@@ -223,6 +225,13 @@ ownership-safe management. No existing n8n restart or provider change is require
 
 ## Claude subscription (experimental)
 
+For Claude in n8n, the recommended route is your own Anthropic API key in
+n8n's built-in Anthropic credential. It needs no Relmio companion and works
+with the AI Agent's tools, Chat Hub and the n8n AI Assistant. See
+[Recommended: your own Anthropic API key in n8n](docs/claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n).
+To let Claude build workflows, run Claude Code yourself and
+[connect it to n8n's MCP server](docs/claude-subscription.md#let-claude-code-build-n8n-workflows).
+
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
 process for each text request. It needs pinned Claude Code `2.1.317` and your
 own reviewed subscription login. Since 0.24.0 the browser wizard can set up its
@@ -255,8 +264,21 @@ Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.0+, macO
 > relates to the restriction even though sign-in stays in the official CLI.
 > Relmio has no Anthropic approval for this gateway or wizard. That permission
 > question remains unresolved; this experimental, owner-run use may stop
-> working or be disallowed. See the
-> [source check](docs/claude-wizard-source-check-2026-11-04.md).
+> working or be disallowed.
+>
+> Since November 12, 2026, Anthropic's
+> [Usage Policy](https://www.anthropic.com/legal/aup) has prohibited providing
+> access to Claude through unauthorized means, "including services that route
+> requests through consumer subscriptions". Anthropic has not said publicly
+> whether an owner-only, self-hosted adapter like this one is authorized, and
+> it says it may
+> [bill third-party tool use to usage credits](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)
+> or [enforce its rules without prior notice](https://code.claude.com/docs/en/legal-and-compliance),
+> which can affect your Claude account. See
+> [Policy risk](docs/claude-subscription.md#policy-risk), the
+> [2026-12-11 source check](docs/claude-source-check-2026-12-11.md) and the
+> historical
+> [2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md).
 >
 > Turn extra usage off in your Claude account. Relmio refuses Fable, but
 > extra-usage billing remains an account setting, not an adapter-enforced cap.
@@ -296,12 +318,16 @@ Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.0+, macO
 - In n8n, use a Basic LLM Chain with **Use Responses API off**, **Max Retries
   0**, **Timeout at least 135000 ms**, and **Batch Size 1**. Keep workflow
   retries off and tools/fallback routes disconnected. For full AI Agent tool
-  workflows, use n8n's Anthropic API-key integration instead; eligible Max
-  monthly API credit is a separate billing route.
+  workflows, use n8n's Anthropic API-key integration instead (see the
+  [recommended route](docs/claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n));
+  monthly API credits on Max, Ultra and Team plans are a separate billing
+  route.
 
-Read the [wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
+Read the [2026-12-11 source check](docs/claude-source-check-2026-12-11.md)
 and [dated verification record](docs/claude-native-prompt.md#verification-record)
-before setup.
+before setup. The
+[2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
+is historical.
 
 ## Pick a path
 

@@ -23,6 +23,12 @@ billing. The website's `/api/chat` returns `410 Gone`; local SIWC setup does
 not enable hosted inference. See the
 [2026-10-05 source check](openai-source-check-2026-10-05.md).
 
+Claude through your own plan is experimental, and whether Anthropic authorizes
+it is unresolved; see [Policy risk](claude-subscription.md#policy-risk). For
+Claude in the AI Agent, Chat Hub or the n8n AI Assistant, use
+[your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n).
+It needs no Relmio companion.
+
 ## Install
 
 On macOS, Linux, or WSL with Node.js 24 (24.24.0 or newer) or Node.js 26

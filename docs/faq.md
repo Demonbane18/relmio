@@ -5,8 +5,10 @@ local connections, SuperGrok, Claude, and private models. Read the
 [2026-12-02 OpenAI source check](openai-source-check-2026-12-02.md) for the
 current comparison. The [2026-11-11](openai-source-check-2026-11-11.md) and
 [2026-10-05](openai-source-check-2026-10-05.md) checks are historical. The
-[Claude wizard source check](claude-wizard-source-check-2026-11-04.md) covers
-the Claude questions below.
+[2026-12-11 Claude source check](claude-source-check-2026-12-11.md) covers the
+Claude questions below; the
+[2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md) is
+historical.
 
 ## Why is Check the server unavailable?
 
@@ -215,9 +217,11 @@ Assistant sandbox setup and does not establish reliable tool calling. See
 
 ## Can I use my Claude plan in the wizard?
 
-Yes, as an experiment, for text workflows in your own n8n. Since Relmio 0.24.0
-the browser wizard can set up a private Claude Code companion on a VPS
-(**Claude on my server**) or in local Docker (**Claude for n8n**). The VPS
+Yes, as an experiment, for text workflows in your own n8n. Whether Anthropic
+authorizes this use is unresolved, as
+[the answer below](#is-the-claude-route-approved-by-anthropic) explains. Since
+Relmio 0.24.0 the browser wizard can set up a private Claude Code companion on
+a VPS (**Claude on my server**) or in local Docker (**Claude for n8n**). The VPS
 route and **Hosting options** are not limited to macOS and Linux. The VPS
 Claude page is untested on Windows. The companion on this computer needs
 macOS or Linux and is unavailable on native Windows. Native n8n and the
@@ -229,6 +233,9 @@ AI Assistant and no Fable. The local wizard passed an owner-run live test on
 2026-11-05. VPS discovery also passed; VPS install, replace, renew, sign-out and
 removal have not been run live. See
 [Claude subscription](claude-subscription.md#set-up-in-the-browser-wizard).
+For the AI Agent's tools, Chat Hub or the n8n AI Assistant, use
+[your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n)
+instead. It needs no Relmio companion.
 
 ## Does Relmio see my Claude login?
 
@@ -248,13 +255,24 @@ the server keeps only its SHA256, and n8n stores the key you enter.
 
 ## Is the Claude route approved by Anthropic?
 
-No, and whether it is permitted is unresolved. Anthropic's Agent SDK quickstart
-says that, unless previously approved, third-party developers may not offer
-Claude.ai login or rate limits for their products. Relmio has no approval from
-Anthropic. Signing in through the official CLI in your own terminal avoids a
-paste-code relay, but the wizard still offers a Claude setup path, and that
-relates to the restriction. Use it only for your own personal work, with extra
-usage turned off in your Claude account. It may stop working or be disallowed.
-Plan limits are shared with other Claude surfaces, and Relmio cannot see your
-remaining allowance. For AI Agent tool workflows, use n8n's Anthropic Chat Model
-with a Console API key instead.
+No, and whether it is permitted is unresolved. Since November 12, 2026,
+Anthropic's [Usage Policy](https://www.anthropic.com/legal/aup) has prohibited
+providing access to Claude through unauthorized means, "including services
+that route requests through consumer subscriptions". Anthropic has not said
+publicly whether an owner-only, self-hosted adapter like Relmio's companion is
+authorized, and it says it may bill third-party tool use to usage credits or
+enforce its rules without prior notice, which can affect your Claude account.
+See [Policy risk](claude-subscription.md#policy-risk).
+
+Anthropic's Agent SDK quickstart also says that, unless previously approved,
+third-party developers may not offer Claude.ai login or rate limits for their
+products. Relmio has no approval from Anthropic. Signing in through the
+official CLI in your own terminal avoids a paste-code relay, but the wizard
+still offers a Claude setup path, and that relates to the restriction. Use it
+only for your own personal work, with extra usage turned off in your Claude
+account. It may stop working or be disallowed. Plan limits are shared with
+other Claude surfaces, and Relmio cannot see your remaining allowance. For AI
+Agent tool workflows, use n8n's Anthropic Chat Model with
+[your own Anthropic API key](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n)
+instead. To let Claude build workflows, run Claude Code yourself and
+[connect it to n8n's MCP server](claude-subscription.md#let-claude-code-build-n8n-workflows).
