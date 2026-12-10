@@ -31,15 +31,17 @@ async function doctor({ docker = DOCKER, states = {}, ports = "", files = {}, no
     assert.equal(spec.args[0], "ps", "the doctor ran a Docker command that is not a read");
     return { code: 0, stdout: spec.args.includes("label=io.relmio.managed=true") ? ports : "", stderr: "" };
   };
+  // The doctor joins paths with the host's separator; the fixture keys use forward slashes.
+  const key = (path) => path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
   const fileSystem = {
     async realpath(path) { return path; },
     async lstat(path) {
-      if (!Object.hasOwn(files, path)) throw missing();
-      return { isFile: () => true, isSymbolicLink: () => false, size: files[path].length };
+      if (!Object.hasOwn(files, key(path))) throw missing();
+      return { isFile: () => true, isSymbolicLink: () => false, size: files[key(path)].length };
     },
     async readFile(path) {
-      if (!Object.hasOwn(files, path)) throw missing();
-      return files[path];
+      if (!Object.hasOwn(files, key(path))) throw missing();
+      return files[key(path)];
     },
   };
   const services = DEFINITIONS.map(([target, label]) => ({
