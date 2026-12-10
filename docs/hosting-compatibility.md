@@ -55,7 +55,11 @@ Approval expires within 7 days and can be renewed in the wizard.
 
 Experimental. Not affiliated with or endorsed by Anthropic. Uses the official
 Claude Code that you sign in to yourself; Relmio never sees your Claude login.
-Personal use only; Anthropic's terms apply and this may stop working.
+Personal use only; Anthropic's terms apply and this may stop working. Since
+November 12, 2026, Anthropic's Usage Policy has prohibited providing access to
+Claude through unauthorized means, including services that route requests
+through consumer subscriptions. Read about the
+[policy risk](claude-subscription.md#policy-risk).
 
 Use Basic LLM Chain with OpenAI Chat Model: Use Responses API off,
 Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one
@@ -66,7 +70,11 @@ See [Claude subscription](claude-subscription.md#set-up-in-the-browser-wizard)
 for the steps and [Security](security.md#claude-companion-custody) for what the
 Docker host can read. Whether Anthropic permits this use is unresolved, and
 the wizard does offer a Claude setup path; see the
-[source check](claude-wizard-source-check-2026-11-04.md).
+[2026-12-11 source check](claude-source-check-2026-12-11.md). The
+[2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md) is
+historical. For agent workflows, use
+[your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n);
+it needs no Relmio companion.
 
 The authenticated `/hosting` page loads its provider catalog and profile schemas via `/api/hosting/providers`; the existing wizard session token is required, and plan POSTs are same-origin. Validated plan submissions go to `/api/hosting/plan`. They use allowlisted model IDs and declared nonsecret fields to render manual settings, requirements, limitations, source links, connection details and ordered operator instructions. A plan is marked `not-live-tested`. The UI offers individual file downloads and a complete ZIP that keeps relative nested paths and hidden `.dockerignore` files intact. Input changes invalidate an existing review. Neither endpoint reads SSH/Docker state or contacts a cloud account. Generation provisions no resource, executes no command, applies no file, exposes no endpoint and changes no existing n8n definition.
 

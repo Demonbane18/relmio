@@ -12,6 +12,7 @@ import {
   createLocalN8nSuperGrokDockerignore,
   normalizeLocalN8nSuperGrokPlan,
 } from "../domain/local-n8n-supergrok.js";
+import { GENERATED_RELEASES } from "../domain/local-endpoints.js";
 import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
@@ -166,10 +167,11 @@ async function attestStoredManagedFiles(fileSystem, root, marker) {
 }
 async function attestManagedFiles(fileSystem, root, marker) {
   const stored = await attestStoredManagedFiles(fileSystem, root, marker);
-  const expectedDockerfile = createLocalN8nSuperGrokDockerfile({ installId: marker.installId });
-  const expectedDockerignore = createLocalN8nSuperGrokDockerignore();
-  const expectedCompose = createLocalN8nSuperGrokComposeFile({ installId: marker.installId, networkName: marker.networkName, tokenSha256: marker.tokenSha256 });
-  if (stored.files.Dockerfile !== expectedDockerfile || stored.files[".dockerignore"] !== expectedDockerignore || stored.files[COMPOSE_FILE] !== expectedCompose) throw new Error("The local SuperGrok managed configuration changed. Nothing was changed.");
+  // Exactly the files this version or an earlier release generated for this bridge.
+  const generated = GENERATED_RELEASES.some(({ version, grokBaseImage }) =>
+    stored.files.Dockerfile === createLocalN8nSuperGrokDockerfile({ installId: marker.installId, baseImage: grokBaseImage }) &&
+    stored.files[COMPOSE_FILE] === createLocalN8nSuperGrokComposeFile({ installId: marker.installId, networkName: marker.networkName, tokenSha256: marker.tokenSha256, version }));
+  if (!generated || stored.files[".dockerignore"] !== createLocalN8nSuperGrokDockerignore()) throw new Error("The local SuperGrok managed configuration changed. Nothing was changed.");
   return stored;
 }
 async function attestGeneratedFiles(fileSystem, root, files, expectedRootIdentity) {

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://relmio.jpfusin.tech/docs/troubleshooting
+    about: Find your symptom or error code first. Most setup problems have a fix there.
+  - name: Report a security problem privately
+    url: https://github.com/Demonbane18/relmio/security/advisories/new
+    about: Never post tokens, passwords, server addresses or exploit details in a public issue.

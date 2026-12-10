@@ -331,7 +331,7 @@ test("rejects unsupported parameters, tools, routes, and storage before provider
   for (const [body, param] of [
     [{ ...base, store: "yes" }, "store"],
     [{ ...base, previous_response_id: "resp" }, "previous_response_id"], [{ ...base, tools: [{ type: "image_generation" }] }, "tools"],
-    [{ ...base, input: [{ type: "message", role: "system", content: "bypass" }] }, "input"],
+    [{ ...base, input: [{ type: "additional_tools", role: "system", tools: [{ type: "function", name: "get" }] }] }, "input"],
     [{ ...base, include: ["file_search_call.results"] }, "include"],
     [{ ...base, input: [{ role: "user", content: [{ type: "input_audio", data: "AA==" }] }] }, "input"],
   ]) {
@@ -516,7 +516,29 @@ test("chat compatibility preserves text history and translates flat client tools
     temperature: 0.5 }))).status, 400);
   assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages,
     tools: [{ type: "code_interpreter" }] }))).status, 400);
-  assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages: [{ role: "system", content: "system priority" }] }))).status, 400);
+  for (const message of [{ role: "system", content: "Be brief", name: "rules" }, { role: "system", content: [{ type: "text", text: "Be brief" }] },
+    { role: "system", content: "Be brief", tool_calls: [{ id: "call_1", type: "function", function: { name: "get", arguments: "{}" } }] }]) {
+    assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages: [message, ...messages] }))).status, 400);
+  }
+  assert.equal(calls.length, 2);
+});
+
+// SIWC rejects system-role input and asks for instructions or developer messages; OpenAI documents both roles as
+// developer-provided instructions. LangChain sends role "system" for ids such as gpt-6-astra, and the AI SDK's
+// OpenAI-compatible provider, which n8n's Assistant uses from 2.43.7, always does.
+test("system messages reach upstream as developer messages on both text routes", async () => {
+  const { handler, calls } = fake();
+  const chat = await handler(request("/v1/chat/completions", { model: "gpt-6-astra",
+    messages: [{ role: "system", content: "Be brief" }, { role: "user", content: "Hello" }, { role: "system", content: "Answer in English" }] }));
+  assert.equal(chat.status, 200);
+  assert.deepEqual(JSON.parse(calls[0].options.body).input,
+    [{ role: "developer", content: "Be brief" }, { role: "user", content: "Hello" }, { role: "developer", content: "Answer in English" }]);
+  const input = [{ type: "message", role: "system", content: "Be brief" }, { role: "system", content: [{ type: "input_text", text: "Use tools" }] },
+    { role: "user", content: "Hello" }];
+  const responses = await handler(request("/v1/responses", { model: "gpt-6-astra", input }));
+  assert.equal(responses.status, 200);
+  assert.deepEqual(JSON.parse(calls[1].options.body).input, [{ type: "message", role: "developer", content: "Be brief" },
+    { role: "developer", content: [{ type: "input_text", text: "Use tools" }] }, { role: "user", content: "Hello" }]);
   assert.equal(calls.length, 2);
 });
 

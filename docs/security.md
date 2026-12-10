@@ -492,12 +492,24 @@ Anthropic's Agent SDK quickstart says that, unless previously approved, third
 parties may not offer Claude.ai login or plan rate limits for their products.
 The wizard offers a Claude setup path, which relates to that restriction even
 though sign-in stays in the official CLI. Relmio has no Anthropic approval, and
-the question is unresolved. The local wizard passed an owner-run live test on
-2026-11-05. VPS discovery also passed; VPS install, replace, renew, sign-out and
-removal have not been run live.
-The [wizard source check](claude-wizard-source-check-2026-11-04.md) records the
-sources. OpenAI flows are unchanged; the check re-read the Sign in with ChatGPT
-Terms (Effective November 4, 2026), and the persistent remote token storage and
+the question is unresolved. Since November 12, 2026, Anthropic's
+[Usage Policy](https://www.anthropic.com/legal/aup) has also prohibited
+providing access to Claude through unauthorized means, "including services
+that route requests through consumer subscriptions". Anthropic has not said
+publicly whether an owner-only, self-hosted adapter is authorized, and it says
+it may bill third-party tool use to usage credits or enforce its rules without
+prior notice, which can affect your Claude account. See
+[Policy risk](claude-subscription.md#policy-risk). Your own Anthropic API key
+in n8n's built-in Anthropic credential needs no Relmio companion; see
+[the recommended route](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n).
+The local wizard passed an owner-run live test on 2026-11-05. VPS discovery
+also passed; VPS install, replace, renew, sign-out and removal have not been
+run live.
+The [2026-12-11 source check](claude-source-check-2026-12-11.md) is the current
+record. The historical
+[2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md)
+re-read the Sign in with ChatGPT Terms (Effective November 4, 2026). OpenAI
+flows are unchanged, and the persistent remote token storage and
 connected-application questions stay open.
 
 ### AI Assistant companion image integrity
@@ -820,9 +832,10 @@ model may repeat its content. Share the key only with trusted callers.
 
 ### Policy evidence and scope
 
-The [2026-12-02 source check](openai-source-check-2026-12-02.md) compares
+The [2026-12-11 source check](openai-source-check-2026-12-11.md) compares
 OpenAI's current sources with Relmio's implementation. The
-[2026-11-11 source check](openai-source-check-2026-11-11.md) is historical.
+[2026-12-02](openai-source-check-2026-12-02.md) and
+[2026-11-11](openai-source-check-2026-11-11.md) source checks are historical.
 
 | Recorded source finding | Scope |
 | --- | --- |
@@ -858,7 +871,8 @@ responsibility.
 
 ## Dependency policy
 
-The current package requires Node.js 24 or newer and pins `jose` `6.2.12`,
+The current package requires Node.js 24 (24.24.0 or newer) or Node.js 26
+(26.15.0 or newer), the releases with the 2026-12-09 security fixes, and pins `jose` `6.2.12`,
 `ws` `8.23.1`, and `ssh2` `1.17.0`. The SIWC runtime collector packages an
 explicit source allowlist with a generated lock for pinned runtime
 dependencies. Do not substitute moving package versions or include credentials

@@ -33,13 +33,31 @@ Chat Model node version 1.3, turn **Use Responses API** on. The wizard's model
 catalog belongs to the selected account; a listed model is not proof of
 entitlement or host admission.
 
+Which node and credential to use depends on the n8n version:
+
+- On any n8n version: an OpenAI credential with **Base URL**
+  `http://n8n-openai-oauth:10531/v1` and the Relmio key, used by the OpenAI
+  Chat Model node.
+- From n8n 2.50.0 or 3.4.0 you can instead use a **Custom Model Endpoint**
+  credential with **Bearer Token** authentication, the same Base URL and key,
+  and the **Custom Endpoint Chat Model** node in either API format. By default
+  that node also sends the headers `x-n8n-workflow-id`, `x-n8n-workflow-name`
+  and `x-n8n-execution-id`. The sidecar ignores them: it does not forward, log
+  or store them.
+- On n8n 2.50.9 and 3.x, AI Agent node versions 1 to 2.3 send an OpenAI Chat
+  Model on a custom Base URL to `/v1/chat/completions`, even with **Use
+  Responses API** on. AI Agent 3 and 3.1 keep the selected API.
+
+These request shapes were checked against the sidecar with the client
+libraries that n8n 2.50.9 and 3.5.6 use, not with a live n8n.
+
 ## Supported request paths
 
 | Route | Behavior |
 | --- | --- |
 | `GET /v1/models` | Returns the selected account's text models in OpenAI's order, with IDs and display names. See [Model discovery and checks](#model-discovery-and-checks). While the image add-on is on, requests without n8n's `openai-platform` header also get `gpt-image-2`. |
 | `POST /v1/responses` | Sends supported Responses requests to OpenAI. Relmio sets `store:false`, even when the client asks for `store:true` as n8n's OpenAI node does by default, requests streaming and, when the request sets `reasoning`, asks for `reasoning.encrypted_content`; only a completed response counts as success. It drops `max_output_tokens` and fills in `item_reference` items from memory; see [AI Assistant requests](#ai-assistant-requests). Streamed events, including `phase`, pass through unchanged, except failure events, which carry a safe error. |
-| `POST /v1/chat/completions` | Compatibility route translated into a Responses request. It accepts `model`, `messages`, `tools`, `tool_choice` (`auto`, `none`, or `required`), `parallel_tool_calls`, `stream`, `stream_options.include_usage`, and `reasoning_effort`, which is sent as `reasoning.effort`. It drops `max_completion_tokens` and `max_tokens`. Messages are text `user`, `assistant`, or `developer` messages, assistant tool calls, and `tool` results. Only final-answer text is returned. |
+| `POST /v1/chat/completions` | Compatibility route translated into a Responses request. It accepts `model`, `messages`, `tools`, `tool_choice` (`auto`, `none`, or `required`), `parallel_tool_calls`, `stream`, `stream_options.include_usage`, and `reasoning_effort`, which is sent as `reasoning.effort`. It drops `max_completion_tokens` and `max_tokens`. Messages are text `user`, `assistant`, `developer`, or `system` messages, assistant tool calls, and `tool` results. System messages are sent as developer messages. Only final-answer text is returned. |
 | `POST /v1/images/generations` and `POST /v1/images/edits` | Image add-on only, on a VPS or on this computer. See [Generate and edit images](#generate-and-edit-images). Without it, these return `404 images_off`. |
 
 For a basic OpenAI Chat Model workflow, select a catalog model and begin with
@@ -178,9 +196,12 @@ Limits:
   response.
 - Every Chat Completions assistant tool call needs exactly one `tool` result.
 
-The Chat Completions route rejects a named `tool_choice`, tool namespaces,
-custom tools in streamed requests, and system messages. Responses requests
-can use namespaces and `additional_tools` items directly. On the Chat
+The Chat Completions route rejects a named `tool_choice`, tool namespaces, and
+custom tools in streamed requests. Both routes send system messages upstream
+as developer messages: Sign in with ChatGPT accepts `instructions` or
+developer messages and rejects explicit system-role message items, and
+OpenAI documents both roles as developer-provided instructions. Responses
+requests can use namespaces and `additional_tools` items directly. On the Chat
 Completions route, reasoning items and `commentary` text are skipped; clients
 receive only message text with phase `final_answer` or no phase.
 
@@ -301,7 +322,7 @@ See the
 
 The gateway rejects fields and tool types it cannot preserve, `background:true`,
 a `store` value that is not `true` or `false`, stored response/conversation
-IDs, system messages, audio/video
+IDs, audio/video
 input, and invalid input shapes. The Responses `image_generation` tool is
 one of the rejected tool types. Audio, video, Files API upload/list/delete,
 stored conversation, moderation, Live, and Realtime routes are not forwarded.

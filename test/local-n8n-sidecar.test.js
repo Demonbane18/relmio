@@ -25,6 +25,7 @@ import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
 } from "../src/services/siwc-session.mjs";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const DOCKER_HOST = process.platform === "win32"
   ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
@@ -876,6 +877,64 @@ test("confirmed installed-owner sign-out revokes at the destination and clears o
   }, { runtimeId: installId }));
   const transferred = (await listRegistrations({ storageRoot: registration.storageRoot }))[0];
   assert.equal(transferred.ownership, "transferred");
+});
+
+// The bridge Compose file has no release-specific line, so every listed release wrote these exact bytes.
+async function bridgeFromRelease(t, release) {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker(destinationRoot);
+  await installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true }, deps(homeDirectory, runner));
+  const installRoot = await resolveLocalN8nSidecarInstallRoot({ homeDirectory, env: {} });
+  await writeFile(join(installRoot, "docker-compose.yml"), releaseFiles(release)["n8n-openai-oauth"]["docker-compose.yml"]);
+  let down = false;
+  const removing = withImagesCli(async spec => {
+    const joined = spec.args.join(" ");
+    if (joined.includes("down --volumes")) { runner.calls.push(spec); down = true; return cliLine(""); }
+    if (down && (joined.includes("ps -q openai-oauth") || (["container", "volume"].includes(spec.args[0]) && spec.args[1] === "ls"))) {
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    return runner(spec);
+  }, () => cliLine({ state: "off", revocation: "unconfirmed" }), runner.calls);
+  return {
+    installRoot,
+    status: () => getLocalN8nSidecarStatus(deps(homeDirectory, runner)),
+    manage: (action, expectedGeneration) => manageLocalN8nSiwcInstallation({
+      registrationId, action, expectedGeneration, confirmed: true,
+    }, deps(homeDirectory, runner)),
+    inspectStopped: () => inspectStoppedLocalN8nSiwcInstallation({ registrationId, confirmed: true }, deps(homeDirectory, runner)),
+    remove: () => removeLocalN8nSidecar({ confirmed: true }, deps(homeDirectory, removing)),
+  };
+}
+
+test("ChatGPT bridges from earlier releases keep status, sign-out and removal after an upgrade", async t => {
+  const releases = Object.keys(RELEASE_SHA256);
+  // One run covers them all: every listed release wrote the same bridge Compose file.
+  assert.equal(new Set(releases.map(release => RELEASE_SHA256[release]["n8n-openai-oauth/docker-compose.yml"])).size, 1);
+  const { status, manage, remove } = await bridgeFromRelease(t, releases[0]);
+  const current = await status();
+  assert.equal(current.state, "healthy");
+  assert.equal((await manage("sign-out", current.snapshot.auth.account.generation)).account.session, "signed-out");
+  assert.equal((await remove()).removed, true);
+});
+
+test("ChatGPT bridge status, account actions and removal still refuse an edited Compose file or marker", async t => {
+  const { installRoot, status, manage, inspectStopped, remove } = await bridgeFromRelease(t, "0.22.2");
+  const generation = (await status()).snapshot.auth.account.generation;
+  const edit = async (name, change) => {
+    const path = join(installRoot, name);
+    const original = await readFile(path, "utf8");
+    assert.notEqual(change(original), original, name);
+    await writeFile(path, change(original));
+    assert.equal((await status()).state, "unavailable", name);
+    await assert.rejects(() => manage("disable-plan", generation), /changed|invalid/u, name);
+    await assert.rejects(inspectStopped, /changed|invalid/u, name);
+    await assert.rejects(remove, /changed|invalid/u, name);
+    await writeFile(path, original);
+  };
+  await edit("docker-compose.yml", oneByteEdit);
+  await edit(".managed-by-relmio.json", text => text.replace(/"tokenSha256":"[a-f0-9]{64}"/u, `"tokenSha256":"${"e".repeat(64)}"`));
+  await edit(".managed-by-relmio.json", text => text.replace('"schemaVersion":2', '"schemaVersion":3'));
+  assert.equal((await status()).state, "healthy");
 });
 
 test("reviewed local n8n migration stops only the old sidecar and keeps its OAuth volume offline", async t => {

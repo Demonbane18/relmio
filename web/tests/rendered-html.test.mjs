@@ -165,6 +165,12 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
   assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--narrow"[^>]*aria-hidden="true"/u);
   assert.match(figure, /class="rm-fig-dot rm-fig-packet"/u);
+  // The Claude notice links the policy section, which must exist in the generated guide.
+  const policyHref = how.match(/href="([^"]+)"[^>]*>Read about the policy risk<\/a>/u)?.[1];
+  assert.equal(policyHref, "/docs/claude-subscription#policy-risk");
+  const sections = JSON.parse(await readFile(new URL("../app/docs/generated-sections.json", import.meta.url), "utf8"));
+  assert.ok(sections.some((section) => section.slug === "claude-subscription" && section.id === "policy-risk"),
+    "the policy section exists");
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";
@@ -625,7 +631,7 @@ test("renders a command-first self-hosted n8n install page", async () => {
   );
   assert.match(html, /For Command Prompt, not PowerShell/);
   assert.match(html, /non-admin bootstrap verifies a temporary runtime/);
-  assert.match(html, /already has Node\.js 24 or newer/);
+  assert.match(html, /already has Node\.js 24 \(24\.24\.0 or newer\) or Node\.js 26 \(26\.15\.0 or newer\)/);
   assert.match(html, /WinGet remains hidden until Microsoft accepts[^<]*catalog pull request/);
   assert.match(html, /Copy macOS \/ Linux installation command/);
   assert.match(html, /title="Copy macOS \/ Linux installation command"/);

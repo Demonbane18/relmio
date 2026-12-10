@@ -39,14 +39,14 @@ const installMethods = [
     label: "CMD",
     command:
       'for /f "delims=" %F in ("%TEMP%\\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else ("%SystemRoot%\\System32\\curl.exe" -fsSL --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F")',
-    note: "For Command Prompt, not PowerShell. This non-admin bootstrap verifies a temporary runtime when Node.js 24+ is unavailable and runs as a foreground one-shot wizard.",
+    note: "For Command Prompt, not PowerShell. This non-admin bootstrap verifies a temporary runtime unless Node.js 24.24.0+ or 26.15.0+ with npx is installed, and runs as a foreground one-shot wizard.",
     prompt: ">",
   },
   {
     id: "npx",
     label: "NPX",
     command: "npx --yes --ignore-scripts relmio@latest",
-    note: "For any local terminal that already has Node.js 24 or newer. Run it from your home directory or another trusted folder.",
+    note: "For any local terminal that already has Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). Run it from your home directory or another trusted folder.",
     prompt: "$",
   },
 ] as const;

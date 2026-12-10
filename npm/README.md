@@ -30,15 +30,18 @@ The website's `/api/chat` remains off and returns `410 Gone`; local setup does
 not enable hosted chat. See the
 [full GitHub guide](https://github.com/Demonbane18/relmio/blob/main/README.md)
 and the
-[2026-12-02 OpenAI source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md)
+[2026-12-11 OpenAI source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-11.md)
 for the current comparison. The
+[2026-12-02 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md),
 [2026-11-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-11-11.md),
 [2026-10-05 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-10-05.md)
 and
 [v0.22.2 addendum](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-10-07.md#addendum-v0222-release)
 are historical. The
-[Claude wizard source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-wizard-source-check-2026-11-04.md)
-covers the Claude path. Persistent VPS token storage and the
+[2026-12-11 Claude source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-source-check-2026-12-11.md)
+covers the Claude path; the
+[2026-11-04 wizard source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-wizard-source-check-2026-11-04.md)
+is historical. Persistent VPS token storage and the
 connected-application question remain unresolved. This check makes no claim
 of Terms compliance.
 
@@ -64,8 +67,8 @@ to review and stop an exact owned endpoint.
 
 ## Quick install
 
-With Node.js 24 or newer on macOS, Linux, WSL, Windows PowerShell, or Command
-Prompt:
+With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer) on macOS,
+Linux, WSL, Windows PowerShell, or Command Prompt:
 
 ```bash
 npx --yes --ignore-scripts relmio@latest
@@ -78,8 +81,8 @@ Hosted installers use the same stable default.
 
 
 On Git Bash, use the hosted launcher. It uses Git for Windows' bundled `winpty`
-bridge and a checksum-verified temporary Node.js runtime, even when Node.js 24
-is already installed:
+bridge and a checksum-verified temporary Node.js runtime, even when Node.js is
+already installed:
 
 ```bash
 curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
@@ -109,8 +112,13 @@ ChatGPT sign-in folder (`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when
 set). Read marks stay in the current tab. See
 [Use the setup guide](https://relmio.jpfusin.tech/docs/getting-started#use-the-setup-guide).
 
-No Node.js yet? The [hosted install guide](https://relmio.jpfusin.tech/install)
-has native curl, Homebrew, PowerShell, and Command Prompt options. Homebrew
+No Node.js yet, or an older one? The
+[hosted install guide](https://relmio.jpfusin.tech/install) has native curl,
+Homebrew, PowerShell, and Command Prompt options. The curl, PowerShell, and
+Command Prompt launchers reuse an installed Node.js only at the versions above
+and only with `npx`. Otherwise they say why and use a checksum-verified
+temporary runtime. The `relmio` command warns on any other Node.js version and
+still starts. Homebrew
 installs the persistent `relmio` command and Node.js. It does not open the
 wizard, so run `relmio` next. The curl, PowerShell, and Command Prompt
 launchers open the foreground wizard with the same platform security checks.
@@ -192,7 +200,7 @@ user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
 VPS storage. See the [VPS guide](https://relmio.jpfusin.tech/docs/vps-and-n8n)
 and the
-[2026-12-02 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md).
+[2026-12-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-11.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -217,6 +225,13 @@ provider change is required.
 
 ## Claude subscription (experimental)
 
+For Claude in n8n, the recommended route is your own Anthropic API key in
+n8n's built-in Anthropic credential. It needs no Relmio companion and works
+with the AI Agent's tools, Chat Hub and the n8n AI Assistant. See
+[Recommended: your own Anthropic API key in n8n](https://relmio.jpfusin.tech/docs/claude-subscription#recommended-your-own-anthropic-api-key-in-n8n).
+To let Claude build workflows, run Claude Code yourself and
+[connect it to n8n's MCP server](https://relmio.jpfusin.tech/docs/claude-subscription#let-claude-code-build-n8n-workflows).
+
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
 process for each text request. It needs pinned Claude Code `2.1.317` and your
 own reviewed subscription login. Since 0.24.0 the browser wizard can set up its
@@ -229,7 +244,7 @@ wizard shows one sign-in command, and you run it yourself
 in your own terminal: `ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh`
 for a VPS, `relmio claude companion login` for this computer. Relmio never
 handles the paste code or your Claude credentials. Native n8n and the advanced
-Docker path use the `relmio claude` commands (Node.js 24+, macOS or Linux;
+Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.0+, macOS or Linux;
 `relmio claude --help`). Follow the
 [wizard guide](https://relmio.jpfusin.tech/docs/claude-subscription#set-up-in-the-browser-wizard)
 or the
@@ -250,8 +265,22 @@ or the
 > relates to the restriction even though sign-in stays in the official CLI.
 > Relmio has no Anthropic approval for this gateway or wizard. That permission
 > question remains unresolved; this experimental, owner-run use may stop
-> working or be disallowed. See the
-> [source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-wizard-source-check-2026-11-04.md).
+> working or be disallowed.
+>
+> Since November 12, 2026, Anthropic's
+> [Usage Policy](https://www.anthropic.com/legal/aup) has prohibited providing
+> access to Claude through unauthorized means, "including services that route
+> requests through consumer subscriptions". Anthropic has not said publicly
+> whether an owner-only, self-hosted adapter like this one is authorized, and
+> it says it may
+> [bill third-party tool use to usage credits](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)
+> or [enforce its rules without prior notice](https://code.claude.com/docs/en/legal-and-compliance),
+> which can affect your Claude account. See
+> [Policy risk](https://relmio.jpfusin.tech/docs/claude-subscription#policy-risk),
+> the
+> [2026-12-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-source-check-2026-12-11.md)
+> and the historical
+> [2026-11-04 wizard source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-wizard-source-check-2026-11-04.md).
 >
 > Turn extra usage off in your Claude account. Relmio refuses Fable, but
 > extra-usage billing remains an account setting, not an adapter-enforced cap.
@@ -291,13 +320,17 @@ or the
 - In n8n, use a Basic LLM Chain with **Use Responses API off**, **Max Retries
   0**, **Timeout at least 135000 ms**, and **Batch Size 1**. Keep workflow
   retries off and tools/fallback routes disconnected. For full AI Agent tool
-  workflows, use n8n's Anthropic API-key integration instead; eligible Max
-  monthly API credit is a separate billing route.
+  workflows, use n8n's Anthropic API-key integration instead (see the
+  [recommended route](https://relmio.jpfusin.tech/docs/claude-subscription#recommended-your-own-anthropic-api-key-in-n8n));
+  monthly API credits on Max, Ultra and Team plans are a separate billing
+  route.
 
 Read the
-[wizard source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-wizard-source-check-2026-11-04.md)
+[2026-12-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-source-check-2026-12-11.md)
 and [dated verification record](https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#verification-record)
-before setup.
+before setup. The
+[2026-11-04 wizard source check](https://github.com/Demonbane18/relmio/blob/main/docs/claude-wizard-source-check-2026-11-04.md)
+is historical.
 
 ## Pick a path
 
@@ -467,9 +500,11 @@ Relmio sends supported requests to `/v1/responses`. The
 function tools into a Responses request. Function tools go upstream in one
 `additional_tools` item, and n8n runs the tools itself. The route allows up to
 32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
-in total. It rejects a named `tool_choice`, tool namespaces, custom tools in
-streamed requests, system messages, and inputs it cannot preserve. Chat
-clients receive only final-answer text; reasoning items and intermediate
+in total. It sends system messages upstream as developer messages and rejects
+a named `tool_choice`, tool namespaces, custom tools in streamed requests,
+and inputs it cannot preserve. The Responses route also sends system message
+items upstream as developer messages. Chat clients receive only final-answer text;
+reasoning items and intermediate
 commentary are not passed on. The Responses route passes OpenAI's events
 through unchanged, except failure events, which it rewrites with a safe
 error. On 2026-10-05 a two-turn LangChain tool test passed through the real

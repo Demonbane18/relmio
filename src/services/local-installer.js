@@ -16,6 +16,7 @@ import {
   createCodexRequirements,
   createGrokBuildComposeFile,
   createGrokBuildDockerfile,
+  GENERATED_RELEASES,
   GROK_BUILD_CLI_VERSION,
   createLocalDeploymentPlan,
   createLocalDockerignore,
@@ -1605,10 +1606,11 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
     port: marker.port, tokenSha256: values[0][1],
     installId: marker.installId, registrationId: marker.registrationId,
   };
-  const expected = marker.target === "codex-chat"
-    ? createCodexChatComposeFile(options)
-    : createCodexComposeFile(options);
-  if (contents !== expected) throw new Error("The installed Codex Compose file changed.");
+  const create = marker.target === "codex-chat" ? createCodexChatComposeFile : createCodexComposeFile;
+  // Exactly the file this version or an earlier release generated for this install.
+  if (!GENERATED_RELEASES.some(({ version }) => contents === create({ ...options, version }))) {
+    throw new Error("The installed Codex Compose file changed.");
+  }
 }
 
 async function verifyWindowsManagedLocalEndpointPathSecurity({
@@ -2070,28 +2072,29 @@ async function attestManagedGrokBuildFiles({
   readGrokBuildChatSource,
   readGrokBuildSessionSource,
 }) {
-  const expected = {
-    Dockerfile: createGrokBuildDockerfile(),
-    ".dockerignore": createLocalDockerignore("xai-grok-build"),
-    [COMPOSE_FILENAME]: createGrokBuildComposeFile({
-      port: marker.port,
-      tokenSha256: marker.tokenSha256,
-      installId: marker.installId,
-    }),
+  const sources = {
     "gateway.js": validateGrokBuildPackagedSource(await readGrokBuildSource()),
     "chat.js": validateGrokBuildPackagedSource(await readGrokBuildChatSource()),
     "session.js": validateGrokBuildPackagedSource(await readGrokBuildSessionSource()),
   };
-  for (const [name, contents] of Object.entries(expected)) {
+  const actual = {};
+  for (const name of ["Dockerfile", ".dockerignore", COMPOSE_FILENAME, ...Object.keys(sources)]) {
     const path = join(installRoot, name);
     const metadata = await lstatIfExists(fileSystem, path);
     if (!metadata?.isFile?.() || metadata.isSymbolicLink()) {
       throw new Error("The managed Grok Build files could not be attested.");
     }
-    const actual = await fileSystem.readFile(path, "utf8");
-    if (actual !== contents) {
-      throw new Error("The managed Grok Build files changed. Nothing was launched.");
-    }
+    actual[name] = await fileSystem.readFile(path, "utf8");
+  }
+  // Exactly the files this version or an earlier release generated for this install.
+  const generated = GENERATED_RELEASES.some(({ version, grokBaseImage }) =>
+    actual.Dockerfile === createGrokBuildDockerfile({ baseImage: grokBaseImage }) &&
+    actual[COMPOSE_FILENAME] === createGrokBuildComposeFile({
+      port: marker.port, tokenSha256: marker.tokenSha256, installId: marker.installId, version,
+    }));
+  if (!generated || actual[".dockerignore"] !== createLocalDockerignore("xai-grok-build") ||
+      Object.entries(sources).some(([name, source]) => actual[name] !== source)) {
+    throw new Error("The managed Grok Build files changed. Nothing was launched.");
   }
 }
 

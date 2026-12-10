@@ -17,6 +17,7 @@ import {
   resolveLocalN8nSuperGrokInstallRoot,
 } from "../src/services/local-n8n-supergrok-installer.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const HOST = process.platform === "win32" ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
 const N8N = "a".repeat(64);
@@ -169,6 +170,69 @@ test("stored ownership keeps a previous package configuration removable", async 
   await assert.rejects(() => attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })), /configuration changed/u);
   assert.equal((await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).state, "healthy");
   assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
+});
+
+// The files every listed release generated, with the configuration hash that release stored for them.
+async function fromRelease(t, release) {
+  const directory = await home(t); const runProcess = runner();
+  await installLocalN8nSuperGrok({ plan: plan(), confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess }));
+  const root = await resolveLocalN8nSuperGrokInstallRoot({ homeDirectory: directory, env: {} });
+  const files = releaseFiles(release)["n8n-supergrok-oauth"];
+  const marker = JSON.parse(await fs.readFile(join(root, ".managed-by-relmio.json"), "utf8"));
+  marker.configSha256 = createHash("sha256").update(`${files.Dockerfile}\n${files[".dockerignore"]}\n${files["docker-compose.yml"]}`).digest("hex");
+  for (const [name, text] of Object.entries(files)) await fs.writeFile(join(root, name), text);
+  await fs.writeFile(join(root, ".managed-by-relmio.json"), `${JSON.stringify(marker)}\n`);
+  return {
+    root,
+    signIn: () => attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })),
+    status: async () => (await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).state,
+    remove: () => removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })),
+  };
+}
+
+test("SuperGrok bridges from earlier releases keep sign-in, status and removal after an upgrade", async (t) => {
+  for (const release of Object.keys(RELEASE_SHA256)) {
+    const { root, signIn, status, remove } = await fromRelease(t, release);
+    assert.equal((await signIn()).installDirectory, root, release);
+    assert.equal(await status(), "healthy", release);
+    assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" }, release);
+  }
+});
+
+test("SuperGrok sign-in, status and removal still refuse edited files and markers", async (t) => {
+  const { root, signIn, status, remove } = await fromRelease(t, "0.22.2");
+  const markerPath = join(root, ".managed-by-relmio.json");
+  // `rehash` also updates the stored hash, as if the marker had been edited to match.
+  const edit = async (name, change, { rehash = false, everywhere = !rehash } = {}) => {
+    const path = join(root, name);
+    const [original, marker] = [await fs.readFile(path, "utf8"), await fs.readFile(markerPath, "utf8")];
+    assert.notEqual(change(original), original, name);
+    await fs.writeFile(path, change(original));
+    if (rehash) {
+      const read = async (file) => fs.readFile(join(root, file), "utf8");
+      const edited = JSON.parse(marker);
+      edited.configSha256 = createHash("sha256").update(`${await read("Dockerfile")}\n${await read(".dockerignore")}\n${await read("docker-compose.yml")}`).digest("hex");
+      await fs.writeFile(markerPath, `${JSON.stringify(edited)}\n`);
+    }
+    await assert.rejects(signIn, /changed|invalid/u, name);
+    if (everywhere) {
+      assert.equal(await status(), "unavailable", name);
+      await assert.rejects(remove, /changed|invalid/u, name);
+    }
+    await fs.writeFile(path, original);
+    await fs.writeFile(markerPath, marker);
+  };
+  for (const name of ["Dockerfile", ".dockerignore", "docker-compose.yml", "gateway.js", "chat.js", "session.js"]) await edit(name, oneByteEdit);
+  // With the stored hash updated too, sign-in still compares the files with what a release generated.
+  for (const name of ["Dockerfile", ".dockerignore", "docker-compose.yml"]) await edit(name, oneByteEdit, { rehash: true });
+  await edit("docker-compose.yml", (text) => text.replace("RELMIO_GATEWAY_VERSION: 0.22.2\n", "RELMIO_GATEWAY_VERSION: 0.22.9\n"), { rehash: true });
+  for (const field of ["configSha256", "sourceSha256"]) {
+    await edit(".managed-by-relmio.json", (text) => text.replace(new RegExp(`"${field}":"[a-f0-9]{64}"`, "u"), `"${field}":"${"e".repeat(64)}"`));
+  }
+  await edit(".managed-by-relmio.json", (text) => text.replace('"schemaVersion":1', '"schemaVersion":2'));
+  await edit(".managed-by-relmio.json", (text) => text.replace(/"tokenSha256":"[a-f0-9]{64}"/u, `"tokenSha256":"${"e".repeat(64)}"`), { everywhere: false });
+  assert.equal((await signIn()).installDirectory, root);
+  assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" });
 });
 
 test("owned cleanup does not require the original n8n container", async (t) => {

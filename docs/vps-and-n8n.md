@@ -20,9 +20,9 @@ guidance, not credentials to try automatically.
 
 The local plan route is not an OpenAI Platform API key. ChatGPT identity,
 plan-use permission, model availability, and successful requests are distinct.
-See the [2026-12-02 source check](openai-source-check-2026-12-02.md) for the
-current comparison. The [2026-10-04 source check](openai-source-check-2026-10-04.md)
-is historical.
+See the [2026-12-11 source check](openai-source-check-2026-12-11.md) for the
+current comparison. The [2026-12-02](openai-source-check-2026-12-02.md) and
+[2026-10-04](openai-source-check-2026-10-04.md) source checks are historical.
 
 Relmio's managed files stay below `/docker/n8n-openai-oauth`. The root-owned,
 non-symlink `/docker` parent must already exist, and Relmio does not create it.
@@ -694,9 +694,10 @@ Responses `image_generation` tool stays unsupported; image routes work only
 through the [optional image add-on](#turn-on-image-generation-optional).
 The Chat Completions compatibility route accepts function tools through
 `additional_tools`, with limits of 32 tool calls, 128 KiB of arguments per
-call, and 2 MiB of streamed arguments in total. It rejects a named
-`tool_choice`, tool namespaces, custom tools in streamed requests, and system
-messages. Tool roundtrips passed live on one ChatGPT account on a local macOS
+call, and 2 MiB of streamed arguments in total. It sends system messages
+upstream as developer messages and rejects a named `tool_choice`, tool
+namespaces and custom tools in streamed requests. Tool roundtrips passed live
+on one ChatGPT account on a local macOS
 setup on 2026-10-05; a VPS install was not tested live. Discovery does not
 establish account access. See [Configure n8n nodes](n8n-configuration.md) and
-the [2026-11-11 source check](openai-source-check-2026-11-11.md). The [2026-10-05 source check](openai-source-check-2026-10-05.md) is historical.
+the [2026-12-11 source check](openai-source-check-2026-12-11.md). The [2026-11-11](openai-source-check-2026-11-11.md) and [2026-10-05](openai-source-check-2026-10-05.md) source checks are historical.

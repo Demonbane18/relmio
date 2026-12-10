@@ -20,9 +20,11 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /set "RELMIO_CURL=%RELMIO_SYSTEM32%\\curl\.exe"/u);
   assert.match(script, /set "RELMIO_CERTUTIL=%RELMIO_SYSTEM32%\\certutil\.exe"/u);
   assert.match(script, /set "RELMIO_TAR=%RELMIO_SYSTEM32%\\tar\.exe"/u);
-  assert.match(script, /RELMIO_NODE_VERSION=v24\.21\.0/u);
-  assert.match(script, /158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541/u);
-  assert.match(script, /8779b1bde1d39f8d420e3b57aa657b39891af434d3de44a919044cec06785921/u);
+  assert.match(script, /RELMIO_NODE_VERSION=v24\.24\.0/u);
+  assert.match(script, /97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc/u);
+  assert.match(script, /e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f/u);
+  assert.match(script, /set "RELMIO_NODE_FLOOR=24\.24\.0"/u);
+  assert.match(script, /set "RELMIO_NODE_FLOOR=26\.15\.0"/u);
   assert.doesNotMatch(script, /SHASUMS256|MANIFEST_MATCH/u);
   assert.match(script, /:checksum/u);
   assert.match(script, /Node\.js download checksum did not match; nothing was executed/u);
@@ -150,7 +152,7 @@ async function buildNativeToolWrapper(root) {
   return executable;
 }
 
-async function createInstalledNodeEnvironment({ npxExitCode = 0 } = {}) {
+async function createInstalledNodeEnvironment({ npxExitCode = 0, nodeVersion = "v24.24.0" } = {}) {
   const root = await mkdtemp(join(tmpdir(), "relmio-install-cmd-test-"));
   const fakeBin = join(root, "bin");
   const temporaryDirectory = join(root, "tmp");
@@ -183,7 +185,7 @@ async function createInstalledNodeEnvironment({ npxExitCode = 0 } = {}) {
       ...process.env,
       PATH: `${fakeBin};${process.env.PATH}`,
       RELMIO_TEST_LOG: log,
-      RELMIO_TEST_NODE_VERSION: "v24.16.0",
+      RELMIO_TEST_NODE_VERSION: nodeVersion,
       RELMIO_FOREGROUND_WIZARD: "caller-value",
       TEMP: temporaryDirectory,
       TMP: temporaryDirectory,
@@ -195,7 +197,7 @@ async function createPortableRuntime(
   root,
   { hostileManifest = false, validChecksum = true } = {},
 ) {
-  const version = "v24.21.0";
+  const version = "v24.24.0";
   const archiveName = `node-${version}-win-x64.zip`;
   const runtimeParent = join(root, "portable-runtime");
   const runtimeDirectory = join(runtimeParent, archiveName.slice(0, -4));
@@ -269,7 +271,13 @@ if (releaseFile || (Number.isSafeInteger(runtimeHoldMs) && runtimeHoldMs > 0)) {
 }
 
 async function createPortableEnvironment(
-  { hostileManifest = false, runtimeHoldMs = 0, runtimeHoldUntilRelease = false, validChecksum = true } = {},
+  {
+    hostileManifest = false,
+    nodeVersion = "v18.20.0",
+    runtimeHoldMs = 0,
+    runtimeHoldUntilRelease = false,
+    validChecksum = true,
+  } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "relmio-install-cmd-portable-test-"));
   const system32 = join(root, "System32");
@@ -299,8 +307,9 @@ async function createPortableEnvironment(
   const findstrAssignment =
     'set "RELMIO_FINDSTR=%RELMIO_SYSTEM32%\\findstr.exe"';
   const expectedChecksumAssignment =
-    'set "RELMIO_EXPECTED_CHECKSUM=158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541"';
+    'set "RELMIO_EXPECTED_CHECKSUM=97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"';
   assert.ok(productionInstallScript.includes(system32Assignment));
+  assert.ok(productionInstallScript.includes(expectedChecksumAssignment));
   await writeFile(
     fixtureInstallScript,
     productionInstallScript
@@ -337,7 +346,7 @@ async function createPortableEnvironment(
       RELMIO_TEST_LOG: fixture.log,
       RELMIO_TEST_MANIFEST: fixture.manifest,
       RELMIO_TEST_NETWORK_TOOL_LOG: networkToolLog,
-      RELMIO_TEST_NODE_VERSION: "v18.20.0",
+      RELMIO_TEST_NODE_VERSION: nodeVersion,
       RELMIO_TEST_PORTABLE_OLD_NODE: oldNode,
       RELMIO_TEST_PORTABLE_NPX: "",
       RELMIO_TEST_RUNTIME_DIRECTORY: fixture.runtimeParent,
@@ -402,7 +411,7 @@ test(
 
     const { stdout } = await runCmdInstaller(setup.env);
 
-    assert.match(stdout, /Using installed Node\.js 24 runtime/u);
+    assert.match(stdout, /Using installed Node\.js v24\.24\.0 runtime/u);
     assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u), [
       "--yes",
       "--ignore-scripts",
@@ -410,6 +419,58 @@ test(
       "foreground=1",
     ]);
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+  },
+);
+
+test(
+  "CMD installer reuses a patched Node 26 with npx",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createInstalledNodeEnvironment({ nodeVersion: "v26.15.0" });
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+
+    const { stdout } = await runCmdInstaller(setup.env);
+
+    assert.match(stdout, /Using installed Node\.js v26\.15\.0 runtime/u);
+    assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u).slice(0, 3), [
+      "--yes",
+      "--ignore-scripts",
+      "relmio@latest",
+    ]);
+    assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+  },
+);
+
+test(
+  "CMD installer uses a verified temporary runtime instead of an unpatched or npx-less Node",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    for (const [nodeVersion, withNpx, reason] of [
+      ["v24.22.1", true, "Installed Node.js v24.22.1 is older than the patched 24.24.0"],
+      ["v26.14.0", true, "Installed Node.js v26.14.0 is older than the patched 26.15.0"],
+      ["v25.9.0", true, "Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses"],
+      ["v24.24.0", false, "Installed Node.js v24.24.0 has no npx"],
+    ]) {
+      await t.test(`${nodeVersion}${withNpx ? "" : " without npx"}`, async (subtest) => {
+        const setup = await createPortableEnvironment({ nodeVersion });
+        const marker = join(setup.root, "unexpected-npx.txt");
+        const npx = join(setup.root, "installed-npx.cmd");
+        subtest.after(() => rm(setup.root, { recursive: true, force: true }));
+        await writeFile(npx, ["@echo off", `> "${marker}" echo unexpected`, ""].join("\r\n"), "utf8");
+
+        const { stdout } = await runCmdInstaller(
+          { ...setup.env, RELMIO_TEST_PORTABLE_NPX: withNpx ? npx : "" },
+          setup.fixtureInstallScript,
+        );
+
+        assert.ok(stdout.includes(`Relmio installer: ${reason}; using a verified temporary runtime.`), stdout);
+        if (!withNpx) assert.doesNotMatch(stdout, /older than the patched/u);
+        assert.match(stdout, /Verified Node\.js download/u);
+        assert.ok((await readFile(setup.fixture.log, "utf8")).includes("child-node-ok"));
+        await assert.rejects(readFile(marker, "utf8"), { code: "ENOENT" });
+        assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+      });
+    }
   },
 );
 
@@ -536,7 +597,7 @@ test(
     assert.match(stdout, /Installing a temporary Node\.js 24 runtime\. Please wait/u);
     assert.match(stdout, /Verified Node\.js download/u);
     assert.match(stdout, /Extracting the verified temporary Node\.js 24 runtime\. Please wait/u);
-    assert.match(invocation[0].replaceAll("\\", "/"), /node-v24\.21\.0-win-x64\/node_modules\/npm\/bin\/npx-cli\.js$/u);
+    assert.match(invocation[0].replaceAll("\\", "/"), /node-v24\.24\.0-win-x64\/node_modules\/npm\/bin\/npx-cli\.js$/u);
     assert.deepEqual(invocation.slice(1), [
       "--yes",
       "--ignore-scripts",
@@ -546,7 +607,7 @@ test(
     ]);
     assert.deepEqual(tools.slice(0, 2), ["curl", "certutil"]);
     assert.equal(tools.length, 3);
-    assert.match(tools[2], /^tar -xf .*node-v24\.21\.0-win-x64\.zip -C /u);
+    assert.match(tools[2], /^tar -xf .*node-v24\.24\.0-win-x64\.zip -C /u);
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
   },
 );

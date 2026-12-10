@@ -84,6 +84,97 @@ checks the registry separately after publication.
   about 18 KB in total.
 - The repository's own maintenance skills in `.agents/skills` are marked
   internal, so skill installers no longer offer them.
+- The Claude disclosures now say that Anthropic's Usage Policy, in force since
+  November 12, 2026, prohibits providing access to Claude through
+  unauthorized means, including services that route requests through consumer
+  subscriptions. Anthropic has not said publicly whether an owner-only,
+  self-hosted adapter like Relmio's companion is authorized, and it says it
+  may bill third-party tool use to usage credits or enforce its rules without
+  prior notice. The Claude notices in the wizard and on the website's home
+  page carry this in one added sentence that links to the guide's policy
+  section. The dated check is `docs/claude-source-check-2026-12-11.md`; the
+  2026-11-04 wizard check is now historical. The companion, its routes and the
+  wizard's options are unchanged.
+- The Claude guide now recommends your own Anthropic API key in n8n's built-in
+  Anthropic credential. It needs no Relmio companion and works with the AI
+  Agent's tools, Chat Hub and the n8n AI Assistant. The guide also describes
+  running Claude Code yourself and connecting it to n8n's own MCP server to
+  build workflows; Relmio is not part of that setup. The Relmio companion stays
+  text only.
+- The n8n node checks also run against n8n 2.50.9 and 3.5.6, with workflows
+  for a catalog model ID, AI Agent 2.2 on Chat Completions and the Custom
+  Endpoint Chat Model in both API formats. New checks without Docker drive the
+  LangChain and AI SDK versions locked by n8n 2.50.9 and 3.5.6 against the
+  sidecar.
+- The n8n setup docs say which node and credential to use for each n8n
+  version, and that the Custom Endpoint Chat Model sends workflow and
+  execution headers.
+
+### Fixed
+
+- After an upgrade, Relmio refused to manage companions on this computer that
+  an earlier version set up, because it compared their files with what the new
+  version would write. Codex and Codex Chat Adapter endpoints showed as
+  unavailable and refused key rotation, sign-out and plan changes, and
+  SuperGrok sign-in (`relmio grok login`, with or without `--n8n`) and key
+  rotation failed. Every upgrade did this, back to the releases that added these
+  companions. Relmio now accepts the exact files any release from 0.20.0 on
+  generated, so you do not need to set these companions up again. A file edited
+  after setup is still refused.
+- If a later Relmio pins a newer Claude Code release, a local Claude companion
+  built with the earlier one keeps its status, sign-out and removal. Renewal,
+  sign-in and model checks ask you to remove it with **Keep my Claude sign-in
+  for a reinstall** and set it up again. Before, every local Claude action,
+  including removal, would have refused.
+- The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
+  developer messages on `/v1/chat/completions` and `/v1/responses`. Sign in
+  with ChatGPT accepts `instructions` or developer messages and rejects
+  explicit system-role message items. LangChain sends a system prompt with
+  role `system` to model IDs that do not start with `gpt-5` or `o` and a
+  digit, such as `gpt-6-astra`, so n8n's AI Agent failed with those model IDs
+  whenever it had a system message. The same refusal broke the n8n Assistant's
+  self-hosted model
+  from n8n 2.43.7, which uses Chat Completions, AI Agent 2.x on n8n 2.50.9 and
+  3.x, which n8n reroutes to Chat Completions, and System messages in the
+  OpenAI node. The dated check is `docs/openai-source-check-2026-12-11.md`.
+
+### Security
+
+- Relmio now follows the Node.js security releases of October 21, November 11
+  and December 9, 2026. The hosted installers and the Start Wizard launchers
+  reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
+  Node.js 26 (26.15.0 or newer) and has `npx`. Otherwise the installers say
+  why and use a checksum-verified temporary runtime, and the launchers ask you
+  to update. The macOS/Linux and PowerShell installers refuse an official
+  `latest-v24.x` list older than 24.24.0, and the Command Prompt installer
+  pins Node.js 24.24.0. `relmio` prints a warning on any other Node.js version
+  and still starts. `engines.node` is `^24.24.0 || ^26.15.0`, and CI and
+  publishing use Node.js 24.24.0.
+- Generated images pin `node:24.24.0-bookworm-slim`, or
+  `node:22.24.0-bookworm-slim` for SuperGrok, by index digest. Before, a
+  floating tag could reuse an old base from the Docker cache. A companion you
+  already run keeps its old base until it is rebuilt:
+  - ChatGPT sidecar on a VPS: **Review sidecar update**. The sign-in and key
+    stay.
+  - ChatGPT sidecar, Codex or Codex Chat Adapter on this computer: **Sign out
+    and revoke**, then **Review replacement with a fresh account**, or remove
+    it and set it up again. n8n or the client needs the new key.
+  - SuperGrok on this computer: set it up again. The Grok sign-in stays;
+    clients need the new key.
+  - SuperGrok for n8n, on this computer or a VPS: remove it and set it up
+    again, sign in to Grok and give n8n the new key.
+  - Claude on a VPS: **Replace companion and key**. The login stays.
+  - Claude on this computer: remove it with **Keep my Claude sign-in for a
+    reinstall**, then set it up again. A bundle from
+    `relmio claude companion prepare`: prepare and build it again.
+  - Local model: the helper runs only while a model downloads. Remove the
+    model and set it up again to rebuild it. A model install that stopped
+    before its runtime started under 0.25.1 cannot be retried with this
+    version; remove it and set it up again.
+
+  Installed companions keep working and stay manageable until then.
+  Versions, checksums and digests are in
+  `docs/node24-luna-source-check-2026-09-14.md`.
 
 ## [0.25.1] - 2026-12-02
 

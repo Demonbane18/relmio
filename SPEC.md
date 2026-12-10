@@ -34,7 +34,8 @@ claim for VPS transfer/storage.
 
 ## Runtime and protected state
 
-- Node.js 24 or newer; ECMAScript modules and the built-in HTTP server.
+- Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer); ECMAScript
+  modules and the built-in HTTP server.
 - `jose` 6.2.12 validates OpenAI ID tokens and JWKS signatures.
 - `ws` 8.22.0 relays the local WebSocket App Server protocol.
 - `ssh2` 1.17.0 handles the verified SSH boundary.
@@ -200,15 +201,18 @@ The sidecar requires a generated Relmio bearer and serves:
   `stream_options.include_usage` with streaming, and `reasoning_effort`
   (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`), which is
   sent as `reasoning.effort`. `max_completion_tokens` and `max_tokens` are
-  accepted and dropped. Messages are text `user`, `assistant`, or `developer`
-  messages, assistant `tool_calls`, and matching `tool` results; every call
-  needs exactly one result. Function and custom tools are sent upstream in
-  one developer `additional_tools` input item, with omitted function
-  `parameters` and `strict` sent as `null`. Limits are 128 tools, 32 tool
-  calls per message or response, 128 KiB of arguments per call, and 2 MiB of
-  streamed arguments in total. A named `tool_choice`, tool namespaces, custom
-  tools in streamed requests, system messages, and other fields it cannot
-  preserve are rejected. Reasoning output items are skipped. Only message
+  accepted and dropped. Messages are text `user`, `assistant`, `developer`, or
+  `system` messages, assistant `tool_calls`, and matching `tool` results;
+  every call needs exactly one result. System messages are sent upstream as
+  developer messages, because Sign in with ChatGPT accepts `instructions` or
+  developer messages and rejects explicit system-role message items.
+  Function and custom tools are sent upstream in one developer
+  `additional_tools` input item, with omitted function `parameters` and
+  `strict` sent as `null`. Limits are 128 tools, 32 tool calls per message or
+  response, 128 KiB of arguments per call, and 2 MiB of streamed arguments in
+  total. A named `tool_choice`, tool namespaces, custom tools in streamed
+  requests, and other fields it cannot preserve are rejected. Reasoning output
+  items are skipped. Only message
   text with phase `final_answer`, or no phase, reaches Chat Completions
   clients; `commentary` text is dropped. Stream errors keep the Chat
   Completions error body. The gateway never executes tools.
@@ -270,9 +274,10 @@ provider, API key, or host.
 
 Unsupported Responses fields (except `max_output_tokens`, which is dropped),
 `background:true`, stored response/conversation identifiers,
-system messages, audio/video inputs, and unsupported tool types, including
-`image_generation`, are rejected. `store:true` is accepted and sent upstream as
-`store:false`, like every Responses request. Audio and transcription, video,
+audio/video inputs, and unsupported tool types, including `image_generation`,
+are rejected. System message items are sent upstream as developer messages.
+`store:true` is accepted and sent upstream as `store:false`, like every
+Responses request. Audio and transcription, video,
 Files API management, stored responses/conversations, moderation, Live, and
 Realtime routes are not forwarded. Image/file input in a Responses request is
 usable only when supported by the selected model; this

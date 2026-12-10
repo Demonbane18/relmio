@@ -2,7 +2,7 @@
 
 ## Runtime
 
-- Node.js 24 or newer
+- Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer)
 - npm 10.9.8
 - ECMAScript modules
 - Node's built-in HTTP server and test runner
