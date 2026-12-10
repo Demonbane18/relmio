@@ -26,6 +26,14 @@ checks the registry separately after publication.
   running Claude Code yourself and connecting it to n8n's own MCP server to
   build workflows; Relmio is not part of that setup. The Relmio companion stays
   text only.
+- The n8n node checks also run against n8n 2.50.9 and 3.5.6, with workflows
+  for a catalog model ID, AI Agent 2.2 on Chat Completions and the Custom
+  Endpoint Chat Model in both API formats. New checks without Docker drive the
+  LangChain and AI SDK versions locked by n8n 2.50.9 and 3.5.6 against the
+  sidecar.
+- The n8n setup docs say which node and credential to use for each n8n
+  version, and that the Custom Endpoint Chat Model sends workflow and
+  execution headers.
 
 ### Fixed
 
@@ -43,6 +51,17 @@ checks the registry separately after publication.
   sign-in and model checks ask you to remove it with **Keep my Claude sign-in
   for a reinstall** and set it up again. Before, every local Claude action,
   including removal, would have refused.
+- The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
+  developer messages on `/v1/chat/completions` and `/v1/responses`. Sign in
+  with ChatGPT accepts `instructions` or developer messages and rejects
+  explicit system-role message items. LangChain sends a system prompt with
+  role `system` to model IDs that do not start with `gpt-5` or `o` and a
+  digit, such as `gpt-6-astra`, so n8n's AI Agent failed with those model IDs
+  whenever it had a system message. The same refusal broke the n8n Assistant's
+  self-hosted model
+  from n8n 2.43.7, which uses Chat Completions, AI Agent 2.x on n8n 2.50.9 and
+  3.x, which n8n reroutes to Chat Completions, and System messages in the
+  OpenAI node. The dated check is `docs/openai-source-check-2026-12-11.md`.
 
 ### Security
 

@@ -832,9 +832,10 @@ model may repeat its content. Share the key only with trusted callers.
 
 ### Policy evidence and scope
 
-The [2026-12-02 source check](openai-source-check-2026-12-02.md) compares
+The [2026-12-11 source check](openai-source-check-2026-12-11.md) compares
 OpenAI's current sources with Relmio's implementation. The
-[2026-11-11 source check](openai-source-check-2026-11-11.md) is historical.
+[2026-12-02](openai-source-check-2026-12-02.md) and
+[2026-11-11](openai-source-check-2026-11-11.md) source checks are historical.
 
 | Recorded source finding | Scope |
 | --- | --- |

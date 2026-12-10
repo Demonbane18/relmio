@@ -30,8 +30,9 @@ The website's `/api/chat` remains off and returns `410 Gone`; local setup does
 not enable hosted chat. See the
 [full GitHub guide](https://github.com/Demonbane18/relmio/blob/main/README.md)
 and the
-[2026-12-02 OpenAI source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md)
+[2026-12-11 OpenAI source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-11.md)
 for the current comparison. The
+[2026-12-02 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md),
 [2026-11-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-11-11.md),
 [2026-10-05 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-10-05.md)
 and
@@ -199,7 +200,7 @@ user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
 VPS storage. See the [VPS guide](https://relmio.jpfusin.tech/docs/vps-and-n8n)
 and the
-[2026-12-02 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md).
+[2026-12-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-11.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -499,9 +500,11 @@ Relmio sends supported requests to `/v1/responses`. The
 function tools into a Responses request. Function tools go upstream in one
 `additional_tools` item, and n8n runs the tools itself. The route allows up to
 32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
-in total. It rejects a named `tool_choice`, tool namespaces, custom tools in
-streamed requests, system messages, and inputs it cannot preserve. Chat
-clients receive only final-answer text; reasoning items and intermediate
+in total. It sends system messages upstream as developer messages and rejects
+a named `tool_choice`, tool namespaces, custom tools in streamed requests,
+and inputs it cannot preserve. The Responses route also sends system message
+items upstream as developer messages. Chat clients receive only final-answer text;
+reasoning items and intermediate
 commentary are not passed on. The Responses route passes OpenAI's events
 through unchanged, except failure events, which it rewrites with a safe
 error. On 2026-10-05 a two-turn LangChain tool test passed through the real
