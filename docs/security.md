@@ -54,12 +54,15 @@ network, publishes no host port, and rejects routes or request features it
 cannot preserve. Model discovery, sign-in, or container health does not prove
 entitlement, host admission, or completed inference.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
 The experimental Claude companion runs the pinned official Claude Code in its
 own container. You sign in in your own terminal; the wizard has no paste-code
@@ -512,6 +515,48 @@ re-read the Sign in with ChatGPT Terms (Effective November 4, 2026). OpenAI
 flows are unchanged, and the persistent remote token storage and
 connected-application questions stay open.
 
+### SuperGrok companion custody
+
+The experimental SuperGrok runtime (**Grok on this computer**, **Grok for
+n8n**, **Grok on my server**) runs the pinned official Grok CLI 1.0.13 for
+sign-in and sign-out, and Relmio's handler for requests.
+
+- **Session volume.** The CLI saves its login in `auth.json` in the
+  `grok-home` Docker volume, mounted at `/home/node/.grok`. Relmio adds only
+  `.relmio-fresh-session.json`, which holds a schema number, a kind label and
+  the install ID. Root, Docker administrators and anyone with a backup of the
+  volume can read the login. On Linux without user-namespace remapping, so can
+  an unconfined host process running as `1000:1000`.
+- **What Relmio reads.** For each request the handler opens `auth.json`
+  without following links, checks the owner-only mode and size, and uses only
+  the access token and its expiry. The file can also hold a refresh token;
+  Relmio parses it with the rest of the file and does not use it.
+- **What leaves the machine.** Requests go to `cli-chat-proxy.grok.com` with
+  the access token, the CLI's `xai-grok-cli` token type, the pinned CLI version
+  and headless-mode headers, a `relmio` client identifier and a
+  `relmio/<version> grok/1.0.13` user agent. The body carries the messages from
+  n8n or your local app, any image URLs or image data, tool definitions and
+  tool results. Before a request that names a model other than `grok-build`,
+  the handler also fetches the account catalog.
+- **Sign-in output.** On this computer the CLI prints the sign-in link and
+  code in your terminal. On a VPS, Relmio reads the last 60 lines of the
+  sign-in container's log over SSH and shows only the link, without its query,
+  and the code. Docker keeps that log on the VPS until the next sign-in or
+  sign-out, or removal.
+- **Relmio key.** An independent 32-byte bearer. Relmio stores only its
+  SHA-256, and the plaintext appears once. Anyone who holds it and can reach
+  the runtime can spend your Grok usage and send content under your account.
+  It does not reveal the Grok login.
+- **Logs.** The handler writes no request logs, and error responses carry
+  fixed codes. n8n's execution history may keep prompts and replies, depending
+  on your n8n settings.
+- **Provider side.** SpaceXSI receives sign-in, sign-out and inference traffic
+  under the terms of your Grok plan. On consumer plans you choose whether your
+  content trains its models, and SpaceXSI may still use content for safety,
+  security and evaluation after an opt-out. SpaceXSI does not say whether CLI
+  proxy requests follow that setting. Zero data retention is a team or
+  enterprise setting.
+
 ### AI Assistant companion image integrity
 
 The generated AI Assistant companion uses reviewed, immutable
@@ -867,6 +912,21 @@ website's disabled `/api/chat` or unresolved VPS token-storage question into a
 supported path. See the dated source check for reviewed official sources and
 implementation evidence. Applicable OpenAI Terms remain the account owner's
 responsibility.
+
+### xAI policy evidence
+
+The [2026-12-11 xAI source check](xai-source-check-2026-12-11.md) compares
+SpaceXSI's (xAI) sources with the SuperGrok runtime.
+
+| Recorded source finding | Scope |
+| --- | --- |
+| The Acceptable Use Policy, effective August 14, 2026, prohibits "Accessing the Services through unauthorized automated or non-human means, whether through a bot, script, or otherwise" and circumventing rate limits. | Whether a companion that reuses the Grok CLI's session for n8n counts as authorized is open. |
+| The Terms of Service, last updated October 27, 2026, say you "may not share your account credentials or make your account available to anyone else". | Anyone who can run workflows in the selected n8n can use the account through the companion. |
+| Grok Build lists device-code sign-in for "SSH sessions, containers, headless hosts" and API keys for "Scripts, CI/CD, headless automation". | Relmio uses device sign-in for an unattended companion and offers no API-key path. |
+| The open-source Grok Build README shows calling `cli-chat-proxy.grok.com` with `grok login` credentials. | Product documentation and terms do not cover third-party apps doing this. No SpaceXSI approval is claimed. |
+
+These are source observations, not legal advice or a terms compliance
+determination.
 
 ## Dependency policy
 

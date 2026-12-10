@@ -3934,9 +3934,9 @@ function renderTarget() {
     ? "Creates a separate n8n"
     : localModel ? "Runs a model with no sign-in"
     : claude ? "Sign in to Claude in your terminal"
-    : n8nSuperGrok ? "Uses official SuperGrok sign-in"
+    : n8nSuperGrok ? "Uses official Grok CLI sign-in"
     : assistant ? "Adds Assistant tools"
-    : grokBuild ? "Uses official SuperGrok sign-in"
+    : grokBuild ? "Uses official Grok CLI sign-in"
     : "Uses a separate Relmio SIWC sign-in";
   element("target-guidance-detail").textContent = stack
     ? "Existing n8n is not changed. Code Sandbox, if selected, uses a privileged host-root-equivalent runner. After setup, you can add ChatGPT plan, a local model and more to this n8n."
@@ -4077,7 +4077,7 @@ function renderPlan(plan) {
   element("review-endpoint-label").textContent = stack ? "Local n8n URL" : assistant ? "Support services" : "Endpoint";
   element("review-endpoint").textContent = stack ? plan.localUrl : assistant ? (plan.includeSearxng ? "Code Sandbox + SearXNG" : "Code Sandbox only") : plan.endpoint;
   element("review-protocol").textContent = localModel ? "Chat Completions /v1 inside Docker" : stack ? plan.publicAccess === "ngrok" ? "New local n8n with ngrok Basic Auth" : "Private local n8n" : sidecar ? "OpenAI-compatible /v1 inside Docker" : n8nSuperGrok ? "Chat Completions /v1 inside Docker" : assistant ? "n8n Assistant companion services" : grokBuild ? "SuperGrok Chat Completions: /v1/chat/completions" : codexChat ? "Relmio POST /chat" : "Codex App Server JSON-RPC over WebSocket";
-  element("review-auth").textContent = localModel ? "None. n8n's API key is an ignored placeholder." : stack ? plan.publicAccess === "ngrok" ? "ngrok token plus Basic Auth, entered only at install" : "Local n8n owner account" : sidecar ? "Verified Relmio SIWC registration; one-time local client key is separate" : n8nSuperGrok ? "Official SuperGrok sign-in; local key shown once" : assistant ? "Model credential is set in n8n, not here" : grokBuild ? "Official SuperGrok sign-in" : "Verified Relmio SIWC registration, with separately granted ChatGPT plan use";
+  element("review-auth").textContent = localModel ? "None. n8n's API key is an ignored placeholder." : stack ? plan.publicAccess === "ngrok" ? "ngrok token plus Basic Auth, entered only at install" : "Local n8n owner account" : sidecar ? "Verified Relmio SIWC registration; one-time local client key is separate" : n8nSuperGrok ? "Official Grok CLI sign-in; local key shown once" : assistant ? "Model credential is set in n8n, not here" : grokBuild ? "Official Grok CLI sign-in" : "Verified Relmio SIWC registration, with separately granted ChatGPT plan use";
   if (claude) {
     element("review-protocol").textContent = "Text-only Chat Completions inside Docker";
     element("review-auth").textContent = "Official terminal sign-in; separate one-time Relmio key";
@@ -4252,7 +4252,7 @@ function prepareInstallPanel() {
   resetBasicAuthPasswordVisibility();
   element("codex-install-warning-title").textContent = grokBuild ? "Local key for this endpoint" : codexChat ? "Local key for a trusted backend" : "High-trust local key";
   element("codex-install-warning-detail").textContent = grokBuild
-    ? "Use the one-time key only with this Relmio endpoint on 127.0.0.1. It is not a Platform API key. Official SuperGrok sign-in stays in its private runtime."
+    ? "Use the one-time key only with this Relmio endpoint on 127.0.0.1. It is not a Platform API key. The official Grok CLI sign-in stays in its private runtime."
     : codexChat
       ? "This key authorizes chat through your signed-in Codex container. Keep it in a trusted local backend. Do not put it in browser code."
       : "Anyone with this key can control Codex in its container, act through your ChatGPT sign-in, and may recover that container's ChatGPT session. Treat it like your ChatGPT password. Give it only to a trusted local app.";
@@ -4826,7 +4826,7 @@ function renderInstallResult(result) {
           : n8nSuperGrok
             ? "Run relmio grok login --n8n in a terminal before first use."
             : assistant ? "Relmio did not change or restart n8n."
-              : grokBuild ? "Use the endpoint and one-time Relmio key. Finish official SuperGrok sign-in before sending a request."
+              : grokBuild ? "Use the endpoint and one-time Relmio key. Finish the official Grok CLI sign-in before sending a request."
                 : "The selected ChatGPT plan registration is owned by this Codex installation. Copy the one-time local key into your trusted client.";
   const keyUse = sidecar ? "you enter the key in n8n" : "a client uses this key";
   appendPolicyNotice(
