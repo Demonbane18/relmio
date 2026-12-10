@@ -15,6 +15,7 @@ const COMPOSE_PROJECT = /^[a-z0-9][a-z0-9_-]{0,127}$/u;
 const LABEL_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const WORKING_DIR = /^\/[A-Za-z0-9_./ -]{0,254}$/u;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[a-z\d-]+(?:\.[a-z\d-]+)*)?(?:\+[a-z\d-]+(?:\.[a-z\d-]+)*)?$/iu;
+const MAX_VERSION_LENGTH = 64;
 const HOSTNAME_ENTRY = /^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/u;
 const MODULE_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
 const DOCKER_STATES = new Set(["created", "restarting", "running", "removing", "paused", "exited", "dead"]);
@@ -76,7 +77,7 @@ export function firstDockerName(names) {
 
 // Text that names a container stays inside the browser limit, or falls back
 // to the code's own sentence.
-const bounded = (code, text) => (text.length <= MAX_TEXT ? text : CONNECT_CODES[code].say);
+export const bounded = (code, text) => (text.length <= MAX_TEXT ? text : CONNECT_CODES[code].say);
 const shortImage = (image) => (/^[\x21-\x7e]{1,80}$/u.test(image) ? ` (${image})` : "");
 
 // A Compose working directory only selects one of these names. The path
@@ -331,7 +332,8 @@ export function parseInstanceProbe(output) {
 }
 
 // `"sha256:…"|"2.50.9"` per image. Only a full version from the image's own
-// label counts; a container label can override it and tags can move.
+// label counts; a container label can override it and tags can move. A label
+// longer than any real version is ignored, so it cannot stretch a row or message.
 export function parseImageVersions(output) {
   const versions = new Map();
   for (const line of typeof output === "string" ? output.split("\n") : []) {
@@ -339,7 +341,7 @@ export function parseImageVersions(output) {
     if (parts.length !== 2) continue;
     try {
       const [id, version] = parts.map((part) => JSON.parse(part));
-      if (IMMUTABLE_IMAGE_ID.test(id) && typeof version === "string" && SEMVER.test(version)) versions.set(id, version);
+      if (IMMUTABLE_IMAGE_ID.test(id) && typeof version === "string" && version.length <= MAX_VERSION_LENGTH && SEMVER.test(version)) versions.set(id, version);
     } catch { /* this image has no version */ }
   }
   return versions;

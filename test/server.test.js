@@ -7,6 +7,9 @@ import vm from "node:vm";
 
 import { ASSISTANT_COMPANION_IMAGES } from "../src/domain/assistant-templates.js";
 import { describeVpsNetworkSupport } from "../src/domain/vps-network.js";
+import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+import { discoverN8n, discoverNetworks } from "../src/services/discovery.js";
+import { fakeDockerHost } from "./helpers/fake-docker.js";
 import { createVerificationCommands } from "../src/domain/safety.js";
 import { getVpsSiwcInstallationStatus, reviewVpsSiwcTarget } from "../src/services/installer.js";
 import { startIsolatedWizard as startWizardServer, siwcAccount, siwcInstallResult } from "./helpers/siwc-wizard.js";
@@ -4241,6 +4244,47 @@ test("Assistant plan warns only for the selected n8n sandbox without refusing or
     assert.equal(plan.privilegedRunner, true);
   }
   assert.equal(calls, 0);
+});
+
+test("the Assistant review warns when n8n's agents module is off and refuses module settings it cannot read, in the code table's words", async t => {
+  // The real discovery and probe read a stand-in Docker; only the module settings change.
+  const imageId = `sha256:${"a".repeat(64)}`;
+  const n8n = { id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n:2.50.9", imageId, project: "n8n", service: "n8n",
+    networks: ["proxy"], env: [] };
+  const remote = Object.assign(fakeDockerHost({ containers: [n8n], versions: { [imageId]: "2.50.9" } }), { close() {} });
+  const { services } = createServices();
+  Object.assign(services, { connectVerified: async request => verifiedSshFixture(request, remote), discoverN8n, discoverNetworks });
+  const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+  t.after(() => wizard.close());
+  const setup = await prepareVpsNetwork(wizard.origin);
+  const post = (path, body) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body: JSON.stringify(body) });
+  const agentsOff = CONNECT_CODES.n8n_agents_module_off;
+  for (const [setting, env, status, outcome] of [
+    ["on", ["N8N_ENABLED_MODULES=agents"], "enabled", []],
+    ["off", ["N8N_DISABLED_MODULES=agents"], "enabled", [`${agentsOff.say} ${agentsOff.next.text}`]],
+    ["not set", [], "enabled", []],
+    ["read from a file", ["N8N_DISABLED_MODULES_FILE=/run/secrets/private-modules"], "unknown", "n8n_assistant_module_unverified"],
+    ["given twice", ["N8N_DISABLED_MODULES=agents", "N8N_DISABLED_MODULES=mcp"], "unknown", "n8n_assistant_module_unverified"],
+    ["off along with the Assistant module", ["N8N_DISABLED_MODULES=agents,instance-ai"], "disabled", "n8n_assistant_module_disabled"],
+  ]) {
+    n8n.env = env;
+    const probed = await post("/api/networks", { containerName: "n8n-n8n-1" });
+    assert.equal(probed.status, 200, `${setting}: the network check still answers`);
+    const networks = await probed.json();
+    assert.deepEqual([networks.recommended, networks.instanceAi], ["proxy", { status }], setting);
+    assert.equal(networks.findings.some(({ code }) => code === "n8n_agents_module_off"), setting.startsWith("off"), setting);
+    const reviewed = await post("/api/assistant/plan", { containerName: "n8n-n8n-1", networkName: "proxy", includeSearxng: false });
+    const plan = await reviewed.json();
+    if (Array.isArray(outcome)) {
+      assert.equal(reviewed.status, 200, setting);
+      assert.deepEqual([plan.instanceAi, plan.warnings], [{ status: "enabled" }, outcome], setting);
+      assert.ok(plan.warnings.every(warning => warning.length <= 240), `${setting}: the page shows every warning`);
+    } else {
+      assert.equal(reviewed.status, 400, setting);
+      assert.deepEqual([plan.code, plan.error], [outcome, CONNECT_CODES[outcome].say], setting);
+    }
+    assert.doesNotMatch(JSON.stringify([networks, plan]), /\/run\/secrets|private-/u, setting);
+  }
 });
 
 test("Assistant checks network support at review and again before install, with outbound needed only for SearXNG", async t => {

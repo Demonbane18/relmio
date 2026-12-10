@@ -2,7 +2,7 @@
 // discovery) into short rows for the VPS pages. Nothing here contacts the
 // server. A pass row repeats what Docker reported and proves nothing about a
 // later build; a fail row marks a flow that certainly cannot work.
-import { PROXY_KINDS, RELMIO_HOSTNAMES } from "./n8n-probe.js";
+import { PROXY_KINDS, RELMIO_HOSTNAMES, bounded } from "./n8n-probe.js";
 
 export const VPS_FLOWS = Object.freeze(["chatgpt", "assistant", "supergrok", "claude", "local-model"]);
 
@@ -113,10 +113,12 @@ function n8nRows(discovery, containerName) {
     // A stopped or custom-image n8n explains the empty list better than the general sentence.
     const candidate = Array.isArray(discovery.candidates) ? discovery.candidates[0] : undefined;
     if (candidate?.reason === "stopped" && typeof candidate.name === "string") {
-      return [row("n8n", "warn", `The n8n container ${candidate.name}${plainImage(candidate.image)} is stopped. Start it, then check again.`, [], "n8n_stopped")];
+      return [row("n8n", "warn", bounded("n8n_stopped",
+        `The n8n container ${candidate.name}${plainImage(candidate.image)} is stopped. Start it, then check again.`), [], "n8n_stopped")];
     }
     if (candidate?.reason === "derived-image" && typeof candidate.name === "string") {
-      return [row("n8n", "warn", `${candidate.name}${plainImage(candidate.image)} looks like n8n but does not use the official n8n image.`, [], "n8n_derived_image")];
+      return [row("n8n", "warn", bounded("n8n_derived_image",
+        `${candidate.name}${plainImage(candidate.image)} looks like n8n but does not use the official n8n image.`), [], "n8n_derived_image")];
     }
     return [row("n8n", "warn", typeof discovery.noneFoundMessage === "string" && discovery.noneFoundMessage.length <= 240
       ? discovery.noneFoundMessage : "No running n8n container was found on this server.")];
