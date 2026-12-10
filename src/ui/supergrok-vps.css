@@ -195,6 +195,37 @@
   font-size: var(--rm-text-sm);
 }
 
+/* The hosting product sits beside the step title, so its summary costs no row of the form. */
+.route-hosting {
+  flex: 0 1 16rem;
+}
+
+/* The fingerprint, its helper and the confirmation stay together. */
+.route-fingerprint-box {
+  display: grid;
+  gap: var(--rm-space-1);
+}
+
+.route-fingerprint-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+}
+
+.route-fingerprint-value,
+.route-connect-reason,
+.route-next > p {
+  margin: 0;
+}
+
+/* What to do next, under the n8n choice or the error. */
+.route-next {
+  display: grid;
+  gap: var(--rm-space-1);
+  overflow-wrap: anywhere;
+}
+
 /* The session line carries the SSH fingerprint, which has no spaces. */
 .route-session {
   overflow-wrap: anywhere;

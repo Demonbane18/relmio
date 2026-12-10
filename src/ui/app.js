@@ -95,6 +95,11 @@ const FINDER_NAMES = Object.freeze({
   "claude-key-route": "Claude with your own API key", "vps-supergrok-start": "Grok on my server",
   "vps-local-model-start": "Self-hosted model on my server", "local-endpoint-link": "Set up on this computer",
 });
+// On This computer, the local page opens its chooser at once when nothing is
+// installed there, on the setup these answers point at.
+const FINDER_LOCAL_TARGETS = Object.freeze({
+  chatgpt: "n8n-openai-oauth", claude: "n8n-claude-oauth", supergrok: "n8n-supergrok-oauth", "local-model": "n8n-local-model",
+});
 const finderCards = [...element("setup-other-routes").children];
 
 function renderRouteFinder() {
@@ -107,6 +112,8 @@ function renderRouteFinder() {
   element("setup-match-routes").append(...matches.map((id) => element(id).closest(".setup-route")));
   element("setup-match").hidden = matches.length === 0;
   element("setup-other-summary").textContent = matches.length ? "Other setups" : "All setups";
+  localEndpointLink.dataset.wizardIntent = where === "none" ? "local-n8n-stack"
+    : where === "computer" && Object.hasOwn(FINDER_LOCAL_TARGETS, ai ?? "") ? FINDER_LOCAL_TARGETS[ai] : "choose";
   if (matches.length) setMessage(`Matches your answers: ${matches.map((id) => FINDER_NAMES[id]).join(" or ")}.`);
 }
 

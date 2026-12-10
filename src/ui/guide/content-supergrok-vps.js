@@ -26,6 +26,14 @@ export const GUIDE = {
       tips: [
         wait("server-wait"),
         {
+          id: "hosting-product",
+          target: "#hosting-provider",
+          action: "choose",
+          title: "Pick your hosting product",
+          say: "Pick the company that rents you this server. What this server needs then lists what this setup needs from it, before you sign in. This choice only guides you and never fills the sign-in boxes.",
+          done: "manual",
+        },
+        {
           id: "host",
           target: "#host",
           action: "type",
@@ -58,7 +66,7 @@ export const GUIDE = {
           action: "check",
           title: "Compare the fingerprint",
           say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer.",
           done: "checked",
         },
         {
@@ -114,6 +122,14 @@ export const GUIDE = {
           done: "clicked",
         },
         {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Relmio checked this n8n and found something to know before you go on. Follow the next step under the choices, and press Help with this to read more.",
+          done: "manual",
+        },
+        {
           id: "container",
           target: "#container",
           action: "choose",
@@ -127,6 +143,14 @@ export const GUIDE = {
           action: "choose",
           title: "Pick the private network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The Grok helper joins this one, and n8n does not change.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Relmio picked this n8n or network for the reason shown under the choices. You can still choose another one.",
           done: "manual",
         },
         {

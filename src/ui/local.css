@@ -574,6 +574,11 @@
   line-height: 1.45;
 }
 
+/* Docker is missing: its install guide and Refresh status, under the reason. */
+.docker-status__actions {
+  margin-top: var(--rm-space-2);
+}
+
 .global-message {
   padding-top: var(--rm-space-2);
   border-top: 1px solid var(--rm-line);

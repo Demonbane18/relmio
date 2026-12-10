@@ -1,5 +1,6 @@
 import { CONNECT_CODES, NEXT_KINDS } from "../domain/connect-codes.js";
 import { HOSTING_PROVIDERS, connectReadiness } from "../domain/hosting-providers.js";
+import { renderFigures } from "./figures.js";
 import { bindWizardNavigation, flashCopied, publishConnectFacts, wizardApiError } from "./session.js";
 
 const element = (id) => document.getElementById(id);
@@ -517,7 +518,8 @@ export function compareFingerprint(pasted, scanned) {
   const lone = /^(?:SHA256:)?([A-Za-z0-9+/]{43})=?$/u.exec(text.replace(/\s+/gu, ""))?.[1];
   if (lone) values.push(lone);
   if (values.length) return values.includes(SHA256_VALUE.exec(scanned ?? "")?.[1]) ? "match" : "mismatch";
-  return /(?:^|[^0-9a-f:])(?:[0-9a-f]{2}:){15}[0-9a-f]{2}(?![0-9a-f:])/iu.test(text) ? "md5" : "unreadable";
+  // ssh-keygen -E md5 prints the older format after "MD5:".
+  return /(?:^|[^0-9a-f:]|MD5:)(?:[0-9a-f]{2}:){15}[0-9a-f]{2}(?![0-9a-f:])/iu.test(text) ? "md5" : "unreadable";
 }
 
 // The fingerprint in groups of four after SHA256:, for comparing by eye. The
@@ -535,10 +537,14 @@ const FINGERPRINT_RESULTS = {
 };
 
 // The fingerprint step's helper. Pages keep writing the value Relmio read as
-// plain text into valueId; the helper shows it in groups, copies it exactly and
-// compares a pasted value from the host on this computer. It never reads or
-// changes the confirmation checkbox, and each new value clears the paste.
-export function bindFingerprintHelper({ valueId, inputId, statusId, copyId, announce = () => {} }) {
+// plain text into valueId; the helper shows it in groups, copies it and the
+// console command exactly, compares a pasted value from the host on this
+// computer, and draws the fingerprint figure the first time "Where do I find
+// it?" opens. It never reads or changes the confirmation checkbox, and each
+// new value clears the paste.
+export function bindFingerprintHelper({ valueId = "fingerprint-value", inputId = "fingerprint-trusted",
+  statusId = "fingerprint-compare-status", copyId = "fingerprint-copy", helpId = "fingerprint-help",
+  commandId = "fingerprint-command", commandCopyId = "fingerprint-command-copy", announce = () => {} } = {}) {
   const value = element(valueId);
   const input = element(inputId);
   const status = element(statusId);
@@ -553,18 +559,31 @@ export function bindFingerprintHelper({ valueId, inputId, statusId, copyId, anno
     dot.setAttribute("aria-hidden", "true");
     status.append(dot, make("span", "", text));
   }
+  // Every write by the page is a new scan, even of the same server, so the
+  // paste and its result start over. The groups are this helper's own change,
+  // so their mutation records are dropped.
   function refresh() {
-    const exact = value.textContent;
-    if (exact === shown) return;
-    shown = exact;
+    shown = value.textContent;
     input.value = "";
     compare();
-    const groups = groupFingerprint(exact);
-    if (groups.length > 1) value.replaceChildren(...groups.map((group) => make("span", "", group)));
+    const groups = groupFingerprint(shown);
+    if (groups.length < 2) return;
+    value.replaceChildren(...groups.map((group) => make("span", "", group)));
+    observer.takeRecords();
   }
   input.addEventListener("input", compare);
   element(copyId)?.addEventListener("click", (event) => copyExact(event.currentTarget, shown, announce, "Fingerprint"));
-  new MutationObserver(refresh).observe(value, { childList: true, characterData: true, subtree: true });
+  element(commandCopyId)?.addEventListener("click", (event) =>
+    copyExact(event.currentTarget, element(commandId)?.textContent, announce, "Command"));
+  const help = element(helpId);
+  let drawn = false;
+  help?.addEventListener("toggle", () => {
+    if (!help.open || drawn) return;
+    drawn = true;
+    void renderFigures(help);
+  });
+  const observer = new MutationObserver(refresh);
+  observer.observe(value, { childList: true, characterData: true, subtree: true });
   refresh();
 }
 

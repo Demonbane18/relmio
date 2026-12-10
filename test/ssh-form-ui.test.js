@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
-import { bindSshAuthentication, clearHostReport, createCredentialSshGuard, describeHostReport, readSshIdentity, renderHostReport, sameSshIdentity, validateSshIdentity } from "../src/ui/ssh-form.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearHostReport, compareFingerprint, createCredentialSshGuard, describeHostReport, groupFingerprint, readSshIdentity, renderHostReport, renderNextStep, sameSshIdentity, showConnectFindings, topFinding, validateSshIdentity } from "../src/ui/ssh-form.js";
 import { wizardApiError } from "../src/ui/session.js";
 import { siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
-import { getHostingProvider } from "../src/domain/hosting-providers.js";
+import { HOSTING_PROVIDERS, connectReadiness, getHostingProvider } from "../src/domain/hosting-providers.js";
 import { buildVpsHostReport } from "../src/domain/vps-host-report.js";
+import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+
+const tableText = code => `${CONNECT_CODES[code].say} ${CONNECT_CODES[code].next.text}`;
 
 function browserFixture(t) {
   const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, MutationObserver: globalThis.MutationObserver };
@@ -35,6 +38,30 @@ function browserFixture(t) {
   element("ssh-privilege").value = "sudo-n";
   element("hosting-provider").value = "generic";
   return element;
+}
+
+// A small DOM for helpers that build nodes: every node keeps its children, so
+// a test can read the rendered text and find links, code and buttons.
+function domNode(tag = "div") {
+  return {
+    tag, className: "", textContent: "", hidden: false, open: false, value: "", dataset: {}, children: [],
+    attributes: new Map(), handlers: new Map(),
+    append(...items) { this.children.push(...items); }, prepend(...items) { this.children.unshift(...items); },
+    replaceChildren(...items) { this.children = items; },
+    setAttribute(name, value) { this.attributes.set(name, String(value)); }, getAttribute(name) { return this.attributes.get(name) ?? null; },
+    addEventListener(name, handler) { this.handlers.set(name, handler); },
+  };
+}
+const descendants = node => (node && typeof node === "object" ? [node, ...node.children.flatMap(descendants)] : []);
+const textOf = node => descendants(node).map(item => item.textContent).join("");
+
+function domFixture(t, ids = []) {
+  const element = browserFixture(t);
+  const nodes = new Map(ids.map(id => [id, domNode()]));
+  const previousGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = id => nodes.get(id) ?? previousGetElementById(id);
+  globalThis.document.createElement = tag => domNode(tag);
+  return { node: id => nodes.get(id), element };
 }
 
 const identity = { host: "fixture.example", port: 22, username: "ubuntu", fingerprint: `SHA256:${"a".repeat(43)}`, authentication: "agent", privilege: "sudo-n", loginUid: 1000, effectiveUid: 0, scope: "local-model-only", generation: 1 };
@@ -98,6 +125,210 @@ test("unknown hosting product IDs cannot be treated as generic VM guidance", () 
   assert.throws(() => getHostingProvider(""), RangeError);
   assert.throws(() => getHostingProvider("__proto__"), RangeError);
   assert.throws(() => getHostingProvider({ id: "generic" }), RangeError);
+});
+
+// A fingerprint as Relmio reads it, and lines as ssh-keygen -lf prints them in a host's console.
+const scanned = `SHA256:${"Ab1+/".repeat(8)}xyz`;
+const keygenLine = (fingerprint, type) => `256 ${fingerprint} root@fixture (${type})`;
+
+test("the fingerprint helper compares what the host shows on this computer only", () => {
+  const other = `SHA256:${"Q".repeat(43)}`;
+  assert.equal(compareFingerprint(scanned, scanned), "match");
+  // Spaces, line breaks and the groups Relmio shows do not change the value.
+  assert.equal(compareFingerprint(`  \r\n${scanned}\r\n `, scanned), "match");
+  assert.equal(compareFingerprint(groupFingerprint(scanned).join(" "), scanned), "match");
+  assert.equal(compareFingerprint(scanned.slice("SHA256:".length), scanned), "match", "a bare value without SHA256:");
+  // A server has one fingerprint per key type, and any line of a pasted list may match.
+  const list = [keygenLine(other, "ED25519"), keygenLine(scanned, "RSA"), keygenLine(`SHA256:${"z".repeat(43)}`, "ECDSA")].join("\n");
+  assert.equal(compareFingerprint(list, scanned), "match");
+  assert.equal(compareFingerprint([keygenLine(other, "ED25519"), keygenLine(`SHA256:${"z".repeat(43)}`, "ECDSA")].join("\n"), scanned), "mismatch");
+  assert.equal(compareFingerprint(other, scanned), "mismatch");
+  assert.equal(compareFingerprint(`${scanned}x`, scanned), "unreadable", "a longer token is not this fingerprint");
+  // Text with no SHA256 fingerprint, and the older MD5 format ssh-keygen -E md5 prints.
+  assert.equal(compareFingerprint("Permission denied (publickey).", scanned), "unreadable");
+  const md5 = Array.from({ length: 16 }, (_, index) => (index * 17).toString(16).padStart(2, "0")).join(":");
+  assert.equal(compareFingerprint(keygenLine(`MD5:${md5}`, "ED25519"), scanned), "md5");
+  assert.equal(compareFingerprint(md5.toUpperCase(), scanned), "md5");
+  assert.equal(compareFingerprint(" \n ", scanned), "empty");
+  assert.equal(compareFingerprint(undefined, scanned), "empty");
+  // Without a fingerprint read from the server, nothing can match.
+  assert.equal(compareFingerprint(scanned, ""), "mismatch");
+});
+
+test("the fingerprint shows in groups that join back into the exact value", () => {
+  const groups = groupFingerprint(scanned);
+  assert.equal(groups[0], "SHA256:");
+  assert.deepEqual(groups.slice(1).map(group => group.length), [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3]);
+  assert.equal(groups.join(""), scanned);
+  // Anything that is not a SHA256 fingerprint stays as it is.
+  assert.deepEqual(groupFingerprint("Not checked yet"), ["Not checked yet"]);
+  assert.deepEqual(groupFingerprint(undefined), [""]);
+});
+
+test("the fingerprint helper never touches the confirmation and clears the paste for each new value", async t => {
+  const element = browserFixture(t);
+  const observers = [];
+  globalThis.MutationObserver = class { constructor(callback) { observers.push(callback); } observe() {} takeRecords() { return []; } };
+  globalThis.document.createElement = tag => ({ tag, attributes: new Map(), children: [],
+    setAttribute(name, value) { this.attributes.set(name, value); }, append(...items) { this.children.push(...items); } });
+  const fetched = [];
+  globalThis.fetch = async path => { fetched.push(path); return { ok: false, status: 404 }; };
+  const [value, input, status, confirm, help] = ["fingerprint", "fingerprint-trusted", "fingerprint-compare-status", "trust", "fingerprint-help"].map(element);
+  status.dataset = {};
+  status.append = function append(...items) { this.children.push(...items); };
+  help.open = false;
+  help.querySelectorAll = selector => (selector === "[data-figure]" ? [{ dataset: { figure: "fingerprint" }, replaceChildren() {} }] : []);
+  bindFingerprintHelper({ valueId: "fingerprint" });
+  const changed = text => { value.textContent = text; for (const callback of observers) callback(); };
+
+  changed(scanned);
+  assert.deepEqual(value.children.map(group => group.textContent), groupFingerprint(scanned));
+  input.value = keygenLine(scanned, "ED25519");
+  input.dispatch("input");
+  assert.deepEqual([status.hidden, status.dataset.tone], [false, "success"]);
+  assert.equal(confirm.checked, false, "a match never ticks the box");
+  confirm.checked = true;
+  input.value = `SHA256:${"Q".repeat(43)}`;
+  input.dispatch("input");
+  assert.deepEqual([status.hidden, status.dataset.tone], [false, "danger"]);
+  assert.equal(confirm.checked, true, "a mismatch never clears the box either");
+  // A new value from the server clears the paste and its result, and so does
+  // a new scan that reads the same value again.
+  changed(`SHA256:${"z".repeat(43)}`);
+  assert.deepEqual([input.value, status.hidden], ["", true]);
+  input.value = keygenLine(`SHA256:${"z".repeat(43)}`, "ED25519");
+  input.dispatch("input");
+  assert.equal(status.hidden, false);
+  changed(`SHA256:${"z".repeat(43)}`);
+  assert.deepEqual([input.value, status.hidden], ["", true]);
+  // The figure loads once, the first time Where do I find it? opens.
+  help.dispatch("toggle");
+  assert.deepEqual(fetched, [], "closing or a toggle while closed loads nothing");
+  help.open = true;
+  help.dispatch("toggle");
+  help.dispatch("toggle");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(fetched.sort(), ["/figures/fingerprint-narrow.svg", "/figures/fingerprint.svg"]);
+});
+
+test("a next step shows the finding, its command with a copy button, a wizard route, an outside guide and Help", t => {
+  domFixture(t);
+  const slot = domNode();
+  const stopped = { code: "n8n_stopped", level: "fail", flows: [], text: "An n8n container exists on this server but is stopped.",
+    next: { kind: "owner", command: "docker start n8n-old", text: "Start it the way you normally do, then check again." } };
+  renderNextStep(slot, stopped);
+  assert.equal(slot.hidden, false);
+  assert.equal(slot.children[0].textContent, `${stopped.text} ${stopped.next.text}`);
+  const code = descendants(slot).find(node => node.tag === "code");
+  assert.equal(code.textContent, "docker start n8n-old");
+  const copy = descendants(slot).find(node => node.tag === "button");
+  assert.equal(copy.getAttribute("aria-label"), "Copy command");
+  assert.equal(typeof copy.handlers.get("click"), "function");
+
+  // Under an error the sentence is already shown, so only the next step follows.
+  renderNextStep(slot, stopped, { withText: false });
+  assert.equal(slot.children[0].textContent, stopped.next.text);
+
+  // Routes come from the wizard's own list; a route the server names elsewhere is ignored.
+  renderNextStep(slot, { code: "ssh_not_root", next: { href: "https://example.invalid/" } }, { token: "a".repeat(43) });
+  const route = descendants(slot).find(node => node.tag === "a");
+  assert.equal(route.getAttribute("href"), "/local-model-vps");
+  assert.equal(typeof route.handlers.get("click"), "function", "the link keeps the wizard session");
+
+  // Outside guides come from the code table only, and open in a new tab.
+  renderNextStep(slot, { code: "vps_prereq_docker_snap", next: { link: "https://example.invalid/" } });
+  const guide = descendants(slot).find(node => node.tag === "a");
+  assert.deepEqual([guide.href, guide.target, guide.rel], ["https://docs.docker.com/engine/install/", "_blank", "noopener noreferrer"]);
+  assert.match(textOf(guide), /opens in a new tab/u);
+
+  // Help opens the guide's help for this step.
+  let helped = 0;
+  globalThis.relmioGuide = { help() { helped++; } };
+  t.after(() => { delete globalThis.relmioGuide; });
+  renderNextStep(slot, { code: "n8n_derived_image" }, { help: true });
+  assert.equal(slot.children[0].textContent, tableText("n8n_derived_image"), "a known code alone reads from the code table");
+  descendants(slot).find(node => node.tag === "button").handlers.get("click")();
+  assert.equal(helped, 1);
+
+  // A server sentence that is not short falls back to the code table.
+  renderNextStep(slot, { code: "n8n_not_found", text: "x".repeat(241) });
+  assert.equal(slot.children[0].textContent, tableText("n8n_not_found"));
+  // Nothing, or a code the table does not know, hides the slot.
+  for (const item of [null, { code: "made_up" }, "NO_RUNNING_N8N"]) {
+    renderNextStep(slot, item);
+    assert.deepEqual([slot.hidden, slot.children.length], [true, 0], String(item?.code ?? item));
+  }
+});
+
+test("the page leads with the first failure, else the first warning, for its own setup", () => {
+  const findings = [
+    { code: "n8n_main_auto_selected", level: "info", flows: [] },
+    { code: "n8n_agent_reroute", level: "warn", flows: ["chatgpt"] },
+    { code: "n8n_network_default_bridge", level: "fail", flows: ["claude"] },
+    { code: "made_up_code", level: "fail", flows: [] },
+  ];
+  assert.equal(topFinding(findings, "claude").code, "n8n_network_default_bridge");
+  assert.equal(topFinding(findings, "chatgpt").code, "n8n_agent_reroute");
+  assert.equal(topFinding(findings, "supergrok"), null, "information and other setups' findings never lead");
+  assert.equal(topFinding(undefined, "claude"), null);
+});
+
+test("the n8n step shows why Relmio picked, the top warning with its next step, and publishes the guide's facts", t => {
+  const { node } = domFixture(t, ["connect-reason", "connect-next"]);
+  const discovery = { platform: { id: "hostinger-n8n-template" }, findings: [
+    { code: "n8n_main_auto_selected", level: "info", flows: [], text: "Relmio picked n8n-n8n-1 because the others are queue workers.", next: { kind: "auto" } }] };
+  const networks = { probe: { schema: 1, n8n: { line: "2.50" }, topology: { mode: "queue", workers: { found: 3 }, sharedNetworks: ["n8n_default"] } },
+    findings: [{ code: "n8n_queue_worker_off_network", level: "warn", flows: [], text: "Some n8n workers are not on proxy.", next: { kind: "owner" } }] };
+  assert.equal(showConnectFindings({ discovery, networks, network: "proxy", flow: "chatgpt" }), null);
+  assert.deepEqual([node("connect-reason").hidden, node("connect-reason").textContent], [false, discovery.findings[0].text]);
+  assert.equal(node("connect-next").hidden, false);
+  assert.match(node("connect-next").children[0].textContent, /^Some n8n workers are not on proxy\./u);
+  assert.deepEqual({ ...globalThis.document.body.dataset }, { guideConnect: "n8n_queue_worker_off_network",
+    guidePlatform: "hostinger-n8n-template", guideN8nLine: "2.50", guideQueue: "queue-split" });
+  // On a network every worker shares, the queue fact says so; a failure is returned for the page error.
+  const failing = { ...networks, findings: [{ code: "n8n_network_default_bridge", level: "fail", flows: [] }] };
+  assert.equal(showConnectFindings({ discovery, networks: failing, network: "n8n_default", flow: "chatgpt" }).code, "n8n_network_default_bridge");
+  assert.equal(globalThis.document.body.dataset.guideQueue, "queue-ok");
+  assert.equal(globalThis.document.body.dataset.guideConnect, "n8n_main_auto_selected", "with no warning, the automatic pick is the published code");
+  clearConnectFindings();
+  assert.deepEqual([node("connect-reason").hidden, node("connect-next").hidden], [true, true]);
+  assert.deepEqual({ ...globalThis.document.body.dataset }, {});
+});
+
+test("the hosting select guides without touching the sign-in fields", t => {
+  const { node, element } = domFixture(t, ["hosting-provider", "hosting-summary", "hosting-readiness"]);
+  const body = domNode();
+  node("hosting-readiness").querySelector = selector => (selector === ".rm-disclosure__body" ? body : null);
+  const signIn = { username: "custom-admin", "ssh-authentication": "agent", "ssh-privilege": "sudo-n", password: "" };
+  for (const [id, value] of Object.entries(signIn)) element(id).value = value;
+  bindHostingReadiness({ flow: "chatgpt", token: "a".repeat(43) });
+  const select = node("hosting-provider");
+  assert.deepEqual(select.children.map(option => option.value), HOSTING_PROVIDERS.map(provider => provider.id));
+  assert.equal(select.value, "hostinger", "the tested VPS route starts selected");
+  const items = () => descendants(body).filter(item => item.tag === "li");
+  const choose = id => { select.value = id; select.handlers.get("change")(); };
+
+  assert.equal(node("hosting-summary").textContent, connectReadiness("hostinger", "chatgpt").summary);
+  assert.equal(items().length, 6);
+  assert.equal(descendants(body).some(item => item.tag === "code"), false, "Hostinger's template creates /docker, so nothing is left to run");
+  assert.equal(node("hosting-readiness").dataset.level, undefined);
+  assert.equal(globalThis.document.body.dataset.guideHosting, "hostinger");
+
+  choose("aws");
+  assert.equal(node("hosting-readiness").dataset.level, "fail");
+  assert.equal(descendants(body).find(item => item.tag === "code").textContent, "sudo install -d -o root -g root -m 0755 /docker");
+  assert.ok(descendants(body).some(item => item.tag === "button" && item.getAttribute("aria-label") === "Copy command"));
+  assert.equal(descendants(body).find(item => item.tag === "a").getAttribute("href"), "/local-model-vps");
+  assert.equal(globalThis.document.body.dataset.guideHosting, "aws");
+
+  choose("render");
+  assert.equal(items().length, 0);
+  assert.equal(descendants(body).find(item => item.tag === "a").getAttribute("href"), "/hosting");
+
+  choose("not-a-host");
+  assert.equal(node("hosting-readiness").hidden, true);
+  assert.equal(globalThis.document.body.dataset.guideHosting, undefined);
+  for (const [id, value] of Object.entries(signIn)) assert.equal(element(id).value, value, id);
 });
 
 test("model wizard preserves selected identity and blocks platform, SDK and unknown SSH", async t => {

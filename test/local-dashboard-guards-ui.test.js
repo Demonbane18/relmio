@@ -200,7 +200,7 @@ function dashboardPage(script) {
     window: { addEventListener() {}, clearTimeout() {}, setTimeout() { return 1; }, scrollTo(options) { scrolls.push(options); } },
     clearLocalModelPoll() {}, resetPendingSetupState() {}, preferredScrollBehavior: () => "auto", syncDashboardNavigation() {},
     normalizeDashboardSnapshot: (value) => value, showDashboardUsage() {},
-    showError(error) { failures.push(error); },
+    showError(error) { failures.push(error); }, startIntent: null,
     clearMessage() {}, showSetupStage() {}, showStep() {}, async initializeLocalWizard() {}, focusVisibleSetupHeading() {},
     assistantModeLabel: () => "Disabled", copyText: async () => {}, dashboardBoundary: () => "Verified", dashboardComponentSummary: () => "n8n", dashboardServiceDescription: () => "Verified service", dashboardStateLabel: (value) => value, dashboardStateNode: () => node("span"), dashboardStatusDot: () => node("span"), flashCopied() {}, localTime: () => node("time"), renderDashboardAction: () => null, renderDashboardCompactService: () => node("li"), renderDashboardSectionStatus: () => node("li"), renderDashboardServiceRow: () => node("li"),
   });

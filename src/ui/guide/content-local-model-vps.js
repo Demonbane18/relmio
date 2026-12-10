@@ -30,7 +30,7 @@ export const GUIDE = {
           target: "#hosting-provider",
           action: "choose",
           title: "Check your hosting product",
-          say: "A VPS is a computer you rent that stays on all day in a data center. Hostinger KVM VPS is selected because Relmio is tested on it; pick another product if you rent one. This choice changes nothing on the server.",
+          say: "A VPS is a computer you rent that stays on all day in a data center. Pick the product you rent, and What this server needs lists what this setup needs from it. This choice changes nothing on the server.",
           done: "manual",
         },
         {
@@ -74,7 +74,7 @@ export const GUIDE = {
           action: "check",
           title: "Compare the fingerprint",
           say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer.",
           done: "checked",
         },
         {
@@ -121,6 +121,14 @@ export const GUIDE = {
       badge: "Model found",
       tips: [
         wait("recover-wait"),
+        {
+          id: "manual-found",
+          target: "#manual-next",
+          action: "read",
+          title: "What Relmio found instead",
+          say: "No running n8n was listed. This line says what Relmio found instead and what you can do about it.",
+          done: "manual",
+        },
         {
           id: "manual-container",
           target: "#manual-container",
@@ -171,6 +179,14 @@ export const GUIDE = {
           done: "clicked",
         },
         {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Relmio checked this n8n and found something to know before you go on. Follow the next step under the choices, and press Help with this to read more.",
+          done: "manual",
+        },
+        {
           id: "container",
           target: "#container",
           action: "choose",
@@ -184,6 +200,14 @@ export const GUIDE = {
           action: "choose",
           title: "Pick a trusted network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The model has no password, so anything on this network can use it. Pick a network you trust.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Relmio picked this n8n or network for the reason shown under the choices. You can still choose another one.",
           done: "manual",
         },
         {

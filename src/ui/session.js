@@ -3,7 +3,11 @@ import { HOSTING_PROVIDERS } from "../domain/hosting-providers.js";
 
 const WIZARD_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const WIZARD_ROUTES = new Set(["/", "/assistant", "/local", "/supergrok-vps", "/claude-vps", "/local-model-vps", "/hosting"]);
+// A short name for the view a wizard link asks the next page to open first,
+// such as "choose" or a setup id. The page checks it against its own choices.
+const WIZARD_INTENT_PATTERN = /^[a-z0-9-]{1,48}$/u;
 const fragmentSessionWindows = new WeakSet();
+let wizardIntent = null;
 
 const pendingBrowserTransfer = globalThis.__relmioWizardSessionReady;
 if (pendingBrowserTransfer && typeof pendingBrowserTransfer.then === "function") {
@@ -60,6 +64,10 @@ export function readWizardSession(browserWindow = window) {
     : null;
   const session = historySession;
   const cleanLocation = cleanWizardLocation(location);
+  // The intent is read here once. The history state below keeps only the
+  // session, so a reload or Back never repeats it.
+  const intent = history.state?.relmioWizardIntent;
+  wizardIntent = session && typeof intent === "string" && WIZARD_INTENT_PATTERN.test(intent) ? intent : null;
 
   history.replaceState(
     session ? { relmioWizardSession: session } : null,
@@ -68,6 +76,13 @@ export function readWizardSession(browserWindow = window) {
   );
   preserveFragmentSession(browserWindow, session);
   return session;
+}
+
+// The view the wizard link that opened this page asked for, given once.
+export function takeWizardIntent() {
+  const intent = wizardIntent;
+  wizardIntent = null;
+  return intent;
 }
 
 export function bindWizardNavigation(
@@ -103,8 +118,10 @@ export function bindWizardNavigation(
     }
 
     event.preventDefault();
+    // A link may name the view the next page should open first.
+    const intent = link.dataset?.wizardIntent;
     browserWindow.history.pushState(
-      { relmioWizardSession: session },
+      { relmioWizardSession: session, ...(WIZARD_INTENT_PATTERN.test(intent ?? "") ? { relmioWizardIntent: intent } : {}) },
       "",
       path,
     );

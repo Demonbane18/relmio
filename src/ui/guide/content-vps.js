@@ -23,7 +23,7 @@ const KEY_HELD = {
 export const GUIDE = {
   metadata: HELP_METADATA,
   page: "vps",
-  title: "Connect n8n on your VPS to your ChatGPT plan",
+  title: "Connect your n8n to the AI you use",
   intro: "This guide points at each box and button in order and tells you what to type. You can hide it or skip it at any time.",
   chapters: [
     {
@@ -33,20 +33,28 @@ export const GUIDE = {
       badge: "Route chosen",
       tips: [
         {
-          id: "chatgpt-route",
-          target: "#openai-vps-route",
-          action: "press",
-          title: "Pick ChatGPT sign-in",
-          say: "This card connects n8n on your VPS to your ChatGPT plan. A VPS is a computer you rent that stays on all day in a data center. Press the card to start.",
-          done: "clicked",
+          id: "where",
+          target: "#finder-where",
+          action: "choose",
+          title: "Say where your n8n runs",
+          say: "Pick where your n8n runs now. My own server means a computer you rent that stays on all day in a data center. Pick I don't have n8n yet to start one on this computer.",
+          done: "changed",
         },
         {
-          id: "other-routes",
-          target: "#vps-supergrok-start",
-          action: "read",
-          title: "Other ways to connect",
-          say: "Want Grok, Claude, a private model with no sign-in, or a setup on this computer? Pick one of the other cards. Each one opens its own guided page.",
-          done: "manual",
+          id: "which-ai",
+          target: "#finder-ai",
+          action: "choose",
+          title: "Pick the AI to use",
+          say: "Pick the AI plan you want n8n to use. A local model needs no plan or account.",
+          done: "changed",
+        },
+        {
+          id: "match",
+          target: "#setup-match-routes",
+          action: "press",
+          title: "Open your setup",
+          say: "This setup matches your answers. Press its card to start. Every other setup stays one press away under Other setups.",
+          done: "clicked",
         },
         {
           id: "claude-route",
@@ -179,6 +187,14 @@ export const GUIDE = {
       tips: [
         wait("server-wait"),
         {
+          id: "hosting-product",
+          target: "#hosting-provider",
+          action: "choose",
+          title: "Pick your hosting product",
+          say: "Pick the company that rents you this server. What this server needs then lists what this setup needs from it, before you sign in. This choice only guides you and never fills the sign-in boxes.",
+          done: "manual",
+        },
+        {
           id: "host",
           target: "#host",
           action: "type",
@@ -211,7 +227,7 @@ export const GUIDE = {
           action: "check",
           title: "Compare the fingerprint",
           say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console. It is the server's host key, not your own login key.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer. It is the server's host key, not your own login key.",
           done: "checked",
         },
         {
@@ -412,6 +428,14 @@ export const GUIDE = {
         },
         wait("n8n-wait"),
         {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Relmio checked this n8n and found something to know before you go on. Follow the next step under the choices, and press Help with this to read more.",
+          done: "manual",
+        },
+        {
           id: "container",
           target: "#container-select",
           action: "choose",
@@ -427,6 +451,14 @@ export const GUIDE = {
           title: "Pick the private network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The sidecar joins this one so n8n can reach it. n8n itself does not change.",
           find: "Pick a network your n8n is already on. Never publish port 10531 to work around a missing network.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Relmio picked this n8n or network for the reason shown under the choices. You can still choose another one.",
           done: "manual",
         },
         {

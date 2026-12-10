@@ -145,7 +145,7 @@
                   <noscript>
                     <p class="rm-callout rm-callout--warning">This setup needs JavaScript to check server identity and show the plan. Enable JavaScript, then reload before continuing.</p>
                   </noscript>
-                  <fieldset class="rm-fieldset setup-question">
+                  <fieldset id="finder-where" class="rm-fieldset setup-question">
                     <legend class="setup-question__legend">Where does your n8n run?</legend>
                     <div class="setup-answers">
                       <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="server" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-choice__title">My own server</span></label>
@@ -153,7 +153,7 @@
                       <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="none" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--box"></span></span><span class="rm-choice__title">I don't have n8n yet</span></label>
                     </div>
                   </fieldset>
-                  <fieldset class="rm-fieldset setup-question">
+                  <fieldset id="finder-ai" class="rm-fieldset setup-question">
                     <legend class="setup-question__legend">Which AI do you want to use?</legend>
                     <div class="setup-answers">
                       <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="chatgpt" /><span class="rm-choice__title">ChatGPT plan</span></label>
@@ -224,7 +224,7 @@
                       </a>
                     </div>
                     <div class="setup-route">
-                      <a id="local-endpoint-link" class="rm-choice" aria-describedby="local-route-detail">
+                      <a id="local-endpoint-link" class="rm-choice" aria-describedby="local-route-detail" data-wizard-intent="choose">
                         <span class="rm-choice__icon"><span class="rm-icon rm-icon--laptop rm-icon--lg" aria-hidden="true"></span></span>
                         <span class="rm-choice__title">Set up on this computer <span class="rm-badge">No VPS needed</span></span>
                         <span id="local-route-detail" class="rm-choice__text">For apps and n8n on this computer. You can also start a new n8n here.</span>

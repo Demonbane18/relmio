@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
 import { CONNECT_CODES } from "../src/domain/connect-codes.js";
 import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
-import { wizardApiError } from "../src/ui/session.js";
+import { publishConnectFacts, wizardApiError } from "../src/ui/session.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
 import { parseAdministrativeProbe, parseLoginUid } from "../src/infrastructure/ssh-administration.js";
 import { connectVerified, formatSha256Fingerprint } from "../src/infrastructure/ssh.js";
@@ -135,10 +135,38 @@ function assertEntry(entry, where) {
   }
 }
 
+// Each tip that reads a connect fact from <body> gets a copy of its page with
+// that fact published by the pages' own publishConnectFacts, so a tip can only
+// use a value a page can publish.
+const FACT_ATTRIBUTES = { "data-guide-connect": "connect", "data-guide-n8n-line": "n8nLine", "data-guide-recipe": "recipe",
+  "data-guide-platform": "platform", "data-guide-queue": "queue", "data-guide-hosting": "hosting" };
+const FACT_EXAMPLES = { connect: "n8n_main_auto_selected", n8nLine: "unknown", recipe: "openai-credential", platform: "unknown",
+  queue: "single", hosting: "hostinger" };
+function factStates(page, guide) {
+  return guide.chapters.flatMap((chapter) => chapter.tips).flatMap((tip) => {
+    const facts = {};
+    for (const [, name, value] of tip.target.matchAll(/body\[(data-guide-[a-z0-9-]+)(?:=([\w-]+))?\]/gu)) {
+      assert.ok(FACT_ATTRIBUTES[name], `${page}/${tip.id} reads an unknown fact ${name}`);
+      facts[FACT_ATTRIBUTES[name]] = value ?? FACT_EXAMPLES[FACT_ATTRIBUTES[name]];
+    }
+    if (!Object.keys(facts).length) return [];
+    const copies = new Map(pages[page].map((node) => [node, { tag: node.tag, attrs: new Map(node.attrs), parent: null }]));
+    for (const [node, copy] of copies) copy.parent = copies.get(node.parent) ?? node.parent;
+    const elements = [...copies.values()];
+    const body = elements.find((node) => node.tag === "body");
+    const attribute = (key) => `data-${key.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`;
+    publishConnectFacts(facts, { dataset: new Proxy({}, {
+      set: (_, key, value) => { body.attrs.set(attribute(key), String(value)); return true; },
+      deleteProperty: (_, key) => body.attrs.delete(attribute(key)) || true,
+    }) });
+    return [elements];
+  });
+}
+
 for (const [page, guide] of Object.entries(guides)) {
   test(`${page} guide points only at elements in ${PAGES[page]}`, async () => {
-    const rendered = page === "local" ? await localGuideStates()
-      : page === "claude-vps" ? await vpsGuideStates() : page === "vps" ? [pages.vps, heldVps()] : [pages[page]];
+    const rendered = [...(page === "local" ? await localGuideStates()
+      : page === "claude-vps" ? await vpsGuideStates() : page === "vps" ? [pages.vps, heldVps()] : [pages[page]]), ...factStates(page, guide)];
     assert.equal(guide.page, page);
     assert.ok(guide.title.trim() && guide.intro.trim());
     const body = pages[page].find((element) => element.tag === "body");
@@ -329,6 +357,34 @@ test("selector checks catch a renamed element", () => {
   assert.ok(matches(pages["supergrok-vps"], "#settings-panel [data-action=sign-in]"));
   assert.ok(!matches(pages["supergrok-vps"], "#ssh-panel [data-action=sign-in]"));
   assert.throws(() => matches(pages.vps, "#host:focus"), /Unsupported selector/u);
+});
+
+test("connect facts reach the guide only as values from their closed lists", () => {
+  const body = { dataset: {} };
+  publishConnectFacts({ connect: "n8n_queue_worker_off_network", n8nLine: "2.50", recipe: "openai-credential",
+    platform: "coolify", queue: "queue-split", hosting: "hostinger" }, body);
+  assert.deepEqual({ ...body.dataset }, { guideConnect: "n8n_queue_worker_off_network", guideN8nLine: "2.50",
+    guideRecipe: "openai-credential", guidePlatform: "coolify", guideQueue: "queue-split", guideHosting: "hostinger" });
+  // Names, hosts, versions, paths and other free text are dropped, and a dropped
+  // value also clears the fact it would have replaced.
+  publishConnectFacts({ connect: "n8n-n8n-1", n8nLine: "2.50.9", recipe: "<b>key</b>", platform: "/docker/n8n",
+    queue: 3, hosting: "__proto__" }, body);
+  assert.deepEqual({ ...body.dataset }, {});
+  // Only the facts named change; null clears one, and unknown keys are ignored.
+  publishConnectFacts({ queue: "single", hosting: "aws" }, body);
+  publishConnectFacts({ queue: null, host: "203.0.113.10", toString: "x" }, body);
+  assert.deepEqual({ ...body.dataset }, { guideHosting: "aws" });
+  // Every code a page can publish has a Help entry.
+  for (const code of Object.keys(CONNECT_CODES)) {
+    const facts = { dataset: {} };
+    publishConnectFacts({ connect: code }, facts);
+    assert.equal(facts.dataset.guideConnect, code);
+    assert.ok(GUIDE_ERRORS.codes[code], `${code} has a Help entry`);
+  }
+  for (const code of ["constructor", "hasOwnProperty", "NO_RUNNING_N8N"]) {
+    publishConnectFacts({ connect: code }, body);
+    assert.equal(body.dataset.guideConnect, undefined, code);
+  }
 });
 
 // Execute the same controller slices as the page tests, without importing their tests.
@@ -529,6 +585,8 @@ async function vpsGuideStates() {
   const ui = runInNewContext(`${claudeSource.replace(/^import .*;\r?\n/gmu, "")}\n({ state, refreshStatus });`, {
     ...dom, innerHeight: 720, readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
     flashCopied() {}, clearFieldError() {}, markRejectedField: text => text,
+    bindFingerprintHelper() {}, bindHostingReadiness() {}, clearConnectFindings() {}, renderNextStep() {},
+    showConnectFindings: () => null, topFinding: () => null, findingError: item => new Error(item.text), recommendedContainer: () => "",
     createCredentialSshGuard: () => ({ before: async () => {}, after: async () => {}, refreshHostReport() {},
       adoptedIdentity: () => identity,
       adoptCurrent: async () => { throw new Error("Connect to the VPS first."); } }),

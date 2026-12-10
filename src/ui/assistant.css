@@ -247,8 +247,19 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* Check this server sits on the control row beside the address, as on the other server pages. */
 .assistant-fields--server {
-  grid-template-columns: minmax(0, 1fr) 11rem;
+  grid-template-columns: minmax(0, 1fr) 11rem auto;
+}
+
+.assistant-fields--server > .assistant-check {
+  grid-row: 2;
+  align-self: end;
+}
+
+/* The hosting product sits beside the step title, so its summary costs no row of the form. */
+.assistant-hosting {
+  flex: 0 1 16rem;
 }
 
 .assistant-field__more {
@@ -261,7 +272,6 @@
 
 .assistant-fingerprint {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--rm-space-2) var(--rm-space-4);
   padding: var(--rm-space-2) var(--rm-space-3);
@@ -271,16 +281,30 @@
 }
 
 .assistant-fingerprint__value {
-  display: grid;
-  gap: 0.125rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+  margin: 0;
   color: var(--rm-ink-muted);
   font-size: var(--rm-text-sm);
   overflow-wrap: anywhere;
 }
 
 .assistant-fingerprint__value code {
-  justify-self: start;
   color: var(--rm-ink);
+}
+
+/* What to do next, under the n8n choice or the error. */
+.assistant-next {
+  display: grid;
+  gap: var(--rm-space-1);
+  overflow-wrap: anywhere;
+}
+
+.assistant-next > p,
+.assistant-connect-reason {
+  margin: 0;
 }
 
 .assistant-fingerprint .rm-check {
@@ -497,7 +521,6 @@
 
 @media (max-width: 47.99rem) {
   .assistant-fields,
-  .assistant-fingerprint,
   .assistant-fields--two,
   .assistant-review,
   .assistant-guidance,
@@ -509,9 +532,14 @@
     grid-template-rows: none;
   }
 
-  .assistant-fields > .rm-field {
+  .assistant-fields > .rm-field,
+  .assistant-fields--server > .assistant-check {
     grid-row: auto;
     grid-template-rows: none;
+  }
+
+  .assistant-fields--server > .assistant-check {
+    justify-self: start;
   }
 
   .assistant-guidance > .assistant-steps {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { clearFieldError, markRejectedField, setFieldError } from "../src/ui/ssh-form.js";
+import { clearFieldError, findingError, markRejectedField, recommendedContainer, setFieldError, topFinding } from "../src/ui/ssh-form.js";
 
 const pages = [
   ["assistant.js", "showError", "global-error-text"],
@@ -39,10 +39,12 @@ for (const [file, handler, errorId] of pages) {
       element(id).label = label;
     }
     const guided = [];
+    const nexts = [];
     const report = runInNewContext(`${script.slice(start, end)}; ${handler}`, {
       element, el: element, errorBox: element("global-error"), errorMessage: element("global-error-text"),
       clearFieldError, markRejectedField, setFieldError,
       relmioGuide: { error(failure) { guided.push(failure); } },
+      showErrorNext(failure) { nexts.push(failure); },
     });
     for (const [message, field] of [["Hostname is invalid.", "host"], ["Port is invalid.", "port"], ["Username is invalid.", "username"], ["Password is invalid.", "password"]]) {
       report(handler === "error" ? message : new Error(message));
@@ -61,6 +63,7 @@ for (const [file, handler, errorId] of pages) {
     const failure = Object.assign(new Error("The remote command timed out."), { status: 504, code: "vps_step_start", remoteOutcomeUnknown: true });
     report(failure);
     assert.equal(guided.at(-1), failure);
+    assert.equal(nexts.at(-1), failure, "a coded failure also gets its next step under the error");
     assert.equal(element(errorId).textContent, "The remote command timed out.");
   });
 }
@@ -97,7 +100,7 @@ for (const [file, handler, errorId] of pages) {
     runInNewContext(`${script.slice(first, last)}\n${script.slice(start, end)}`, {
       element, el: element, clearError, clearFieldError, markRejectedField, setFieldError,
       errorBox: element("global-error"), errorMessage: element("global-error-text"),
-      invalidateReviewedPlan() {}, resetFingerprint() {}, resetHost() {}, invalidate() {}, syncTrust() {},
+      invalidateReviewedPlan() {}, resetFingerprint() {}, resetHost() {}, invalidate() {}, syncTrust() {}, showErrorNext() {},
     });
     const field = element("username");
     element("ssh-form").handlers.get("invalid")?.({ target: field, preventDefault() {} });
@@ -433,4 +436,76 @@ test("SuperGrok puts a used server identity confirmation away after connecting, 
   assert.equal(calls.length, 2);
   assert.equal(element("fingerprint-box").hidden, false);
   assert.equal(element("trust-host").checked, true);
+});
+
+// What each server page does when discovery finds no n8n container. With a
+// finding, the page leads with its sentence and code, so the page error, its
+// next step and Help follow; without one, the page behaves as before.
+const stopped = { code: "n8n_stopped", level: "fail", flows: [], text: "An n8n container exists on this server but is stopped.",
+  next: { kind: "owner", command: "docker start n8n-old", text: "Start it the way you normally do, then check again." } };
+const discoveryPages = [
+  { file: "supergrok-vps.js", from: "async function discover()", to: "\nfunction resetHost()" },
+  { file: "assistant.js", from: "async function discover()", to: "\nfunction renderDiscovery(" },
+  { file: "local-model-vps.js", from: "async function discover()", to: "\n// No running n8n:", code: "NO_RUNNING_N8N" },
+];
+for (const page of discoveryPages) {
+  test(`${page.file} leads with the discovery finding when no n8n container is found, and picks Relmio's container otherwise`, async () => {
+    const script = await readFile(`src/ui/${page.file}`, "utf8");
+    const start = script.indexOf(page.from);
+    const end = script.indexOf(page.to, start);
+    assert.ok(start >= 0 && end > start, page.file);
+    const nodes = new Map();
+    const element = id => {
+      if (!nodes.has(id)) nodes.set(id, { id, value: "", hidden: false, replaceChildren() {} });
+      return nodes.get(id);
+    };
+    let reply;
+    const picked = [];
+    const discover = runInNewContext(`${script.slice(start, end)}; discover`, {
+      element, el: element, state: { requestGeneration: 0, generation: 0 }, topFinding, findingError, recommendedContainer,
+      api: async () => reply, invalidate() {}, invalidateBoundaryState() {}, clearConnectFindings() {}, verifyConnectedIdentity: async () => {},
+      selectOptions() {}, setOptions() {}, setStage() {},
+      loadNetworks: async name => { picked.push(name ?? element("container").value); return {}; },
+    });
+    reply = { containers: [], candidates: [{ name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped" }], findings: [stopped] };
+    await assert.rejects(discover, error => {
+      assert.equal(error.message, stopped.text);
+      assert.equal(error.code, page.code ?? "n8n_stopped");
+      assert.equal(error.finding, stopped, "the next step comes from this finding");
+      return true;
+    });
+    reply = { containers: [], noneFoundMessage: "No running official n8n container was found." };
+    await assert.rejects(discover, error => {
+      assert.equal(error.message, reply.noneFoundMessage);
+      assert.equal(error.finding, undefined);
+      return true;
+    });
+    reply = { containers: [{ name: "n8n-worker", image: "n8nio/n8n" }, { name: "n8n-main", image: "n8nio/n8n", recommended: true }] };
+    await discover();
+    assert.deepEqual(picked, ["n8n-main"]);
+  });
+}
+
+test("Local model setup keeps its owned-model check and shows the finding's next step there", async () => {
+  const script = await readFile("src/ui/local-model-vps.js", "utf8");
+  const start = script.indexOf("function showManualRecovery(");
+  const end = script.indexOf("\nfunction validPlan(", start);
+  assert.ok(start >= 0 && end > start);
+  const nodes = new Map();
+  const el = id => {
+    if (!nodes.has(id)) nodes.set(id, { id, hidden: true });
+    return nodes.get(id);
+  };
+  const steps = [];
+  const messages = [];
+  const show = runInNewContext(`${script.slice(start, end)}; showManualRecovery`, {
+    el, token: "fixture", message: text => messages.push(text),
+    renderNextStep: (slot, item, options) => steps.push([slot.id, item, options.help]),
+  });
+  show(Object.assign(findingError(stopped), { code: "NO_RUNNING_N8N" }));
+  assert.equal(el("manual-recovery").hidden, false);
+  assert.deepEqual(steps, [["manual-next", stopped, true]]);
+  assert.match(messages.at(-1), /^An n8n container exists on this server but is stopped\. /u);
+  show(Object.assign(new Error("No running n8n container found."), { code: "NO_RUNNING_N8N" }));
+  assert.deepEqual(steps.at(-1), ["manual-next", null, true], "without a finding the slot stays empty");
 });

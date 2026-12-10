@@ -1,4 +1,4 @@
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, topFinding } from "./ssh-form.js";
 import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
 
@@ -14,6 +14,8 @@ const state = {
   progressTimer: null,
   progressStartedAt: 0,
   status: null,
+  discovery: null,
+  networks: null,
 };
 let sshIdentityDecision = 0;
 const hostReport = () => ({ flow: "supergrok", container: element("container").value, network: element("network").value });
@@ -43,6 +45,7 @@ function showError(error) {
   const text = markRejectedField(error?.message ?? "The operation could not be completed.", element, "error-message");
   element("error-message").textContent = text;
   element("error-message").hidden = false;
+  showErrorNext(error);
   element("error-message").focus();
   globalThis.relmioGuide?.error?.(error);
 }
@@ -50,7 +53,13 @@ function showError(error) {
 function clearError() {
   element("error-message").hidden = true;
   element("error-message").textContent = "";
+  showErrorNext(null);
   globalThis.relmioGuide?.clearError?.();
+}
+
+// What to do next for a coded server check or discovery error, under the error.
+function showErrorNext(error) {
+  renderNextStep(element("error-next"), error ? error.finding ?? error.code : null, { token, announce: setMessage, withText: false });
 }
 
 function setStage(stage) {
@@ -277,6 +286,7 @@ function invalidateBoundaryState() {
   element("client-key").value = "";
   element("settings-panel").hidden = true;
   element("models-result").textContent = "";
+  clearConnectFindings();
 }
 
 // The receipt keeps a just-issued bearer apart from the live controls, with the
@@ -350,22 +360,39 @@ async function loadNetworks() {
   const requestGeneration = ++state.requestGeneration;
   const result = await api("/api/networks", { containerName });
   if (requestGeneration !== state.requestGeneration || containerName !== element("container").value) return;
+  state.networks = result;
   selectOptions(element("network"), result.networks.map((name) => [name, name]));
   if (result.networks.includes(result.recommended)) element("network").value = result.recommended;
+  await refreshWithFindings();
+}
+
+// What the server check found for the chosen n8n and network: why Relmio picked
+// them and the top warning sit under the choices. A finding that stops this
+// setup becomes the page error, which also opens its Help.
+async function refreshWithFindings() {
+  const failure = state.networks && showConnectFindings({ discovery: state.discovery, networks: state.networks,
+    network: element("network").value, flow: "supergrok", token, announce: setMessage });
   await refreshStatus();
+  if (failure) showError(findingError(failure));
 }
 
 async function discover() {
   invalidateBoundaryState();
+  state.networks = null;
   const requestGeneration = ++state.requestGeneration;
   const result = await api("/api/discover");
   if (requestGeneration !== state.requestGeneration) return;
+  state.discovery = result;
   if (!Array.isArray(result.containers) || result.containers.length === 0) {
-    // The server says what it looked for when it has that sentence.
+    // A finding names a stopped n8n, a custom image or what runs instead, with its next step.
+    const finding = topFinding(result.findings, "supergrok");
+    if (finding) throw findingError(finding);
+    // An older server says what it looked for when it has that sentence.
     throw new Error(typeof result.noneFoundMessage === "string" && result.noneFoundMessage.length <= 240
       ? result.noneFoundMessage : "No running n8n container was found on this VPS.");
   }
   selectOptions(element("container"), result.containers.map((item) => [item.name, `${item.name} · ${item.image}`]));
+  element("container").value = recommendedContainer(result.containers);
   element("ssh-panel").hidden = true;
   element("selection-panel").hidden = false;
   setStage(2);
@@ -499,7 +526,7 @@ element("ssh-form").addEventListener("submit", (event) => {
 });
 
 element("container").addEventListener("change", () => { clearReceipt(); void perform("Reading private networks…", loadNetworks); });
-element("network").addEventListener("change", () => { clearReceipt(); void perform("Checking companion…", refreshStatus); });
+element("network").addEventListener("change", () => { clearReceipt(); void perform("Checking companion…", refreshWithFindings); });
 element("refresh-button").addEventListener("click", () => void perform("Checking companion…", refreshStatus));
 
 for (const button of document.querySelectorAll("[data-action]")) {
@@ -627,6 +654,8 @@ element("selection-continue").addEventListener("click", () => {
 
 new MutationObserver(syncView).observe(element("main-content"), { subtree: true, attributeFilter: ["hidden"] });
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: readProjectMeta });
+bindHostingReadiness({ flow: "supergrok", token, announce: setMessage });
+bindFingerprintHelper({ valueId: "fingerprint", announce: setMessage });
 
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust-host", onChange: invalidateBoundaryState, shouldApplyConnectionStatus: () => sshIdentityDecision === 0 });
 

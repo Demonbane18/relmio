@@ -52,7 +52,8 @@ test("local model completion reflects acquisition, failure, and verified inferen
 
 test("VPS model recovery appears only when discovery confirms no running n8n", async () => {
   const script = await readFile("src/ui/local-model-vps.js", "utf8");
-  const startup = script.slice(script.indexOf("\nif (!token) {"));
+  const recovery = script.slice(script.indexOf("function showManualRecovery("), script.indexOf("\nfunction validPlan("));
+  const startup = `${recovery}\n${script.slice(script.indexOf("\nif (!token) {"))}`;
   async function inspect(failure) {
     const nodes = new Map();
     const errors = [];
@@ -64,6 +65,7 @@ test("VPS model recovery appears only when discovery confirms no running n8n", a
         return nodes.get(id);
       },
       message() {},
+      renderNextStep() {},
       async readSshIdentity() { return { host: "fixture.example", port: 22, fingerprint: `SHA256:${"a".repeat(43)}` }; },
       adoptConnectedIdentity() {},
       async discover() { throw failure; },
@@ -172,7 +174,7 @@ test("the complete script renders a healthy OAuth inventory instead of falling b
   const document = { activeElement: null, body: makeNode(), createElement, execCommand() { return false; }, getElementById: element, addEventListener() {}, querySelector(selector) { return selector.includes('name="target"') ? { value: "xai-grok-build", checked: true } : null; }, querySelectorAll() { return []; } }; document.body.dataset = {};
   const window = { addEventListener() {}, clearInterval() {}, clearTimeout() {}, location: { hash: "" }, matchMedia() { return { matches: true }; }, scrollTo() {}, setInterval() { return 1; }, setTimeout() { return 1; } };
   const fetch = async (path) => ({ ok: true, async json() { return path === "/api/local/dashboard" ? fixture : path === "/api/local/project-meta" ? { version: "0.13.0", stars: null } : {}; } });
-  runInNewContext(`${shared}\n${script}`, { readWizardSession: () => "a".repeat(43), bindWizardNavigation() {}, initWizardTopbar() {},
+  runInNewContext(`${shared}\n${script}`, { readWizardSession: () => "a".repeat(43), takeWizardIntent: () => null, bindWizardNavigation() {}, initWizardTopbar() {},
     INITIAL_CHAT_TESTER_FEEDBACK: {}, nextChatTesterFeedback: () => ({}), createDeviceCodeControls, formatLocalDateTime,
     Option: class { constructor(text, value) { this.textContent = text; this.value = value; } },
     URL, URLSearchParams, AbortController, Date, Intl, JSON, Math, Promise, TextDecoder, TextEncoder, Uint8Array, btoa(value) { return value; }, clearFieldError, clearTimeout() {}, crypto: { getRandomValues() {}, subtle: {} }, document, fetch, navigator: {}, setFieldError, setTimeout() { return 1; }, window }, { filename: "local-healthy-dashboard.vm.js", timeout: 1_000 });

@@ -580,6 +580,7 @@
                           <span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Refresh n8n discovery
                         </button>
                       </div>
+                      <p id="n8n-discovery-detail" class="config-block rm-small rm-muted n8n-discovery-detail" hidden></p>
 
                       <label id="local-model-selector" class="config-block rm-field" for="local-model-id" hidden>
                         <span class="rm-field__label">Local model to download</span>
@@ -1668,6 +1669,10 @@
               <div>
                 <strong id="docker-status-title">Checking Docker…</strong>
                 <p id="docker-status-detail">Looking for Docker Engine and Compose.</p>
+                <p id="docker-status-actions" class="rm-cluster docker-status__actions" hidden>
+                  <a class="rm-link rm-link--standalone" href="https://docs.docker.com/get-started/get-docker/" target="_blank" rel="noopener noreferrer">Install Docker<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
+                  <button id="docker-refresh" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Refresh status</button>
+                </p>
               </div>
             </div>
             <div id="global-message" class="global-message" role="status" aria-live="polite">

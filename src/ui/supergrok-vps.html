@@ -98,6 +98,7 @@
                 <h2 id="ssh-title" class="rm-h1" tabindex="-1">Check your server</h2>
                 <p class="rm-muted">Check the server identity before you connect to the server.</p>
               </div>
+              <label class="rm-field route-hosting"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
             </header>
             <form id="ssh-form" class="route-form">
               <div class="rm-panel__body">
@@ -108,7 +109,24 @@
                       <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" value="22" min="1" max="65535" required /></label>
                       <button id="scan-button" class="rm-button route-target__scan" type="button"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Check this server</button>
                     </div>
-                    <label id="fingerprint-box" class="rm-check rm-check--boxed" hidden><input id="trust-host" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span class="rm-check__hint">SSH fingerprint <code id="fingerprint" class="route-fingerprint"></code></span><span id="fingerprint-hint" class="rm-check__hint">Compare this fingerprint with a trusted record for your server before you approve it.</span></span></label>
+                    <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+                    <div id="fingerprint-box" class="route-fingerprint-box" hidden>
+                      <p class="route-fingerprint-value"><span class="rm-small rm-muted">SSH fingerprint</span> <code id="fingerprint" class="route-fingerprint rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                      <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                        <summary>Where do I find it?</summary>
+                        <div class="rm-disclosure__body">
+                          <ol class="rm-disclosure__list">
+                            <li>Open this server's web console or browser terminal at your host.</li>
+                            <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                            <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
+                          </ol>
+                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                          <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                          <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                        </div>
+                      </details>
+                      <label class="rm-check rm-check--boxed"><input id="trust-host" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span></span></label>
+                    </div>
                     <div class="rm-form-grid route-signin">
                       <label class="rm-field"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required aria-describedby="username-hint" /><span id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</span></label>
                       <label class="rm-field"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>
@@ -116,7 +134,6 @@
                     </div>
                   </div>
                   <div class="route-aside">
-                    <p class="rm-small rm-muted">Tested on Hostinger KVM VPS. Other Linux VPS hosts are experimental.</p>
                     <p id="ssh-agent-status" class="rm-small rm-muted" role="status">Checking local SSH agent configuration…</p>
                     <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
                       <summary>More details about SSH sign-in</summary>
@@ -150,6 +167,8 @@
                 <label class="rm-field"><span class="rm-field__label">Running n8n container</span><select id="container" class="rm-select"></select></label>
                 <label class="rm-field"><span class="rm-field__label">Shared private Docker network</span><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this existing network. n8n does not change.</span></label>
               </div>
+              <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
+              <div id="connect-next" class="route-next" data-connect-next hidden></div>
               <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
               <p id="installation-state" class="rm-callout rm-callout--neutral route-state" role="status" aria-live="polite"></p>
             </div>
@@ -265,6 +284,7 @@
         </div>
         <div class="route-rail-foot">
           <p id="error-message" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
+          <div id="error-next" class="route-next" data-connect-next hidden></div>
           <section id="key-receipt" class="rm-card rm-card--compact route-receipt" aria-labelledby="key-receipt-title" hidden>
             <p id="key-receipt-title" class="route-receipt__title">One-time local bridge bearer</p>
             <p id="key-receipt-destination" class="rm-small rm-muted"></p>

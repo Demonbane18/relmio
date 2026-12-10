@@ -1,11 +1,11 @@
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, topFinding } from "./ssh-form.js";
 import { flashCopied, readWizardSession, wizardApiError } from "./session.js";
 import { formatLocalDateTime } from "./time.js";
 import { initWizardTopbar } from "./topbar.js";
 
 const token = readWizardSession();
 const element = id => document.getElementById(id);
-const state = { busy: false, fingerprint: null, status: null, plan: null, action: null, applied: false, receipt: null, generation: 0 };
+const state = { busy: false, fingerprint: null, status: null, plan: null, action: null, applied: false, receipt: null, generation: 0, discovery: null, networks: null };
 const actionLabels = {
   install: "Install Claude companion", replace: "Replace Claude companion and key",
   renew: "Renew Claude approval", "sign-out": "Sign out of Claude", remove: "Remove Claude companion",
@@ -69,14 +69,20 @@ function dateNode(value) {
 function clearError() {
   element("error-message").hidden = true;
   element("error-message").textContent = "";
+  showErrorNext(null);
   globalThis.relmioGuide?.clearError?.();
 }
 function showError(error) {
   const text = markRejectedField(error?.message ?? "The operation could not be completed.", element, "error-message");
   element("error-message").textContent = text;
   element("error-message").hidden = false;
+  showErrorNext(error);
   element("error-message").focus();
   globalThis.relmioGuide?.error?.(error);
+}
+// What to do next for a coded server check or discovery error, under the error.
+function showErrorNext(error) {
+  renderNextStep(element("error-next"), error ? error.finding ?? error.code : null, { token, announce: setMessage, withText: false });
 }
 function showView(id) {
   const previous = currentView;
@@ -198,6 +204,7 @@ function invalidateBoundaryState() {
   element("login-command").textContent = "";
   element("models-result").textContent = "";
   showLoginState("Sign-in has not been checked.");
+  clearConnectFindings();
 }
 function syncConnectionControls() {
   const trusted = Boolean(state.fingerprint && element("trust-host").checked);
@@ -284,29 +291,45 @@ async function loadNetworks() {
   const generation = ++state.generation;
   const result = await api("/api/networks", { containerName: element("container").value });
   if (generation !== state.generation) return;
+  state.networks = result;
   selectOptions(element("network"), result.networks.map(name => [name, name]));
   if (result.networks.includes(result.recommended)) element("network").value = result.recommended;
+  await refreshWithFindings();
+}
+// What the server check found for the chosen n8n and network: why Relmio picked
+// them and the top warning sit under the choices. A finding that stops this
+// setup becomes the page error, which also opens its Help.
+async function refreshWithFindings() {
+  const failure = state.networks && showConnectFindings({ discovery: state.discovery, networks: state.networks,
+    network: element("network").value, flow: "claude", token, announce: setMessage });
   await refreshStatus();
+  if (failure) showError(findingError(failure));
 }
 async function discover() {
   const previous = element("container").value;
   invalidateBoundaryState();
+  state.networks = null;
   const generation = ++state.generation;
   const result = await api("/api/discover");
   if (generation !== state.generation) return;
   if (!Array.isArray(result.containers)) throw new Error("The n8n container response is unreadable.");
+  state.discovery = result;
   if (result.containers.length === 0) {
     selectOptions(element("container"), []);
     selectOptions(element("network"), []);
     await refreshStatus();
+    // A finding names a stopped n8n, a custom image or what runs instead, with
+    // its next step. An installed companion stays manageable either way.
+    const finding = topFinding(result.findings, "claude");
+    if (finding) throw findingError(finding);
     const explanation = typeof result.noneFoundMessage === "string" && result.noneFoundMessage.length <= 240
       ? result.noneFoundMessage : "No running n8n container was found.";
     setMessage(`${explanation} You can still manage an installed Claude companion.`);
     return;
   }
   selectOptions(element("container"), result.containers.map(item => [item.name, `${item.name} · ${item.image}`]));
-  // A refresh keeps the chosen n8n while it is still running.
-  if (result.containers.some(item => item.name === previous)) element("container").value = previous;
+  // A refresh keeps the chosen n8n while it is still running; otherwise Relmio's pick comes first.
+  element("container").value = result.containers.some(item => item.name === previous) ? previous : recommendedContainer(result.containers);
   showView("selection-panel");
   await loadNetworks();
 }
@@ -431,7 +454,7 @@ element("ssh-form").addEventListener("submit", event => {
   });
 });
 element("container").addEventListener("change", () => { clearReceipt(); void perform("Reading private networks…", loadNetworks); });
-element("network").addEventListener("change", () => { clearReceipt(); invalidateBoundaryState(); void perform("Checking companion…", refreshStatus); });
+element("network").addEventListener("change", () => { clearReceipt(); invalidateBoundaryState(); void perform("Checking companion…", refreshWithFindings); });
 element("refresh-button").addEventListener("click", () => void perform("Finding n8n and checking companion…", discover));
 for (const button of document.querySelectorAll("[data-action]")) button.addEventListener("click", () => { if (!state.busy) void beginAction(button.dataset.action); });
 element("approval-panel").addEventListener("change", () => { invalidateReview(); syncConnectionControls(); });
@@ -501,6 +524,8 @@ window.addEventListener("pagehide", () => { showClientKey(""); clearReceipt(); }
 element("settings-back").addEventListener("click", () => { if (!state.busy) showView("selection-panel"); });
 element("selection-continue").addEventListener("click", () => { if (!state.busy && state.status?.state === "installed") showView("settings-panel"); });
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: () => api("/api/local/project-meta", {}, "GET") });
+bindHostingReadiness({ flow: "claude", token, announce: setMessage });
+bindFingerprintHelper({ valueId: "fingerprint", announce: setMessage });
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust-host", onChange: invalidateBoundaryState, shouldApplyConnectionStatus: () => sshIdentityDecision === 0 });
 if (!token) setMessage("Open this page from the Relmio wizard to establish a private session.");
 else void perform("Checking the VPS connection…", async () => {

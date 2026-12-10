@@ -1,5 +1,5 @@
 import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
-import { bindWizardNavigation, flashCopied, readWizardSession } from "./session.js";
+import { bindWizardNavigation, flashCopied, readWizardSession, takeWizardIntent } from "./session.js";
 import { clearFieldError, setFieldError } from "./ssh-form.js";
 import {
   INITIAL_CHAT_TESTER_FEEDBACK,
@@ -34,6 +34,8 @@ const BRIDGE_REMOVAL_BLOCKED =
   "This bridge keeps an offline legacy credential volume and migration archive. Relmio cannot remove it yet; nothing was deleted.";
 
 const token = readWizardSession();
+// The start page's This computer card asks for the chooser, or one of its setups.
+const startIntent = takeWizardIntent();
 
 const element = (id) => document.getElementById(id);
 
@@ -59,6 +61,7 @@ const state = {
   operationProgressTimer: null,
   suppressTargetRefresh: false,
   n8nContainers: [],
+  n8nCandidates: [],
   n8nDiscoveryLoaded: false,
   n8nOAuthExists: false,
   n8nOAuthGeneration: 0,
@@ -2941,7 +2944,20 @@ function initializeLocalDashboard() {
   }
   window.addEventListener("hashchange", () => syncDashboardNavigation());
   syncDashboardNavigation();
-  enterDashboardView().catch(renderDashboardFailure);
+  enterDashboardView().then(() => openStartIntent(startIntent), renderDashboardFailure).catch(showError);
+}
+
+// From the start page: with nothing installed on this computer, the chooser
+// opens at once, on the setup the answers pointed at. The intent is used once,
+// only on a fresh inventory, and only when it names a setup the chooser offers.
+function openStartIntent(intent) {
+  const snapshot = state.dashboardSnapshot;
+  if (!intent || document.body.dataset.localView !== "dashboard" || !snapshot || state.dashboardSnapshotStale ||
+      snapshot.services.some(({ managed }) => managed)) return undefined;
+  if (intent === "choose") return enterSetupView();
+  const offered = [...document.querySelectorAll('input[name="target"]')]
+    .some((input) => input.value === intent && !input.disabled);
+  return offered ? enterSetupView(intent) : undefined;
 }
 
 function parseRelmioStreamEvent(block) {
@@ -3434,8 +3450,34 @@ function renderSidecarNetworkOptions() {
         ? "Choose one shared Docker network. The private Assistant network is recommended when available."
         : "The selected running n8n container has no eligible shared Docker network."
       : "No running n8n container is selected.";
+  renderN8nDiscoveryDetail(container);
   invalidatePlan();
   updateReviewAvailability();
+}
+
+// Why local discovery left a network out, in words for this computer.
+const LOCAL_NETWORK_REASONS = Object.freeze({
+  "default-bridge": "Docker's default bridge, where containers cannot find each other by name",
+  host: "the host network, which has no container names",
+  none: "no network at all",
+  internal: "an internal network with no internet access",
+  "not-local-bridge": "not a local bridge network",
+  unverified: "Relmio could not check it",
+});
+
+// One quiet line under the n8n choice: the networks the selected n8n uses that
+// were left out and why, or, when no n8n runs, the stopped or custom-image
+// containers Relmio found instead. Names reach the page as text only.
+function renderN8nDiscoveryDetail(container) {
+  const rejected = container?.rejectedNetworks ?? [];
+  const candidates = container || state.n8nContainers.length > 0 ? [] : state.n8nCandidates;
+  const text = rejected.length > 0
+    ? `Not listed: ${rejected.map(({ name, reason }) => `${name}, ${LOCAL_NETWORK_REASONS[reason]}`).join("; ")}.`
+    : candidates.map(({ name, image, reason }) => reason === "stopped"
+      ? `${name} is stopped. Start it, then press Refresh n8n discovery.`
+      : `${name} uses a custom image, ${image}. Relmio lists containers from the official n8n image only.`).join(" ");
+  element("n8n-discovery-detail").textContent = text;
+  element("n8n-discovery-detail").hidden = text === "";
 }
 
 function validateN8nDiscovery(result) {
@@ -3472,8 +3514,21 @@ function validateN8nDiscovery(result) {
           disposable: network.disposable === true,
         };
       }),
+      // Explanations only: an older server sends none, and an entry outside the known reasons is left out.
+      rejectedNetworks: (Array.isArray(container.rejectedNetworks) ? container.rejectedNetworks : [])
+        .filter((network) => isSafeDockerDisplayName(network?.name) && Object.hasOwn(LOCAL_NETWORK_REASONS, network.reason ?? ""))
+        .map(({ name, reason }) => ({ name, reason })),
     };
   });
+}
+
+// Stopped or custom-image n8n containers that explain an empty list. They are never selectable.
+function validateN8nCandidates(result) {
+  return (Array.isArray(result?.candidates) ? result.candidates : [])
+    .filter((candidate) => isSafeDockerDisplayName(candidate?.name) && ["stopped", "derived-image"].includes(candidate.reason) &&
+      typeof candidate.image === "string" && candidate.image.length > 0 && candidate.image.length <= 255)
+    .slice(0, 3)
+    .map(({ name, image, reason }) => ({ name, image, reason }));
 }
 
 function preselectManagedN8n() {
@@ -3507,6 +3562,7 @@ async function refreshN8nDiscovery() {
     delete status.dataset.loading;
   }
   state.n8nContainers = validateN8nDiscovery(result);
+  state.n8nCandidates = validateN8nCandidates(result);
   state.n8nDiscoveryLoaded = true;
   element("detected-local-integration-management").hidden =
     isN8nSuperGrok(state.target) || isN8nClaude(state.target) || isN8nLocalModel(state.target) || state.n8nContainers.length === 0;
@@ -6632,6 +6688,8 @@ async function refreshDockerStatus() {
   syncClaudeAvailability(result.claudeUnsupportedPlatform === true);
   const indicator = element("docker-indicator");
   const reviewButton = element("review-button");
+  // Docker's install guide and Refresh status show only while Docker is missing.
+  element("docker-status-actions").hidden = true;
   if (result.previewMode === true) {
     state.dockerAvailable = false;
     indicator.classList.remove("ready");
@@ -6703,12 +6761,15 @@ async function refreshDockerStatus() {
     element("docker-status-title").textContent = "Docker is not available";
     element("docker-status-detail").textContent =
       result.dockerContextUnsupported === true
-        ? "Relmio needs Docker Desktop's Linux engine. Run docker context use desktop-linux, then check again."
-        : "Start Docker Desktop or install Docker Engine with Compose, then reopen this wizard.";
+        ? "Relmio needs Docker Desktop's Linux engine. Run docker context use desktop-linux, then press Refresh status."
+        : "Start Docker Desktop or install Docker Engine with Compose, then press Refresh status.";
+    element("docker-status-actions").hidden = false;
     reviewButton.disabled = true;
     setMessage("Docker is required before Relmio can create a local endpoint.");
   }
 }
+
+element("docker-refresh").addEventListener("click", () => { void initializeLocalWizard(); });
 
 async function initializeLocalWizard() {
   if (!startOperation(null, "Checking local Docker…")) return;

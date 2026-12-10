@@ -4,7 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { HOSTING_PROVIDERS } from "../src/domain/hosting-providers.js";
 import { bindWizardNavigation, wizardApiError } from "../src/ui/session.js";
-import { sameSshIdentity } from "../src/ui/ssh-form.js";
+import { connectView, findingError, recommendedContainer, sameSshIdentity, topFinding } from "../src/ui/ssh-form.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
 
 const source = await readFile(new URL("../src/ui/claude-vps.js", import.meta.url), "utf8");
@@ -21,6 +21,8 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
   const nodes = new Map();
   const calls = [];
   const guideErrors = [];
+  // The DOM helpers record what the page asked them to show; the pure ones are real.
+  const shown = { nextSteps: [], findings: [], cleared: 0, bound: [] };
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, {
       id, value: "", textContent: "", checked: false, hidden: false, disabled: false, isConnected: true,
@@ -53,6 +55,15 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
     relmioGuide: { error(error) { guideErrors.push(error); }, clearError() {} },
     createCredentialSshGuard: config => ({ before: async () => {}, after: async (...args) => after(config, ...args), adoptCurrent, refreshHostReport() {}, adoptedIdentity: () => identity }),
     bindSshAuthentication: () => ({ sync() {}, request: expectedFingerprint => ({ expectedFingerprint }) }), clearFieldError() {}, markRejectedField: text => text,
+    findingError, recommendedContainer, topFinding,
+    renderNextStep: (slot, item) => shown.nextSteps.push([slot.id, item]),
+    showConnectFindings: options => {
+      shown.findings.push(options);
+      return connectView([...(options.discovery?.findings ?? []), ...(options.networks?.findings ?? [])], options.flow).fail;
+    },
+    clearConnectFindings: () => { shown.cleared++; },
+    bindHostingReadiness: options => shown.bound.push(["hosting", options.flow]),
+    bindFingerprintHelper: options => shown.bound.push(["fingerprint", options.valueId]),
     document: { body: { dataset: {} }, getElementById: element,
       querySelector: selector => selector.startsWith("[data-review=") ? reviews.find(input => selector.includes(input.dataset.review)) : element("topbar"),
       querySelectorAll: selector => selector === "[data-review]" ? reviews : selector.startsWith('[name="claude-model"]') ? models.filter(input => !selector.endsWith(":checked") || input.checked) : selector === "[data-action]" ? actions : selector === "[data-runtime-help]" ? [element("runtime-help")] : [],
@@ -69,7 +80,7 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
     },
   };
   const ui = runInNewContext(`${source.replace(/^import .*;\r?\n/gmu, "")}\n({ state, beginAction, prepareReview, renderStatus, refreshStatus, syncConnectionControls, perform });`, context);
-  return { ui, element, reviews, models, actions, calls, guideErrors, document: context.document, setReply(fn) { reply = fn; }, setIdentity(value) { identity = value; } };
+  return { ui, element, reviews, models, actions, calls, guideErrors, shown, document: context.document, setReply(fn) { reply = fn; }, setIdentity(value) { identity = value; } };
 }
 
 function plan(action) {
@@ -214,6 +225,48 @@ test("an installed companion remains manageable when n8n discovery is empty", as
     assert.equal(f.calls.at(-1).body.action, action);
     assert.equal(f.element("review-panel").hidden, false);
   }
+});
+
+test("a coded discovery finding becomes the page error with its next step, and the companion stays manageable", async () => {
+  const stopped = { code: "n8n_stopped", level: "fail", flows: [], text: "An n8n container exists on this server but is stopped.",
+    next: { kind: "owner", command: "docker start n8n-old", text: "Start it the way you normally do, then check again." } };
+  const f = fixture({ adoptCurrent: async () => {}, initialReply: path => {
+    if (path === "/api/discover") return { containers: [], candidates: [{ name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped" }], findings: [stopped] };
+    if (path === "/api/vps/claude/status") return status;
+    return {};
+  } });
+  await settle();
+  assert.deepEqual(f.shown.bound, [["hosting", "claude"], ["fingerprint", "fingerprint"]]);
+  assert.deepEqual(f.calls.map(call => call.path), ["/api/discover", "/api/vps/claude/status"]);
+  assert.equal(f.element("error-message").hidden, false);
+  assert.equal(f.element("error-message").textContent, stopped.text);
+  assert.equal(f.guideErrors.at(-1).code, "n8n_stopped", "Help opens the entry for this code");
+  assert.deepEqual(f.shown.nextSteps.at(-1), ["error-next", stopped], "the next step and its command sit under the error");
+  assert.deepEqual(f.actions.filter(button => !button.hidden).map(button => button.dataset.action), ["renew", "sign-out", "remove"]);
+});
+
+test("the n8n step picks Relmio's container and shows the network findings for the Claude setup", async () => {
+  const auto = { code: "n8n_main_auto_selected", level: "info", flows: [], text: "Relmio picked n8n-main.", next: { kind: "auto" } };
+  const bridge = { code: "n8n_network_default_bridge", level: "fail", flows: [], text: "n8n is only on Docker's default bridge." };
+  const replies = {
+    "/api/discover": { containers: [{ name: "n8n-worker", image: "n8nio/n8n" }, { name: "n8n-main", image: "n8nio/n8n", recommended: true }], findings: [auto] },
+    "/api/networks": { networks: ["n8n_default"], recommended: "n8n_default", findings: [bridge] },
+    "/api/vps/claude/status": { state: "absent", candidate },
+  };
+  const f = fixture({ adoptCurrent: async () => {}, initialReply: path => replies[path] ?? {} });
+  f.element("container").value = "";
+  await settle();
+  assert.equal(f.element("container").value, "n8n-main");
+  assert.equal(f.calls.find(call => call.path === "/api/networks").body.containerName, "n8n-main");
+  const options = f.shown.findings.at(-1);
+  assert.deepEqual([options.flow, options.network, options.discovery, options.networks], ["claude", "n8n_default", replies["/api/discover"], replies["/api/networks"]]);
+  assert.equal(f.guideErrors.at(-1).code, "n8n_network_default_bridge");
+  assert.equal(f.element("error-message").textContent, bridge.text);
+  // A new choice of network clears the old findings before they are shown again.
+  const cleared = f.shown.cleared;
+  f.element("network").handlers.change(); await settle();
+  assert.ok(f.shown.cleared > cleared);
+  assert.equal(f.shown.findings.at(-1).network, "n8n_default");
 });
 
 test("Refresh status looks for n8n again and keeps the chosen n8n while it still runs", async () => {
