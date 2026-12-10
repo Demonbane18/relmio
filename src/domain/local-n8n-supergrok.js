@@ -40,9 +40,9 @@ export function normalizeLocalN8nSuperGrokPlan(value) {
   return normalized;
 }
 
-export function createLocalN8nSuperGrokDockerfile({ installId }) {
+export function createLocalN8nSuperGrokDockerfile({ installId, baseImage }) {
   const id = validateInstallId(installId);
-  return `${createGrokBuildDockerfile()}\nLABEL io.relmio.managed="true" \\
+  return `${createGrokBuildDockerfile({ baseImage })}\nLABEL io.relmio.managed="true" \\
       io.relmio.target="${LOCAL_N8N_SUPERGROK_TARGET}" \\
       io.relmio.install="${id}"\n`;
 }

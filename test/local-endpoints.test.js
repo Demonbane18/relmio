@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
 
 import {
-  GROK_BUILD_CLI_VERSION,
+  GROK_BUILD_CLI_VERSION, NODE_22_IMAGE, NODE_24_IMAGE, PREVIOUS_GROK_BASE_IMAGE,
   createCodexChatComposeFile, createCodexChatConfig, createCodexChatDockerfile,
   createCodexComposeFile, createCodexConfig, createCodexDockerfile,
   createGrokBuildComposeFile, createGrokBuildDockerfile,
   createLocalDockerignore, createLocalDeploymentPlan,
   validateLocalTarget,
 } from "../src/domain/local-endpoints.js";
+import { LOCAL_MODEL_HELPER_IMAGE } from "../src/domain/local-n8n-model.js";
+import { createLocalN8nSidecarDockerfile } from "../src/domain/local-n8n-sidecar.js";
+import { createLocalN8nSuperGrokDockerfile } from "../src/domain/local-n8n-supergrok.js";
+import { createDockerfile } from "../src/domain/templates.js";
 
 const authBinding = {
   registrationId: "registration_codex_1",
@@ -77,7 +83,7 @@ test("both Codex images pin official CLI and locked Node runtime without native 
     [createCodexDockerfile(), "codex-app-server.mjs"],
     [createCodexChatDockerfile(), "codex-chat.js"],
   ]) {
-    assert.match(dockerfile, /FROM node:24-bookworm-slim/);
+    assert.ok(dockerfile.startsWith(`FROM ${NODE_24_IMAGE}\n`));
     assert.match(dockerfile, /npm ci --omit=dev --ignore-scripts/);
     assert.ok(dockerfile.includes(`@openai/codex@${CODEX_CLI_VERSION}`));
     assert.ok(dockerfile.includes(entry));
@@ -101,4 +107,36 @@ test("Grok remains a separate direct OAuth method", () => {
   assert.match(createGrokBuildDockerfile(), new RegExp(GROK_BUILD_CLI_VERSION.replaceAll(".", "\\.")));
   assert.match(createGrokBuildComposeFile({ port: 14502, tokenSha256: "a".repeat(64), installId: "b".repeat(32) }), /127\.0\.0\.1:14502/);
   assert.equal(createLocalDockerignore("xai-grok-build").includes("siwc-session"), false);
+});
+
+test("every generated Node.js base image is pinned to the patched release and its index digest", async () => {
+  assert.equal(NODE_24_IMAGE, "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8");
+  assert.equal(NODE_22_IMAGE, "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070");
+  const installId = "b".repeat(32);
+  const claude = await readFile(new URL("../src/templates/claude-companion/Dockerfile", import.meta.url), "utf8");
+  for (const [dockerfile, image] of [
+    [createDockerfile(), NODE_24_IMAGE],
+    [createLocalN8nSidecarDockerfile({ installId }), NODE_24_IMAGE],
+    [createCodexDockerfile(), NODE_24_IMAGE],
+    [createCodexChatDockerfile(), NODE_24_IMAGE],
+    [claude, NODE_24_IMAGE],
+    [createGrokBuildDockerfile(), NODE_22_IMAGE],
+    [createLocalN8nSuperGrokDockerfile({ installId }), NODE_22_IMAGE],
+  ]) {
+    assert.deepEqual(dockerfile.match(/^FROM .+$/gmu), [`FROM ${image}`]);
+  }
+  assert.equal(LOCAL_MODEL_HELPER_IMAGE, NODE_24_IMAGE);
+});
+
+test("the previous Grok base reproduces the exact Dockerfiles Relmio 0.25.1 generated", () => {
+  const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+  assert.equal(PREVIOUS_GROK_BASE_IMAGE, "node:22-bookworm-slim");
+  assert.equal(
+    sha256(createGrokBuildDockerfile({ baseImage: PREVIOUS_GROK_BASE_IMAGE })),
+    "73acaa07ca9f09f7ef7ae3fb07cbdc78a8a2fa81a531509568d04784566474fc",
+  );
+  assert.equal(
+    sha256(createLocalN8nSuperGrokDockerfile({ installId: "b".repeat(32), baseImage: PREVIOUS_GROK_BASE_IMAGE })),
+    "30f9c03140bee054e0ddf71d869ab9a662703a76074be346df13d9097eab70d5",
+  );
 });

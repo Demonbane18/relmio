@@ -27,7 +27,7 @@
   },
   "homepage": "https://relmio.jpfusin.tech/",
   "engines": {
-    "node": ">=24"
+    "node": "^24.24.0 || ^26.15.0"
   },
   "packageManager": "npm@10.9.8",
   "bin": {

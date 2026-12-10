@@ -63,8 +63,8 @@ to review and stop an exact owned endpoint.
 
 ## Quick install
 
-With Node.js 24 or newer on macOS, Linux, WSL, Windows PowerShell, or Command
-Prompt:
+With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer) on macOS,
+Linux, WSL, Windows PowerShell, or Command Prompt:
 
 ```bash
 npx --yes --ignore-scripts relmio@latest
@@ -77,8 +77,8 @@ installers use the same stable default.
 
 
 On Git Bash, use the hosted launcher. It uses Git for Windows' bundled `winpty`
-bridge and a checksum-verified temporary Node.js runtime, even when Node.js 24
-is already installed:
+bridge and a checksum-verified temporary Node.js runtime, even when Node.js is
+already installed:
 
 ```bash
 curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
@@ -107,9 +107,13 @@ off choice, in `ui-preferences.json` in its
 ChatGPT sign-in folder (`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when
 set). Read marks stay in the current tab. See [Use the setup guide](docs/getting-started.md#use-the-setup-guide).
 
-No Node.js yet? The hosted guide has native curl, Homebrew, PowerShell, and
-Command Prompt options. Homebrew installs the persistent `relmio` command and
-Node.js. It does not open the wizard, so run `relmio` next. The curl,
+No Node.js yet, or an older one? The hosted guide has native curl, Homebrew,
+PowerShell, and Command Prompt options. The curl, PowerShell, and Command
+Prompt launchers reuse an installed Node.js only at the versions above and only
+with `npx`. Otherwise they say why and use a checksum-verified temporary
+runtime. The `relmio` command warns on any other Node.js version and still
+starts. Homebrew installs the persistent `relmio` command and Node.js. It does
+not open the wizard, so run `relmio` next. The curl,
 PowerShell, and Command Prompt launchers open the foreground wizard with the
 same platform security checks. Registry installs with npm 10 or 11 honour
 the packaged `npm-shrinkwrap.json`; npm 12 and later ignore it.
@@ -122,8 +126,9 @@ are not in the npm package.
 
 ## Keep the local dashboard available
 
-For a persistent command, install Relmio with Node.js 24 or newer, then manage
-its owner-scoped loopback dashboard explicitly:
+For a persistent command, install Relmio with Node.js 24 (24.24.0 or newer) or
+Node.js 26 (26.15.0 or newer), then manage its owner-scoped loopback dashboard
+explicitly:
 
 ```bash
 npm install --global --ignore-scripts relmio@latest
@@ -230,7 +235,7 @@ wizard shows one sign-in command, and you run it yourself
 in your own terminal: `ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh`
 for a VPS, `relmio claude companion login` for this computer. Relmio never
 handles the paste code or your Claude credentials. Native n8n and the advanced
-Docker path use the `relmio claude` commands (Node.js 24+, macOS or Linux;
+Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.0+, macOS or Linux;
 `relmio claude --help`). Follow the
 [wizard guide](docs/claude-subscription.md#set-up-in-the-browser-wizard) or the
 [technical guide](docs/claude-native-prompt.md).
