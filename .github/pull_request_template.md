@@ -22,12 +22,14 @@
 - [ ] No token, password, key, real address or account detail appears in code, tests, logs, docs or screenshots.
 - [ ] Untrusted text is rendered with `textContent`.
 
-## Provider sign-in or disclosures
+## Provider source check
 
-- [ ] Not affected.
-- [ ] Affected: the dated source check in `docs/` is added or updated, and README, npm README and the guides say the same thing.
+`AGENTS.md` asks for a dated OpenAI source check with every update. A short addendum that says the changed flow is not affected still counts.
+
+- [ ] The dated source check in `docs/` is added or updated for this change.
+- [ ] If sign-in, stored data or what is sent to a provider changed: README, npm README and the guides say the same thing as the code. Otherwise, write "not affected".
 
 ## Docs and changelog
 
-- [ ] `CHANGELOG.md` has an entry under **Unreleased** for user-visible changes.
+- [ ] `CHANGELOG.md` has an entry for user-visible changes: under **Unreleased**, or under the dated release entry when this pull request prepares that release.
 - [ ] Docs match the new behavior.
