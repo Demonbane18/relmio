@@ -467,9 +467,10 @@ Relmio sends supported requests to `/v1/responses`. The
 function tools into a Responses request. Function tools go upstream in one
 `additional_tools` item, and n8n runs the tools itself. The route allows up to
 32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
-in total. It rejects a named `tool_choice`, tool namespaces, custom tools in
-streamed requests, system messages, and inputs it cannot preserve. Chat
-clients receive only final-answer text; reasoning items and intermediate
+in total. It sends system messages upstream as developer messages and rejects
+a named `tool_choice`, tool namespaces, custom tools in streamed requests,
+and inputs it cannot preserve. Chat clients receive only final-answer text;
+reasoning items and intermediate
 commentary are not passed on. The Responses route passes OpenAI's events
 through unchanged, except failure events, which it rewrites with a safe
 error. On 2026-10-05 a two-turn LangChain tool test passed through the real

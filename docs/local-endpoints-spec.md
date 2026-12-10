@@ -97,12 +97,13 @@ version. Local n8n sidecars have checks off by default and no check controls;
 completed traffic and model-level failures still update their model records.
 See [discovery rules](n8n-configuration.md#model-discovery-and-checks).
 
-The compatibility route accepts text user, assistant, and developer messages,
-assistant tool calls, and matching tool results. Function tools go upstream in
-one developer `additional_tools` input item; n8n executes them, not the
-gateway. Limits are 32 tool calls, 128 KiB of arguments per call, and 2 MiB of
-streamed arguments in total. A named `tool_choice`, tool namespaces, custom
-tools in streamed requests, and system messages are rejected. Chat clients
+The compatibility route accepts text user, assistant, developer, and system
+messages, assistant tool calls, and matching tool results. System messages go
+upstream as developer messages. Function tools go upstream in one developer
+`additional_tools` input item; n8n executes them, not the gateway. Limits are
+32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
+in total. A named `tool_choice`, tool namespaces, and custom tools in streamed
+requests are rejected. Chat clients
 receive only final-answer text; reasoning items and `commentary` text are not
 passed on. On 2026-10-05 a two-turn LangChain tool test passed through the
 real gateway on one ChatGPT account, streaming over both routes; other

@@ -65,12 +65,13 @@ credits. Those stay on ChatGPT's Usage page, which **Manage usage** opens.
 The sidecar exposes `GET /v1/models` and `POST /v1/responses` behind a local
 Relmio bearer. It also translates `POST /v1/chat/completions` requests into a
 real Responses request. That route accepts text messages from `user`,
-`assistant`, or `developer` roles, plus function tools, assistant tool calls,
-and tool results. Function tools go upstream in one `additional_tools` item;
-n8n runs the tools, not the gateway. Limits are 32 tool calls, 128 KiB of
-arguments per call, and 2 MiB of streamed arguments in total. The route
-rejects a named `tool_choice`, tool namespaces, custom tools in streamed
-requests, system messages, and other fields it cannot preserve, but drops
+`assistant`, `developer`, or `system` roles, plus function tools, assistant
+tool calls, and tool results. System messages go upstream as developer
+messages. Function tools go upstream in one `additional_tools` item; n8n runs
+the tools, not the gateway. Limits are 32 tool calls, 128 KiB of arguments
+per call, and 2 MiB of streamed arguments in total. The route rejects a named
+`tool_choice`, tool namespaces, custom tools in streamed requests, and other
+fields it cannot preserve, but drops
 output-token caps (`max_completion_tokens`, `max_tokens`). Chat clients
 get only final-answer text. On 2026-10-05 a two-turn LangChain tool test
 passed through the real gateway on one ChatGPT account, streaming over both

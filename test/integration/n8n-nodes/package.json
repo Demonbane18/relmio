@@ -1,11 +1,18 @@
 {
   "name": "relmio-n8n-nodes-harness",
   "private": true,
-  "description": "Checks n8n 2.40.7's real nodes and the AI SDK n8n's AI Assistant uses against the Relmio sidecar.",
+  "description": "Checks n8n's real nodes and the AI SDK and LangChain clients n8n uses against the Relmio sidecar.",
   "type": "module",
   "dependencies": {
     "@ai-sdk/openai": "4.0.20",
+    "@ai-sdk/openai-compatible": "3.0.77",
+    "@langchain/classic": "1.0.27",
+    "@langchain/core": "1.2.8",
+    "@langchain/openai": "1.4.4",
     "ai": "7.0.74",
+    "ai-7.0.150": "npm:ai@7.0.150",
+    "ai-sdk-openai-4.0.104": "npm:@ai-sdk/openai@4.0.104",
+    "openai": "6.46.0",
     "zod": "3.25.76"
   }
 }

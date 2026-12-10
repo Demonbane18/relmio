@@ -146,6 +146,10 @@ function additionalTool(tool) {
   return tool?.type === "function" && (tool.parameters === undefined || tool.strict === undefined)
     ? { ...tool, parameters: tool.parameters ?? null, strict: tool.strict ?? null } : tool;
 }
+// SIWC rejects system-role input and asks for developer messages instead; OpenAI documents both roles as
+// developer-provided instructions. LangChain sends a system prompt as "system" to model ids it does not know.
+const asDeveloper = (item) => isObject(item) && item.role === "system" && (item.type === undefined || item.type === "message")
+  ? { ...item, role: "developer" } : item;
 function checkInput(input) {
   if (!Array.isArray(input) || input.length === 0 || input.length > 256) return "input";
   const flatNames = new Set();
@@ -791,14 +795,14 @@ function translateChat(body) {
           typeof message.content !== "string") return { error: "messages" };
       completedCalls.add(message.tool_call_id);
       input.push({ type: `${seenCalls.get(message.tool_call_id)}_output`, call_id: message.tool_call_id, output: message.content });
-    } else if (["user", "assistant", "developer"].includes(message.role)) {
+    } else if (["user", "assistant", "developer", "system"].includes(message.role)) {
       if (Object.keys(message).some((key) => !["role", "content", "tool_calls"].includes(key)) ||
           message.role !== "assistant" && message.tool_calls !== undefined ||
           // n8n's AI Agent (LangChain) replays a tool-call turn with `content: []`; treat it like no content.
           !(typeof message.content === "string" || message.role === "assistant" &&
             (message.content === null || message.content === undefined ||
               Array.isArray(message.content) && message.content.length === 0) && Array.isArray(message.tool_calls))) return { error: "messages" };
-      if (typeof message.content === "string" && (message.content !== "" || !message.tool_calls?.length)) input.push({ role: message.role, content: message.content });
+      if (typeof message.content === "string" && (message.content !== "" || !message.tool_calls?.length)) input.push(asDeveloper({ role: message.role, content: message.content }));
       if (message.tool_calls !== undefined) {
         if (!Array.isArray(message.tool_calls) || !message.tool_calls.length || message.tool_calls.length > MAX_TOOL_CALLS) return { error: "messages" };
         for (const call of message.tool_calls) {
@@ -1021,7 +1025,7 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
         const { max_output_tokens: _cap, ...rest } = body;
         const input = expandReferences(rest.input, itemCache);
         if (input instanceof Response) return input;
-        body = { ...rest, input };
+        body = { ...rest, input: Array.isArray(input) ? input.map(asDeveloper) : input };
       }
       const normalized = normalizeFlatTools(body);
       if (normalized.error) return failure("The tool definitions cannot be represented by this plan route.", normalized.error);

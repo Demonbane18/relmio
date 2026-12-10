@@ -2,7 +2,7 @@
 
 This harness checks that n8n's own nodes still work with the Relmio sidecar's wire format. It uses no ChatGPT account. A mock upstream stands in for OpenAI and answers the way the SIWC route does: streamed events with every item in `response.output_item.done` and an empty `output` list in `response.completed`. It records every request the sidecar sends.
 
-The sidecar is the production handler from `src/gateway/openai-oauth-sidecar.mjs`. Only its account-facing parts are fakes: a token verifier for a fixed made-up key, a fake lease, a model list with one model, and the image add-on off.
+The sidecar is the production handler from `src/gateway/openai-oauth-sidecar.mjs`. Only its account-facing parts are fakes: a token verifier for a fixed made-up key, a fake lease, a model list with the two test model ids, and the image add-on off.
 
 It is not part of `npm test` because the full run needs Docker.
 
@@ -19,7 +19,7 @@ npm run test:n8n-nodes
 node --test test/integration/n8n-nodes/*.test.js
 ```
 
-`run.mjs` needs Linux and a running Docker daemon. It tests the owner's `n8nio/n8n:2.40.7` baseline and the image shipped by the local stack (`LOCAL_N8N_STACK_IMAGES.n8n`). For each pinned image, it creates a private network, volume and container named `relmio-n8n-nodes-<random>`, and removes all three when the run ends, even after a failure or Ctrl-C. It reports results by image and digest. It never touches other containers or publishes a port.
+`run.mjs` needs Linux and a running Docker daemon. It tests the owner's `n8nio/n8n:2.40.7` baseline, the image shipped by the local stack (`LOCAL_N8N_STACK_IMAGES.n8n`), `n8nio/n8n:2.50.9` (the last 2.x release) and `n8nio/n8n:3.5.6` (3.x stable on 2026-12-10), each pinned by digest. The workflows in `n8n/workflows-2.50` run only on 2.50.9 and 3.5.6. For each pinned image, it creates a private network, volume and container named `relmio-n8n-nodes-<random>`, and removes all three when the run ends, even after a failure or Ctrl-C. It reports results by image and digest. It never touches other containers or publishes a port. The 2.50.9 and 3.5.6 runs were added without a local Docker run.
 
 ## What it checks
 
@@ -31,10 +31,15 @@ node --test test/integration/n8n-nodes/*.test.js
 | Basic LLM Chain with the OpenAI Chat Model | `n8n/workflows/basic-llm-chain.json` | The chain returns the answer. |
 | OpenAI node, Message a model | `n8n/workflows/openai-message.json` | The node returns the answer. |
 | n8n AI Assistant model check and a two-step tool turn | `assistant.test.js` | The AI SDK gets the answer. The second step reaches upstream with the full reasoning item instead of an `item_reference`. |
+| AI Agent 3.1 with the OpenAI Chat Model, Responses API on, the catalog id `gpt-6-astra` and a system message | `n8n/workflows/agent-catalog.json` | As for the Responses agent above. LangChain sends this id's system message with role `system`. |
+| AI Agent 2.2 with the OpenAI Chat Model, Responses API on (2.50.9 and 3.5.6) | `n8n/workflows-2.50/agent-v2-chat.json` | As above. n8n sends it to `/v1/chat/completions`. |
+| AI Agent 3.1 with the Custom Endpoint Chat Model in Chat Completions and in Responses format (2.50.9 and 3.5.6) | `n8n/workflows-2.50/custom-endpoint-*.json` | As above, with the Custom Model Endpoint credential's Bearer token. |
+| The LangChain clients of n8n 2.50.9 and 3.5.6 for the rows above, streaming on and off, and the AI Agent's forced first tool call | `langchain.test.js` | The agent gets the answer; the system prompt reaches upstream as a developer message; no named `tool_choice` is sent. |
+| The n8n 2.50.9 and 3.5.6 Assistant: the self-hosted `custom/` model on Chat Completions and an `openai/` model on Responses | `assistant.test.js` | As for the 2.40.7 Assistant, with the instructions sent upstream as a developer message. |
 
-Every upstream request must use the test model, `store:false` and `stream:true`, keep function tools inside `additional_tools`, and contain no `item_reference`.
+Every upstream request must use the expected model, `store:false` and `stream:true`, keep function tools inside `additional_tools`, and contain no `item_reference` and no system-role item.
 
-The Assistant check runs without Docker. n8n's AI Assistant calls the model through the AI SDK, so the test makes the same calls with the same pinned packages (`ai@7.0.74`, `@ai-sdk/openai@4.0.20`, `zod@3.25.76`, as resolved in n8n's lockfile at the tag below).
+The tests in this folder run without Docker. n8n's AI Assistant calls the model through the AI SDK, so the test makes the same calls with the same pinned packages: `ai@7.0.74`, `@ai-sdk/openai@4.0.20` and `zod@3.25.76` for n8n 2.40.7, and `ai@7.0.150`, `@ai-sdk/openai@4.0.104` and `@ai-sdk/openai-compatible@3.0.77` for n8n 2.50.9 and 3.5.6 (installed as `ai-7.0.150` and `ai-sdk-openai-4.0.104`). The LangChain tests use `@langchain/openai@1.4.4`, `@langchain/core@1.2.8`, `@langchain/classic@1.0.27` and `openai@6.46.0`. Each version is the one resolved in n8n's `pnpm-lock.yaml` at that tag; n8n's patch to `@langchain/openai` changes only empty replies and DeepSeek reasoning and is not applied.
 
 ## How it reaches n8n
 
@@ -42,7 +47,7 @@ The workflows and the credential in `n8n/credentials.json` use the production ad
 
 No n8n server runs in the container. Each `n8n import:credentials`, `n8n import:workflow` and `n8n execute --id` call is its own process, so they never share the SQLite database or the task broker port. `N8N_LOG_FORMAT=json` lets `run.mjs` read the run from `n8n execute --rawOutput`.
 
-The model id is `gpt-5-relmio-harness`. LangChain 1.4.4, which n8n 2.40.7 uses, sends the agent's system prompt with role `developer` only when the model id starts with `gpt-5` or `o` and a digit. Otherwise it sends role `system`, which the sidecar refuses. The OpenAI node keeps its defaults, so it sends `store:true`; the check that every upstream request carries `store:false` proves the sidecar replaces it.
+Most fixtures use the model id `gpt-5-relmio-harness`. LangChain 1.4.4, which n8n 2.40.7 to 3.5.6 use, sends the agent's system prompt with role `developer` only when the model id starts with `gpt-5` or `o` and a digit, and role `system` otherwise. The `gpt-6-astra` fixtures and tests cover the second case: the sidecar sends a system message upstream as a developer message, because Sign in with ChatGPT rejects system-role input. The OpenAI node keeps its defaults, so it sends `store:true`; the check that every upstream request carries `store:false` proves the sidecar replaces it.
 
 ## Node types and versions
 
