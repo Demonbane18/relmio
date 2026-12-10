@@ -589,13 +589,12 @@ characters per line. Use sentence case for headings, buttons and labels.
   within 5 seconds.
 - Hosted-site sections may rise into view as they scroll in. With reduced
   motion they are simply there.
-- The connect figure on the home page makes one packet trip from n8n to the
-  plan the first time it comes into view. A scroll-driven animation flips a
-  custom property, and a container style query then starts a timed trip of
-  four `--rm-duration-slow` steps with `--rm-ease-in-out`, after one
-  `--rm-duration` delay. It runs again only after the figure has left the
-  screen below. With reduced motion, or without scroll-driven animation and
-  style queries, the figure stays still and the packet stays hidden.
+- Figures do not animate. A packet trip on the home page's connect figure was
+  tried twice, once started by an animated custom property with a container
+  style query and once tied to a view timeline. Each stopped headless Chrome
+  150 from producing frames in every tab as soon as the animation applied to
+  the drawing, so it was removed. Test any future motion inside a figure in a
+  headless browser first.
 
 ## Copy
 
@@ -804,8 +803,7 @@ Rules for a drawing:
   and an `aria-label` that says what the figure shows, or put the meaning in
   the text beside it.
 - In forced colors the kit repaints outlines and labels in system colors.
-- Figures are still. A page may animate a drawing's packet (`rm-fig-packet`,
-  hidden by default) with transform and opacity only; see Motion.
+- Figures are still. See Motion for why a drawing carries no animation.
 
 To add a figure:
 

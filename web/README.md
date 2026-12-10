@@ -40,8 +40,7 @@ Vinext do not replace a smoke check of the Next.js production build.
 
 The home page's How it works section is server-rendered: the connect figure,
 What you need, and every route in two lists, For n8n and For developers, each
-with its guide link. The figure's one packet trip is CSS only, uses the kit's
-motion tokens, transform and opacity, and stays still for reduced motion. The
+with its guide link. The figure is still; it carries no animation. The
 separate Doorway hero retains its documented looping-scene exception.
 
 Claude is labelled Experimental, and its provider notice shows once in the

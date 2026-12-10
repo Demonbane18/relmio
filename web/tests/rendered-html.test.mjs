@@ -164,7 +164,6 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   const figure = how.match(/<div class="rm-figure__art" role="img" aria-label="How the pieces connect: [^"]+">([\s\S]*?)<\/div>/u)?.[1] ?? "";
   assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
   assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--narrow"[^>]*aria-hidden="true"/u);
-  assert.match(figure, /class="rm-fig-dot rm-fig-packet"/u);
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";

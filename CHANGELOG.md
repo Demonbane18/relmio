@@ -20,8 +20,7 @@ checks the registry separately after publication.
   the npm package the same Markdown shows the figure as an image.
 - The home page's How it works section now lists every route in two groups,
   For n8n and For developers, adds SuperGrok for n8n, and describes the
-  ChatGPT route as SIWC plan use. A connect figure shows how the pieces join,
-  with one short packet trip when it first comes into view.
+  ChatGPT route as SIWC plan use. A connect figure shows how the pieces join.
 - Home and install show What you need: self-hosted n8n in Docker, root SSH
   sign-in for setups on your server, Docker for local setups, and your own
   plan, or no plan for a local model. Install also draws what happens after
