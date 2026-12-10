@@ -9,16 +9,17 @@ if errorlevel 1 (
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo Node.js 24 or newer is required.
+  echo Node.js 24 ^(24.24.0 or newer^) or Node.js 26 ^(26.15.0 or newer^) is required.
   echo Install it from https://nodejs.org/ and double-click this file again.
   pause
   set "WIZARD_STATUS=1"
   goto finish
 )
 
-for /f "delims=" %%V in ('node -p "parseInt(process.versions.node)"') do set "NODE_MAJOR=%%V"
-if %NODE_MAJOR% GEQ 24 goto node_ready
-echo Your Node.js version is too old. Version 24 or newer is required.
+rem Floors from the Node.js security release of 2026-12-09; raise them with each security release.
+node -e "const [major,minor,patch]=process.versions.node.split('.').map(Number);const floor={24:[24,0],26:[15,0]}[major];process.exit(floor&&(minor>floor[0]||(minor===floor[0]&&patch>=floor[1]))?0:1)"
+if not errorlevel 1 goto node_ready
+echo Your Node.js version is too old. Node.js 24 ^(24.24.0 or newer^) or Node.js 26 ^(26.15.0 or newer^) is required.
 echo Update it from https://nodejs.org/ and double-click this file again.
 pause
 set "WIZARD_STATUS=1"

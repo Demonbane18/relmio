@@ -12,6 +12,7 @@ import {
   createLocalN8nSuperGrokDockerignore,
   normalizeLocalN8nSuperGrokPlan,
 } from "../domain/local-n8n-supergrok.js";
+import { PREVIOUS_GROK_BASE_IMAGE } from "../domain/local-endpoints.js";
 import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
@@ -166,10 +167,11 @@ async function attestStoredManagedFiles(fileSystem, root, marker) {
 }
 async function attestManagedFiles(fileSystem, root, marker) {
   const stored = await attestStoredManagedFiles(fileSystem, root, marker);
-  const expectedDockerfile = createLocalN8nSuperGrokDockerfile({ installId: marker.installId });
+  // A bridge built by 0.25.1 keeps its exact generated Dockerfile until it is installed again.
+  const expectedDockerfiles = [undefined, PREVIOUS_GROK_BASE_IMAGE].map(baseImage => createLocalN8nSuperGrokDockerfile({ installId: marker.installId, baseImage }));
   const expectedDockerignore = createLocalN8nSuperGrokDockerignore();
   const expectedCompose = createLocalN8nSuperGrokComposeFile({ installId: marker.installId, networkName: marker.networkName, tokenSha256: marker.tokenSha256 });
-  if (stored.files.Dockerfile !== expectedDockerfile || stored.files[".dockerignore"] !== expectedDockerignore || stored.files[COMPOSE_FILE] !== expectedCompose) throw new Error("The local SuperGrok managed configuration changed. Nothing was changed.");
+  if (!expectedDockerfiles.includes(stored.files.Dockerfile) || stored.files[".dockerignore"] !== expectedDockerignore || stored.files[COMPOSE_FILE] !== expectedCompose) throw new Error("The local SuperGrok managed configuration changed. Nothing was changed.");
   return stored;
 }
 async function attestGeneratedFiles(fileSystem, root, files, expectedRootIdentity) {

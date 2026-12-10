@@ -119,12 +119,17 @@ export default function InstallPage() {
               <summary>Runtime and Node.js</summary>
               <div className="rm-disclosure__body">
                 <p>
-                  Direct installers reuse Node.js 24 or newer when it is installed.
-                  Otherwise they download and verify a temporary official runtime, run
+                  Direct installers reuse an installed Node.js 24 (24.24.0 or newer) or
+                  Node.js 26 (26.15.0 or newer) when npx is also installed. Otherwise
+                  they say why, download and verify a temporary official runtime, run
                   the one-shot wizard in the foreground and remove that runtime
                   afterward.
                 </p>
-                <p>NPX needs Node.js 24 or newer.</p>
+                <p>
+                  NPX needs Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or
+                  newer). These versions carry the Node.js security fixes of December 9,
+                  2026; Relmio warns on any other version.
+                </p>
               </div>
             </details>
             <details className="rm-disclosure">

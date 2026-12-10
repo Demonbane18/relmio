@@ -16,6 +16,7 @@ import {
   createCodexRequirements,
   createGrokBuildComposeFile,
   createGrokBuildDockerfile,
+  PREVIOUS_GROK_BASE_IMAGE,
   GROK_BUILD_CLI_VERSION,
   createLocalDeploymentPlan,
   createLocalDockerignore,
@@ -2089,7 +2090,9 @@ async function attestManagedGrokBuildFiles({
       throw new Error("The managed Grok Build files could not be attested.");
     }
     const actual = await fileSystem.readFile(path, "utf8");
-    if (actual !== contents) {
+    // An endpoint built by 0.25.1 keeps its exact generated Dockerfile until it is installed again.
+    if (actual !== contents && !(name === "Dockerfile" &&
+        actual === createGrokBuildDockerfile({ baseImage: PREVIOUS_GROK_BASE_IMAGE }))) {
       throw new Error("The managed Grok Build files changed. Nothing was launched.");
     }
   }

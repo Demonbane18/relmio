@@ -57,7 +57,7 @@ test("project pins the reviewed SSH dependency and Node runtime", async () => {
   ]);
   const packageJson = JSON.parse(packageContents);
 
-  assert.equal(packageJson.engines.node, ">=24");
+  assert.equal(packageJson.engines.node, "^24.24.0 || ^26.15.0");
   assert.equal(packageJson.packageManager, "npm@10.9.8");
   assert.equal(packageJson.dependencies.ssh2, "1.17.0");
   assert.equal(packageJson.name, "relmio");
@@ -111,8 +111,9 @@ test("double-click launchers only install local dependencies and start the wizar
   ]);
 
   for (const launcher of launchers) {
-    assert.match(launcher, /versions\.node|node -p/);
-    assert.match(launcher, />= 24|GEQ 24/);
+    assert.match(launcher, /versions\.node/);
+    assert.match(launcher, /\{ ?24: ?\[24, ?0\], ?26: ?\[15, ?0\] ?\}/);
+    assert.match(launcher, /Node\.js 24 \^?\(24\.24\.0 or newer\^?\) or Node\.js 26 \^?\(26\.15\.0 or newer\^?\)/);
     assert.match(launcher, /npm ci --ignore-scripts/);
     assert.match(launcher, /npm start/);
     assert.doesNotMatch(
@@ -244,13 +245,15 @@ test(
     await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, stopped);
 
     // Keep the real node.exe and change only the version its probe observes.
-    const preload = join(root, "node-18.cjs");
-    await writeFile(preload, 'Object.defineProperty(process.versions, "node", { value: "18.0.0" });\n');
-    const tooOld = await run(installedPath, 1, {
-      NODE_OPTIONS: `--require="${preload.replaceAll("\\", "/")}"`,
-    });
-    assert.match(tooOld, /Your Node\.js version is too old/u);
-    await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, tooOld);
+    for (const version of ["18.0.0", "24.22.1", "26.14.0"]) {
+      const preload = join(root, `node-${version}.cjs`);
+      await writeFile(preload, `Object.defineProperty(process.versions, "node", { value: "${version}" });\n`);
+      const tooOld = await run(installedPath, 1, {
+        NODE_OPTIONS: `--require="${preload.replaceAll("\\", "/")}"`,
+      });
+      assert.match(tooOld, /Your Node\.js version is too old/u);
+      await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, tooOld);
+    }
   },
 );
 
@@ -260,8 +263,9 @@ test("launcher dependency check verifies direct dependency versions without load
     readFile("Start Wizard.bat", "utf8"),
     readFile("package.json", "utf8"),
   ]);
-  const script = command.match(/node -e "([^"]+)"/u)?.[1];
-  assert.equal(bat.match(/node -e "([^"]+)"/u)?.[1], script);
+  const dependencyScript = /node -e "(const fs=[^"]+)"/u;
+  const script = command.match(dependencyScript)?.[1];
+  assert.equal(bat.match(dependencyScript)?.[1], script);
   const root = await mkdtemp(join(tmpdir(), "relmio-launcher-deps-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dependencies = JSON.parse(packageText).dependencies;
@@ -318,7 +322,7 @@ test("CI pins reviewed actions and the repository npm version", async () => {
   assert.match(workflow, /test "\$\(npm --version\)" = "10\.9\.8"/u);
   const setupNodeSteps = workflow.match(/uses: actions\/setup-node@/gu) ?? [];
   assert.ok(setupNodeSteps.length > 0);
-  assert.equal((workflow.match(/node-version: "24"/gu) ?? []).length, setupNodeSteps.length);
+  assert.equal((workflow.match(/node-version: "24\.24\.0"/gu) ?? []).length, setupNodeSteps.length);
   const actionReferences = [...workflow.matchAll(/uses:\s+[^\s@]+@([^\s#]+)/gu)];
   for (const [, reference] of actionReferences) {
     assert.match(reference, /^[a-f0-9]{40}$/u);
@@ -335,7 +339,7 @@ test("trusted publishing uses short-lived GitHub OIDC credentials", async () => 
   assert.match(workflow, /contents: read/u);
   assert.match(workflow, /id-token: write/u);
   assert.match(workflow, /environment: npm/u);
-  assert.match(workflow, /node-version: "24\.21\.0"/u);
+  assert.match(workflow, /node-version: "24\.24\.0"/u);
   assert.match(workflow, /npm@11\.13\.0/u);
   assert.match(workflow, /npm run package:build -- \.release/u);
   assert.match(workflow, /npm publish/u);

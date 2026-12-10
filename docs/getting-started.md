@@ -25,7 +25,8 @@ not enable hosted inference. See the
 
 ## Install
 
-On macOS, Linux, or WSL with Node.js 24 or newer:
+On macOS, Linux, or WSL with Node.js 24 (24.24.0 or newer) or Node.js 26
+(26.15.0 or newer):
 
 ```bash
 npx --yes --ignore-scripts relmio@latest
@@ -38,6 +39,12 @@ On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
 a VPS or **Set up on this computer** for local setup.
 Run `relmio local` to open local setup directly. If you use NPX, run
 `npx --yes --ignore-scripts relmio@latest local` instead.
+
+These are the versions with the Node.js security fixes of 2026-12-09. The
+`relmio` command warns on any other Node.js version and still starts. The
+hosted curl, PowerShell, and Command Prompt installers reuse an installed
+Node.js only at these versions and only with `npx`; otherwise they say why and
+use a checksum-verified temporary runtime instead.
 
 The ChatGPT flow stores each verified registration separately. If the
 provider grants identity but not `chatgpt.tokens.use.direct`, the account
@@ -170,7 +177,8 @@ internal DNS; it is not a Relmio-managed deployment. Read
 
 ## Keep the dashboard available
 
-Install a persistent command with Node.js 24 or newer, then use its explicit
+Install a persistent command with Node.js 24 (24.24.0 or newer) or Node.js 26
+(26.15.0 or newer), then use its explicit
 lifecycle commands:
 
 ```bash

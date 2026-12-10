@@ -168,6 +168,54 @@ the existing n8n service to recover the sidecar. To rebuild an installed VPS
 ChatGPT sidecar from the current version, follow
 [Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar).
 
+### Node.js security floors and base images
+
+Relmio follows the Node.js security releases. The current floors come from the
+[2026-12-09 security release](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases):
+Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). The hosted
+installers, both Start Wizard launchers, `engines.node` and the `relmio`
+startup warning use the same rule. Other release lines, including end-of-life
+25, line 22 and unreleased majors, are not reused.
+
+Generated Docker images pin an exact tag and its multi-arch index digest:
+`node:24.24.0-bookworm-slim` for both ChatGPT sidecars, both Codex images, the
+Claude companion and the local-model helper, and `node:22.24.0-bookworm-slim`
+for both SuperGrok images. A running companion keeps the base it was built
+with until it is rebuilt:
+
+| Companion | How it gets the patched base |
+| --- | --- |
+| ChatGPT sidecar on a VPS | **Review sidecar update**. The sign-in and key stay. |
+| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Sign out and revoke**, then **Review replacement with a fresh account**, or remove it and set it up again. n8n or the client needs the new key. |
+| SuperGrok (Grok Build) on this computer | Set it up again on **Set up on this computer**. The Grok sign-in stays; clients need the new key. |
+| SuperGrok for n8n on this computer or a VPS | Remove it and set it up again, then sign in to Grok and give n8n the new key. |
+| Claude on a VPS | **Replace companion and key**. The Claude login stays. |
+| Claude on this computer | Remove it with **Keep my Claude sign-in for a reinstall**, then set it up again. |
+| Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
+| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
+
+Until a SuperGrok image on this computer is rebuilt, sign-in and key rotation
+accept exactly the Dockerfile that Relmio 0.25.1 generated with the floating
+`node:22-bookworm-slim` base, in addition to the current one. Any other edit
+still fails the ownership check.
+
+To raise the floors after a Node.js security release:
+
+1. Read the advisory and each linked release post on
+   [nodejs.org](https://nodejs.org/en/blog/vulnerability) and pick the newest
+   patched version on lines 24 and 26 (and 22 for the SuperGrok images).
+2. Change the floors in `web/public/install.sh`, `install.ps1`, `install.cmd`,
+   both Start Wizard launchers, `src/cli.js` and `engines.node`, and the
+   installer manifest messages.
+3. Pin the new Node.js 24 Windows archives in `install.cmd` with the SHA-256
+   values from that release's official `SHASUMS256.txt`.
+4. Resolve each new `node:<version>-bookworm-slim` tag to its OCI index digest
+   from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
+   `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
+5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
+6. If a generated Dockerfile changes, check every attestation that compares it
+   with the current generator and document the rebuild step above.
+
 ## Recheck OpenAI sources
 
 For each implementation or documentation update, fetch current official

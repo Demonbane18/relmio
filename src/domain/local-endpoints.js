@@ -6,6 +6,13 @@ import packageManifest from "../../package.json" with { type: "json" };
 import { CODEX_CLI_VERSION } from "../services/model-discovery.mjs";
 
 export const GROK_BUILD_CLI_VERSION = "1.0.13";
+// Node.js base images patched by the security release of 2026-12-09, pinned to the
+// multi-arch index digest Docker Hub serves for each tag. Raise both with each release.
+export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8";
+export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070";
+// The floating base that Relmio 0.25.1 wrote into Grok images. Sign-in still accepts that
+// exact generated Dockerfile so an existing install keeps working until it is installed again.
+export const PREVIOUS_GROK_BASE_IMAGE = "node:22-bookworm-slim";
 export const GROK_BUILD_REQUIREMENTS_TOML = [
   "[ui]",
   "disable_bypass_permissions_mode = true",
@@ -137,7 +144,7 @@ export function createLocalDockerignore(target) {
     : "**\n!Dockerfile\n!package.json\n!package-lock.json\n!gateway/\n!gateway/codex-app-server.mjs\n!gateway/openai-oauth-sidecar.mjs\n!services/\n!services/siwc-session.mjs\n!services/siwc-handoff.mjs\n!services/local-integration-lifecycle-lock.js\n!services/codex-images.mjs\n!services/model-discovery.mjs\n!infrastructure/\n!infrastructure/local-process.js\n!infrastructure/process-identity.js\n!config.toml\n!requirements.toml\n";
 }
 
-export function createGrokBuildDockerfile() {
+export function createGrokBuildDockerfile({ baseImage = NODE_22_IMAGE } = {}) {
   // The npm launcher prefers GROK_HOME/bin/grok, which is a writable credential
   // volume. Extract the pinned platform payload into the image instead.
   const bootstrap = [
@@ -155,7 +162,7 @@ export function createGrokBuildDockerfile() {
     .split("\n")
     .map((line) => `'${line}'`)
     .join(" ");
-  return `FROM node:22-bookworm-slim
+  return `FROM ${baseImage}
 
 WORKDIR /app
 
@@ -392,7 +399,7 @@ export function createCodexChatRequirements() {
 }
 
 export function createCodexDockerfile() {
-  return `FROM node:24-bookworm-slim
+  return `FROM ${NODE_24_IMAGE}
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -417,7 +424,7 @@ ENTRYPOINT ["node", "/app/gateway/codex-app-server.mjs"]
 }
 
 export function createCodexChatDockerfile() {
-  return `FROM node:24-bookworm-slim
+  return `FROM ${NODE_24_IMAGE}
 
 WORKDIR /app
 COPY package.json package-lock.json ./

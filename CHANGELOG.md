@@ -7,6 +7,45 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Security
+
+- Relmio now follows the Node.js security releases of October 21, November 11
+  and December 9, 2026. The hosted installers and the Start Wizard launchers
+  reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
+  Node.js 26 (26.15.0 or newer) and has `npx`. Otherwise the installers say
+  why and use a checksum-verified temporary runtime, and the launchers ask you
+  to update. The macOS/Linux and PowerShell installers refuse an official
+  `latest-v24.x` list older than 24.24.0, and the Command Prompt installer
+  pins Node.js 24.24.0. `relmio` prints a warning on any other Node.js version
+  and still starts. `engines.node` is `^24.24.0 || ^26.15.0`, and CI and
+  publishing use Node.js 24.24.0.
+- Generated images pin `node:24.24.0-bookworm-slim`, or
+  `node:22.24.0-bookworm-slim` for SuperGrok, by index digest. Before, a
+  floating tag could reuse an old base from the Docker cache. A companion you
+  already run keeps its old base until it is rebuilt:
+  - ChatGPT sidecar on a VPS: **Review sidecar update**. The sign-in and key
+    stay.
+  - ChatGPT sidecar, Codex or Codex Chat Adapter on this computer: **Sign out
+    and revoke**, then **Review replacement with a fresh account**, or remove
+    it and set it up again. n8n or the client needs the new key.
+  - SuperGrok on this computer: set it up again. The Grok sign-in stays;
+    clients need the new key.
+  - SuperGrok for n8n, on this computer or a VPS: remove it and set it up
+    again, sign in to Grok and give n8n the new key.
+  - Claude on a VPS: **Replace companion and key**. The login stays.
+  - Claude on this computer: remove it with **Keep my Claude sign-in for a
+    reinstall**, then set it up again. A bundle from
+    `relmio claude companion prepare`: prepare and build it again.
+  - Local model: the helper runs only while a model downloads. Remove the
+    model and set it up again to rebuild it. A model install that stopped
+    before its runtime started under 0.25.1 cannot be retried with this
+    version; remove it and set it up again.
+
+  Installed companions keep working until then. SuperGrok sign-in and key
+  rotation on this computer accept exactly the Dockerfile that 0.25.1 wrote.
+  Versions, checksums and digests are in
+  `docs/node24-luna-source-check-2026-09-14.md`.
+
 ## [0.25.1] - 2026-12-02
 
 Relmio 0.25.1 fixes problems found in an audit of 0.25.0: one-time keys that
