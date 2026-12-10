@@ -4,6 +4,7 @@ import { CopyCommand } from "../components/CopyCommand";
 import { classNames } from "../components/ui/classNames";
 import { CopyButton } from "../components/ui/CopyButton";
 import { Icon } from "../components/ui/Icon";
+import { WhatYouNeed } from "../components/WhatYouNeed";
 import site from "../site.module.css";
 import styles from "./install.module.css";
 
@@ -44,6 +45,8 @@ export default function InstallPage() {
           </div>
         </section>
 
+        <WhatYouNeed headingLevel={2} />
+
         <section
           className={styles.toolbox}
           id="install-command"
@@ -64,6 +67,52 @@ export default function InstallPage() {
                 <span>{text}</span>
               </li>
             ))}
+          </ol>
+        </section>
+
+        <section className={classNames(styles.afterRun, site.reveal)} aria-labelledby="after-run-title">
+          <h2 className={styles.referenceTitle} id="after-run-title">
+            After you run the command
+          </h2>
+          {/* Drawn frames, not screenshots, so they stay true to the current
+              release. The step text carries the meaning. */}
+          <ol className={styles.frames}>
+            <li>
+              <div className={classNames(styles.frame, styles.frameTerminal)} aria-hidden="true">
+                <span className={styles.frameDots} />
+                <strong>Relmio</strong>
+                <span className={styles.frameMuted}>Keep this Terminal window open</span>
+                <span className={classNames(styles.frameBar, styles.frameBarShort)} />
+              </div>
+              <strong>Relmio starts in your terminal</strong>
+              <span>Keep that window open while you use the wizard.</span>
+            </li>
+            <li>
+              <div className={styles.frame} aria-hidden="true">
+                <span className={styles.frameChrome}>
+                  <span className={styles.frameDots} />
+                  <span className={styles.frameAddress}>127.0.0.1</span>
+                </span>
+                <span className={styles.frameBar} />
+                <span className={classNames(styles.frameBar, styles.frameBarShort)} />
+                <span className={styles.frameBlock} />
+              </div>
+              <strong>Your browser opens the wizard</strong>
+              <span>It runs at 127.0.0.1, only on this computer.</span>
+            </li>
+            <li>
+              <div className={styles.frame} aria-hidden="true">
+                <strong className={styles.frameTitle}>Choose your setup</strong>
+                {[true, false, false].map((selected, index) => (
+                  <span key={index} className={classNames(styles.frameChoice, selected && styles.frameChoiceSelected)}>
+                    <span className={styles.frameChoiceIcon} />
+                    <span className={classNames(styles.frameBar, index === 1 && styles.frameBarShort)} />
+                  </span>
+                ))}
+              </div>
+              <strong>Choose your setup</strong>
+              <span>Pick where n8n runs. Nothing changes until you approve the plan.</span>
+            </li>
           </ol>
         </section>
 

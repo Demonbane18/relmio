@@ -7,6 +7,26 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Added
+
+- Five shared figures in `src/ui/figures` explain setup with pictures: how the
+  pieces connect, this computer and your server, the Docker network, a key
+  shown once, and a fingerprint match. Each has a wide and a narrow drawing,
+  so labels stay readable from a 240 px help panel to a docs page. They follow
+  the Light and Dark theme choice, keep their labels as text, and work under
+  the wizard's strict content policy through the new `/figures.js` loader.
+- The site's guides show images and figures. Getting started, VPS and n8n, and
+  Configure n8n each gain a figure for the step they explain. On GitHub and in
+  the npm package the same Markdown shows the figure as an image.
+- The home page's How it works section now lists every route in two groups,
+  For n8n and For developers, adds SuperGrok for n8n, and describes the
+  ChatGPT route as SIWC plan use. A connect figure shows how the pieces join,
+  with one short packet trip when it first comes into view.
+- Home and install show What you need: self-hosted n8n in Docker, root SSH
+  sign-in for setups on your server, Docker for local setups, and your own
+  plan, or no plan for a local model. Install also draws what happens after
+  the command in three frames.
+
 ### Changed
 
 - Server connections now say why they stopped, each with its own code and
@@ -40,6 +60,12 @@ checks the registry separately after publication.
 - Help covers more codes that pages already showed: sign-in declines, model
   check and image sign-in errors, local stack startup and lock errors, and the
   errors the Codex Chat Adapter, SuperGrok and Claude endpoints return.
+- The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
+  a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
+  the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.
+- The changelog page shows the newest three releases and folds older release
+  notes under their headings. Every release link still lands on its heading
+  and opens its notes.
 
 ## [0.25.1] - 2026-12-02
 

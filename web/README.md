@@ -36,19 +36,25 @@ application, and tests its rendered pages and behavior. `npm run build:vercel`
 builds the Next.js application that ships to Vercel. Rendered tests against
 Vinext do not replace a smoke check of the Next.js production build.
 
-## Home connections
+## How it works
 
-The connection selector uses native CSS for the selected rail, packet and
-detail. Effects use the kit's 180 ms and 280 ms durations, transform and
-opacity only, with a static result for reduced motion. A route change replaces
-the old detail immediately; it no longer waits for an exit animation.
-The separate Doorway hero retains its documented looping-scene exception.
+The home page's How it works section is server-rendered: the connect figure,
+What you need, and every route in two lists, For n8n and For developers, each
+with its guide link. The figure's one packet trip is CSS only, uses the kit's
+motion tokens, transform and opacity, and stays still for reduced motion. The
+separate Doorway hero retains its documented looping-scene exception.
 
-Claude is labelled Experimental. Its provider notice and hosted guide link
-stay visible while other routes are selected. The Claude detail distinguishes
-the VPS wizard from the macOS/Linux-only companion and command-line setup,
-and keeps sign-in in the owner's terminal. Product facts come from
-`../docs/claude-subscription.md`.
+Claude is labelled Experimental, and its provider notice shows once in the
+section. The Claude route distinguishes the VPS wizard from the
+macOS/Linux-only companion and command-line setup, and keeps sign-in in the
+owner's terminal. Product facts come from `../docs/claude-subscription.md`.
+
+## Figures
+
+`npm run ui:sync` turns the shared drawings in `../src/ui/figures` into
+`app/figures.ts`; the `Figure` component inlines them so the theme recolors
+them. Guides show a figure by linking its wide file as a Markdown image. See
+"Figures" in `../DESIGN.md`.
 
 ## Chat route
 

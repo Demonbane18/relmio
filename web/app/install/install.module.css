@@ -203,6 +203,147 @@
   margin-inline-start: 0.25rem;
 }
 
+/* "After you run the command": three drawn frames of what appears next, each
+   with its step in words. Decorative; the words carry the meaning. */
+.afterRun {
+  display: grid;
+  gap: var(--rm-space-5);
+  min-width: 0;
+}
+
+.frames {
+  display: grid;
+  gap: var(--rm-space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.frames > li {
+  display: grid;
+  align-content: start;
+  gap: var(--rm-space-1);
+  min-width: 0;
+}
+
+.frames > li > strong {
+  margin-top: var(--rm-space-3);
+  font-size: var(--rm-text-base);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.frames > li > span {
+  color: var(--rm-ink-muted);
+  font-size: var(--rm-text-md);
+  line-height: 1.5;
+}
+
+.frame {
+  display: grid;
+  align-content: start;
+  gap: var(--rm-space-2);
+  max-width: 24rem;
+  aspect-ratio: 16 / 10;
+  padding: var(--rm-space-4);
+  overflow: hidden;
+  border: 1px solid var(--rm-line-strong);
+  border-radius: var(--rm-radius-lg);
+  background: var(--rm-surface);
+  box-shadow: var(--rm-shadow-sm);
+  font-size: var(--rm-text-sm);
+}
+
+.frameTerminal {
+  border-color: var(--rm-terminal-line);
+  background: var(--rm-terminal-bg);
+  color: var(--rm-terminal-fg);
+  font-family: var(--rm-font-mono);
+}
+
+.frameMuted {
+  color: var(--rm-terminal-muted);
+}
+
+/* Three window dots, drawn as one row of circles. */
+.frameDots {
+  width: 2.25rem;
+  height: 0.5rem;
+  background: radial-gradient(circle, var(--rm-line-strong) 0.22rem, transparent 0.26rem) 0 50% / 0.75rem 0.5rem repeat-x;
+}
+
+.frameTerminal .frameDots {
+  background-image: radial-gradient(circle, var(--rm-terminal-line) 0.22rem, transparent 0.26rem);
+}
+
+.frameChrome {
+  display: flex;
+  align-items: center;
+  gap: var(--rm-space-3);
+  padding-bottom: var(--rm-space-2);
+  border-bottom: 1px solid var(--rm-line);
+}
+
+.frameAddress {
+  flex: 1;
+  padding: 0.125rem var(--rm-space-2);
+  border-radius: var(--rm-radius-pill);
+  background: var(--rm-surface-muted);
+  color: var(--rm-ink-muted);
+  font-family: var(--rm-font-mono);
+  font-size: var(--rm-text-xs);
+}
+
+.frameBar {
+  width: 80%;
+  height: 0.5rem;
+  border-radius: var(--rm-radius-pill);
+  background: var(--rm-line-strong);
+}
+
+.frameTerminal .frameBar {
+  background: var(--rm-terminal-line);
+}
+
+.frameBarShort {
+  width: 50%;
+}
+
+.frameBlock {
+  height: 2.5rem;
+  border-radius: var(--rm-radius-sm);
+  background: var(--rm-surface-muted);
+}
+
+.frameTitle {
+  color: var(--rm-ink);
+  font-family: var(--rm-font-display);
+  font-size: var(--rm-text-base);
+  font-weight: 760;
+}
+
+.frameChoice {
+  display: flex;
+  align-items: center;
+  gap: var(--rm-space-2);
+  padding: 0.375rem var(--rm-space-2);
+  border: 1px solid var(--rm-line-strong);
+  border-radius: var(--rm-radius-sm);
+}
+
+.frameChoiceSelected {
+  border-color: var(--rm-accent);
+  box-shadow: inset 0 0 0 1px var(--rm-accent);
+}
+
+.frameChoiceIcon {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 0.25rem;
+  background: var(--rm-accent-soft);
+}
+
 .closing {
   display: flex;
   flex-wrap: wrap;
@@ -225,6 +366,13 @@
   }
 
   .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Three frames side by side once each is wide enough to show its drawing. */
+@media (min-width: 56rem) {
+  .frames {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

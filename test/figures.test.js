@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import test from "node:test";
+
+import { FIGURE_NAMES, renderFigures } from "../src/ui/figures.js";
+import { startWizardServer } from "../src/web/server.js";
+
+const sessionToken = "test-session-token-that-is-long-enough-123456";
+const figuresDirectory = new URL("../src/ui/figures/", import.meta.url);
+const drawings = FIGURE_NAMES.flatMap((name) => [`${name}.svg`, `${name}-narrow.svg`]);
+
+test("every shared figure has a wide and a narrow drawing, and the loader knows each one", async () => {
+  assert.deepEqual((await readdir(figuresDirectory)).sort(), [...drawings].sort());
+});
+
+test("figure drawings can be inlined under the wizard's strict policy and viewed on their own", async () => {
+  for (const file of drawings) {
+    const svg = await readFile(new URL(file, figuresDirectory), "utf8");
+    const root = svg.match(/^<svg\b[^>]*>/u)?.[0] ?? "";
+    assert.match(root, /\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/u, file);
+    assert.match(root, /\saria-hidden="true"/u, file);
+    const variant = file.endsWith("-narrow.svg") ? "narrow" : "wide";
+    assert.match(root, new RegExp(`\\sclass="rm-fig rm-fig--${variant}"`, "u"), file);
+    // GitHub and the npm package show the file as an image, so it declares its size.
+    const [, width, height] = root.match(/\sviewBox="0 0 (\d+) (\d+)"/u) ?? [];
+    assert.ok(width && height, `${file} has a viewBox`);
+    assert.match(root, new RegExp(`\\swidth="${width}" height="${height}"`, "u"), file);
+    // No scripts, inline styles, handlers or outside resources; no ids that would
+    // repeat when a page shows both drawings or a figure twice.
+    assert.doesNotMatch(
+      svg,
+      /<(?:script|style|foreignObject|image|use|a)\b|\sstyle=|\son[a-z]+=|\sid=|\s(?:href|src)=|url\(/iu,
+      file,
+    );
+    assert.ok((svg.match(/<text\b/gu) ?? []).length >= 3, `${file} keeps its labels as text`);
+  }
+});
+
+test("the wizard serves the figure loader and every drawing unchanged", async (t) => {
+  const wizard = await startWizardServer({ sessionToken });
+  t.after(() => wizard.close());
+  const loader = await fetch(`${wizard.origin}/figures.js`);
+  assert.equal(loader.status, 200);
+  assert.equal(loader.headers.get("content-type"), "text/javascript; charset=utf-8");
+  for (const file of drawings) {
+    const response = await fetch(`${wizard.origin}/figures/${file}`);
+    assert.equal(response.status, 200, file);
+    assert.equal(response.headers.get("content-type"), "image/svg+xml; charset=utf-8", file);
+    assert.equal(await response.text(), await readFile(new URL(file, figuresDirectory), "utf8"), file);
+  }
+});
+
+test("renderFigures fills known slots with both drawings and leaves failed or unknown slots empty", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    delete globalThis.DOMParser;
+    delete globalThis.document;
+  });
+  const requested = [];
+  globalThis.fetch = async (url) => {
+    requested.push(url);
+    if (url === "/figures/fingerprint-narrow.svg") return new Response("", { status: 404 });
+    return new Response(url === "/figures/key-once.svg" ? "<svg" : `<svg data-file="${url}"/>`);
+  };
+  globalThis.DOMParser = class {
+    parseFromString(text, type) {
+      assert.equal(type, "image/svg+xml");
+      // A malformed file parses to an error document, not an SVG root.
+      return text.endsWith("/>")
+        ? { documentElement: { namespaceURI: "http://www.w3.org/2000/svg", localName: "svg", text } }
+        : { documentElement: { namespaceURI: "http://www.w3.org/1999/xhtml", localName: "parsererror" } };
+    }
+  };
+  globalThis.document = {
+    importNode(node, deep) {
+      assert.equal(deep, true);
+      return { imported: node.text };
+    },
+  };
+  const slot = (figure) => ({ dataset: { figure }, children: null, replaceChildren(...nodes) { this.children = nodes; } });
+  const slots = { connect: slot("connect"), unknown: slot("not-a-figure"), missing: slot("fingerprint"), malformed: slot("key-once") };
+
+  await renderFigures({
+    querySelectorAll(selector) {
+      assert.equal(selector, "[data-figure]");
+      return Object.values(slots);
+    },
+  });
+
+  assert.deepEqual(slots.connect.children, [
+    { imported: '<svg data-file="/figures/connect.svg"/>' },
+    { imported: '<svg data-file="/figures/connect-narrow.svg"/>' },
+  ]);
+  for (const name of ["unknown", "missing", "malformed"]) {
+    assert.equal(slots[name].children, null, `${name} slot stays empty`);
+  }
+  assert.ok(requested.every((url) => /^\/figures\/[a-z-]+\.svg$/u.test(url) && !url.includes("not-a-figure")));
+});

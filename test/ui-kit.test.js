@@ -62,6 +62,8 @@ const textPairs = [
   ["--rm-terminal-fg", "--rm-terminal-bg"],
   ["--rm-terminal-muted", "--rm-terminal-bg"],
   ["--rm-terminal-prompt", "--rm-terminal-bg"],
+  // Figure captions are small sage text on the figure's zone fill.
+  ["--rm-figure-sage", "--rm-surface-muted"],
 ];
 
 const controlPairs = [
@@ -70,6 +72,11 @@ const controlPairs = [
   ["--rm-accent", "--rm-surface"],
   ["--rm-focus", "--rm-canvas"],
   ["--rm-focus", "--rm-surface"],
+  // Figure outlines and icons on the page and on figure tiles.
+  ["--rm-figure-sage", "--rm-canvas"],
+  ["--rm-figure-sage", "--rm-surface"],
+  ["--rm-figure-gold", "--rm-canvas"],
+  ["--rm-figure-gold", "--rm-surface"],
 ];
 
 
