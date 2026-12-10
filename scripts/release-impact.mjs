@@ -47,7 +47,7 @@ export const RULES = [
 
   // Entry points and shared validation reach every feature.
   [/^src\/(cli\.js|web\/server\.js)$/u, ["root"]],
-  [/^src\/domain\/(safety|validation|provider-lifecycle)\.js$/u, ["root"]],
+  [/^src\/domain\/(safety|validation|provider-lifecycle|n8n-connect-instructions)\.js$/u, ["root"]],
   [/^src\/legacy-vps-cli\.js$/u, ["vps"]],
   [/^src\/(browser\.js|services\/browser-handoff\.js)$/u, ["installers"]],
   [/^src\/infrastructure\/(local-process|process-identity)\.js$/u, ["local-docker", "installers"]],
@@ -85,6 +85,8 @@ export const RULES = [
   [/^src\/templates\/local-n8n-stack\/index\.js$/u, ["local-docker", "sidecar"]],
   [/^src\/templates\/local-n8n-stack\//u, ["local-docker"]],
   [/^src\/services\/(local-dashboard|local-dashboard-control|local-integration-lifecycle-lock)\.js$/u, ["local-docker"]],
+  // `relmio doctor` reads the dashboard inventory and local Docker.
+  [/^src\/(domain|services)\/doctor\.js$/u, ["local-docker"]],
 
   // Hosting profiles and VPS access.
   [/^src\/domain\/hosting-/u, ["hosting"]],

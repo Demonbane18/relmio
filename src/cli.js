@@ -41,6 +41,10 @@ export function cliMode(argumentsList, { commandName = "relmio" } = {}) {
   ) {
     return `grok-${argumentsList[1]}`;
   }
+  if (argumentsList[0] === "doctor" &&
+      (argumentsList.length === 1 || (argumentsList.length === 2 && argumentsList[1] === "--json"))) {
+    return argumentsList.length === 2 ? "doctor-json" : "doctor";
+  }
   if (argumentsList.length !== 1) {
     throw new Error("Unknown Relmio command. Run relmio --help.");
   }
@@ -215,6 +219,8 @@ export async function runCli({
   resolveInstallRoot = lazy(() => import("./services/local-installer.js"), "resolveLocalInstallRoot"),
   resolveN8nSuperGrokInstallRoot = lazy(() => import("./services/local-n8n-supergrok-installer.js"), "resolveLocalN8nSuperGrokInstallRoot"),
   runClaude = lazy(() => import("./claude/command.js"), "runClaudeCommand"),
+  runDoctor = lazy(() => import("./services/doctor.js"), "runDoctor"),
+  nodeVersion = process.versions.node,
 } = {}) {
   const mode = cliMode(argumentsList, { commandName });
   if (mode === "version") {
@@ -226,13 +232,15 @@ export async function runCli({
     return 0;
   }
   if (mode === "help") {
-    log("Usage: relmio [local|vps|assistant|start|status|open|stop|grok login|grok logout|claude|--version]");
+    log("Usage: relmio [local|vps|assistant|start|status|doctor|open|stop|grok login|grok logout|claude|--version]");
     log("  (no command) Open the ChatGPT-on-VPS setup wizard without persistent local state");
     log("  local      Open the persistent local services dashboard");
     log("  vps        Open the separate VPS setup wizard");
     log("  assistant  Open the dedicated AI Assistant companion wizard");
     log("  start      Start the local dashboard without opening a browser");
     log("  status     Report whether the exact local dashboard is running");
+    log("  doctor     Check Node.js, Docker and this computer's connections; changes nothing");
+    log("             Add --json for a versioned report that scripts can read");
     log("  open       Start when needed and open the local dashboard");
     log("  stop       Stop only the Relmio dashboard process");
     log("  grok login  Start the official SuperGrok device sign-in");
@@ -245,6 +253,14 @@ export async function runCli({
 
   if (mode === "claude") {
     return await runClaude({ argumentsList: argumentsList.slice(1), env, log, isInteractive });
+  }
+
+  if (mode === "doctor" || mode === "doctor-json") {
+    const { version } = JSON.parse(await readPackage());
+    const report = await runDoctor({ relmioVersion: version, nodeVersion, nodePatched: isPatchedNodeRuntime(nodeVersion) });
+    const { formatDoctorReport } = await import("./domain/doctor.js");
+    log(mode === "doctor-json" ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
+    return 0;
   }
 
   if (mode === "grok-login" || mode === "grok-logout") {

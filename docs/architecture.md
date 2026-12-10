@@ -87,6 +87,27 @@ socket shortly before token expiry; reconnect obtains a fresh token. Thread
 resume is limited to account-bound IDs held by the same live relay process, and
 partial turns are never replayed. A relay restart loses its thread map.
 
+## Provider registry
+
+`src/domain/provider-lifecycle.js` is the one place that describes providers
+and connections. Each shipped connection has a record with its label, the hosts
+it runs on, its private address and port, health path, the wire protocols it
+serves, where its models come from, its sign-in kind and who keeps its
+credentials. Each provider profile lists capabilities as true, false or
+unknown, and every known fact names its source: provider documentation,
+Relmio's code, or a recorded live run.
+
+Add a provider there first. A provider that needs no Relmio runtime, such as an
+API key that n8n stores in its own credential, gets a `guidance-only` profile,
+and the runtime refuses it with the reason. The Claude and Gemini API-key routes
+in [Configure n8n](n8n-configuration.md#claude-or-gemini-with-your-own-api-key)
+work this way. The n8n connection instructions
+(`src/domain/n8n-connect-instructions.js`) read their addresses, keys and
+protocols from the registry, and `relmio doctor` reads which connections may
+publish a port. Installs compare their files byte for byte with freshly
+generated ones, so tests check the registry against the generated files and keep
+every generated file unchanged.
+
 ## Registration, transfer, and data boundaries
 
 Each ChatGPT registration is keyed by verified issuer, issued client ID, and

@@ -8,6 +8,35 @@ Always keep a current export or backup of your n8n workflows before using the
 wizard or a manual VPS command. The documented installation adds a separate
 sidecar; it does not delete, restart, or rebuild n8n.
 
+## Run relmio doctor
+
+`relmio doctor` checks Node.js, Docker and the Relmio connections on this
+computer and prints one line per finding, with a next step for each problem.
+With NPX, run `npx --yes --ignore-scripts relmio@latest doctor`. It only reads:
+it starts, stops, creates and removes nothing, takes no lock, contacts no
+provider and prints no key, sign-in link, file content or raw Docker output.
+`relmio doctor --json` prints the same report as a JSON object with `schema: 1`,
+for scripts and agents. Both forms exit with 0 when the check ran, even if it
+found problems. Exit code 1 means the command was mistyped or the check could
+not run.
+
+`node_runtime_ok`, `docker_ok`, `connections_none` and `connection_healthy`
+need no action. The other codes:
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `node_runtime_unpatched` | This Node.js lacks the Node.js security fixes of December 9, 2026. | Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). |
+| `docker_unavailable` | Docker or Docker Compose did not answer, so the doctor could not check containers. | See [Docker is not running](#docker-is-not-running), then run `relmio doctor` again. |
+| `connection_stopped` | The connection is installed but stopped. | Run `relmio open` and check it under **Connections**. |
+| `connection_partial` | The connection is only partly set up, or Docker reports it as not healthy. | Run `relmio open` and check it under **Connections**. |
+| `connection_staged` | A ChatGPT setup stopped before it finished. | Run `relmio open` and resume it under **Connections**. |
+| `connection_legacy` | An older credential-copy setup needs a fresh sign-in and a reviewed migration. | Run `relmio open` and review its migration under **Connections**. |
+| `connection_unavailable` | Relmio could not check the connection: Docker is off, the Docker context changed, or its files no longer match what this Relmio generates. | Start Docker and run `relmio open`. If it stays unavailable, look for `install_older_version` in the same report. |
+| `published_port_unexpected` | A companion publishes a port on this computer. n8n companions publish none, and the three loopback endpoints publish only on `127.0.0.1`. | Remove it from the dashboard and set it up again. Until then, anything that can reach that port can use it. |
+| `published_ports_unchecked` | Docker answered, but the doctor could not read which ports Relmio's containers publish. | Run `relmio doctor` again. If this repeats, check that `docker ps` works. |
+| `install_older_version` | An earlier Relmio version wrote this connection's files. The Codex App Server, the Codex Chat Adapter, SuperGrok on this computer and SuperGrok for n8n record that version. | Set it up again with this version, following the row for that connection in [Node.js security floors and base images](maintenance.md#nodejs-security-floors-and-base-images). |
+| `install_newer_version` | A newer Relmio version wrote this connection's files. | Manage it with that version or a newer one. |
+
 ## Docker is not running
 
 Start Docker Desktop or Docker Engine and wait until `docker info` and

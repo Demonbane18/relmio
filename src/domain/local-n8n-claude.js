@@ -1,11 +1,13 @@
 import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateDockerName } from "./validation.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
+import { getProviderTargetBinding, privateBaseUrl } from "./provider-lifecycle.js";
 import { validModels, MODEL_RULES } from "../claude/launcher.js";
 import { reviewClaudeCompanion } from "../claude/companion.js";
 
 export const LOCAL_N8N_CLAUDE_TARGET = "n8n-claude-oauth";
-export const LOCAL_N8N_CLAUDE_ENDPOINT = "http://relmio-claude:14502/v1";
+const BINDING = getProviderTargetBinding(LOCAL_N8N_CLAUDE_TARGET);
+export const LOCAL_N8N_CLAUDE_ENDPOINT = privateBaseUrl(LOCAL_N8N_CLAUDE_TARGET);
 export const DEFAULT_LOCAL_CLAUDE_MODELS = Object.freeze(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
 export const CLAUDE_REVIEW_FIELDS = Object.freeze([
   "officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled",
@@ -25,9 +27,9 @@ export function createLocalN8nClaudePlan({ dockerHost, n8nContainerId, n8nContai
   if (!["amd64", "arm64"].includes(arch)) throw new TypeError("The local Claude architecture is unsupported.");
   const { version, executableSha256 } = reviewClaudeCompanion({ network: networkName, arch, models });
   return {
-    kind: "n8n-claude", target: LOCAL_N8N_CLAUDE_TARGET, label: "Claude for n8n",
+    kind: "n8n-claude", target: LOCAL_N8N_CLAUDE_TARGET, label: BINDING.label,
     endpoint: LOCAL_N8N_CLAUDE_ENDPOINT, baseUrl: LOCAL_N8N_CLAUDE_ENDPOINT,
-    protocol: "openai-chat-completions", upstreamAuth: "provider-owned-oauth",
+    protocol: BINDING.protocol, upstreamAuth: BINDING.upstreamAuth,
     dockerHost: validateLocalDockerHost(dockerHost),
     n8nContainerId: validateDockerObjectId(n8nContainerId, "n8n container"),
     n8nContainerName: validateDockerName(n8nContainerName),
@@ -63,7 +65,7 @@ function validExpiry(value) {
 
 export function createSafeLocalN8nClaudeInstallResult(result, plan) {
   if (result?.target !== LOCAL_N8N_CLAUDE_TARGET || result.endpoint !== LOCAL_N8N_CLAUDE_ENDPOINT ||
-      result.baseUrl !== result.endpoint || result.protocol !== "openai-chat-completions" ||
+      result.baseUrl !== result.endpoint || result.protocol !== BINDING.protocol ||
       result.networkName !== plan.networkName || result.n8nContainerName !== plan.n8nContainerName ||
       result.hostPublication !== "none" || !/^[A-Za-z0-9_-]{32,256}$/u.test(result.clientKey ?? "") ||
       result.credentialShownOnce !== true || result.deploymentMode !== "installed" ||
@@ -72,7 +74,7 @@ export function createSafeLocalN8nClaudeInstallResult(result, plan) {
   }
   return {
     target: LOCAL_N8N_CLAUDE_TARGET, endpoint: LOCAL_N8N_CLAUDE_ENDPOINT,
-    baseUrl: LOCAL_N8N_CLAUDE_ENDPOINT, protocol: "openai-chat-completions",
+    baseUrl: LOCAL_N8N_CLAUDE_ENDPOINT, protocol: BINDING.protocol,
     networkName: validateDockerName(result.networkName), n8nContainerName: validateDockerName(result.n8nContainerName),
     hostPublication: "none", clientCredential: result.clientKey, credentialShownOnce: true,
     deploymentMode: "installed", models: [...result.models], expiresAt: result.expiresAt,

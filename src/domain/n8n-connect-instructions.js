@@ -1,0 +1,153 @@
+// How to enter each Relmio companion in n8n, by n8n version line. Pure and browser-safe:
+// addresses, key kinds and protocols come from the provider registry, and no secret passes
+// through here. A page fills `{ ref: "key" }` and `{ ref: "model" }` from its own fields.
+import { getProviderTargetBinding, PROVIDER_PROFILES, privateBaseUrl } from "./provider-lifecycle.js";
+
+export const N8N_LINES = Object.freeze(["1", "2-legacy", "2.50", "3-early", "3", "unknown"]);
+// n8n 2.50.0 and 3.4.0 added the Custom Endpoint Chat Model.
+const CUSTOM_ENDPOINT_LINES = new Set(["2.50", "3"]);
+// Relmio's recorded n8n tests ran on 2.36.8, 2.40.7, 2.42.5, 2.44.6 and 2.46.4.
+const TESTED_LINES = new Set(["2-legacy"]);
+// A recorded test of the Custom Endpoint recipe on a line makes it primary there. None exists
+// yet: add a line here only together with that test's record.
+const QUALIFIED = Object.freeze({ chatgpt: [], supergrok: [], claude: [], "local-model": [] });
+
+// The API each recipe uses. Claude's adapter runs one request at a time, for up to 120 seconds.
+const COMPANIONS = Object.freeze({
+  chatgpt: { target: "n8n-openai-oauth", apiFormat: "responses", settings: [] },
+  supergrok: { target: "n8n-supergrok-oauth", apiFormat: "chat-completions", settings: [] },
+  claude: {
+    target: "n8n-claude-oauth",
+    apiFormat: "chat-completions",
+    settings: [
+      { id: "maxRetries", label: "Options > Max Retries", value: "0" },
+      { id: "timeout", label: "Options > Timeout", value: "135000" },
+      { id: "batchSize", label: "Basic LLM Chain > Batch Size", value: "1" },
+    ],
+  },
+  "local-model": { target: "n8n-local-model", apiFormat: "chat-completions", settings: [] },
+});
+
+const NOTES = Object.freeze({
+  n8n_version_unknown: "Relmio could not tell which n8n version this is, so both setups are shown.",
+  n8n_version_untested: "Relmio's recorded tests of this setup ran on n8n 2.x before 2.50, not on this version.",
+  n8n_agent_reroute: "On this n8n version, AI Agent nodes older than version 3 send Chat Completions to a custom address even with Use Responses API on. The sidecar answers both.",
+  text_only: "Text only. Use a Basic LLM Chain, not AI Agent tools or the n8n Assistant.",
+  custom_endpoint_version: "The Custom Endpoint Chat Model needs n8n 2.50.0 or newer on 2.x, or 3.4.0 or newer.",
+  custom_endpoint_untested: "Relmio has not tested the Custom Endpoint Chat Model on your n8n version yet.",
+  custom_endpoint_context_headers: "The Custom Endpoint Chat Model also sends the workflow ID, workflow name and execution ID to the endpoint.",
+});
+
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+
+// The line of an n8n version string such as "2.50.0". A pre-release comes before its release.
+export function n8nLine(version) {
+  const match = typeof version === "string" ? SEMVER.exec(version) : null;
+  if (!match) return "unknown";
+  const [major, minor, patch] = match.slice(1, 4).map(Number);
+  const atLeast = (floor) => minor > floor || (minor === floor && (patch > 0 || !match[4]));
+  if (major === 1) return "1";
+  if (major === 2) return atLeast(50) ? "2.50" : "2-legacy";
+  if (major === 3) return atLeast(4) ? "3" : "3-early";
+  return major > 3 ? "3" : "unknown";
+}
+
+function keyField(binding) {
+  return binding.clientKey === "relmio-one-time"
+    ? { id: "apiKey", label: "API Key", value: { ref: "key" }, copy: true }
+    : { id: "apiKey", label: "API Key", value: binding.apiKeyPlaceholder, copy: true, note: "n8n needs a value here. The model ignores it." };
+}
+
+function openAiCredentialRecipe({ apiFormat, settings }, { baseUrl, binding, parents, evidence }) {
+  return {
+    id: "openai-credential",
+    evidence,
+    credential: {
+      n8nName: "OpenAI",
+      fields: [
+        { id: "url", label: "Base URL", value: baseUrl, copy: true },
+        keyField(binding),
+        { id: "organizationId", label: "Organization ID", value: "", copy: false, note: "Leave empty." },
+        { id: "customHeader", label: "Add Custom Header", value: "Off", copy: false },
+      ],
+    },
+    node: {
+      n8nName: "OpenAI Chat Model",
+      parents: [...parents],
+      settings: [
+        { id: "model", label: "Model", value: { ref: "model" } },
+        { id: "responsesApi", label: "Use Responses API", value: apiFormat === "responses" ? "On" : "Off" },
+        ...settings.map((setting) => ({ ...setting })),
+      ],
+    },
+    apiFormat,
+    responsesToggle: apiFormat === "responses" ? "on" : "off",
+    visual: "openai-credential",
+  };
+}
+
+function customEndpointRecipe({ apiFormat, settings }, { baseUrl, binding, parents, evidence }) {
+  const bearer = binding.clientKey === "relmio-one-time";
+  return {
+    id: "custom-endpoint",
+    evidence,
+    credential: {
+      n8nName: "Custom Model Endpoint",
+      fields: [
+        { id: "url", label: "Base URL", value: baseUrl, copy: true },
+        { id: "authentication", label: "Authentication", value: bearer ? "Bearer Token" : "None", copy: false },
+        ...(bearer ? [keyField(binding)] : []),
+      ],
+    },
+    node: {
+      n8nName: "Custom Endpoint Chat Model",
+      parents: [...parents],
+      settings: [
+        { id: "model", label: "Model", value: { ref: "model" } },
+        { id: "apiFormat", label: "API Format", value: apiFormat === "responses" ? "Responses" : "Chat Completions" },
+        ...settings.map((setting) => ({ ...setting })),
+      ],
+    },
+    apiFormat,
+    responsesToggle: "none",
+    visual: "custom-endpoint",
+  };
+}
+
+export function connectInstructions({ companion, line } = {}) {
+  if (typeof companion !== "string" || !Object.hasOwn(COMPANIONS, companion)) {
+    throw new TypeError("The companion is not one Relmio connects to n8n.");
+  }
+  if (!N8N_LINES.includes(line)) throw new TypeError("The n8n version line is invalid.");
+  const recipe = COMPANIONS[companion];
+  const binding = getProviderTargetBinding(recipe.target);
+  const toolsAllowed = PROVIDER_PROFILES[binding.profileId].capabilities.clientToolCalls.value !== false;
+  const facts = {
+    baseUrl: privateBaseUrl(recipe.target),
+    binding,
+    parents: toolsAllowed ? ["AI Agent", "Basic LLM Chain"] : ["Basic LLM Chain"],
+  };
+  const qualified = QUALIFIED[companion].includes(line);
+  const custom = CUSTOM_ENDPOINT_LINES.has(line) || line === "unknown"
+    ? customEndpointRecipe(recipe, { ...facts, evidence: qualified ? "tested" : "documented" })
+    : null;
+  const openAi = openAiCredentialRecipe(recipe, { ...facts, evidence: "tested" });
+
+  const codes = [];
+  if (line === "unknown") codes.push("n8n_version_unknown");
+  else if (!TESTED_LINES.has(line)) codes.push("n8n_version_untested");
+  if (recipe.apiFormat === "responses" && CUSTOM_ENDPOINT_LINES.has(line)) codes.push("n8n_agent_reroute");
+  if (!toolsAllowed) codes.push("text_only");
+  if (custom) {
+    if (line === "unknown") codes.push("custom_endpoint_version");
+    if (!qualified) codes.push("custom_endpoint_untested");
+    codes.push("custom_endpoint_context_headers");
+  }
+  return {
+    schema: 1,
+    line,
+    primary: qualified ? custom : openAi,
+    alternative: qualified ? openAi : custom,
+    notes: codes.map((code) => ({ code, text: NOTES[code] })),
+  };
+}

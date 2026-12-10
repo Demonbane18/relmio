@@ -40,6 +40,17 @@ checks the registry separately after publication.
   n8n and check it before an agent builds on it. They name a credential and
   hold no keys, IDs or addresses. Their node versions exist in n8n 2.42.5,
   3.5.6 and 3.6.1; they were checked in n8n's source, not on a live n8n.
+- `relmio doctor` checks Node.js, Docker and the Relmio connections on this
+  computer and changes nothing. It reports a companion that publishes a host
+  port it should not and an install made by another Relmio version, with one
+  next step for each finding. `relmio doctor --json` prints the same report as a
+  versioned object (`schema: 1`) with fixed finding codes for scripts and
+  agents. It exits with 0 whenever the check ran. The codes are in the
+  troubleshooting guide.
+- The n8n configuration guide covers Claude and Gemini with your own API key in
+  n8n's own credentials, including the free-tier and region limits Google sets.
+  Relmio runs nothing for these routes and never sees the key. The guide also
+  says why Relmio offers no Google plan sign-in.
 
 ### Changed
 
@@ -128,6 +139,12 @@ checks the registry separately after publication.
   card's details say Relmio is not affiliated with or endorsed by SpaceXSI. The
   SuperGrok VPS page adds one line that links to the policy evidence. The
   adapter, its routes and the CLI pin are unchanged.
+- One provider registry now describes every connection Relmio ships, including
+  the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
+  the label, hosts, private address, health path, wire protocols, model source,
+  sign-in and who keeps the credentials. Capabilities are true, false or
+  unknown, and each known one names its source. Generated files are byte for
+  byte the same as before, so installed connections keep working unchanged.
 
 ### Fixed
 

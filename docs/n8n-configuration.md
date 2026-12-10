@@ -4,7 +4,8 @@ How n8n uses Relmio's ChatGPT plan sidecar: request routes, models, tools, the
 AI Assistant, image generation, and the limits of each.
 
 This guide does not cover an OpenAI Platform API-key connection or the separate
-Codex App Server relay.
+Codex App Server relay. Its last section covers Claude and Gemini with your own
+API key, which need no Relmio companion.
 
 ## Before setup
 
@@ -371,3 +372,69 @@ retention. See [Security and limits](security.md) and the
 The [2026-09-08 capability audit](experimental-images25-live1.md) records
 historical behavior and tests for the previous credential-copy bridge. It does
 not describe or establish capabilities of the current SIWC implementation.
+
+## Claude or Gemini with your own API key
+
+Relmio has no companion for these routes. Your API key goes into one of n8n's
+own credentials, and Relmio never sees it. Relmio has not tested either route.
+The credential names, address and versions below come from the n8n and Google
+pages listed at the end of this section, checked on 2026-12-11.
+
+### Claude
+
+1. Create an API key in the Anthropic Console.
+2. In n8n, create an **Anthropic** credential and paste the key into
+   **API Key**.
+3. Use the **Anthropic Chat Model** node. n8n's Tools Agent lists it, so an AI
+   Agent can give it tools.
+
+This route is separate from Relmio's experimental Claude companion, which uses
+your Claude plan through Claude Code and is text only.
+
+### Gemini
+
+Create a key in Google AI Studio, then use one of these:
+
+- A **Google Gemini(PaLM)** credential with the **Google Gemini Chat Model**
+  node. Leave **Host** at `https://generativelanguage.googleapis.com`; n8n's
+  credential page says these nodes do not support other hosts.
+- On n8n 2.50.0 or newer in the 2.x line, or 3.4.0 or newer: a **Custom Model
+  Endpoint** credential with **Authentication** set to **Bearer Token** and the
+  key in **API Key**, then the **Custom Endpoint Chat Model** node with
+  **API Format** set to **Chat Completions**. Set **Base URL** to Google's
+  OpenAI-compatible address:
+
+  ```text
+  https://generativelanguage.googleapis.com/v1beta/openai
+  ```
+
+  Google writes this address with a final slash and calls its OpenAI
+  compatibility a beta. n8n's own example base URL has no final slash, and the
+  node adds `/chat/completions` itself. By default this node also sends the
+  workflow ID, workflow name and execution ID to Google.
+
+Before you send workflow data to Gemini:
+
+- On the free tier, Google uses your prompts and responses to improve its
+  products, and human reviewers may read them. Google asks you not to send
+  sensitive, confidential or personal information there.
+- Some models, such as Gemini 4 Neon, are only available on the paid tier.
+- If your workflow serves people in the European Economic Area, Switzerland or
+  the United Kingdom, Google's terms allow only paid use.
+
+Relmio offers no Google plan sign-in, because Google's Antigravity terms forbid
+using that sign-in as the model behind another tool or using its tokens outside
+Google's own runtime.
+
+Sources, checked 2026-12-11:
+
+- n8n: [Anthropic credentials](https://docs.n8n.io/integrations/builtin/credentials/anthropic),
+  [Tools Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent/tools-agent),
+  [Google Gemini(PaLM) credentials](https://docs.n8n.io/integrations/builtin/credentials/googleai),
+  [Custom Model Endpoint credentials](https://docs.n8n.io/integrations/builtin/credentials/custommodelendpoint)
+  and [Custom Endpoint Chat Model](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.lmchatcustomendpoint)
+- Google: [OpenAI compatibility](https://aistudio.google.com/docs/openai),
+  [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing),
+  [Gemini API Additional Terms of Service](https://aistudio.google.com/docs/terms)
+  and the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms/),
+  section 6
