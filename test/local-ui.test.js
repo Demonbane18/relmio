@@ -115,7 +115,7 @@ test("the install key warning names the selected target's own boundary", async (
   prepare();
   assert.equal(element("codex-install-warning").hidden, false);
   assert.match(element("codex-install-warning-title").textContent, /endpoint/u);
-  assert.match(element("codex-install-warning-detail").textContent, /SuperGrok/u);
+  assert.match(element("codex-install-warning-detail").textContent, /Grok/u);
   assert.doesNotMatch(element("codex-install-warning-detail").textContent, /Codex|ChatGPT/u);
 
   for (const target of ["codex-chatgpt", "codex-chat"]) {

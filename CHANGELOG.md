@@ -109,6 +109,25 @@ checks the registry separately after publication.
 - The n8n setup docs say which node and credential to use for each n8n
   version, and that the Custom Endpoint Chat Model sends workflow and
   execution headers.
+- The SuperGrok disclosures now follow a dated xAI source check,
+  `docs/xai-source-check-2026-12-11.md`. SpaceXSI (xAI) has not approved the
+  route, and whether its terms let an unattended n8n workflow use a consumer
+  plan session created by the official Grok CLI is unresolved. The READMEs and
+  the local endpoint, VPS, dashboard and security guides no longer call the CLI
+  chat proxy documented for this use, and they warn that anyone who can run
+  workflows in your n8n can use your Grok account. They also say that requests
+  count against your Grok plan and can draw prepaid credit beyond The X
+  Subscription's weekly pool, that SpaceXSI's Grok Build README says its tokens
+  expire after 7 days, and that the pinned Grok CLI 1.0.13 is on the line
+  SpaceXSI now calls the legacy Grok CLI. Both READMEs say Relmio is not
+  affiliated with SpaceXSI; the npm README gains a Legal section with that and
+  the OpenAI statement.
+- The Grok cards in the wizard ask for a Grok account instead of a SuperGrok
+  subscription, because SpaceXSI says Grok Build needs no subscription. The
+  **Grok on my server** badge now reads **Official CLI sign-in**, and the
+  card's details say Relmio is not affiliated with or endorsed by SpaceXSI. The
+  SuperGrok VPS page adds one line that links to the policy evidence. The
+  adapter, its routes and the CLI pin are unchanged.
 
 ### Fixed
 

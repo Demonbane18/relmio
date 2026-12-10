@@ -35,7 +35,10 @@ covers the Claude path; the
 [2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
 is historical. Persistent VPS token storage and the
 connected-application question remain unresolved. This check makes no claim
-of Terms compliance.
+of Terms compliance. The
+[2026-12-11 xAI source check](docs/xai-source-check-2026-12-11.md) covers the
+SuperGrok path. SpaceXSI (xAI) has not approved it, and whether its terms allow
+this use is unresolved.
 
 Relmio 0.25.1 is the current stable release. It fixes problems found in an
 audit of 0.25.0, including one-time keys that could be lost, a SuperGrok key
@@ -628,14 +631,33 @@ route behind Basic Auth. Code Sandbox and SearXNG stay off the host network.
 
 ### I want to use SuperGrok
 
-The experimental **SuperGrok** adapter uses official OAuth with your eligible
-subscription. Local apps and n8n use `/v1/chat/completions` and a separate
-local Relmio bearer. The current account catalog listed `grok-4.6` and
-`grok-4.5`; discovery is not per-model tool proof. Explicit `grok-4.6` passed
-the n8n Assistant node-catalog tool and a Calculator workflow (`317 × 29 =
-9193`). `grok-build` remains a legacy alias, not a claim that every request
-uses Grok 4.6. Existing n8n is never reconfigured or restarted by this setup.
-No xAI API key is requested.
+Relmio's experimental adapter for your Grok account (called **SuperGrok** in
+these docs) signs in through the official Grok CLI's device sign-in. Requests
+count against that account's plan. On The X Subscription, Grok and Grok Build
+share one weekly usage pool, and usage beyond it is paid from prepaid credit if
+you have credit or Auto Top-up; you can set a monthly cap in your Grok billing
+settings. Local apps and n8n use `/v1/chat/completions` and a separate local
+Relmio bearer. On September 6, 2026, one account's catalog listed `grok-4.6`
+and `grok-4.5`. SpaceXSI now also lists Grok 4.7 for Grok Build, so use the
+names your own catalog returns. A listed model is not proof that it supports
+tools. In September 2026, explicit `grok-4.6` passed the n8n Assistant
+node-catalog tool and a Calculator workflow (`317 × 29 = 9193`). `grok-build`
+is a legacy alias and does not say which model answers. Existing n8n is never
+reconfigured or restarted by this setup. No xAI API key is requested.
+
+> [!WARNING]
+> Experimental; not affiliated with, endorsed by or approved by SpaceX Super
+> Intelligence LLC (SpaceXSI, xAI). Use only your own Grok account for your own
+> work. SpaceXSI's terms say you "may not share your account credentials or make
+> your account available to anyone else", and its Acceptable Use Policy
+> prohibits "Accessing the Services through unauthorized automated or non-human
+> means, whether through a bot, script, or otherwise". SpaceXSI points scripts
+> and CI to API keys, and it has announced subscription sign-in for some named
+> open-source agents. None of its sources covers Relmio, n8n, or an app that
+> reuses the Grok CLI's session, so whether this use is allowed is unresolved.
+> Anyone who can run workflows in your n8n can use your Grok account through
+> this connection. SpaceXSI may block this use at any time. See the
+> [2026-12-11 xAI source check](docs/xai-source-check-2026-12-11.md).
 
 After installing the local SuperGrok endpoint, sign in:
 
@@ -725,12 +747,15 @@ back to separately billed API access. Configure unrelated API-key connections
 and operator-generated hosting artifacts separately in n8n or on the target
 platform. Retired API installations and their data remain untouched.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
 Local apps use `/v1/chat/completions` with a separate Relmio client bearer.
 `grok-build` is a supported legacy routing alias; a fresh authenticated catalog
@@ -780,6 +805,14 @@ Relmio is free to use. If it helped you, you can buy me a coffee.
 
 Relmio is an unofficial, community-maintained project. It is not affiliated
 with, endorsed by, or sponsored by OpenAI.
+
+Relmio is not affiliated with, endorsed by, or sponsored by SpaceX Super
+Intelligence LLC (SpaceXSI, xAI). Grok and SuperGrok are SpaceXSI marks;
+Relmio uses them to refer to SpaceXSI's service and the account a connection
+signs in to. You are responsible for following SpaceXSI's
+[Terms of Service](https://x.ai/legal/terms-of-service),
+[Acceptable Use Policy](https://x.ai/legal/acceptable-use-policy) and any plan
+terms that apply to your account.
 
 Treat ChatGPT/Codex credentials like passwords. Use only your own account. Do
 not pool, share, forward, or sell access tokens. Any request made with those

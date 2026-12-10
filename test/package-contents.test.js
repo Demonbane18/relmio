@@ -193,6 +193,8 @@ test("npm package contains only allowed files and every advertised local script"
   for (const path of ["src/ui/figures.js", ...FIGURE_NAMES.flatMap((name) => [`src/ui/figures/${name}.svg`, `src/ui/figures/${name}-narrow.svg`])]) {
     assert.ok(packedPaths.includes(path), `missing shared figure file: ${path}`);
   }
+  // The packaged local endpoint, VPS and security guides link to this record.
+  assert.ok(packedPaths.includes("docs/xai-source-check-2026-12-11.md"), "missing xAI source check");
 
   const manifest = JSON.parse(await readFile(join(stagingDirectory, "package.json"), "utf8"));
   for (const entry of Object.values(manifest.bin)) {
