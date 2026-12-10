@@ -64,9 +64,6 @@ export async function generatedFileDigests(sourceRoot = new URL("../../src/", im
       installId: INSTALL_ID, networkName: NETWORK, registrationId: REGISTRATION, tokenSha256: TOKEN_SHA256,
     }),
     "n8n-supergrok-oauth/Dockerfile": superGrok.createLocalN8nSuperGrokDockerfile({ installId: INSTALL_ID }),
-    "n8n-supergrok-oauth/Dockerfile (0.25.1 base)": superGrok.createLocalN8nSuperGrokDockerfile({
-      installId: INSTALL_ID, baseImage: "node:22-bookworm-slim",
-    }),
     "n8n-supergrok-oauth/.dockerignore": superGrok.createLocalN8nSuperGrokDockerignore(),
     "n8n-supergrok-oauth/docker-compose.yml": superGrok.createLocalN8nSuperGrokComposeFile({
       installId: INSTALL_ID, networkName: NETWORK, tokenSha256: TOKEN_SHA256,
@@ -118,7 +115,6 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "n8n-openai-oauth/local/.dockerignore": "a42e100015f34000a462be11e039a12ca9f3688e8210f91a93406f0047c0e4d8",
   "n8n-openai-oauth/local/docker-compose.yml": "0501e5e69f011dccc6d6e54ff7b2a2f3beccabfc4aeee14e05d96a2766be4d84",
   "n8n-supergrok-oauth/Dockerfile": "8a6c05745108f0a1dfae2b02c56f1b489f9b462e9cf9eb6434284a207ac2bd51",
-  "n8n-supergrok-oauth/Dockerfile (0.25.1 base)": "b3a90affc4675dd655ff46d7c96a9aed0b53167b8afd704a84af81ad5767e4e7",
   "n8n-supergrok-oauth/.dockerignore": "e992a4a790d9312923855808237c90b6143d2dec7a3f1e805b9b8a867efe9af9",
   "n8n-supergrok-oauth/docker-compose.yml": "c1b8a4e12623c2477f32373b8008f952ad810cfa7e126f9440f740bc580eb5be",
   "xai-grok-build/Dockerfile": "3b2d016bd16ca2c638e023a3e646021f806f5c95b4f465830d8515e625e35c66",
