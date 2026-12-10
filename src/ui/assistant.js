@@ -1,5 +1,5 @@
 import { bindWizardNavigation, readWizardSession, wizardApiError } from "./session.js";
-import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, showConnectFindings, topFinding } from "./ssh-form.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
 
 const token = readWizardSession();
@@ -491,7 +491,9 @@ function resetFingerprint() {
 }
 
 function updateConnectState() {
+  element("fingerprint-button").disabled = !supportsServerHosting();
   element("connect-button").disabled = !(
+    supportsServerHosting() &&
     state.fingerprint &&
     element("fingerprint-confirm").checked &&
     element("privileged-confirm").checked
@@ -622,6 +624,7 @@ function renderDiscovery({ discovery, networks }) {
 }
 
 element("fingerprint-button").addEventListener("click", async (event) => {
+  if (!supportsServerHosting()) return;
   const button = event.currentTarget;
   clearError();
   invalidateReviewedPlan();
@@ -675,6 +678,7 @@ element("vps-form").addEventListener("invalid", (event) => {
 
 element("vps-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!supportsServerHosting()) return;
   const button = element("connect-button");
   clearError();
   invalidateReviewedPlan();
@@ -857,5 +861,5 @@ initWizardTopbar({
   isBusy: () => state.operationBusy,
   loadProjectMeta: () => api("/api/local/project-meta"),
 });
-bindHostingReadiness({ flow: "assistant", token, announce: setMessage });
+bindHostingReadiness({ flow: "assistant", token, announce: setMessage, onChange: updateConnectState });
 bindFingerprintHelper({ announce: setMessage });

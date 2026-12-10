@@ -702,6 +702,7 @@ test("setup fingerprint result reveals confirmation after rendering without stea
       clearError() {},
       showErrorNext() {},
       clearFieldError() {},
+      supportsServerHosting: () => true,
       document,
       element(id) { return nodes.get(id); },
       errorBox,
@@ -745,6 +746,7 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
 
   const elements = new Map([
     ["connect-button", Object.assign(new FakeElement("button"), { disabled: false })],
+    ["fingerprint-button", new FakeElement("button")],
     ["fingerprint-box", Object.assign(new FakeElement("div"), { hidden: false })],
     ["fingerprint-confirm", Object.assign(new FakeElement("input"), { checked: true })],
     ["fingerprint-value", new FakeElement("code", { textContent: "SHA256:old" })],
@@ -756,6 +758,7 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
   const helpers = runInNewContext(
     `${script.slice(start, end)}\n({ renderFingerprint });`,
     {
+      supportsServerHosting: () => true,
       element(id) {
         return elements.get(id);
       },

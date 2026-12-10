@@ -24,7 +24,15 @@ Relmio's tested hosting paths are local Docker and Hostinger KVM VPS. Other
 Linux VPS hosts, including Hetzner, and all hosting-plan platforms are
 experimental; the provider documentation review is not a live deployment test.
 
-Provider selection in **Hosting options** is distinct from **Local model · your VPS**: the former compares component capabilities, manual plans and endpoint handoffs; the latter uses the existing managed SSH flow for an actual eligible Docker VM. The managed catalog has 15 Linux VM presets (generic, Hostinger KVM, Hetzner, Contabo, AWS EC2, Lightsail VM, DigitalOcean Droplet, OCI Compute, GCE, Azure VM, Linode, Vultr, OVHcloud, Scaleway and UpCloud) plus local Docker. These labels give source-linked login guidance only; they do not attest SSH reachability, image defaults on a customized host, Docker readiness, root access or provider-account permissions.
+Provider selection in **Hosting options** is distinct from **Self-hosted model on my server**: the former compares component capabilities, manual plans and endpoint handoffs; the latter uses the existing managed SSH flow for an actual eligible Docker VM. The managed catalog has 15 Linux VM presets (generic, Hostinger KVM, Hetzner, Contabo, AWS EC2, Lightsail VM, DigitalOcean Droplet, OCI Compute, GCE, Azure VM, Linode, Vultr, OVHcloud, Scaleway and UpCloud) plus local Docker. These labels give source-linked login guidance only; they do not attest SSH reachability, image defaults on a customized host, Docker readiness, root access or provider-account permissions.
+
+Each server-check page lists those 15 Linux VM products, followed by **Not a
+Linux server**. Choose that last option for a container platform, n8n Cloud
+or other hosting without server SSH. It disables the server check and
+connection and links to **Hosting options**, where the full catalog remains
+available. The start page also offers setup on this computer. The hosting
+block's **What this server needs** disclosure gives a readiness checklist;
+it never changes your sign-in fields.
 
 ### What the server check tells apart
 
@@ -162,7 +170,7 @@ managed host or privileged-runner installations. Their product docs describe
 Cloudflare's documented Sandbox/Containers execution is rootless-only and
 cannot satisfy the current privileged n8n runner.
 
-Provider selection in **Local model · your VPS** supplies connection guidance, not a compatibility bypass. Enter the account you already use: image defaults are hints, not identities to try automatically. See [SSH agent and administrative access](#ssh-agent-and-administrative-access). Choosing Render directs you to the manual guide instead of offering an SSH installation.
+Provider selection in the server setup supplies connection guidance, not a compatibility bypass. Enter the account you already use: image defaults are hints, not identities to try automatically. See [SSH agent and administrative access](#ssh-agent-and-administrative-access). For Render, choose **Not a Linux server**, then **Hosting options**, instead of entering service credentials in the SSH form.
 
 Before managed VPS installation, all of these prerequisites must hold:
 

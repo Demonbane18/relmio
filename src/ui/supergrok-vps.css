@@ -394,3 +394,7 @@
 .route-receipt .rm-small {
   overflow-wrap: anywhere;
 }
+
+.route-main:has(> #hosting-alternative:not([hidden])) > :not(#hosting-alternative) {
+  display: none;
+}

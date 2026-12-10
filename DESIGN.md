@@ -64,6 +64,11 @@ decision, 2026-10-03: optional explanations may stay in disclosures that
 scroll this way, so they do not have to move to separate help views. A chat
 transcript and an activity log may scroll inside their own region.
 
+Long route-page errors with next steps currently scroll inside the rail notes.
+This keeps the step panel and its actions in place. Treat this as a fallback,
+not a one-screen pass: the owner still needs to decide where these errors
+belong. Do not extend the exception to ordinary step content.
+
 The shell makes this possible: put `rm-app rm-app--fit` on `<body>`. From
 1024 x 600 the shell is exactly one window tall and `.rm-app__main` is the only
 scroll container. Views are designed to fit, so that container never scrolls
@@ -88,7 +93,7 @@ screen of every view shows its title and its primary action or first choice.
 Verify the rule by measuring, not by eye: at each target size,
 `document.documentElement.scrollHeight` must equal `innerHeight`, and no
 element with `overflow: auto` or `scroll` may have `scrollHeight` above its
-`clientHeight`, except a chat transcript or an activity log.
+`clientHeight`, apart from the exceptions and pending fallback above.
 
 ## The hosted site
 
@@ -188,6 +193,11 @@ Rules:
   `bindWizardNavigation` from `src/ui/session.js`. `src/ui/topbar.js` binds
   every `[data-wizard-route]` link and blocks navigation while an operation is
   running.
+- The start page's This computer card carries a one-time intent in the private
+  history handoff. The next page removes it from history and consumes it once.
+  Open the chooser only after a fresh inventory finds no managed installation.
+  Accept only an enabled target offered by the chooser, or `choose` for no
+  selection. Refresh, reload and Back must not replay it.
 - The theme switch is the same radio group in both apps: name `color-theme`,
   values `system`, `light`, `dark`, stored under `relmio-color-mode`. An explicit
   choice sets `data-theme` on `<html>`; System removes it.
@@ -301,6 +311,31 @@ Component rules:
 - Start cards say who each route is for in `rm-choice__text` and what the
   person needs in `rm-choice__meta`, in plain words. Give a duration only when
   a doc states one.
+- The start page asks two questions: where n8n runs and which AI the person
+  wants. Show matched setups together and keep every other setup in All setups
+  or Other setups. For Claude, put the API-key guide card before the companion
+  card and keep the companion's policy notice. Keep the Gemini guide pointer.
+  Opening the local chooser without a target leaves every choice unselected
+  and Continue disabled.
+- On server-check steps, the hosting product block sits beside the title.
+  Put its label above the select; keep the summary and What this server needs
+  disclosure together below it. List the managed Linux VM products and a final
+  Not a Linux server choice. That choice shows the SSH requirement and a
+  session-preserving Hosting options link; the start page also offers setup on
+  this computer. It must never enable a server check or connection. Choosing
+  hosting changes guidance, never sign-in values or server permissions.
+- Show the fingerprint with a copy button and a Where do I find it? disclosure.
+  The helper explains the host's console, offers the read-only command to copy,
+  and compares an optional paste locally. It may report a match, mismatch or
+  unreadable format, but never sends the paste, runs the command, changes the
+  confirmation checkbox or focuses it. Clear the paste and comparison on each
+  new scan. The person must still compare a trusted source and confirm manually.
+- Findings say what was found and what to do next. Offer a copy button for a
+  supplied command, a relevant link or Help without running a repair. Keep the
+  reason for an automatic n8n or network choice beside that choice. On this
+  computer, explain rejected networks and stopped or custom-image candidates
+  as text only; candidates are not selectable. Show the server's management
+  block only after an earlier install is found.
 - Fields keep a visible label. Hints and errors connect through
   `aria-describedby`; invalid fields set `aria-invalid="true"`.
 - Status never relies on color: a status dot always sits next to text, and
@@ -310,6 +345,9 @@ Component rules:
   error in the panel header beside the step title or in the rail, so it never
   pushes the step past one screen; on narrower screens, place it next to the
   footer actions.
+  On route pages a long error and its next step stay inside the scrollable rail
+  notes, leaving the panel and footer still. This is the pending fallback
+  described under The one-screen rule, not the settled error layout.
   Passing progress messages use `role="status"`.
 - Commands use `rm-terminal`. A copy button sets `data-copied` for about two
   seconds after a copy, and the kit swaps its icon for a check in the success
@@ -768,6 +806,9 @@ How they work:
   fetches both drawings from the wizard's own origin and imports them with
   `DOMParser`, so the strict policy holds. A drawing that fails to load leaves
   the slot empty.
+  Figures inside steps use this loader too. Load a disclosure's figure when
+  the person first opens it, once; an empty `data-figure` slot alone is not a
+  rendered figure.
 - Docs: show the wide file as a Markdown image,
   `![What it shows](../src/ui/figures/connect.svg)`. GitHub and the npm package
   display the file. `web/scripts/generate-docs.mjs` points the image at the

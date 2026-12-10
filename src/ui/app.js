@@ -1,6 +1,6 @@
 import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
 import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible } from "./session.js";
-import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, renderNextStep, sameSshIdentity, showConnectFindings, topFinding } from "./ssh-form.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
 
 const token = readWizardSession();
@@ -81,7 +81,7 @@ initWizardTopbar({
   isBusy: () => state.operationBusy,
   loadProjectMeta: () => api("/api/local/project-meta"),
 });
-bindHostingReadiness({ flow: "chatgpt", token, announce: setMessage });
+bindHostingReadiness({ flow: "chatgpt", token, announce: setMessage, onChange: syncVpsConnectAction });
 bindFingerprintHelper({ valueId: "fingerprint-value", announce: setMessage });
 
 // Step 1 asks where n8n runs and which AI to use, then moves the matching
@@ -205,8 +205,9 @@ function syncVpsConnectAction() {
   const retry = identity && !state.vpsReconnectRequired && vpsConnectionMatchesForm(identity);
   const button = element("connect-button");
   button.textContent = retry ? "Retry discovery" : "Connect";
-  button.disabled = !retry && !(state.fingerprint && element("fingerprint-confirm").checked);
-  if (retry) {
+  element("fingerprint-button").disabled = !supportsServerHosting();
+  button.disabled = !supportsServerHosting() || (!retry && !(state.fingerprint && element("fingerprint-confirm").checked));
+  if (retry && supportsServerHosting()) {
     element("password").value = "";
     element("password").disabled = true;
     element("password").required = false;
@@ -1620,6 +1621,7 @@ element("signin-next").addEventListener("click", () => {
 });
 
 element("fingerprint-button").addEventListener("click", async (event) => {
+  if (!supportsServerHosting()) return;
   const button = event.currentTarget;
   clearError();
   resetFingerprint();
@@ -1671,7 +1673,7 @@ element("fingerprint-confirm").addEventListener("change", (event) => {
   const confirmed = event.currentTarget.checked;
   sshAuthentication.sync({ trusted: confirmed });
   setCredentialInputsEnabled(confirmed && Boolean(state.fingerprint));
-  element("connect-button").disabled = !confirmed;
+  element("connect-button").disabled = !confirmed || !supportsServerHosting();
   if (confirmed) {
     (element("ssh-authentication").value === "agent" ? element("connect-button") : element("password")).focus();
   } else {
@@ -1689,7 +1691,7 @@ element("password").addEventListener("input", invalidateReviewedPlan);
 element("vps-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = element("connect-button");
-  if (state.operationBusy) return;
+  if (state.operationBusy || !supportsServerHosting()) return;
   clearError();
   invalidateReviewedPlan();
   const identity = sshSession.adoptedIdentity();

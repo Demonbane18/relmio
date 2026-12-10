@@ -584,3 +584,7 @@
 .assistant-wizard[data-operation-busy="true"] .assistant-consent {
   display: none;
 }
+
+#vps-form:has(#hosting-alternative:not([hidden])) :is(.assistant-fields, .assistant-fingerprint) {
+  display: none;
+}

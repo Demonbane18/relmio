@@ -913,3 +913,7 @@ body[data-current-step="5"] [data-step-actions="5"] {
     forced-color-adjust: none;
   }
 }
+
+#vps-form:has(#hosting-alternative:not([hidden])) .rm-fieldset {
+  display: none;
+}

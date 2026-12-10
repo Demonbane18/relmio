@@ -586,6 +586,7 @@ async function vpsGuideStates() {
     ...dom, innerHeight: 720, readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
     flashCopied() {}, clearFieldError() {}, markRejectedField: text => text,
     bindFingerprintHelper() {}, bindHostingReadiness() {}, clearConnectFindings() {}, renderNextStep() {},
+    supportsServerHosting: () => true,
     showConnectFindings: () => null, topFinding: () => null, findingError: item => new Error(item.text), recommendedContainer: () => "",
     createCredentialSshGuard: () => ({ before: async () => {}, after: async () => {}, refreshHostReport() {},
       adoptedIdentity: () => identity,

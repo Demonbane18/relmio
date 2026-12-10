@@ -403,6 +403,7 @@ test("SuperGrok puts a used server identity confirmation away after connecting, 
   let connectFails = false;
   runInNewContext(`${script.slice(resetStart, resetEnd)}\n${script.slice(submitStart, submitEnd)}`, {
     state, element, clearFieldError() {}, invalidateBoundaryState() {}, syncConnectionControls() {},
+    supportsServerHosting: () => true,
     sshAuthentication: { request: (expectedFingerprint) => ({ expectedFingerprint }) },
     async api(path, body) {
       calls.push([path, body]);

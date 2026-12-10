@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { readWizardSession, takeWizardIntent } from "../src/ui/session.js";
 
 const script = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
 
@@ -273,6 +274,147 @@ test("managed discovery preselects its recommended network and blocks duplicate 
   element("local-model-id").value = "qwen3:0.6b";
   api.updateReviewAvailability();
   assert.equal(element("review-button").disabled, false);
+});
+
+test("the start intent opens only offered setups on a fresh empty dashboard and is not replayed", async () => {
+  const html = await readFile(new URL("../src/ui/local.html", import.meta.url), "utf8");
+  const targets = [...html.matchAll(/<input\b[^>]*name="target"[^>]*value="([^"]+)"[^>]*>/gu)].map(match => ({ value: match[1], disabled: / disabled\b/u.test(match[0]) }));
+  assert.ok(targets.length > 0);
+  const { element } = nodes();
+  const document = { body: { dataset: { localView: "dashboard" } }, querySelectorAll: selector => selector === 'input[name="target"]' ? targets : [] };
+  const state = { dashboardSnapshot: { services: [{ managed: false }] }, dashboardSnapshotStale: false };
+  const opened = [];
+  const browserWindow = { location: { pathname: "/local", search: "", hash: "" }, addEventListener() {},
+    history: { state: { relmioWizardSession: "a".repeat(43), relmioWizardIntent: "choose" },
+      replaceState(value) { this.state = value; } } };
+  readWizardSession(browserWindow);
+  const api = runInNewContext(`${source('const startIntent =', '\nconst element =')}\n${source('function initializeLocalDashboard()', '\nfunction parseRelmioStreamEvent')}; ({initializeLocalDashboard, openStartIntent});`, {
+    state, element, document, window: browserWindow, takeWizardIntent, syncDashboardNavigation() {},
+    async enterDashboardView() { document.body.dataset.localView = "dashboard"; },
+    async enterSetupView(target) { opened.push(target ?? null); document.body.dataset.localView = "setup"; },
+    showError(error) { throw error; }, renderDashboardFailure(error) { throw error; },
+  });
+  api.initializeLocalDashboard();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(opened, [null], "choose opens without a default");
+  assert.equal(takeWizardIntent(), null);
+  assert.equal(browserWindow.history.state.relmioWizardIntent, undefined);
+  element("dashboard-refresh").handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(opened, [null], "refresh does not replay the start intent");
+  readWizardSession(browserWindow);
+  assert.equal(takeWizardIntent(), null, "reload does not replay the intent");
+
+  for (const target of targets.filter(input => !input.disabled)) {
+    document.body.dataset.localView = "dashboard";
+    await api.openStartIntent(target.value);
+    assert.equal(opened.at(-1), target.value);
+  }
+  const count = opened.length;
+  const blocked = targets[0]; blocked.disabled = true;
+  for (const intent of [blocked.value, "not-offered", null]) {
+    document.body.dataset.localView = "dashboard";
+    await api.openStartIntent(intent);
+  }
+  blocked.disabled = false;
+  for (const overrides of [
+    { dashboardSnapshot: null }, { dashboardSnapshotStale: true },
+    { dashboardSnapshot: { services: [{ managed: true }] } },
+  ]) {
+    Object.assign(state, { dashboardSnapshot: { services: [{ managed: false }] }, dashboardSnapshotStale: false }, overrides);
+    for (const intent of ["choose", blocked.value]) await api.openStartIntent(intent);
+  }
+  state.dashboardSnapshot = { services: [] };
+  document.body.dataset.localView = "setup";
+  await api.openStartIntent("choose");
+  assert.equal(opened.length, count, "installed, stale, missing, unavailable and already-open views do not auto-open");
+});
+
+test("local discovery explains rejected networks and stopped or custom images as text, never choices", async () => {
+  const { element } = nodes();
+  const state = { target: "n8n-local-model", n8nContainers: [], n8nCandidates: [], dockerAvailable: true };
+  const rejectedNetworks = [
+    ["bridge", "default-bridge"], ["host", "host"], ["none", "none"], ["private", "internal"],
+    ["overlay", "not-local-bridge"], ["unknown", "unverified"],
+  ].map(([name, reason]) => ({ name, reason }));
+  const running = { containerId: "id-1", containerName: "n8n-running", image: "n8nio/n8n:latest",
+    networks: [{ dockerNetworkId: "net-1", networkName: "shared" }],
+    rejectedNetworks: [...rejectedNetworks, { name: "bad", reason: "made-up" }, { name: "<script>", reason: "host" }] };
+  let response = { containers: [running] };
+  const api = runInNewContext(`${source('function setSelectOptions(', '\nfunction selectN8nManagementTarget')}\n${source('function isSafeDockerDisplayName(', '\nfunction validateAssistantSearxngReview')}; ({refreshN8nDiscovery, renderSidecarNetworkOptions, validateN8nCandidates});`, {
+    state, element, ...predicates, isN8nDockerTarget: () => true, isCodexChat: () => false,
+    LOCAL_MODEL_IDS: new Set(["qwen3:0.6b"]), document: { createElement: () => ({}) },
+    api: async path => { assert.equal(path, "/api/local/n8n/discover"); return response; }, invalidatePlan() {},
+  });
+  await api.refreshN8nDiscovery();
+  element("n8n-container").value = "id-1";
+  api.renderSidecarNetworkOptions();
+  assert.equal(state.n8nContainers[0].rejectedNetworks.length, 6);
+  const detail = element("n8n-discovery-detail");
+  assert.equal(detail.hidden, false);
+  for (const words of [/default bridge/u, /host network/u, /no network/u, /no internet/u, /not a local bridge/u, /could not check/u]) assert.match(detail.textContent, words);
+  assert.doesNotMatch(detail.textContent, /made-up|<script>/u);
+
+  const image = '<img src=x onerror="must-not-run">';
+  response = { containers: [], candidates: [
+    { name: "n8n-stopped", image: "n8nio/n8n:latest", reason: "stopped" },
+    { name: "n8n-custom", image, reason: "derived-image" },
+    { name: "<script>", image: "n8n", reason: "stopped" },
+    { name: "invalid-reason", image: "n8n", reason: "running" },
+    { name: "invalid-image", image: null, reason: "derived-image" },
+  ] };
+  element("n8n-container").value = "";
+  await api.refreshN8nDiscovery();
+  assert.equal(state.n8nCandidates.length, 2);
+  assert.equal(detail.hidden, false);
+  assert.match(detail.textContent, /n8n-stopped is stopped.*Start it/u);
+  assert.ok(detail.textContent.includes(image), "image text is displayed literally, without parsing HTML");
+  assert.match(detail.textContent, /official n8n image only/u);
+  assert.equal(element("n8n-container").children.some(option => /n8n-stopped|n8n-custom/u.test(option.textContent)), false);
+  assert.equal(api.validateN8nCandidates({ candidates: Array(5).fill(response.candidates[0]) }).length, 3);
+  assert.equal(api.validateN8nCandidates({}).length, 0);
+  response = { containers: [ { ...running, rejectedNetworks: [] } ], candidates: response.candidates };
+  await api.refreshN8nDiscovery();
+  assert.equal(detail.hidden, true, "candidates do not replace an available running n8n");
+  assert.equal(detail.textContent, "");
+});
+
+test("Docker install and refresh appear only when unavailable and refresh runs the status check again", async () => {
+  const html = await readFile(new URL("../src/ui/local.html", import.meta.url), "utf8");
+  const actions = html.match(/<p id="docker-status-actions"[^>]*>([\s\S]*?)<\/p>/u)?.[1];
+  assert.ok(actions?.includes('href="https://docs.docker.com/get-started/get-docker/"'));
+  assert.ok(actions.includes('rel="noopener noreferrer"'));
+  assert.ok(actions.includes('id="docker-refresh"'));
+  const { element } = nodes();
+  element("docker-indicator").classList = { add() {}, remove() {} };
+  const state = {};
+  let result = { dockerAvailable: false };
+  let calls = 0;
+  const api = runInNewContext(`${source('async function refreshDockerStatus()', '\nconst suggestedTimeZone')}; ({refreshDockerStatus});`, {
+    state, element, clearError() {}, syncClaudeAvailability() {}, updateReviewAvailability() {},
+    setMessage() {}, startOperation: () => true, stopOperation() {}, showError(error) { throw error; },
+    showDetectedManagedLocalN8nStackRecovery() {}, showStoppedManagedLocalN8nStack() {},
+    async api(path) { assert.equal(path, "/api/local/docker/status"); calls++; return result; },
+  });
+  await api.refreshDockerStatus();
+  assert.equal(element("docker-status-actions").hidden, false);
+  assert.equal(element("review-button").disabled, true);
+  result = { dockerAvailable: true };
+  element("docker-refresh").handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(element("docker-status-actions").hidden, true);
+  for (const next of [
+    { dockerAvailable: false, previewMode: true }, { dockerAvailable: false, unsupportedPlatform: true },
+    ...["healthy", "stopped", "partial", "unavailable"].map(localN8nStackState => ({ dockerAvailable: true, localN8nStackState })),
+  ]) {
+    result = next;
+    await api.refreshDockerStatus();
+    assert.equal(element("docker-status-actions").hidden, true);
+  }
+  result = { dockerAvailable: false, dockerContextUnsupported: true };
+  await api.refreshDockerStatus();
+  assert.equal(element("docker-status-actions").hidden, false);
 });
 
 test("credential success keeps key in closed disclosure; failure exposes manual key", () => {

@@ -63,6 +63,7 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
     },
     clearConnectFindings: () => { shown.cleared++; },
     bindHostingReadiness: options => shown.bound.push(["hosting", options.flow]),
+    supportsServerHosting: () => true,
     bindFingerprintHelper: options => shown.bound.push(["fingerprint", options.valueId]),
     document: { body: { dataset: {} }, getElementById: element,
       querySelector: selector => selector.startsWith("[data-review=") ? reviews.find(input => selector.includes(input.dataset.review)) : element("topbar"),

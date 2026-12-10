@@ -589,14 +589,19 @@ export function bindFingerprintHelper({ valueId = "fingerprint-value", inputId =
 
 const READINESS_WORDS = { ok: "Usually ready", check: "Check", todo: "To do", blocker: "Blocked" };
 
+export function supportsServerHosting() {
+  return HOSTING_PROVIDERS.some(({ id, kind }) => id === element("hosting-provider")?.value && kind === "managed-vm");
+}
+
 // The hosting product select and what this setup needs from that host, before
 // the password: a one-line summary under the select and a checklist in a
 // closed disclosure. Choosing a product changes only this guidance; it never
 // fills or changes the sign-in name, method or permissions.
 export function bindHostingReadiness({ selectId = "hosting-provider", summaryId = "hosting-summary",
-  cardId = "hosting-readiness", flow, token = null, announce = () => {} }) {
+  cardId = "hosting-readiness", flow, token = null, announce = () => {}, onChange = () => {} }) {
   const select = element(selectId);
-  select.replaceChildren(...HOSTING_PROVIDERS.filter(({ kind }) => kind === "managed-vm").map(({ id, label }) => {
+  const choices = [...HOSTING_PROVIDERS.filter(({ kind }) => kind === "managed-vm"), { id: "other", label: "Not a Linux server" }];
+  select.replaceChildren(...choices.map(({ id, label }) => {
     const option = document.createElement("option");
     option.value = id;
     option.textContent = label;
@@ -604,12 +609,15 @@ export function bindHostingReadiness({ selectId = "hosting-provider", summaryId 
   }));
   // Hostinger KVM VPS is the tested VPS route, so it starts selected.
   select.value = "hostinger";
+  bindWizardNavigation(element("hosting-guide-link"), "/hosting", token);
+  if (flow === "chatgpt") bindWizardNavigation(element("hosting-local-link"), "/local", token);
   function render() {
     let view = null;
     try { view = connectReadiness(select.value, flow); } catch { /* An unknown product gets no checklist. */ }
+    element("hosting-alternative").hidden = supportsServerHosting();
     publishConnectFacts({ hosting: view ? select.value : null });
     const summary = element(summaryId);
-    if (summary) summary.textContent = view?.summary ?? "Unknown hosting product.";
+    if (summary) summary.textContent = select.value === "other" ? "Choose another setup below." : view?.summary ?? "Unknown hosting product.";
     const card = element(cardId);
     const body = card?.querySelector?.(".rm-disclosure__body");
     if (!body) return;
@@ -641,6 +649,6 @@ export function bindHostingReadiness({ selectId = "hosting-provider", summaryId 
     }
     body.replaceChildren(region);
   }
-  select.addEventListener("change", render);
+  select.addEventListener("change", () => { render(); onChange(); });
   render();
 }

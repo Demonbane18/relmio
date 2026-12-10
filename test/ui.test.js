@@ -860,6 +860,7 @@ test("fingerprint check validates address and port before unlocking authenticati
   const state = { fingerprint: null, operationBusy: false, operationOwner: 0 };
   const context = {
     document, element, state, clearError() {}, invalidateReviewedPlan() {}, clearFieldError,
+    supportsServerHosting: () => true,
     runOperation: async (button, _label, work) => {
       state.operationOwner++;
       document.activeElement = element("operation-progress");
@@ -1996,6 +1997,7 @@ async function connectedDiscoveryHarness(t, failurePhase) {
   ];
   const controls = vm.runInNewContext(`${sections.join("\n")}\n({api, handleVpsDestinationInput, handleVpsConnectionInput});`, {
     state, element, token: sessionToken, sshSession: guard, siwcErrorFromResponse, fetch: transport,
+    supportsServerHosting: () => true,
     clearError() { element("error").textContent = ""; },
     invalidateReviewedPlan() {}, clearFieldError,
     setMessage() {}, showError(error) { errors.push(error); element("error").textContent = error.message; },

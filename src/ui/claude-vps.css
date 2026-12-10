@@ -286,3 +286,7 @@
 @media (min-width: 64rem) {
   .claude-vps .rm-panel__body { gap: var(--rm-space-3); }
 }
+
+.route-main:has(> #hosting-alternative:not([hidden])) > :not(#hosting-alternative) {
+  display: none;
+}

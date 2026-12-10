@@ -303,7 +303,7 @@ test("the hosting select guides without touching the sign-in fields", t => {
   for (const [id, value] of Object.entries(signIn)) element(id).value = value;
   bindHostingReadiness({ flow: "chatgpt", token: "a".repeat(43) });
   const select = node("hosting-provider");
-  assert.deepEqual(select.children.map(option => option.value), HOSTING_PROVIDERS.filter(provider => provider.kind === "managed-vm").map(provider => provider.id));
+  assert.deepEqual(select.children.map(option => option.value), [...HOSTING_PROVIDERS.filter(provider => provider.kind === "managed-vm").map(provider => provider.id), "other"]);
   assert.equal(select.value, "hostinger", "the tested VPS route starts selected");
   const items = () => descendants(body).filter(item => item.tag === "li");
   const choose = id => { select.value = id; select.handlers.get("change")(); };
@@ -330,6 +330,68 @@ test("the hosting select guides without touching the sign-in fields", t => {
   assert.equal(globalThis.document.body.dataset.guideHosting, undefined);
   for (const [id, value] of Object.entries(signIn)) assert.equal(element(id).value, value, id);
 });
+
+for (const [page, flow, scan, form, sync, syncEnd] of [
+  ["app", "chatgpt", "fingerprint-button", "vps-form", "syncVpsConnectAction", "// The status line"],
+  ["claude-vps", "claude", "scan-button", "ssh-form", "syncConnectionControls", "function selectOptions"],
+  ["supergrok-vps", "supergrok", "scan-button", "ssh-form", "syncConnectionControls", "function selectOptions"],
+  ["assistant", "assistant", "fingerprint-button", "vps-form", "updateConnectState", "function renderFingerprint"],
+  ["local-model-vps", "local-model", "scan", "ssh-form", "syncTrust", "function syncConfirm"],
+]) {
+  test(`${page}: other hosting shows alternatives and cannot check or connect`, async t => {
+    const script = await readFile(new URL(`../src/ui/${page}.js`, import.meta.url), "utf8");
+    const html = await readFile(new URL(`../src/ui/${page === "app" ? "index" : page}.html`, import.meta.url), "utf8");
+    assert.ok(html.includes('id="hosting-alternative"'));
+    assert.ok(html.includes('id="hosting-guide-link"'));
+    if (page === "app") assert.ok(html.includes('id="hosting-local-link"'));
+    const { node, element } = domFixture(t, ["hosting-provider", "hosting-summary", "hosting-readiness"]);
+    const body = domNode();
+    node("hosting-readiness").querySelector = () => body;
+    const select = node("hosting-provider");
+    const values = { host: "server.example", port: "2222", username: "my-admin", password: "keep-private", "ssh-authentication": "password", "ssh-privilege": "sudo-n" };
+    for (const [id, value] of Object.entries(values)) element(id).value = value;
+    for (const id of ["trust", "trust-host", "fingerprint-confirm", "privileged-confirm"]) element(id).checked = true;
+    let operations = 0;
+    const context = {
+      document, element, el: element, state: { fingerprint: identity.fingerprint, plan: null, connectedIdentity: null },
+      sshSession: { adoptedIdentity: () => null }, sshAuthentication: { sync() {} },
+      selectedModels: () => [], ownerReview: () => ({}),
+      supportedHosting: () => HOSTING_PROVIDERS.some(p => p.id === select.value && p.kind === "managed-vm"),
+      supportsServerHosting: () => HOSTING_PROVIDERS.some(p => p.id === select.value && p.kind === "managed-vm"),
+      clearError() {}, resetFingerprint() {}, invalidateReviewedPlan() {},
+      perform: async () => { operations++; }, runOperation: async () => { operations++; },
+      setMessage() {}, showError() {}, clearFieldError() {},
+    };
+    const syncSource = script.slice(script.indexOf(`function ${sync}(`), script.indexOf(syncEnd, script.indexOf(`function ${sync}(`)));
+    runInNewContext(`${syncSource}\nglobalThis.update = ${sync};`, context);
+    bindHostingReadiness({ flow, token: "a".repeat(43), onChange: context.update });
+    assert.equal(select.children.at(-1).value, "other");
+    select.value = "other";
+    select.handlers.get("change")();
+    context.update();
+    assert.equal(element("hosting-alternative").hidden, false);
+    assert.equal(element("hosting-guide-link").getAttribute("href"), "/hosting");
+    if (page === "app") assert.equal(element("hosting-local-link").getAttribute("href"), "/local");
+    assert.equal(element(scan).disabled, true);
+    assert.equal(element(page === "local-model-vps" ? "connect" : "connect-button").disabled, true);
+    // Even a submitted form or synthetic click must not reach an operation.
+    const accessor = page === "local-model-vps" ? "el" : "element";
+    for (const [id, event] of [[scan, "click"], [form, "submit"]]) {
+      const start = script.indexOf(`${accessor}("${id}").addEventListener("${event}"`);
+      const end = script.indexOf(`\n${accessor}(`, start + 1);
+      runInNewContext(script.slice(start, end), context);
+      element(id).dispatch(event);
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(operations, 0);
+    for (const [id, value] of Object.entries(values)) assert.equal(element(id).value, value, id);
+    select.value = "generic";
+    select.handlers.get("change")();
+    context.update();
+    assert.equal(element("hosting-alternative").hidden, true);
+    assert.equal(element(scan).disabled, false);
+  });
+}
 
 test("model wizard preserves selected identity and blocks platform, SDK and unknown SSH", async t => {
   const element = browserFixture(t);

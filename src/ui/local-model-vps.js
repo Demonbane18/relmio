@@ -1,4 +1,4 @@
-import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
+import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, clearHostReport, findingError, markRejectedField, readSshIdentity, recommendedContainer, renderNextStep, sameSshIdentity, setFieldError, showConnectFindings, showHostReport, topFinding, validateSshIdentity } from "./ssh-form.js";
 import { getHostingProvider } from "../domain/hosting-providers.js";
@@ -21,7 +21,7 @@ function requireSupportedHosting() {
 }
 function updateHosting() {
   const provider = selectedHosting();
-  el("hosting-hint").textContent = provider?.sshHint ?? "Unknown hosting product. Managed VPS SSH is unavailable.";
+  el("hosting-hint").textContent = provider?.sshHint ?? "This setup needs a Linux server you can sign in to over SSH.";
   el("hosting-alternative").hidden = supportedHosting();
 }
 // The shared binder lists the hosting products, starts on Hostinger KVM VPS,
@@ -34,8 +34,6 @@ el("hosting-provider").addEventListener("change", () => {
   // Guidance never replaces a human-selected host, login, auth, or administrative context.
   syncTrust(); syncConfirm();
 });
-
-bindWizardNavigation(el("hosting-guide-link"), "/hosting", token);
 
 function message(text) { el("message").textContent = text; }
 // Shows a failure: an Error from a failed call or a plain sentence. Error help
@@ -450,6 +448,7 @@ function schedulePoll() {
 }
 
 el("scan").addEventListener("click", () => {
+  if (!supportedHosting()) return;
   for (const id of ["host", "port"]) {
     if (!el(id).checkValidity()) {
       error(id === "host" ? "Hostname is invalid." : "Port is invalid.");
@@ -493,7 +492,7 @@ el("ssh-form").addEventListener("invalid", (event) => {
   event.preventDefault();
   error(`${label} is invalid.`);
 }, true);
-el("ssh-form").addEventListener("submit", (event) => { event.preventDefault(); if (state.connectedIdentity || !state.fingerprint || !el("trust").checked) return; void perform("Connecting to trusted VPS…", async () => {
+el("ssh-form").addEventListener("submit", (event) => { event.preventDefault(); if (!supportedHosting() || state.connectedIdentity || !state.fingerprint || !el("trust").checked) return; void perform("Connecting to trusted VPS…", async () => {
   requireSupportedHosting();
   await api("/api/ssh/connect", sshAuthentication.request(state.fingerprint));
   for (const id of ["username", "password"]) clearFieldError(el(id), "error");

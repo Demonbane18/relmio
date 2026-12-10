@@ -1,4 +1,4 @@
-import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, topFinding } from "./ssh-form.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { flashCopied, readWizardSession, wizardApiError } from "./session.js";
 import { formatLocalDateTime } from "./time.js";
 import { initWizardTopbar } from "./topbar.js";
@@ -209,7 +209,8 @@ function invalidateBoundaryState() {
 function syncConnectionControls() {
   const trusted = Boolean(state.fingerprint && element("trust-host").checked);
   sshAuthentication.sync({ trusted });
-  element("connect-button").disabled = !trusted;
+  element("scan-button").disabled = !supportsServerHosting();
+  element("connect-button").disabled = !trusted || !supportsServerHosting();
   element("apply-button").disabled = !state.plan || !element("confirm-action").checked;
   element("prepare-button").disabled = selectedModels().length === 0 || !Object.values(ownerReview()).every(Boolean);
 }
@@ -424,6 +425,7 @@ element("ssh-form").addEventListener("invalid", event => {
   event.preventDefault(); showError(new Error(`${label} is invalid.`));
 }, true);
 element("scan-button").addEventListener("click", () => {
+  if (!supportsServerHosting()) return;
   for (const id of ["host", "port"]) if (!element(id).checkValidity()) {
     showError(new Error(id === "host" ? "Hostname is invalid." : "Port is invalid.")); return;
   }
@@ -445,7 +447,7 @@ element("trust-host").addEventListener("change", () => {
 });
 element("ssh-form").addEventListener("submit", event => {
   event.preventDefault();
-  if (!state.fingerprint || !element("trust-host").checked) return;
+  if (!supportsServerHosting() || !state.fingerprint || !element("trust-host").checked) return;
   void perform("Connecting and finding n8n…", async () => {
     await api("/api/ssh/connect", sshAuthentication.request(state.fingerprint));
     // The confirmed identity has been used. Another attempt starts with a fresh check.
@@ -524,7 +526,7 @@ window.addEventListener("pagehide", () => { showClientKey(""); clearReceipt(); }
 element("settings-back").addEventListener("click", () => { if (!state.busy) showView("selection-panel"); });
 element("selection-continue").addEventListener("click", () => { if (!state.busy && state.status?.state === "installed") showView("settings-panel"); });
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: () => api("/api/local/project-meta", {}, "GET") });
-bindHostingReadiness({ flow: "claude", token, announce: setMessage });
+bindHostingReadiness({ flow: "claude", token, announce: setMessage, onChange: syncConnectionControls });
 bindFingerprintHelper({ valueId: "fingerprint", announce: setMessage });
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust-host", onChange: invalidateBoundaryState, shouldApplyConnectionStatus: () => sshIdentityDecision === 0 });
 if (!token) setMessage("Open this page from the Relmio wizard to establish a private session.");
