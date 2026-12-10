@@ -86,7 +86,7 @@
       if ($nodeCommand.CommandType -ne "Application") {
         $nodeProblem = "The node command is not a program file"
       } elseif ($nodeCommand.Source -notmatch $absolutePathPattern) {
-        # Windows PowerShell reports a relative Source for a relative PATH entry, which this
+        # A node found through a relative PATH entry can have a relative Source, which this
         # script cannot test from the home folder it moved to.
         $nodeProblem = "The node command comes from a relative PATH entry"
       } elseif (-not (Test-Path -LiteralPath $nodeCommand.Source -PathType Leaf)) {
