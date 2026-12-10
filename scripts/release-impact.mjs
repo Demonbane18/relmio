@@ -62,6 +62,8 @@ export const RULES = [
   [/^src\/domain\/codex-images\.js$/u, ["vps", "sidecar", "local-docker"]],
   [/^src\/services\/(siwc-|oauth\.js|codex-login\.js|local-chat-test\.js)/u, ["siwc-auth"]],
   [/^src\/domain\/local-endpoints\.js$/u, ["siwc-auth"]],
+  // Ask Relmio reads the selected ChatGPT registration's state; it sends nothing in this build.
+  [/^src\/(domain|services)\/ask-relmio\.js$/u, ["siwc-auth"]],
   [/^src\/services\/local-installer\.js$/u, ["local-docker", "siwc-auth", "supergrok"]],
 
   // Local model.
