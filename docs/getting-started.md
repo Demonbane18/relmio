@@ -7,8 +7,8 @@ uses its own official device sign-in and never requires or reads ChatGPT
 credentials.
 | Need | Choose | Credential |
 | --- | --- | --- |
-| SuperGrok for a local backend | Grok Build adapter | Official subscription OAuth and a local bearer |
-| SuperGrok for existing local or VPS n8n | Private SuperGrok companion | Official subscription OAuth and a local bearer |
+| SuperGrok for a local backend | Grok Build adapter | Official Grok CLI device sign-in and a local bearer |
+| SuperGrok for existing local or VPS n8n | Private SuperGrok companion | Official Grok CLI device sign-in and a local bearer |
 | Claude plan for text workflows in existing local Docker or VPS n8n (experimental) | Private Claude companion | Official Claude Code sign-in in your own terminal and a one-time local Relmio bearer |
 | Trusted native Codex client | Codex App Server relay | SIWC registration and a high-trust local bearer |
 | Read-only local Codex chat | Codex Chat Adapter | SIWC registration and a separate local bearer |

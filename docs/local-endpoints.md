@@ -56,15 +56,19 @@ claim for personal Codex credentials. Relmio refreshes the selected SIWC
 registration. Provider errors do not select another account or fall back to
 separately billed API access.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
-Local apps use `/v1/chat/completions` with model `grok-build` and a separate
-Relmio client bearer. n8n executes its own tools and returns matching results.
+Local apps use `/v1/chat/completions` with a model name from the account
+catalog, or the legacy alias `grok-build`, and a separate Relmio client bearer.
+n8n executes its own tools and returns matching results.
 The legacy simple `/chat` request shape remains available through the direct
 transport. Browser bundles must not hold the local bearer or call it directly.
 
@@ -77,7 +81,9 @@ n8n environment changes and restarts remain outside this setup.
 The session volume must be empty at first initialization or already carry
 this installation's matching fresh-session marker. An older unmarked Grok
 store is refused rather than imported. Authentication or quota failures never
-select a different account or fall back to API-key billing.
+select a different account or fall back to API-key billing. Relmio cannot stop
+SpaceXSI from charging usage beyond your weekly pool to prepaid credit. Use the
+spending controls in your Grok billing settings.
 
 See the [direct OAuth route](supergrok-oauth-route-decision.md) and
 [n8n acceptance contract](local-n8n-xai-spec.md).
@@ -355,6 +361,13 @@ separate one-time local bearer. No xAI API key is requested, stored, or used as
 a fallback. The companion publishes no host port and leaves the selected n8n
 untouched. It works locally or through the VPS wizard without ChatGPT sign-in.
 
+Anyone who can run workflows in the selected n8n can use your Grok account
+through this connection, including scheduled and webhook runs while you are
+away. SpaceXSI's terms do not allow making your account available to anyone
+else, so keep that n8n and its credentials to yourself. SpaceXSI has not
+approved this connection; see the
+[2026-12-11 xAI source check](xai-source-check-2026-12-11.md).
+
 ## n8n AI Assistant tools
 
 The local Assistant option creates a separate ownership-labeled Compose
@@ -614,9 +627,12 @@ terminal event arrives. These presentation states do not change the adapter's
 The experimental `xai-grok-build` target defaults to `http://127.0.0.1:14502`.
 Use `http://127.0.0.1:14502/v1` in a Chat Completions client. `grok-build` is
 a supported legacy routing alias. The runtime's fresh OAuth catalog uses the
-official CLI proxy's fixed `GET /v1/models` endpoint; the current live account
-listed `grok-4.6` and `grok-4.5`. A listing is not per-model tool proof. It also
-accepts the bounded Relmio `POST /chat` contract and streams SSE. Keep its
+official CLI proxy's fixed `GET /v1/models` endpoint. On September 6, 2026, one
+live account listed `grok-4.6` and `grok-4.5`; SpaceXSI now also lists Grok 4.7
+for Grok Build. A listing is not per-model tool proof. SpaceXSI's Grok Build
+README says most models behind the proxy only support streaming, so send
+`stream: true` unless you have tested non-streaming with your model. The target
+also accepts the bounded Relmio `POST /chat` contract and streams SSE. Keep its
 local bearer in a trusted backend. Browser-origin requests are rejected, and
 the Responses API is not supported.
 
@@ -627,23 +643,30 @@ relmio grok login
 ```
 
 Approve the displayed device code on the official provider page. The login has
-a fifteen-minute limit. `relmio grok logout` explicitly signs this runtime out;
-it does not affect another application's account. Interrupted login cleanup
-fails closed when the container's termination cannot be established.
+a fifteen-minute limit. `relmio grok logout` runs the official `grok logout`,
+which SpaceXSI describes as "Sign out and clear cached credentials". SpaceXSI
+does not say whether it also ends the session on its servers. To end other
+sessions, use the session controls at accounts.x.ai. The command does not
+affect another application's account. Interrupted login cleanup fails closed
+when the container's termination cannot be established.
 
 The pinned official Grok CLI owns sign-in and sign-out in the runtime's fresh
 private volume. Complete device login in an interactive terminal; do not copy
 tokens into Relmio or configure an xAI API key. The HTTP handler reads only this
-runtime's marked session and never consumes refresh tokens. Expiry requires
-another explicit official sign-in.
+runtime's marked session and never consumes refresh tokens. SpaceXSI's Grok
+Build README says `auth.json` tokens expire after 7 days. Relmio never refreshes
+them and stops using a token one minute before its saved expiry, so requests
+fail with `login_required` until you sign in again.
 
-The generated image pins the executable for credential actions. Inference
-uses direct HTTP and does not invoke CLI tools. Explicit `grok-4.6` passed an
-actual n8n Assistant node-catalog tool and an n8n AI Agent Calculator workflow
-with `317 × 29 = 9193`. Live disposable OAuth and n8n tool/result acceptance
-passed; fresh private-installer acceptance also passed. Live logout/refusal,
-browser, and release gates remain separate. A healthy container alone proves
-neither OAuth readiness nor credential isolation.
+The generated image pins Grok CLI 1.0.13, released August 28, 2026, for
+credential actions. Since November 30, 2026, SpaceXSI calls that 1.x line the
+legacy Grok CLI and ships Grok Build 2.x as the new CLI. Relmio has not tested
+2.x. Inference uses direct HTTP and does not invoke CLI tools. Explicit
+`grok-4.6` passed an actual n8n Assistant node-catalog tool and an n8n AI Agent
+Calculator workflow with `317 × 29 = 9193`. Live disposable OAuth and n8n
+tool/result acceptance passed; fresh private-installer acceptance also passed.
+Live logout/refusal, browser, and release gates remain separate. A healthy
+container alone proves neither OAuth readiness nor credential isolation.
 
 ## Network and container boundary
 
