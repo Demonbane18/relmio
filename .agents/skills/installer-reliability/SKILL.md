@@ -1,6 +1,8 @@
 ---
 name: installer-reliability
 description: Diagnose, fix, and release-test Relmio installer or browser-wizard failures, especially Windows CMD, PowerShell, portable Node/npm, browser handoff, and ChatGPT OAuth regressions. Use when an installer screenshot, failed bootstrap, expired sign-in, Windows-only report, or installer CI gap needs an evidence-first fix.
+metadata:
+  internal: "true"
 ---
 
 # Relmio installer reliability

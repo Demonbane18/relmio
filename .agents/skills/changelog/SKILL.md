@@ -1,6 +1,8 @@
 ---
 name: changelog
 description: Prepare, audit, and edit curated Relmio GitHub release notes and CHANGELOG entries while preserving pre-1.0 SemVer and synchronized release metadata. Use when changing CHANGELOG.md, choosing a release number, summarizing an exact tag range or PRs, creating a Git tag, preparing a GitHub/npm release, or replacing an existing GitHub release body.
+metadata:
+  internal: "true"
 ---
 
 # Relmio changelog steward

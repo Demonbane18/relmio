@@ -600,6 +600,21 @@ runner is for development and testing. For production,
 its sandbox service with Sysbox runners on infrastructure you control, or
 Daytona if a third party may process workflow data.
 
+## Build n8n workflows with your own coding agent
+
+Codex or Claude Code can build and test n8n workflows through n8n's own MCP
+server, with your sign-in. Relmio is not in that path and never sees the MCP
+token. Its small agent skill tells your agent which n8n node, credential and
+API format each Relmio connection needs:
+
+```sh
+npx skills add Demonbane18/relmio --skill relmio-n8n
+```
+
+[Example workflows](https://github.com/Demonbane18/relmio/tree/main/examples/n8n)
+check each connection in n8n before the agent builds on it. See the
+[coding agent guide](https://relmio.jpfusin.tech/docs/agentic-n8n).
+
 ## Codex App Server and Chat Adapter
 
 The local **Codex App Server** keeps its WebSocket protocol and relays to the
@@ -667,6 +682,7 @@ bundles must not hold the local bearer or call it directly.
 - https://relmio.jpfusin.tech/docs/local-models
 - https://relmio.jpfusin.tech/docs/hosting-compatibility
 - https://relmio.jpfusin.tech/docs/ai-assistant
+- https://relmio.jpfusin.tech/docs/agentic-n8n
 - https://relmio.jpfusin.tech/docs/troubleshooting
 - https://relmio.jpfusin.tech/docs/security
 - https://relmio.jpfusin.tech/changelog

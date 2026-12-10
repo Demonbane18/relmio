@@ -1,6 +1,8 @@
 ---
 name: ship
 description: Prepare, verify, merge, and execute safe Relmio changes across main, the npm package, GitHub, Vercel, installers, and distribution surfaces. Use when a request says "merge to main" or otherwise asks to merge Relmio work into main, and when planning or cutting a version, updating release metadata or curated notes, preparing a release PR, publishing through npm trusted publishing, verifying a deploy, or auditing installer and Homebrew availability.
+metadata:
+  internal: "true"
 ---
 
 # Ship Relmio safely
