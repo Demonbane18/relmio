@@ -45,7 +45,7 @@ import {
 } from "../domain/validation.js";
 import { SIDECAR_HOSTNAME } from "../domain/templates.js";
 import { VPS_NETWORK_UNSUPPORTED } from "../domain/vps-network.js";
-import { connectError } from "../domain/connect-codes.js";
+import { CONNECT_CODES, connectError } from "../domain/connect-codes.js";
 import {
   ASSISTANT_ROOT,
   validateAssistantSearxngSelection,
@@ -100,6 +100,7 @@ import {
 } from "../services/local-installer.js";
 import { copySiwcAccountView, copySiwcStaging, getLocalDashboardStatus } from "../services/local-dashboard.js";
 import {
+  MAX_EXPLAINED_CONTAINERS,
   discoverLocalN8nSidecarTargets,
   getLocalN8nSidecarStatus,
   getLocalN8nSidecarUsage,
@@ -1527,7 +1528,7 @@ function assistantPlanWarnings(container, networks) {
       ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
       : []),
     ...(networks?.probe?.modules?.agents === "off"
-      ? ["The agents module is turned off in this n8n, and the n8n Assistant needs it. Remove agents from N8N_DISABLED_MODULES in your own n8n deployment."]
+      ? [`${CONNECT_CODES.n8n_agents_module_off.say} ${CONNECT_CODES.n8n_agents_module_off.next.text}`]
       : []),
   ];
 }
@@ -2506,7 +2507,8 @@ function createSafeLocalN8nDiscovery(discovery, previewMode, managedTarget = nul
   if (discovery?.dockerAvailable !== true) {
     return { dockerAvailable: false, containers: [] };
   }
-  if (!Array.isArray(discovery.containers)) {
+  if (!Array.isArray(discovery.containers) ||
+      (Array.isArray(discovery.candidates) && discovery.candidates.length > MAX_EXPLAINED_CONTAINERS)) {
     throw Object.assign(
       new Error("The local n8n discovery response is invalid."),
       { statusCode: 502 },

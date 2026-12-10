@@ -10,6 +10,9 @@ import { CONNECT_CODES } from "../src/domain/connect-codes.js";
 import { connectVerified, formatSha256Fingerprint } from "../src/infrastructure/ssh.js";
 import { ADMIN_PROBE, LOGIN_PROBE, SUDO_PROBE, administrativeCommand } from "../src/infrastructure/ssh-administration.js";
 import { discoverN8n, discoverNetworks } from "../src/services/discovery.js";
+import { buildVpsHostReport } from "../src/domain/vps-host-report.js";
+import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
+import { describeHostReport } from "../src/ui/ssh-form.js";
 import { fakeDockerHost } from "./helpers/fake-docker.js";
 
 const imageId = `sha256:${"a".repeat(64)}`;
@@ -32,14 +35,14 @@ async function check(host) {
   return { discovery, discoverCommands, container, networks, probeCommands: remote.calls.length - discoverCommands };
 }
 
-const hostingerHost = ({ mainNetworks = ["n8n_default"], workerNetworks = ["n8n_default"] } = {}) => ({
+const hostingerHost = ({ mainNetworks = ["n8n_default"], workerNetworks = ["n8n_default"], env = [] } = {}) => ({
   containers: [
     { id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n:2.50.9", imageId, project: "n8n", service: "n8n",
       workingDir: "/docker/n8n", networks: mainNetworks,
-      env: ["EXECUTIONS_MODE=queue", "N8N_ENCRYPTION_KEY=private-encryption-key", "DB_POSTGRESDB_PASSWORD=private-db-password"] },
+      env: ["EXECUTIONS_MODE=queue", "N8N_ENCRYPTION_KEY=private-encryption-key", "DB_POSTGRESDB_PASSWORD=private-db-password", ...env] },
     ...[1, 2, 3].map((index) => ({
       id: `b${index}c3d4e5f6a7`, name: `n8n-n8n-worker-${index}`, image: "docker.n8n.io/n8nio/n8n:2.50.9", imageId, project: "n8n",
-      service: "n8n-worker", workingDir: "/docker/n8n", networks: workerNetworks, cmd: ["worker"], env: ["EXECUTIONS_MODE=queue"],
+      service: "n8n-worker", workingDir: "/docker/n8n", networks: workerNetworks, cmd: ["worker"], env: ["EXECUTIONS_MODE=queue", ...env],
     })),
     { id: "c3d4e5f6a7b8", name: "n8n-traefik-1", image: "traefik:v3.1", project: "n8n", service: "traefik", workingDir: "/docker/n8n" },
     { id: "d4e5f6a7b8c9", name: "n8n-postgres-1", image: "postgres:16", project: "n8n", service: "postgres", workingDir: "/docker/n8n" },
@@ -165,4 +168,93 @@ test("connect-time shapes: snap Docker, native n8n, no /docker and non-root each
   const noSudo = await refused(new Wire({ uid: 1000, admin: { code: 1, stdout: "" }, sudo: { code: 1, stdout: "" } }), { username: "ubuntu", privilege: "sudo-n" });
   assert.deepEqual([noSudo.code, noSudo.kind, noSudo.commands], ["vps_prereq_sudo", "route", 3]);
   assert.equal(CONNECT_CODES.vps_prereq_sudo.next.href, "/local");
+});
+
+// The Server check the server builds from this discovery and probe for one
+// selected network, held to what the page needs: text it can show, a Help
+// entry for every code, and info rows at the level the page hides.
+const PROBE_ROWS = ["platform", "proxy", "n8n-version", "queue", "ssrf", "modules", "agents"];
+function serverCheck({ discovery, container, networks }, networkName = networks?.recommended ?? null) {
+  const report = buildVpsHostReport({ identity: { username: "root", loginUid: 0, authentication: "password", privilege: "root" },
+    discovery, networks: networks ?? undefined, containerName: container?.name ?? null, networkName });
+  for (const row of report.rows) {
+    assert.ok(row.text.length > 0 && row.text.length <= 240, `${row.id} is ${row.text.length} characters`);
+    if (row.code !== undefined) {
+      assert.equal(row.level, "warn", row.id);
+      assert.ok(Object.hasOwn(CONNECT_CODES, row.code) && Object.hasOwn(GUIDE_ERRORS.codes, row.code), `${row.code} has a Help entry`);
+    } else if (PROBE_ROWS.includes(row.id)) assert.equal(row.level, "pass", `${row.id} without a code is an info row`);
+  }
+  assert.equal(new Set(report.rows.map((row) => row.id)).size, report.rows.length);
+  return {
+    text: JSON.stringify(report.rows),
+    rows: Object.fromEntries(report.rows.map((row) => [row.id, row])),
+    shown: (flow) => describeHostReport(report, flow).issues.map(({ text }) => text),
+  };
+}
+
+test("Server check on the Hostinger queue template: hosting facts stay hidden, and each page sees only its own warnings", async () => {
+  const host = hostingerHost({ env: ["N8N_SSRF_PROTECTION_ENABLED=true", "N8N_SSRF_ALLOWED_HOSTNAMES=n8n-openai-oauth,hooks.private-allow.example",
+    "N8N_DISABLED_MODULES=agents,mcp", "N8N_UNVERIFIED_PACKAGES_ENABLED=false"] });
+  const { rows, shown, text } = serverCheck(await check(host));
+  assert.deepEqual(PROBE_ROWS.map((id) => rows[id]), [
+    { id: "platform", level: "pass", text: "n8n here looks like the Hostinger n8n template.", flows: [] },
+    { id: "proxy", level: "pass", text: "A reverse proxy runs on this server: traefik.", flows: [] },
+    { id: "n8n-version", level: "warn", text: "n8n reports version 2.50.9. Relmio is tested with n8n 2.36 to 2.42.", flows: [], code: "n8n_version_untested" },
+    { id: "queue", level: "pass", text: "n8n runs in queue mode with 3 workers on this server, all on the selected network.", flows: [] },
+    { id: "ssrf", level: "warn", text: "This n8n blocks private addresses, and its allow list lacks n8n-supergrok, relmio-claude, n8n-local-model.",
+      flows: ["supergrok", "claude", "local-model"], code: "n8n_ssrf_blocks_relmio" },
+    { id: "modules", level: "pass", text: "n8n settings: MCP server off, Chat Hub on, unverified community packages blocked.", flows: [] },
+    { id: "agents", level: "warn", text: "The agents module is turned off. The n8n Assistant needs it.", flows: ["assistant"], code: "n8n_agents_module_off" },
+  ]);
+  const version = rows["n8n-version"].text;
+  assert.deepEqual(shown("chatgpt"), [version]);
+  assert.deepEqual(shown("supergrok"), [version, rows.ssrf.text]);
+  assert.deepEqual(shown("assistant"), [version, rows.agents.text]);
+  // No path, environment value, allow-list entry or container ID reaches a row.
+  for (const hidden of ["/docker/n8n", "private-", ...host.containers.map(({ id }) => id)]) assert.equal(text.includes(hidden), false, hidden);
+});
+
+test("Server check on a split queue: the queue row follows the network the owner selects", async () => {
+  const result = await check(hostingerHost({ mainNetworks: ["n8n_default", "proxy"] }));
+  assert.deepEqual(serverCheck(result, "proxy").rows.queue, { id: "queue", level: "warn", flows: [], code: "n8n_queue_worker_off_network",
+    text: "Some n8n workers are not on proxy, so workflows that run on them cannot reach Relmio." });
+  assert.equal(serverCheck(result, "n8n_default").rows.queue.level, "pass");
+  assert.deepEqual(serverCheck(result).rows.ssrf, { id: "ssrf", level: "pass", text: "This n8n does not block private addresses.", flows: [] });
+});
+
+test("Server check with settings in a file and no version label: what could not be read warns, and the path never appears", async () => {
+  const { rows, shown, text } = serverCheck(await check({ containers: [{ id: "a1b2c3d4e5f6", name: "n8n", image: "n8nio/n8n:2.40.7", imageId,
+    networks: ["n8n_net"], env: ["N8N_CONFIG_FILES=/run/secrets/private-n8n-config"] }] }));
+  assert.deepEqual(PROBE_ROWS.map((id) => rows[id]).filter(Boolean), [
+    { id: "platform", level: "pass", text: "n8n here looks like a container started with docker run.", flows: [] },
+    { id: "n8n-version", level: "warn", text: "Relmio could not read this n8n's version.", flows: [], code: "n8n_version_unknown" },
+    { id: "ssrf", level: "warn", text: "This n8n may block private addresses, and Relmio could not read its allow list.",
+      flows: ["chatgpt", "supergrok", "claude", "local-model"], code: "n8n_ssrf_unverified" },
+  ]);
+  assert.deepEqual(shown("assistant"), [rows["n8n-version"].text]);
+  assert.equal(text.includes("/run/secrets"), false);
+});
+
+test("Server check for a lone queue-mode n8n on a tested version: workers elsewhere warn, a complete allow list passes", async () => {
+  const { rows } = serverCheck(await check({ containers: [{ id: "a1b2c3d4e5f6", name: "n8n", image: "n8nio/n8n:2.40.7", imageId, networks: ["n8n_net"],
+    env: ["EXECUTIONS_MODE=queue", "N8N_SSRF_PROTECTION_ENABLED=true", "N8N_SSRF_ALLOWED_HOSTNAMES=n8n-openai-oauth,n8n-supergrok,relmio-claude,n8n-local-model"] }],
+  versions: { [imageId]: "2.40.7" } }));
+  assert.deepEqual(["n8n-version", "queue", "ssrf", "modules", "agents"].map((id) => rows[id]), [
+    { id: "n8n-version", level: "pass", text: "n8n reports version 2.40.7.", flows: [] },
+    { id: "queue", level: "warn", text: "n8n runs in queue mode but no worker runs on this server. Workers elsewhere cannot reach Relmio.",
+      flows: [], code: "n8n_queue_workers_elsewhere" },
+    { id: "ssrf", level: "pass", text: "This n8n blocks private addresses, and its allow list includes the Relmio hostnames.", flows: [] },
+    { id: "modules", level: "pass", text: "n8n settings: Chat Hub on.", flows: [] },
+    undefined,
+  ]);
+});
+
+test("Server check with nothing selectable names the stopped or custom-image container", async () => {
+  const stopped = serverCheck(await check({ containers: [{ id: "a1b2c3d4e5f6", name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited" }] }));
+  assert.deepEqual(stopped.rows.n8n, { id: "n8n", level: "warn", flows: [], code: "n8n_stopped",
+    text: "The n8n container n8n-old (n8nio/n8n:2.40.7) is stopped. Start it, then check again." });
+  const derived = serverCheck(await check({ containers: [{ id: "a1b2c3d4e5f6", name: "n8n-ffmpeg", image: "ghcr.io/acme/n8n-ffmpeg:1" }] }));
+  assert.deepEqual(derived.rows.n8n, { id: "n8n", level: "warn", flows: [], code: "n8n_derived_image",
+    text: "n8n-ffmpeg (ghcr.io/acme/n8n-ffmpeg:1) looks like n8n but does not use the official n8n image." });
+  for (const { text } of [stopped, derived]) assert.equal(text.includes("a1b2c3d4e5f6"), false);
 });

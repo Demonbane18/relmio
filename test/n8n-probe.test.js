@@ -54,7 +54,8 @@ test("version lines and capabilities follow n8n's release boundaries", () => {
     customEndpointCredential: "unknown", customEndpointChatModel: "unknown", agentReroute: "unknown", ssrfSetting: "unknown",
   } });
   const id = `sha256:${"c".repeat(64)}`;
-  assert.deepEqual([...parseImageVersions(`${JSON.stringify(id)}|"2.50.9"\n${JSON.stringify(id.replace("c", "d"))}|"not-a-version"\n"x"|"2.1.0"\n`)],
+  const long = `2.50.9-${"a".repeat(300)}`;
+  assert.deepEqual([...parseImageVersions(`${JSON.stringify(id)}|"2.50.9"\n${JSON.stringify(id.replace("c", "d"))}|"not-a-version"\n"x"|"2.1.0"\n${JSON.stringify(id.replace("c", "e"))}|${JSON.stringify(long)}\n`)],
     [[id, "2.50.9"]]);
 });
 

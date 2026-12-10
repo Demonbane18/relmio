@@ -55,7 +55,7 @@ const CONTAINER_ID_PATTERN = /^[a-f0-9]{12,64}$/u;
 const LISTED_IMAGE_ID_PATTERN = /^(?:sha256:)?[a-f0-9]{12,64}$/u;
 const IMAGE_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$/u;
 const STOPPED_STATES = new Set(["created", "restarting", "removing", "paused", "exited", "dead"]);
-const MAX_EXPLAINED_CONTAINERS = 5;
+export const MAX_EXPLAINED_CONTAINERS = 5;
 const LEGACY_ARCHIVE_REMOVAL_BLOCK = { canRemove: false, removalBlockedReason: "legacy-archive" };
 const DOCKER_SELECTION_VARIABLES = new Set([
   "BUILDKIT_HOST",
