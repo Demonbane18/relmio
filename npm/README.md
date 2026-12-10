@@ -113,9 +113,9 @@ No Node.js yet, or an older one? The
 [hosted install guide](https://relmio.jpfusin.tech/install) has native curl,
 Homebrew, PowerShell, and Command Prompt options. The curl, PowerShell, and
 Command Prompt launchers reuse an installed Node.js only at the versions above
-and only with `npx`. Otherwise they say why and use a checksum-verified
-temporary runtime. The `relmio` command warns on any other Node.js version and
-still starts. Homebrew
+and only with the `npx` in its folder. Otherwise they say why and use a
+checksum-verified temporary runtime. The `relmio` command warns on any other
+Node.js version and still starts. Homebrew
 installs the persistent `relmio` command and Node.js. It does not open the
 wizard, so run `relmio` next. The curl, PowerShell, and Command Prompt
 launchers open the foreground wizard with the same platform security checks.

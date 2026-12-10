@@ -32,6 +32,7 @@ download() {
   curl -fsSL \
     --proto '=https' \
     --proto-redir '=https' \
+    --max-redirs 0 \
     --connect-timeout 15 \
     --max-time 600 \
     --retry 2 \
@@ -81,18 +82,41 @@ node_version_problem() {
     "$1" "$major" "$floor_minor" "$floor_patch"
 }
 
-if [ "$git_bash_windows" -eq 0 ] && command -v node >/dev/null 2>&1; then
-  installed_node_version="$(node --version 2>/dev/null || true)"
-  node_problem="$(node_version_problem "$installed_node_version")"
+# Reuse only the node program this shell runs, found on an absolute PATH entry, and
+# the npx beside it, so npm and Relmio run on the runtime that was checked.
+installed_node_problem() {
+  case "$1" in
+    /*) ;;
+    */*) printf '%s\n' "The node command comes from a relative PATH entry"; return 0 ;;
+    *) printf '%s\n' "The node command is not a program file"; return 0 ;;
+  esac
+  if [ ! -f "$1" ] || [ ! -x "$1" ]; then
+    printf '%s\n' "The node command is not a program file"
+    return 0
+  fi
+  # bash prints an absolute path even for a relative PATH entry, so match the entry itself.
+  case ":$PATH:" in
+    *":${1%/*}:"* | *":${1%/*}/:"*) ;;
+    *) printf '%s\n' "The node command comes from a relative PATH entry" ;;
+  esac
+}
+
+if [ "$git_bash_windows" -eq 0 ] && node_path="$(command -v node 2>/dev/null)"; then
+  node_problem="$(installed_node_problem "$node_path")"
+  if [ -z "$node_problem" ]; then
+    installed_node_version="$("$node_path" --version 2>/dev/null || true)"
+    node_problem="$(node_version_problem "$installed_node_version")"
+  fi
+  npx_path="${node_path%/*}/npx"
   if [ -n "$node_problem" ]; then
     say "${node_problem}; using a verified temporary runtime."
-  elif command -v npx >/dev/null 2>&1; then
+  elif [ -f "$npx_path" ] && [ -x "$npx_path" ]; then
     say "Using installed Node.js ${installed_node_version} runtime."
     RELMIO_FOREGROUND_WIZARD=1 \
-      npx --yes --ignore-scripts relmio@latest < "$terminal_input"
+      "$npx_path" --yes --ignore-scripts relmio@latest < "$terminal_input"
     exit $?
   else
-    say "Installed Node.js ${installed_node_version} has no npx; using a verified temporary runtime."
+    say "Installed Node.js ${installed_node_version} has no npx in its folder; using a verified temporary runtime."
   fi
 fi
 

@@ -175,7 +175,10 @@ Relmio follows the Node.js security releases. The current floors come from the
 Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). The hosted
 installers, both Start Wizard launchers, `engines.node` and the `relmio`
 startup warning use the same rule. Other release lines, including end-of-life
-25, line 22 and unreleased majors, are not reused.
+25, line 22 and unreleased majors, are not reused. The installers check only
+the `node` program the shell runs, from an absolute PATH entry (in Command
+Prompt, the first `node.exe`), and run only the `npx` in its folder, so npm and
+Relmio use the runtime that was checked.
 
 Generated Docker images pin an exact tag and its multi-arch index digest:
 `node:24.24.0-bookworm-slim` for both ChatGPT sidecars, both Codex images, the
@@ -194,10 +197,10 @@ with until it is rebuilt:
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
 | Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
 
-Until a SuperGrok image on this computer is rebuilt, sign-in and key rotation
-accept exactly the Dockerfile that Relmio 0.25.1 generated with the floating
-`node:22-bookworm-slim` base, in addition to the current one. Any other edit
-still fails the ownership check.
+A SuperGrok or Grok Build connection on this computer made by an earlier
+version must be set up again before you sign in or rotate its key, as after
+every earlier upgrade. Its generated files carry the package version, so the
+ownership check rejects them.
 
 To raise the floors after a Node.js security release:
 

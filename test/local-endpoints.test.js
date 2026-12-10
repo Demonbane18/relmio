@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
 
 import {
-  GROK_BUILD_CLI_VERSION, NODE_22_IMAGE, NODE_24_IMAGE, PREVIOUS_GROK_BASE_IMAGE,
+  GROK_BUILD_CLI_VERSION, NODE_22_IMAGE, NODE_24_IMAGE,
   createCodexChatComposeFile, createCodexChatConfig, createCodexChatDockerfile,
   createCodexComposeFile, createCodexConfig, createCodexDockerfile,
   createGrokBuildComposeFile, createGrokBuildDockerfile,
@@ -126,17 +125,4 @@ test("every generated Node.js base image is pinned to the patched release and it
     assert.deepEqual(dockerfile.match(/^FROM .+$/gmu), [`FROM ${image}`]);
   }
   assert.equal(LOCAL_MODEL_HELPER_IMAGE, NODE_24_IMAGE);
-});
-
-test("the previous Grok base reproduces the exact Dockerfiles Relmio 0.25.1 generated", () => {
-  const sha256 = (text) => createHash("sha256").update(text).digest("hex");
-  assert.equal(PREVIOUS_GROK_BASE_IMAGE, "node:22-bookworm-slim");
-  assert.equal(
-    sha256(createGrokBuildDockerfile({ baseImage: PREVIOUS_GROK_BASE_IMAGE })),
-    "73acaa07ca9f09f7ef7ae3fb07cbdc78a8a2fa81a531509568d04784566474fc",
-  );
-  assert.equal(
-    sha256(createLocalN8nSuperGrokDockerfile({ installId: "b".repeat(32), baseImage: PREVIOUS_GROK_BASE_IMAGE })),
-    "30f9c03140bee054e0ddf71d869ab9a662703a76074be346df13d9097eab70d5",
-  );
 });

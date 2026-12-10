@@ -120,10 +120,10 @@ export default function InstallPage() {
               <div className="rm-disclosure__body">
                 <p>
                   Direct installers reuse an installed Node.js 24 (24.24.0 or newer) or
-                  Node.js 26 (26.15.0 or newer) when npx is also installed. Otherwise
-                  they say why, download and verify a temporary official runtime, run
-                  the one-shot wizard in the foreground and remove that runtime
-                  afterward.
+                  Node.js 26 (26.15.0 or newer) when npx is in the same folder. They
+                  check only the node your shell runs. Otherwise they say why, download
+                  and verify a temporary official runtime, run the one-shot wizard in
+                  the foreground and remove that runtime afterward.
                 </p>
                 <p>
                   NPX needs Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or
