@@ -511,7 +511,8 @@ test("reviewed publication stages exclusively, fsyncs and atomically replaces on
   const { client, calls, local, modeOf } = await managedFixture(t);
   const target = "/docker/n8n-openai-oauth/docker-compose.yml";
   await writeFile(local(target), "old");
-  const before = await lstat(local(target));
+  // Exact inode values: NTFS file IDs exceed 2^53, so two different files can share one rounded number.
+  const before = await lstat(local(target), { bigint: true });
   const remote = await connect(client);
   t.after(() => remote.close());
   const payload = Buffer.alloc(40_000, 0xab);
@@ -519,7 +520,7 @@ test("reviewed publication stages exclusively, fsyncs and atomically replaces on
   const staged = calls.find(([call]) => call === "open")[1];
   assert.equal(dirname(staged), dirname(target));
   assert.notEqual(staged, target);
-  assert.notEqual((await lstat(local(target))).ino, before.ino);
+  assert.notEqual((await lstat(local(target), { bigint: true })).ino, before.ino);
   assert.equal(modeOf(target), 0o644);
   assert.deepEqual(await readFile(local(target)), payload);
   assert.equal(calls.filter(([call]) => call === "open").length, 1);
