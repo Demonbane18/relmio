@@ -14,7 +14,8 @@ checks the registry separately after publication.
   with ChatGPT accepts `instructions` or developer messages and rejects
   explicit system-role message items. LangChain sends a system prompt with
   role `system` to model IDs that do not start with `gpt-5` or `o` and a
-  digit, such as `gpt-6-astra`, so n8n's AI Agent failed with those model IDs
+  digit, such as `gpt-6-astra`, and to `gpt-5-chat` IDs, so n8n's AI Agent
+  failed with those model IDs
   whenever it had a system message. The same refusal broke the n8n Assistant's
   self-hosted model
   from n8n 2.43.7, which uses Chat Completions, AI Agent 2.x on n8n 2.50.9 and
