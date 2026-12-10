@@ -84,17 +84,26 @@ public static class Program {
     return matches.Length == 0 ? 1 : 0;
   }
 
+  private static void WriteLines(string variable) {
+    var value = Environment.GetEnvironmentVariable(variable) ?? "";
+    foreach (var line in value.Split(';').Where(line => line.Length > 0)) Console.WriteLine(line);
+  }
+
   public static int Main(string[] args) {
-    var tool = Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName).ToLowerInvariant();
+    var executable = Process.GetCurrentProcess().MainModule.FileName;
+    var tool = Path.GetFileName(executable).ToLowerInvariant();
     if ((tool == "node.exe" || tool == "installed-node.exe") && args.Length == 1 && args[0] == "--version") {
-      Log("RELMIO_TEST_NODE_LOG", Process.GetCurrentProcess().MainModule.FileName);
-      Console.WriteLine(Environment.GetEnvironmentVariable("RELMIO_TEST_NODE_VERSION"));
+      Log("RELMIO_TEST_NODE_LOG", executable);
+      // A version.txt beside a fake node gives that runtime its own version.
+      var versionFile = Path.Combine(Path.GetDirectoryName(executable), "version.txt");
+      Console.WriteLine(File.Exists(versionFile) ? File.ReadAllText(versionFile).Trim() : Environment.GetEnvironmentVariable("RELMIO_TEST_NODE_VERSION"));
       return 0;
     }
     if (tool == "where.exe") {
       Log("RELMIO_TEST_TOOL_LOG", "where " + String.Join(" ", args));
-      if (args.Length == 1 && args[0] == "node.exe") Console.WriteLine(Environment.GetEnvironmentVariable("RELMIO_TEST_PORTABLE_OLD_NODE"));
-      if (args.Length == 1 && args[0] == "npx.cmd") Console.WriteLine(Environment.GetEnvironmentVariable("RELMIO_TEST_PORTABLE_NPX"));
+      // Each variable holds a semicolon-separated list, printed in PATH order like where.exe.
+      if (args.Length == 1 && args[0] == "node.exe") WriteLines("RELMIO_TEST_PORTABLE_OLD_NODE");
+      if (args.Length == 1 && args[0] == "npx.cmd") WriteLines("RELMIO_TEST_PORTABLE_NPX");
       return 0;
     }
     if (tool == "findstr.exe") return FindStr(args);
@@ -449,14 +458,15 @@ test(
       ["v24.22.1", true, "Installed Node.js v24.22.1 is older than the patched 24.24.0"],
       ["v26.14.0", true, "Installed Node.js v26.14.0 is older than the patched 26.15.0"],
       ["v25.9.0", true, "Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses"],
-      ["v24.24.0", false, "Installed Node.js v24.24.0 has no npx"],
+      ["v24.24.0", false, "Installed Node.js v24.24.0 has no npx.cmd in its folder"],
     ]) {
       await t.test(`${nodeVersion}${withNpx ? "" : " without npx"}`, async (subtest) => {
         const setup = await createPortableEnvironment({ nodeVersion });
         const marker = join(setup.root, "unexpected-npx.txt");
-        const npx = join(setup.root, "installed-npx.cmd");
+        // The installed node is installed-node.exe in setup.root, so this is its own npx.cmd.
+        const npx = join(setup.root, "npx.cmd");
         subtest.after(() => rm(setup.root, { recursive: true, force: true }));
-        await writeFile(npx, ["@echo off", `> "${marker}" echo unexpected`, ""].join("\r\n"), "utf8");
+        if (withNpx) await writeFile(npx, ["@echo off", `> "${marker}" echo unexpected`, ""].join("\r\n"), "utf8");
 
         const { stdout } = await runCmdInstaller(
           { ...setup.env, RELMIO_TEST_PORTABLE_NPX: withNpx ? npx : "" },
@@ -471,6 +481,106 @@ test(
         assert.deepEqual(await readdir(setup.temporaryDirectory), []);
       });
     }
+  },
+);
+
+// Two Node.js installs in different folders, each with its own npx.cmd that records its use.
+async function addInstalledRuntime(root, name, version, { withNpx = true } = {}) {
+  const directory = join(root, name);
+  await mkdir(directory);
+  await copyFile(join(root, "installed-node.exe"), join(directory, "node.exe"));
+  await writeFile(join(directory, "version.txt"), `${version}\r\n`, "utf8");
+  const npx = join(directory, "npx.cmd");
+  if (withNpx) {
+    await writeFile(
+      npx,
+      ["@echo off", `>> "%RELMIO_TEST_NPX_LOG%" echo ${name}`, "exit /b 0", ""].join("\r\n"),
+      "utf8",
+    );
+  }
+  return { node: join(directory, "node.exe"), npx };
+}
+
+test(
+  "CMD installer judges only the first node.exe and runs only the npx.cmd beside it",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const readNpxLog = (path) => readFile(path, "utf8").then((text) => text.trim().split(/\r?\n/u), () => []);
+
+    await t.test("an unpatched first node is not skipped for a patched later one", async (subtest) => {
+      const setup = await createPortableEnvironment();
+      subtest.after(() => rm(setup.root, { recursive: true, force: true }));
+      const old = await addInstalledRuntime(setup.root, "old", "v24.22.1");
+      const patched = await addInstalledRuntime(setup.root, "patched", "v24.24.0");
+      const npxLog = join(setup.root, "npx.log");
+
+      const { stdout } = await runCmdInstaller(
+        {
+          ...setup.env,
+          RELMIO_TEST_NPX_LOG: npxLog,
+          RELMIO_TEST_PORTABLE_OLD_NODE: `${old.node};${patched.node}`,
+          RELMIO_TEST_PORTABLE_NPX: `${old.npx};${patched.npx}`,
+        },
+        setup.fixtureInstallScript,
+      );
+
+      assert.ok(stdout.includes(
+        "Relmio installer: Installed Node.js v24.22.1 is older than the patched 24.24.0; using a verified temporary runtime.",
+      ), stdout);
+      assert.doesNotMatch(stdout, /Using installed Node\.js/u);
+      assert.ok((await readFile(setup.fixture.log, "utf8")).includes("child-node-ok"));
+      assert.deepEqual(await readNpxLog(npxLog), []);
+      assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+    });
+
+    await t.test("a patched first node uses its own npx.cmd, not an earlier one", async (subtest) => {
+      const setup = await createPortableEnvironment();
+      subtest.after(() => rm(setup.root, { recursive: true, force: true }));
+      const patched = await addInstalledRuntime(setup.root, "patched", "v24.24.0");
+      const old = await addInstalledRuntime(setup.root, "old", "v24.22.1");
+      const npxLog = join(setup.root, "npx.log");
+
+      const { stdout } = await runCmdInstaller(
+        {
+          ...setup.env,
+          RELMIO_TEST_NPX_LOG: npxLog,
+          RELMIO_TEST_PORTABLE_OLD_NODE: `${patched.node};${old.node}`,
+          // npx.cmd from the old folder comes first on PATH; it must not be used.
+          RELMIO_TEST_PORTABLE_NPX: `${old.npx};${patched.npx}`,
+        },
+        setup.fixtureInstallScript,
+      );
+
+      assert.match(stdout, /Using installed Node\.js v24\.24\.0 runtime/u);
+      assert.deepEqual(await readNpxLog(npxLog), ["patched"]);
+      await assert.rejects(readFile(setup.networkToolLog, "utf8"), { code: "ENOENT" });
+      assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+    });
+
+    await t.test("a patched node without npx.cmd beside it does not borrow another folder's", async (subtest) => {
+      const setup = await createPortableEnvironment();
+      subtest.after(() => rm(setup.root, { recursive: true, force: true }));
+      const patched = await addInstalledRuntime(setup.root, "patched", "v24.24.0", { withNpx: false });
+      const other = await addInstalledRuntime(setup.root, "other", "v24.22.1");
+      const npxLog = join(setup.root, "npx.log");
+
+      const { stdout } = await runCmdInstaller(
+        {
+          ...setup.env,
+          RELMIO_TEST_NPX_LOG: npxLog,
+          RELMIO_TEST_PORTABLE_OLD_NODE: `${patched.node};${other.node}`,
+          RELMIO_TEST_PORTABLE_NPX: other.npx,
+        },
+        setup.fixtureInstallScript,
+      );
+
+      assert.ok(stdout.includes(
+        "Relmio installer: Installed Node.js v24.24.0 has no npx.cmd in its folder; using a verified temporary runtime.",
+      ), stdout);
+      assert.ok((await readFile(setup.fixture.log, "utf8")).includes("child-node-ok"));
+      assert.deepEqual(await readNpxLog(npxLog), []);
+      assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+    });
   },
 );
 

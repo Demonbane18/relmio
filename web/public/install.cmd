@@ -159,33 +159,27 @@ set "RELMIO_FOREGROUND_WIZARD="
 exit /b %RELMIO_CHILD_EXIT_CODE%
 
 :findnode
+rem Judge only the first node.exe, the one Command Prompt runs, and reuse only the
+rem npx.cmd beside it, which runs that same node.exe.
 set "RELMIO_INSTALLED_NODE="
 set "RELMIO_INSTALLED_NPX="
 set "RELMIO_INSTALLED_NODE_VERSION="
 set "RELMIO_NODE_REJECT_REASON="
 if not exist "%RELMIO_WHERE%" exit /b 1
 for /f "usebackq delims=" %%P in (`"%RELMIO_WHERE%" node.exe 2^>nul`) do (
-  call :nodeok "%%~fP"
-  if not errorlevel 1 (
-    set "RELMIO_INSTALLED_NODE=%%~fP"
-    call set "RELMIO_INSTALLED_NODE_VERSION=%%RELMIO_SUPPORTED_NODE_VERSION%%"
-    goto :find_installed_npx
-  )
+  set "RELMIO_INSTALLED_NODE=%%~fP"
+  set "RELMIO_INSTALLED_NPX=%%~dpPnpx.cmd"
+  goto :check_installed_node
 )
 exit /b 1
 
-:find_installed_npx
-for /f "usebackq delims=" %%P in (`"%RELMIO_WHERE%" npx.cmd 2^>nul`) do (
-  set "RELMIO_INSTALLED_NPX=%%~fP"
-  goto :installed_runtime_found
-)
-set "RELMIO_NODE_REJECT_REASON=Installed Node.js %RELMIO_INSTALLED_NODE_VERSION% has no npx"
+:check_installed_node
+call :nodeok "%RELMIO_INSTALLED_NODE%"
+if errorlevel 1 exit /b 1
+set "RELMIO_INSTALLED_NODE_VERSION=%RELMIO_SUPPORTED_NODE_VERSION%"
+if exist "%RELMIO_INSTALLED_NPX%" exit /b 0
+set "RELMIO_NODE_REJECT_REASON=Installed Node.js %RELMIO_INSTALLED_NODE_VERSION% has no npx.cmd in its folder"
 exit /b 1
-
-:installed_runtime_found
-if not defined RELMIO_INSTALLED_NODE exit /b 1
-if not defined RELMIO_INSTALLED_NPX exit /b 1
-exit /b 0
 
 :nodeok
 setlocal DisableDelayedExpansion

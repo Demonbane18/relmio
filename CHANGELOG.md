@@ -29,13 +29,18 @@ checks the registry separately after publication.
 - Relmio now follows the Node.js security releases of October 21, November 11
   and December 9, 2026. The hosted installers and the Start Wizard launchers
   reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
-  Node.js 26 (26.15.0 or newer) and has `npx`. Otherwise the installers say
-  why and use a checksum-verified temporary runtime, and the launchers ask you
-  to update. The macOS/Linux and PowerShell installers refuse an official
-  `latest-v24.x` list older than 24.24.0, and the Command Prompt installer
-  pins Node.js 24.24.0. `relmio` prints a warning on any other Node.js version
-  and still starts. `engines.node` is `^24.24.0 || ^26.15.0`, and CI and
-  publishing use Node.js 24.24.0.
+  Node.js 26 (26.15.0 or newer). The installers check only the `node` your
+  shell runs (in Command Prompt, the first `node.exe`) and run only the `npx`
+  in its folder, so npm and Relmio use the Node.js that was checked. A shell
+  function, alias or relative PATH entry named `node` is not reused.
+  Otherwise the installers say why and use a checksum-verified temporary
+  runtime, and the launchers ask you to update. The macOS/Linux and
+  PowerShell installers refuse an official `latest-v24.x` list older than
+  24.24.0, and the Command Prompt installer pins Node.js 24.24.0. `relmio`
+  prints a warning on any other Node.js version and still starts.
+  `engines.node` is `^24.24.0 || ^26.15.0`, and CI and publishing use Node.js
+  24.24.0. Like the Windows installers, the macOS/Linux installer now refuses
+  download redirects.
 - Generated images pin `node:24.24.0-bookworm-slim`, or
   `node:22.24.0-bookworm-slim` for SuperGrok, by index digest. Before, a
   floating tag could reuse an old base from the Docker cache. A companion you

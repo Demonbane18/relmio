@@ -379,10 +379,15 @@ esac
     `#!/bin/sh
 output=""
 url=""
+max_redirs=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o)
       output="$2"
+      shift 2
+      ;;
+    --max-redirs)
+      max_redirs="$2"
       shift 2
       ;;
     --proto | --proto-redir | --connect-timeout | --max-time | --retry | --retry-delay)
@@ -403,9 +408,11 @@ case "$url" in
     cat "$RELMIO_TEST_INSTALLER"
     ;;
   https://nodejs.org/download/release/latest-v24.x/SHASUMS256.txt)
+    [ "$max_redirs" = "0" ] || exit 98
     cp "$RELMIO_TEST_MANIFEST" "$output"
     ;;
   https://nodejs.org/download/release/v24.24.0/node-v24.24.0-win-x64.zip)
+    [ "$max_redirs" = "0" ] || exit 98
     cp "$RELMIO_TEST_ARCHIVE" "$output"
     ;;
   *)
@@ -488,10 +495,15 @@ async function createBootstrapEnvironment(
     `#!/bin/sh
 output=""
 url=""
+max_redirs=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o)
       output="$2"
+      shift 2
+      ;;
+    --max-redirs)
+      max_redirs="$2"
       shift 2
       ;;
     --proto | --proto-redir | --connect-timeout | --max-time | --retry | --retry-delay)
@@ -511,9 +523,12 @@ case "$url" in
     cat "$RELMIO_TEST_INSTALLER"
     ;;
   https://nodejs.org/download/release/latest-v24.x/SHASUMS256.txt)
+    # The installer must refuse redirects to another host, as install.cmd and install.ps1 do.
+    [ "$max_redirs" = "0" ] || exit 98
     cp "$RELMIO_TEST_MANIFEST" "$output"
     ;;
   https://nodejs.org/download/release/v24.*/node-v24.*.tar.gz)
+    [ "$max_redirs" = "0" ] || exit 98
     printf "%s\\n" "$url" >> "$RELMIO_TEST_DOWNLOAD_LOG"
     cp "$RELMIO_TEST_ARCHIVE" "$output"
     ;;
@@ -548,7 +563,7 @@ test("curl installer scopes foreground wizard mode to both Relmio child paths", 
 
   assert.match(
     script,
-    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*npx --yes --ignore-scripts relmio@latest/u,
+    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*"\$npx_path" --yes --ignore-scripts relmio@latest/u,
   );
   assert.match(
     script,
@@ -592,7 +607,7 @@ test(
       ["v22.24.0", true, `Installed Node.js v22.24.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
       ["v25.9.0", true, `Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
       ["24", true, `Installed Node.js reported a version Relmio does not recognize${portable}`],
-      ["v24.24.0", false, `Installed Node.js v24.24.0 has no npx${portable}`],
+      ["v24.24.0", false, `Installed Node.js v24.24.0 has no npx in its folder${portable}`],
     ]) {
       await t.test(`${version}${hasNpx ? "" : " without npx"}`, async () => {
         const scenario = join(root, `${version}-${hasNpx}`);
@@ -643,6 +658,90 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
         if (!hasNpx) assert.doesNotMatch(result.stdout, /older than the patched/u);
       });
     }
+  },
+);
+
+test(
+  "curl installer reuses only the node program the shell runs and the npx beside it",
+  { skip: process.platform === "win32" || !pseudoTerminal },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-installed-runtime-test-"));
+    const tools = join(root, "tools");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await linkHostTools(tools, ["uname", "mktemp", "rm", "tar", "awk", "bash", pseudoTerminal]);
+    const portable = "; using a verified temporary runtime.";
+
+    // A fake node prints its version; a fake npx records which folder it came from.
+    async function writeRuntime(directory, { version = null, npx = null } = {}) {
+      await mkdir(directory, { recursive: true });
+      if (version) await writeExecutable(join(directory, "node"), `#!/bin/sh\nprintf "%s\\n" ${JSON.stringify(version)}\n`);
+      if (npx) await writeExecutable(join(directory, "npx"), `#!/bin/sh\nprintf "%s\\n" ${JSON.stringify(npx)} >> "$RELMIO_TEST_LOG"\n`);
+      return directory;
+    }
+
+    async function run(name, pathEntries, { command = installScript, shell = "/bin/sh" } = {}) {
+      const scenario = join(root, name);
+      const fakeBin = await writeRuntime(join(scenario, "bin"));
+      await mkdir(join(scenario, "tmp"));
+      await writeExecutable(
+        join(fakeBin, "curl"),
+        '#!/bin/sh\nprintf "curl\\n" >> "$RELMIO_TEST_DOWNLOAD_LOG"\nexit 97\n',
+      );
+      const read = (file) => readFile(file, "utf8").then((text) => text.trim().split("\n"), () => null);
+      const result = await runCommandInPseudoTerminal(command, {
+        ...process.env,
+        HOME: scenario,
+        PATH: [...pathEntries, fakeBin, tools].join(":"),
+        TMPDIR: join(scenario, "tmp"),
+        RELMIO_TEST_DOWNLOAD_LOG: join(scenario, "download.log"),
+        RELMIO_TEST_LOG: join(scenario, "npx.log"),
+      }, shell).catch((error) => error);
+      return {
+        stdout: result.stdout,
+        npx: await read(join(scenario, "npx.log")),
+        downloads: await read(join(scenario, "download.log")),
+      };
+    }
+
+    const assertFallback = (result, reason) => {
+      assert.ok(result.stdout.includes(`Relmio installer: ${reason}${portable}`), result.stdout);
+      assert.equal(result.npx, null);
+      assert.deepEqual(result.downloads, ["curl"]);
+    };
+
+    await t.test("an exported bash function named node", async () => {
+      const patched = await writeRuntime(join(root, "function", "patched"), { version: "v24.24.0", npx: "patched" });
+      // bash imports exported functions, as macOS /bin/sh does; dash would not see the function.
+      const result = await run("function", [patched], {
+        command: `node() { printf "v24.24.0\\n"; }; export -f node; bash ${installScript}`,
+        shell: "bash",
+      });
+      assertFallback(result, "The node command is not a program file");
+    });
+
+    await t.test("a node from a relative PATH entry", async () => {
+      // The installer moves to HOME first, so this entry resolves inside the scenario.
+      await writeRuntime(join(root, "relative", "localbin"), { version: "v24.24.0", npx: "relative" });
+      const patched = await writeRuntime(join(root, "relative", "patched"), { version: "v24.24.0", npx: "patched" });
+      assertFallback(await run("relative", ["localbin", patched]), "The node command comes from a relative PATH entry");
+    });
+
+    await t.test("a directory named node is skipped and the next node uses its own npx", async () => {
+      const decoy = await writeRuntime(join(root, "directory", "decoy"), { npx: "decoy" });
+      await mkdir(join(decoy, "node"));
+      await chmod(join(decoy, "node"), 0o755);
+      const patched = await writeRuntime(join(root, "directory", "patched"), { version: "v24.24.0", npx: "patched" });
+      const result = await run("directory", [decoy, patched]);
+      assert.ok(result.stdout.includes("Relmio installer: Using installed Node.js v24.24.0 runtime."), result.stdout);
+      assert.deepEqual(result.npx, ["patched"]);
+      assert.equal(result.downloads, null);
+    });
+
+    await t.test("an npx from another folder", async () => {
+      const patched = await writeRuntime(join(root, "other-npx", "patched"), { version: "v24.24.0" });
+      const old = await writeRuntime(join(root, "other-npx", "old"), { version: "v24.22.1", npx: "old" });
+      assertFallback(await run("other-npx", [patched, old]), "Installed Node.js v24.24.0 has no npx in its folder");
+    });
   },
 );
 
@@ -908,7 +1007,7 @@ test(
 );
 
 test(
-  "curl installer gives Git Bash a temporary Windows Node runtime even with installed Node 24",
+  "curl installer gives Git Bash a temporary Windows Node runtime even with a patched installed Node 24",
   { skip: !gitBashShell },
   async (t) => {
     const setup = await createGitBashBootstrapEnvironment();
