@@ -700,6 +700,7 @@ test("setup fingerprint result reveals confirmation after rendering without stea
     const state = { fingerprint: null, operationBusy: false, operationOwner: 0 };
     runInNewContext(source, {
       clearError() {},
+      showErrorNext() {},
       clearFieldError() {},
       document,
       element(id) { return nodes.get(id); },

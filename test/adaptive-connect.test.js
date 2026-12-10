@@ -174,6 +174,8 @@ test("connect-time shapes: snap Docker, native n8n, no /docker and non-root each
 // selected network, held to what the page needs: text it can show, a Help
 // entry for every code, and info rows at the level the page hides.
 const PROBE_ROWS = ["platform", "proxy", "n8n-version", "queue", "ssrf", "modules", "agents"];
+// The page's top issue also says what to do next, from its code.
+const withNext = (row) => `${row.text} ${CONNECT_CODES[row.code].next.text}`;
 function serverCheck({ discovery, container, networks }, networkName = networks?.recommended ?? null) {
   const report = buildVpsHostReport({ identity: { username: "root", loginUid: 0, authentication: "password", privilege: "root" },
     discovery, networks: networks ?? undefined, containerName: container?.name ?? null, networkName });
@@ -206,7 +208,7 @@ test("Server check on the Hostinger queue template: hosting facts stay hidden, a
     { id: "modules", level: "pass", text: "n8n settings: MCP server off, Chat Hub on, unverified community packages blocked.", flows: [] },
     { id: "agents", level: "warn", text: "The agents module is turned off. The n8n Assistant needs it.", flows: ["assistant"], code: "n8n_agents_module_off" },
   ]);
-  const version = rows["n8n-version"].text;
+  const version = withNext(rows["n8n-version"]);
   assert.deepEqual(shown("chatgpt"), [version]);
   assert.deepEqual(shown("supergrok"), [version, rows.ssrf.text]);
   assert.deepEqual(shown("assistant"), [version, rows.agents.text]);
@@ -231,7 +233,7 @@ test("Server check with settings in a file and no version label: what could not 
     { id: "ssrf", level: "warn", text: "This n8n may block private addresses, and Relmio could not read its allow list.",
       flows: ["chatgpt", "supergrok", "claude", "local-model"], code: "n8n_ssrf_unverified" },
   ]);
-  assert.deepEqual(shown("assistant"), [rows["n8n-version"].text]);
+  assert.deepEqual(shown("assistant"), [withNext(rows["n8n-version"])]);
   assert.equal(text.includes("/run/secrets"), false);
 });
 

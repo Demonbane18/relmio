@@ -125,6 +125,7 @@
               <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
               <div class="rm-callout__content">
                 <p id="global-error-text"></p>
+                <div id="global-error-next" class="setup-next" data-connect-next hidden></div>
                 <a id="global-error-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
               </div>
               <button class="rm-icon-button rm-icon-button--sm rm-callout__close" type="button" data-dismiss-toast="global-error" aria-label="Dismiss error"><span class="rm-icon rm-icon--x rm-icon--sm" aria-hidden="true"></span></button>
@@ -135,16 +136,41 @@
                 <div class="rm-panel__heading">
                   <span class="rm-eyebrow">Step 1 of 5</span>
                   <h2 id="signin-title" class="rm-h1" tabindex="-1">Choose your setup</h2>
-                  <p class="rm-muted">Choose where you want to connect n8n.</p>
+                  <p class="rm-muted">Answer two questions to find your setup.</p>
                 </div>
               </header>
 
               <div id="setup-choices" class="setup-view">
-                <div class="rm-panel__body">
+                <div class="rm-panel__body setup-finder">
                   <noscript>
                     <p class="rm-callout rm-callout--warning">This setup needs JavaScript to check server identity and show the plan. Enable JavaScript, then reload before continuing.</p>
                   </noscript>
-                  <div class="setup-routes">
+                  <fieldset class="rm-fieldset setup-question">
+                    <legend class="setup-question__legend">Where does your n8n run?</legend>
+                    <div class="setup-answers">
+                      <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="server" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-choice__title">My own server</span></label>
+                      <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="computer" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--laptop"></span></span><span class="rm-choice__title">This computer</span></label>
+                      <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="none" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--box"></span></span><span class="rm-choice__title">I don't have n8n yet</span></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="rm-fieldset setup-question">
+                    <legend class="setup-question__legend">Which AI do you want to use?</legend>
+                    <div class="setup-answers">
+                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="chatgpt" /><span class="rm-choice__title">ChatGPT plan</span></label>
+                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="claude" /><span class="rm-choice__title">Claude</span></label>
+                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="supergrok" /><span class="rm-choice__title">SuperGrok</span></label>
+                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="local-model" /><span class="rm-choice__title">A local model, no plan</span></label>
+                    </div>
+                    <p class="setup-question__note rm-small rm-muted">Using a Gemini API key? n8n connects to Gemini on its own, with no Relmio companion. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/n8n-configuration#gemini" target="_blank" rel="noopener noreferrer">How to set it up<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
+                  </fieldset>
+                  <section id="setup-match" class="setup-match" aria-labelledby="setup-match-title" hidden>
+                    <h3 id="setup-match-title" class="setup-match__title"><span class="rm-badge rm-badge--success">Matches your answers</span></h3>
+                    <div id="setup-match-routes" class="setup-routes"></div>
+                  </section>
+                  <details id="setup-other" class="rm-disclosure rm-disclosure--plain setup-other">
+                    <summary id="setup-other-summary">All setups</summary>
+                    <div class="rm-disclosure__body">
+                  <div id="setup-other-routes" class="setup-routes">
                     <div class="setup-route">
                       <button id="openai-vps-route" class="rm-choice" type="button" aria-controls="chatgpt-setup" aria-expanded="false" aria-describedby="openai-vps-route-detail">
                         <span class="rm-choice__icon"><span class="rm-icon rm-icon--message rm-icon--lg" aria-hidden="true"></span></span>
@@ -168,6 +194,14 @@
                         <summary aria-label="More details about Grok on my server">More details</summary>
                         <div class="rm-disclosure__body"><p>Not affiliated with or endorsed by SpaceXSI (xAI). Grok signs in on your server. ChatGPT sign-in is not used.</p></div>
                       </details>
+                    </div>
+                    <div class="setup-route">
+                      <a id="claude-key-route" class="rm-choice" href="https://relmio.jpfusin.tech/docs/claude-subscription#recommended-your-own-anthropic-api-key-in-n8n" target="_blank" rel="noopener noreferrer" aria-describedby="claude-key-route-detail">
+                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--key rm-icon--lg" aria-hidden="true"></span></span>
+                        <span class="rm-choice__title">Claude with your own API key<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></span>
+                        <span id="claude-key-route-detail" class="rm-choice__text">Recommended for most n8n work. Your key goes into n8n's own Anthropic credential, with no Relmio companion.</span>
+                        <span class="rm-choice__meta">You need an Anthropic API key. The guide opens in a new tab.</span>
+                      </a>
                     </div>
                     <div class="setup-route">
                       <a id="vps-claude-start" class="rm-choice" aria-describedby="claude-vps-route-detail">
@@ -198,6 +232,8 @@
                       </a>
                     </div>
                   </div>
+                    </div>
+                  </details>
                   <p class="setup-hosting rm-small rm-muted">
                     <span id="hosting-route-detail">Need another hosting option?</span>
                     <a id="hosting-options-link" class="rm-link rm-link--standalone" aria-describedby="hosting-route-detail">Compare hosting routes</a>
@@ -279,6 +315,7 @@
                   <h2 id="vps-title" class="rm-h1" tabindex="-1">Check your server</h2>
                   <p class="rm-muted">Check the server identity before you connect to the server.</p>
                 </div>
+                <label class="rm-field setup-hosting-product"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
               </header>
 
               <form id="vps-form" class="setup-view">
@@ -289,7 +326,7 @@
                       <label class="rm-field setup-server-row__host">
                         <span class="rm-field__label">Server address</span>
                         <input id="host" name="host" class="rm-input" inputmode="url" autocomplete="off" placeholder="your-vps-ip-or-hostname" aria-describedby="host-hint" required />
-                        <span id="host-hint" class="rm-field__hint">Use the full IP address or hostname. Do not add <code>ssh root@</code>. Tested on Hostinger KVM VPS. Other Linux VPS hosts are experimental.</span>
+                        <span id="host-hint" class="rm-field__hint">Use the full IP address or hostname. Do not add <code>ssh root@</code>.</span>
                       </label>
                       <label class="rm-field setup-server-row__port">
                         <span class="rm-field__label">Connection port</span>
@@ -298,13 +335,30 @@
                       </label>
                       <button id="fingerprint-button" class="rm-button setup-server-row__check" type="button">Check this server</button>
                     </div>
+                    <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness>
+                      <summary>What this server needs</summary>
+                      <div class="rm-disclosure__body"></div>
+                    </details>
                     <div id="fingerprint-box" class="setup-fingerprint" hidden>
+                      <p class="setup-fingerprint__value"><span class="setup-fingerprint__name">SSH fingerprint</span> <code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                      <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                        <summary>Where do I find it?</summary>
+                        <div class="rm-disclosure__body fingerprint-help">
+                          <ol class="rm-disclosure__list">
+                            <li>Open this server's web console or browser terminal at your host.</li>
+                            <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                            <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
+                          </ol>
+                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                          <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                          <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                        </div>
+                      </details>
                       <label class="rm-check rm-check--boxed">
                         <input id="fingerprint-confirm" type="checkbox" aria-describedby="fingerprint-hint" />
                         <span>
                           <span class="setup-fingerprint__label">I checked this server identity. This is the server I mean to use.</span>
-                          <span class="setup-fingerprint__value"><span class="setup-fingerprint__name">SSH fingerprint</span> <code id="fingerprint-value"></code></span>
-                          <span id="fingerprint-hint" class="rm-check__hint">Compare this fingerprint with a trusted record for your server before you approve it.</span>
+                          <span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span>
                         </span>
                       </label>
                     </div>
@@ -372,6 +426,19 @@
                     <span id="network-hint" class="rm-field__hint">The connection joins this network. Your n8n stays unchanged.</span>
                   </label>
                 </div>
+                <p id="connect-reason" class="rm-small rm-muted setup-connect-reason" hidden></p>
+                <div id="connect-next" class="setup-next setup-connect-next" data-connect-next hidden></div>
+                <p id="vps-owner-pending" class="rm-small rm-muted setup-owner-line" role="status" hidden></p>
+                <p class="rm-small rm-muted setup-owner-line">
+                  Other companions:
+                  <a id="vps-supergrok-manage" class="rm-link">SuperGrok</a>
+                  <span aria-hidden="true">·</span>
+                  <a id="vps-claude-manage" class="rm-link">Claude</a>
+                  <span aria-hidden="true">·</span>
+                  <a id="vps-local-model-manage" class="rm-link">Local model</a>
+                  <span aria-hidden="true">·</span>
+                  <a id="vps-assistant-manage" class="rm-link">Assistant tools</a>
+                </p>
 
                 <section
                   id="detected-vps-integration-management"
@@ -381,14 +448,6 @@
                 >
                   <div class="setup-manage__head">
                     <h3 id="detected-vps-integration-management-title" class="rm-h3">Manage detected self-hosted n8n</h3>
-                    <p class="rm-small rm-muted">
-                      Other companions:
-                      <a id="vps-supergrok-manage" class="rm-link">SuperGrok</a>
-                      <span aria-hidden="true">·</span>
-                      <a id="vps-claude-manage" class="rm-link">Claude</a>
-                      <span aria-hidden="true">·</span>
-                      <a id="vps-local-model-manage" class="rm-link">Local model</a>
-                    </p>
                     <p class="setup-manage__intro rm-small rm-muted">Review a Relmio-managed companion. This does not edit, rebuild, stop, recreate, or restart n8n.</p>
                   </div>
                   <fieldset class="rm-fieldset">
@@ -856,7 +915,7 @@
             <footer class="rm-panel__footer setup-footer">
               <div id="global-message" class="rm-status setup-message" data-tone="accent" role="status" aria-live="polite">
                 <span class="rm-status__dot" aria-hidden="true"></span>
-                <span id="global-message-text">Choose a setup route to begin.</span>
+                <span id="global-message-text">Answer both questions, or open All setups.</span>
               </div>
 
               <div class="setup-actions" data-step-actions="1">

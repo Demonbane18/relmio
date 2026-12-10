@@ -389,20 +389,19 @@
                         <span class="rm-choice__text">For people with no n8n yet. Private to this computer by default. Existing n8n is not changed.</span>
                         <span class="rm-choice__meta">You need Docker. A public ngrok link is optional.</span>
                       </label>
-
-                      <label class="rm-choice target-card">
-                        <input class="rm-choice__input" type="radio" name="target" value="xai-grok-build" checked />
-                        <span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--laptop rm-icon--lg"></span></span>
-                        <span class="rm-choice__title">Grok on this computer <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span class="rm-choice__text">For a trusted app on this computer, using your Grok sign-in.</span>
-                        <span class="rm-choice__meta">You need Docker and a Grok account.</span>
-                      </label>
                     </div>
 
                     <details id="more-connections-and-tools" class="rm-disclosure more-connections">
                       <summary>More connections and tools</summary>
                       <div class="rm-disclosure__body">
                         <div class="rm-grid advanced-connection-choices">
+                          <label class="rm-choice target-card">
+                            <input class="rm-choice__input" type="radio" name="target" value="xai-grok-build" />
+                            <span class="rm-choice__title">Grok on this computer <span class="rm-badge rm-badge--accent">Experimental</span></span>
+                            <span class="rm-choice__text">For a trusted app on this computer, using your Grok sign-in.</span>
+                            <span class="rm-choice__meta">You need Docker and a Grok account.</span>
+                          </label>
+
                           <label class="rm-choice target-card">
                             <input class="rm-choice__input" type="radio" name="target" value="codex-chatgpt" />
                             <span class="rm-choice__title">Codex App Server <span class="rm-badge rm-badge--accent">Experimental</span></span>
@@ -763,7 +762,7 @@
                 <button id="configure-back" class="rm-button rm-button--ghost" type="button" hidden>
                   <span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back
                 </button>
-                <button id="choose-continue" class="rm-button rm-button--primary rm-push" type="button">
+                <button id="choose-continue" class="rm-button rm-button--primary rm-push" type="button" disabled>
                   Continue<span class="rm-icon rm-icon--arrow-right rm-icon--sm" aria-hidden="true"></span>
                 </button>
                 <button id="review-button" class="rm-button rm-button--primary rm-push" type="submit" disabled hidden>

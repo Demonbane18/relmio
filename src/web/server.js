@@ -1715,6 +1715,7 @@ const UI_FILE_SOURCES = Object.freeze({
   "/ssh-form.js": ["../ui/ssh-form.js", "utf8"],
   "/hosting-archive.js": ["../ui/hosting-archive.js", "utf8"],
   "/domain/hosting-providers.js": ["../domain/hosting-providers.js", "utf8"],
+  "/domain/connect-codes.js": ["../domain/connect-codes.js", "utf8"],
   "/guide.js": ["../ui/guide.js", "utf8"],
   "/guide-dock.js": ["../ui/guide-dock.js", "utf8"],
   "/mascot.js": ["../ui/mascot.js", "utf8"],

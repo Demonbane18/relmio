@@ -1,3 +1,6 @@
+import { CONNECT_CODES } from "../domain/connect-codes.js";
+import { HOSTING_PROVIDERS } from "../domain/hosting-providers.js";
+
 const WIZARD_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const WIZARD_ROUTES = new Set(["/", "/assistant", "/local", "/supergrok-vps", "/claude-vps", "/local-model-vps", "/hosting"]);
 const fragmentSessionWindows = new WeakSet();
@@ -146,4 +149,28 @@ export function whenVisible(tick, page = document) {
     page.removeEventListener("visibilitychange", shown);
     tick();
   });
+}
+
+// Connect facts the setup guide and Help read from <body>, as closed lists. A
+// value outside its list, or null, removes the attribute, so no name, host,
+// version number or other free text ever reaches the guide.
+const CONNECT_FACTS = Object.freeze({
+  connect: ["guideConnect", new Set(Object.keys(CONNECT_CODES).filter((code) => /^[a-z0-9_]{1,48}$/u.test(code)))],
+  n8nLine: ["guideN8nLine", new Set(["1", "2-legacy", "2.50", "3-early", "3", "unknown"])],
+  recipe: ["guideRecipe", new Set(["openai-credential", "custom-endpoint"])],
+  platform: ["guidePlatform", new Set(["hostinger-n8n-template", "n8n-official-compose", "digitalocean-1click", "coolify",
+    "dokploy", "easypanel", "caprover", "portainer", "casaos", "umbrel", "plain-docker-run", "compose-other", "swarm-other",
+    "rootless-docker", "podman", "kubernetes", "native-n8n", "unknown"])],
+  queue: ["guideQueue", new Set(["single", "queue-ok", "queue-split", "queue-remote", "queue-unknown"])],
+  hosting: ["guideHosting", new Set(HOSTING_PROVIDERS.map(({ id }) => id))],
+});
+
+export function publishConnectFacts(facts, body = globalThis.document?.body) {
+  if (!body?.dataset || !facts || typeof facts !== "object") return;
+  for (const [key, value] of Object.entries(facts)) {
+    if (!Object.hasOwn(CONNECT_FACTS, key)) continue;
+    const [attribute, values] = CONNECT_FACTS[key];
+    if (typeof value === "string" && values.has(value)) body.dataset[attribute] = value;
+    else delete body.dataset[attribute];
+  }
 }

@@ -3857,6 +3857,8 @@ function renderTarget() {
   clearLocalModelPoll();
   element("n8n-local-model-management").hidden = true;
   state.target = selectedTarget();
+  // Nothing is chosen on arrival, so Continue waits for a choice.
+  element("choose-continue").disabled = !state.target;
   invalidatePlan();
 
   const grokBuild = isGrokBuild(state.target);
@@ -3872,7 +3874,7 @@ function renderTarget() {
   element("local-siwc").hidden = !(sidecar || codexChat || state.target === "codex-chatgpt");
   const stack = isN8nStack(state.target);
   const n8nTarget = isN8nDockerTarget(state.target);
-  const advancedTarget = codexChat || state.target === "codex-chatgpt" || assistant;
+  const advancedTarget = codexChat || state.target === "codex-chatgpt" || assistant || grokBuild;
   if (advancedTarget) element("more-connections-and-tools").open = true;
   const routeLabel = localModel
     ? "Local model for n8n"

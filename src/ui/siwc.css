@@ -8,8 +8,9 @@
 .siwc-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rm-space-1) var(--rm-space-3); min-width: 0; }
 .siwc-state > [data-siwc="status"] { flex: 1 1 16rem; min-width: 0; }
 .siwc-actions { gap: var(--rm-space-2); }
-/* Continue with ChatGPT keeps a monochrome sign-in button in both themes: ink fill, inverse text. */
-.siwc-controls [data-siwc="new"] {
+/* Continue with ChatGPT keeps a monochrome sign-in button in both themes: ink fill, inverse text.
+   It leads only while no account can use its plan; then it is an ordinary button. */
+.siwc-controls [data-siwc="new"].rm-button--primary {
   --rm-button-bg: var(--rm-ink);
   --rm-button-fg: var(--rm-ink-inverse);
   --rm-button-line: var(--rm-ink);

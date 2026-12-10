@@ -335,7 +335,55 @@ body[data-current-step="5"] [data-step-actions="5"] {
   overflow-wrap: anywhere;
 }
 
-/* Step 1: choose a route ------------------------------------------------- */
+/* Step 1: two questions, then the setup that matches -------------------- */
+
+.setup-finder {
+  gap: var(--rm-space-3);
+}
+
+.setup-question__legend {
+  font-weight: 650;
+}
+
+.setup-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--rm-space-2) var(--rm-space-3);
+}
+
+/* Answers are short, so each one stays a single line. */
+.setup-answer {
+  align-items: center;
+  padding-block: var(--rm-space-2);
+}
+
+.setup-answer .rm-choice__icon {
+  grid-row: auto;
+  width: 2rem;
+  height: 2rem;
+}
+
+.setup-answer--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.setup-answer--text .rm-choice__title {
+  grid-column: 1;
+}
+
+.setup-question__note {
+  margin-top: var(--rm-space-2);
+}
+
+.setup-match {
+  display: grid;
+  gap: var(--rm-space-2);
+}
+
+.setup-match__title {
+  margin: 0;
+  font-size: var(--rm-text-sm);
+}
 
 .setup-routes {
   display: grid;
@@ -356,27 +404,8 @@ body[data-current-step="5"] [data-step-actions="5"] {
   align-content: start;
 }
 
-/* Five routes fit two rows on laptops; descriptions use the card's full width. */
+/* On laptops a description uses the card's full width, so cards stay short. */
 @media (min-width: 64rem) {
-  #setup-choices > .rm-panel__body {
-    gap: var(--rm-space-2);
-    padding-bottom: var(--rm-space-2);
-  }
-
-  .setup-routes {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    row-gap: var(--rm-space-2);
-  }
-
-  .setup-route {
-    grid-column: span 2;
-  }
-
-  .setup-route:nth-last-child(-n + 2) {
-    grid-column: span 3;
-    grid-row: span 1;
-  }
-
   .setup-route > .rm-choice {
     padding-block: var(--rm-space-3);
   }
@@ -450,6 +479,11 @@ body[data-current-step="5"] [data-step-actions="5"] {
 
 /* Step 2: check the server ----------------------------------------------- */
 
+/* The hosting product sits beside the step title, so its summary costs no row of the form. */
+.setup-hosting-product {
+  flex: 0 1 16rem;
+}
+
 .setup-server-row,
 .setup-signin-row {
   display: grid;
@@ -491,19 +525,33 @@ body[data-current-step="5"] [data-step-actions="5"] {
   }
 }
 
+.setup-fingerprint {
+  display: grid;
+  gap: var(--rm-space-1);
+}
+
 .setup-fingerprint__label {
   display: block;
   font-weight: 600;
 }
 
 .setup-fingerprint__value {
-  display: block;
-  margin-top: var(--rm-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+  margin: 0;
 }
 
 .setup-fingerprint__name {
   color: var(--rm-ink-muted);
   font-size: var(--rm-text-sm);
+}
+
+.setup-next > p,
+.setup-connect-reason,
+.setup-owner-line {
+  margin: 0;
 }
 
 .setup-signin-notes {

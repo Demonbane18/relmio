@@ -931,7 +931,7 @@ test("wizard errors and completed cancellation move focus to visible recovery co
     ${script.slice(errorStart, errorEnd)}
     ${script.slice(stopStart, stopEnd)}
     ({ showError, setOAuthStopControlVisible, finishOAuthCancellation });`, {
-    element, state, document, markRejectedField,
+    element, state, document, markRejectedField, showErrorNext() {},
     errorMessage: element("global-error-text"), errorBox: element("global-error"),
     setMessage: text => { element("global-message-text").textContent = text; },
   });
@@ -980,7 +980,7 @@ test("server-rejected connection fields are marked invalid until the person edit
     ${script.slice(errorStart, errorEnd)}
     ${script.slice(inputStart, inputEnd)}
     ({ showError });`, {
-    element, markRejectedField, clearFieldError,
+    element, markRejectedField, clearFieldError, showErrorNext() {},
     errorMessage: element("global-error-text"), errorBox: element("global-error"),
   });
   const described = id => element(id).getAttribute("aria-describedby");
