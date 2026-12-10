@@ -36,13 +36,6 @@ application, and tests its rendered pages and behavior. `npm run build:vercel`
 builds the Next.js application that ships to Vercel. Rendered tests against
 Vinext do not replace a smoke check of the Next.js production build.
 
-For visual checks in a headless browser, serve the Vinext bundle with
-`npm run build` and `npm start`. On 2026-12-11, headless Chrome 150 stopped
-producing frames on the home page of the `next start` build in dark mode, on
-`main` as well as on this branch, while the same page from the Vinext bundle
-rendered normally. The cause is not known, so check dark mode in a real browser
-before relying on the Next.js build.
-
 ## How it works
 
 The home page's How it works section is server-rendered: the connect figure,
