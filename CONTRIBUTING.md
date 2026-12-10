@@ -41,6 +41,12 @@ have been reviewed.
 
 ## Issues and security
 
-Use a focused issue for reproducible bugs or documentation improvements. For
-security concerns, follow [Security and limitations](docs/security.md) and do
-not disclose secrets or exploit details in a public issue.
+Use the issue forms: a bug report, a report for an n8n host Relmio does not
+support yet, or a feature request. Report security problems privately as
+described in the [security policy](SECURITY.md), and do not disclose secrets
+or exploit details in a public issue.
+
+## Conduct
+
+Everyone taking part in this project follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
