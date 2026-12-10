@@ -186,7 +186,7 @@ with until it is rebuilt:
 | Companion | How it gets the patched base |
 | --- | --- |
 | ChatGPT sidecar on a VPS | **Review sidecar update**. The sign-in and key stay. |
-| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Sign out and revoke**, then **Review replacement with a fresh account**, or remove it and set it up again. n8n or the client needs the new key. |
+| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Sign out and revoke**, then **Review replacement with a fresh account**, or remove it and set it up again. n8n or the client needs the new key. If Relmio cannot confirm revocation, disconnect the old connection in ChatGPT under Settings, Security and login. |
 | SuperGrok (Grok Build) on this computer | Set it up again on **Set up on this computer**. The Grok sign-in stays; clients need the new key. |
 | SuperGrok for n8n on this computer or a VPS | Remove it and set it up again, then sign in to Grok and give n8n the new key. |
 | Claude on a VPS | **Replace companion and key**. The Claude login stays. |
