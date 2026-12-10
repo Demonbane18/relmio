@@ -23,7 +23,6 @@ if defined RELMIO_SELF_DELETE if /i "%RELMIO_SELF_DELETE%"=="%~f0" (
 endlocal & exit /b %RELMIO_EXIT_CODE%
 
 :main
-set "RELMIO_MINIMUM_NODE_MAJOR=24"
 set "RELMIO_SYSTEM32=%SystemRoot%\System32"
 set "RELMIO_CURL=%RELMIO_SYSTEM32%\curl.exe"
 set "RELMIO_CERTUTIL=%RELMIO_SYSTEM32%\certutil.exe"
@@ -39,8 +38,12 @@ if errorlevel 1 (
 set "RELMIO_DIRECTORY_PUSHED=1"
 
 call :findnode
-if errorlevel 1 goto :portable_runtime
-call :message "Using installed Node.js %RELMIO_INSTALLED_NODE_MAJOR% runtime; starting Relmio without a download."
+if not errorlevel 1 goto :use_installed_node
+if defined RELMIO_NODE_REJECT_REASON call :message "%RELMIO_NODE_REJECT_REASON%; using a verified temporary runtime."
+goto :portable_runtime
+
+:use_installed_node
+call :message "Using installed Node.js %RELMIO_INSTALLED_NODE_VERSION% runtime; starting Relmio without a download."
 set "RELMIO_FOREGROUND_WIZARD=1"
 call "%RELMIO_INSTALLED_NPX%" --yes --ignore-scripts relmio@latest
 set "RELMIO_CHILD_EXIT_CODE=%errorlevel%"
@@ -77,11 +80,12 @@ if errorlevel 1 (
 )
 set "RELMIO_TEMPORARY_DIRECTORY=%RELMIO_CANDIDATE_DIRECTORY%"
 
-set "RELMIO_NODE_VERSION=v24.21.0"
+rem Official SHA-256 values of the Node.js 24.24.0 Windows archives (security release of 2026-12-09).
+set "RELMIO_NODE_VERSION=v24.24.0"
 set "RELMIO_ARCHIVE_NAME=node-%RELMIO_NODE_VERSION%-win-%RELMIO_NODE_ARCHITECTURE%.zip"
 set "RELMIO_EXPECTED_CHECKSUM="
-if /i "%RELMIO_NODE_ARCHITECTURE%"=="x64" set "RELMIO_EXPECTED_CHECKSUM=158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541"
-if /i "%RELMIO_NODE_ARCHITECTURE%"=="arm64" set "RELMIO_EXPECTED_CHECKSUM=8779b1bde1d39f8d420e3b57aa657b39891af434d3de44a919044cec06785921"
+if /i "%RELMIO_NODE_ARCHITECTURE%"=="x64" set "RELMIO_EXPECTED_CHECKSUM=97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+if /i "%RELMIO_NODE_ARCHITECTURE%"=="arm64" set "RELMIO_EXPECTED_CHECKSUM=e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f"
 if not defined RELMIO_EXPECTED_CHECKSUM (
   call :failure "No reviewed Node.js checksum is available for this architecture."
   exit /b 1
@@ -155,44 +159,53 @@ set "RELMIO_FOREGROUND_WIZARD="
 exit /b %RELMIO_CHILD_EXIT_CODE%
 
 :findnode
+rem Judge only the first node.exe, the one Command Prompt runs, and reuse only the
+rem npx.cmd beside it, which runs that same node.exe.
 set "RELMIO_INSTALLED_NODE="
 set "RELMIO_INSTALLED_NPX="
-set "RELMIO_INSTALLED_NODE_MAJOR="
+set "RELMIO_INSTALLED_NODE_VERSION="
+set "RELMIO_NODE_REJECT_REASON="
 if not exist "%RELMIO_WHERE%" exit /b 1
 for /f "usebackq delims=" %%P in (`"%RELMIO_WHERE%" node.exe 2^>nul`) do (
-  call :nodeok "%%~fP"
-  if not errorlevel 1 (
-    set "RELMIO_INSTALLED_NODE=%%~fP"
-    call set "RELMIO_INSTALLED_NODE_MAJOR=%%RELMIO_SUPPORTED_NODE_MAJOR%%"
-    goto :find_installed_npx
-  )
+  set "RELMIO_INSTALLED_NODE=%%~fP"
+  set "RELMIO_INSTALLED_NPX=%%~dpPnpx.cmd"
+  goto :check_installed_node
 )
 exit /b 1
 
-:find_installed_npx
-for /f "usebackq delims=" %%P in (`"%RELMIO_WHERE%" npx.cmd 2^>nul`) do (
-  set "RELMIO_INSTALLED_NPX=%%~fP"
-  goto :installed_runtime_found
-)
+:check_installed_node
+call :nodeok "%RELMIO_INSTALLED_NODE%"
+if errorlevel 1 exit /b 1
+set "RELMIO_INSTALLED_NODE_VERSION=%RELMIO_SUPPORTED_NODE_VERSION%"
+if exist "%RELMIO_INSTALLED_NPX%" exit /b 0
+set "RELMIO_NODE_REJECT_REASON=Installed Node.js %RELMIO_INSTALLED_NODE_VERSION% has no npx.cmd in its folder"
 exit /b 1
-
-:installed_runtime_found
-if not defined RELMIO_INSTALLED_NODE exit /b 1
-if not defined RELMIO_INSTALLED_NPX exit /b 1
-exit /b 0
 
 :nodeok
 setlocal DisableDelayedExpansion
 set "RELMIO_NODE_VERSION="
 for /f "usebackq delims=" %%V in (`"%~1" --version 2^>nul`) do if not defined RELMIO_NODE_VERSION set "RELMIO_NODE_VERSION=%%V"
-if not defined RELMIO_NODE_VERSION endlocal & exit /b 1
+if not defined RELMIO_NODE_VERSION endlocal & set "RELMIO_NODE_REJECT_REASON=Installed Node.js reported a version Relmio does not recognize" & exit /b 1
 echo(%RELMIO_NODE_VERSION%| "%RELMIO_FINDSTR%" /r /x "v[1-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" >nul
-if errorlevel 1 endlocal & exit /b 1
-for /f "tokens=1 delims=." %%M in ("%RELMIO_NODE_VERSION:~1%") do set "RELMIO_NODE_MAJOR=%%M"
-set /a RELMIO_NODE_MAJOR_NUMBER=RELMIO_NODE_MAJOR >nul 2>&1
-if errorlevel 1 endlocal & exit /b 1
-if %RELMIO_NODE_MAJOR_NUMBER% LSS %RELMIO_MINIMUM_NODE_MAJOR% endlocal & exit /b 1
-endlocal & set "RELMIO_SUPPORTED_NODE_MAJOR=%RELMIO_NODE_MAJOR%" & exit /b 0
+if errorlevel 1 endlocal & set "RELMIO_NODE_REJECT_REASON=Installed Node.js reported a version Relmio does not recognize" & exit /b 1
+for /f "tokens=1-3 delims=." %%A in ("%RELMIO_NODE_VERSION:~1%") do (
+  set "RELMIO_NODE_MAJOR=%%A"
+  set "RELMIO_NODE_MINOR=%%B"
+  set "RELMIO_NODE_PATCH=%%C"
+)
+rem Floors from the Node.js security release of 2026-12-09. Only lines 24 and 26 are
+rem reused; raise both floors with each Node.js security release.
+set "RELMIO_NODE_FLOOR="
+if "%RELMIO_NODE_MAJOR%"=="24" set "RELMIO_NODE_FLOOR=24.24.0"
+if "%RELMIO_NODE_MAJOR%"=="26" set "RELMIO_NODE_FLOOR=26.15.0"
+if not defined RELMIO_NODE_FLOOR endlocal & set "RELMIO_NODE_REJECT_REASON=Installed Node.js %RELMIO_NODE_VERSION% is not Node.js 24 or 26, the release lines Relmio reuses" & exit /b 1
+for /f "tokens=2,3 delims=." %%B in ("%RELMIO_NODE_FLOOR%") do (
+  set "RELMIO_FLOOR_MINOR=%%B"
+  set "RELMIO_FLOOR_PATCH=%%C"
+)
+if %RELMIO_NODE_MINOR% GTR %RELMIO_FLOOR_MINOR% endlocal & set "RELMIO_SUPPORTED_NODE_VERSION=%RELMIO_NODE_VERSION%" & exit /b 0
+if %RELMIO_NODE_MINOR% EQU %RELMIO_FLOOR_MINOR% if %RELMIO_NODE_PATCH% GEQ %RELMIO_FLOOR_PATCH% endlocal & set "RELMIO_SUPPORTED_NODE_VERSION=%RELMIO_NODE_VERSION%" & exit /b 0
+endlocal & set "RELMIO_NODE_REJECT_REASON=Installed Node.js %RELMIO_NODE_VERSION% is older than the patched %RELMIO_NODE_FLOOR%" & exit /b 1
 
 :checksum
 setlocal DisableDelayedExpansion

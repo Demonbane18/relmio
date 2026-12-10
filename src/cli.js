@@ -368,7 +368,24 @@ export async function runCli({
   return 0;
 }
 
+// Floors from the Node.js security release of 2026-12-09, shared with the installers and
+// engines.node. Only lines 24 and 26 qualify; raise both with each Node.js security release.
+const PATCHED_NODE_FLOORS = Object.freeze({ 24: [24, 0], 26: [15, 0] });
+
+export function isPatchedNodeRuntime(version) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/u.exec(version);
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  const floor = PATCHED_NODE_FLOORS[major];
+  return Boolean(floor) && (minor > floor[0] || (minor === floor[0] && patch >= floor[1]));
+}
+
 export async function runCliEntrypoint(options = {}) {
+  if (!isPatchedNodeRuntime(process.versions.node)) {
+    console.error(
+      `Warning: Node.js ${process.versions.node} is not a patched Node.js 24 or 26 release. Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer).`,
+    );
+  }
   try {
     const exitCode = await runCli(options);
     if (exitCode !== 0) process.exitCode = exitCode;

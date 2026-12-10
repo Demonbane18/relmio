@@ -6,6 +6,10 @@ import packageManifest from "../../package.json" with { type: "json" };
 import { CODEX_CLI_VERSION } from "../services/model-discovery.mjs";
 
 export const GROK_BUILD_CLI_VERSION = "1.0.13";
+// Node.js base images patched by the security release of 2026-12-09, pinned to the
+// multi-arch index digest Docker Hub serves for each tag. Raise both with each release.
+export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8";
+export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070";
 export const GROK_BUILD_REQUIREMENTS_TOML = [
   "[ui]",
   "disable_bypass_permissions_mode = true",
@@ -155,7 +159,7 @@ export function createGrokBuildDockerfile() {
     .split("\n")
     .map((line) => `'${line}'`)
     .join(" ");
-  return `FROM node:22-bookworm-slim
+  return `FROM ${NODE_22_IMAGE}
 
 WORKDIR /app
 
@@ -392,7 +396,7 @@ export function createCodexChatRequirements() {
 }
 
 export function createCodexDockerfile() {
-  return `FROM node:24-bookworm-slim
+  return `FROM ${NODE_24_IMAGE}
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -417,7 +421,7 @@ ENTRYPOINT ["node", "/app/gateway/codex-app-server.mjs"]
 }
 
 export function createCodexChatDockerfile() {
-  return `FROM node:24-bookworm-slim
+  return `FROM ${NODE_24_IMAGE}
 
 WORKDIR /app
 COPY package.json package-lock.json ./

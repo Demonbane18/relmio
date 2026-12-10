@@ -858,7 +858,8 @@ responsibility.
 
 ## Dependency policy
 
-The current package requires Node.js 24 or newer and pins `jose` `6.2.12`,
+The current package requires Node.js 24 (24.24.0 or newer) or Node.js 26
+(26.15.0 or newer), the releases with the 2026-12-09 security fixes, and pins `jose` `6.2.12`,
 `ws` `8.23.1`, and `ssh2` `1.17.0`. The SIWC runtime collector packages an
 explicit source allowlist with a generated lock for pinned runtime
 dependencies. Do not substitute moving package versions or include credentials
