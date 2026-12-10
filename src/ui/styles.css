@@ -478,9 +478,7 @@ body[data-current-step="5"] [data-step-actions="5"] {
 
 /* Step 2: check the server ----------------------------------------------- */
 
-/* The hosting product sits beside the step title with its summary and what
-   this server needs, so they cost no row of the form. The label sits beside
-   the select, and the summary shares a line with the closed disclosure. */
+/* Keep the full server product name visible beside the step title. */
 .setup-hosting-product {
   display: flex;
   flex: 0 1 20.5rem;
@@ -496,9 +494,7 @@ body[data-current-step="5"] [data-step-actions="5"] {
 }
 
 .setup-hosting-product__field {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--rm-space-2);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .setup-server-row,

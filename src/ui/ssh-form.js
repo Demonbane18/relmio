@@ -596,7 +596,7 @@ const READINESS_WORDS = { ok: "Usually ready", check: "Check", todo: "To do", bl
 export function bindHostingReadiness({ selectId = "hosting-provider", summaryId = "hosting-summary",
   cardId = "hosting-readiness", flow, token = null, announce = () => {} }) {
   const select = element(selectId);
-  select.replaceChildren(...HOSTING_PROVIDERS.map(({ id, label }) => {
+  select.replaceChildren(...HOSTING_PROVIDERS.filter(({ kind }) => kind === "managed-vm").map(({ id, label }) => {
     const option = document.createElement("option");
     option.value = id;
     option.textContent = label;

@@ -303,7 +303,7 @@ test("the hosting select guides without touching the sign-in fields", t => {
   for (const [id, value] of Object.entries(signIn)) element(id).value = value;
   bindHostingReadiness({ flow: "chatgpt", token: "a".repeat(43) });
   const select = node("hosting-provider");
-  assert.deepEqual(select.children.map(option => option.value), HOSTING_PROVIDERS.map(provider => provider.id));
+  assert.deepEqual(select.children.map(option => option.value), HOSTING_PROVIDERS.filter(provider => provider.kind === "managed-vm").map(provider => provider.id));
   assert.equal(select.value, "hostinger", "the tested VPS route starts selected");
   const items = () => descendants(body).filter(item => item.tag === "li");
   const choose = id => { select.value = id; select.handlers.get("change")(); };

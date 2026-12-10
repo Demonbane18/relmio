@@ -24,7 +24,7 @@ export const GUIDE = {
   metadata: HELP_METADATA,
   page: "vps",
   title: "Connect your n8n to the AI you use",
-  intro: "This guide points at each box and button in order and tells you what to type. You can hide it or skip it at any time.",
+  intro: "Follow the guide to choose your setup and connect n8n.",
   chapters: [
     {
       id: "route",
@@ -37,7 +37,7 @@ export const GUIDE = {
           target: "#finder-where",
           action: "choose",
           title: "Say where your n8n runs",
-          say: "Pick where your n8n runs now. My own server means a computer you rent that stays on all day in a data center. Pick I don't have n8n yet to start one on this computer.",
+          say: "Choose where n8n runs, or I don't have n8n yet to set it up on this computer.",
           done: "changed",
         },
         {
@@ -45,7 +45,7 @@ export const GUIDE = {
           target: "#finder-ai",
           action: "choose",
           title: "Pick the AI to use",
-          say: "Pick the AI plan you want n8n to use. A local model needs no plan or account.",
+          say: "Choose an AI plan, or a local model that needs no account.",
           done: "changed",
         },
         {
@@ -53,7 +53,7 @@ export const GUIDE = {
           target: "#setup-match-routes",
           action: "press",
           title: "Open your setup",
-          say: "This setup matches your answers. Press its card to start. Every other setup stays one press away under Other setups.",
+          say: "Open a matching setup, or look under Other setups for more choices.",
           done: "clicked",
         },
         {
@@ -191,7 +191,7 @@ export const GUIDE = {
           target: "#hosting-provider",
           action: "choose",
           title: "Pick your hosting product",
-          say: "Pick the company that rents you this server. What this server needs then lists what this setup needs from it, before you sign in. This choice only guides you and never fills the sign-in boxes.",
+          say: "Pick your server product, then open What this server needs before signing in.",
           done: "manual",
         },
         {
@@ -226,7 +226,7 @@ export const GUIDE = {
           target: "#fingerprint-confirm",
           action: "check",
           title: "Compare the fingerprint",
-          say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
+          say: "Tick the box only if this server's fingerprint matches a trusted copy; otherwise stop.",
           find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer. It is the server's host key, not your own login key.",
           done: "checked",
         },
@@ -432,7 +432,7 @@ export const GUIDE = {
           target: "body[data-guide-connect] #connect-next",
           action: "read",
           title: "Read what Relmio found",
-          say: "Relmio checked this n8n and found something to know before you go on. Follow the next step under the choices, and press Help with this to read more.",
+          say: "Follow the next step under the choices, or press Help with this for details.",
           done: "manual",
         },
         {
@@ -458,7 +458,7 @@ export const GUIDE = {
           target: "body[data-guide-connect] #connect-reason",
           action: "read",
           title: "Why Relmio picked this",
-          say: "Relmio picked this n8n or network for the reason shown under the choices. You can still choose another one.",
+          say: "Read why Relmio chose this n8n or network before keeping or changing it.",
           done: "manual",
         },
         {

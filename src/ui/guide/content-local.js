@@ -82,8 +82,8 @@ const siwcTips = [
 export const GUIDE = {
   metadata: HELP_METADATA,
   page: "local",
-  title: "Set up a connection on this computer",
-  intro: "This guide walks you from the dashboard to a working connection, one box and one button at a time. You can hide it or skip it at any time.",
+  title: "Set up this computer",
+  intro: "Choose a connection to begin.",
   chapters: [
     {
       id: "dashboard",
