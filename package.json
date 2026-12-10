@@ -45,6 +45,8 @@
     "!docs/images/examples",
     "!docs/images/diagrams",
     "!docs/images/brand/relmio-concept-source.png",
+    "skills",
+    "examples",
     "npm-shrinkwrap.json",
     "README.md",
     "SPEC.md",

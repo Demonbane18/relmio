@@ -35,6 +35,7 @@ const guideNames = [
   "vps-supergrok.md",
   "claude-subscription.md",
   "ai-assistant.md",
+  "agentic-n8n.md",
   "troubleshooting.md",
   "faq.md",
   "security.md",

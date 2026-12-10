@@ -23,7 +23,8 @@ const reviewedBinaryFiles = [
   "src/ui/relmio-icon-96.png",
 ];
 // Everything published outside src/ and the documentation pages, listed exactly. npm-shrinkwrap.json is the
-// repository lockfile: it pins the packages below the direct dependencies for registry installs.
+// repository lockfile: it pins the packages below the direct dependencies for registry installs. The agent
+// skill and example workflows are small and match the installed companions' addresses.
 const reviewedFilesOutsideSource = [
   "CHANGELOG.md",
   "LICENSE",
@@ -33,12 +34,18 @@ const reviewedFilesOutsideSource = [
   "docs/images/brand/relmio-banner-animated.svg",
   "docs/images/brand/relmio-logo-rounded.svg",
   "docs/images/brand/relmio-logo.png",
+  "examples/n8n/README.md",
+  "examples/n8n/chatgpt-plan.json",
+  "examples/n8n/claude.json",
+  "examples/n8n/local-model.json",
+  "examples/n8n/supergrok.json",
   "npm-shrinkwrap.json",
   "package.json",
   "scripts/build-npm-package.js",
   "scripts/check-release-metadata.js",
   "scripts/check-syntax.js",
   "scripts/preview.js",
+  "skills/relmio-n8n/SKILL.md",
 ];
 const forbiddenBasename =
   /^(?:\.env(?:\..*)?|auth\.json|credentials?\.json|.*\.(?:key|p12|pem|pfx|ppk))$/iu;

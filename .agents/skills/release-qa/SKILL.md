@@ -1,6 +1,8 @@
 ---
 name: release-qa
 description: Decide and record the release QA a Relmio candidate needs from the areas it changed since the last release tag. Covers the CI gate, the CodeRabbit gate, live Cua acceptance on the Hostinger VPS and local Docker n8n for touched areas only, Windows/macOS/Linux proof, and the PR evidence comment. Use before every Relmio release and before a merge that will ship.
+metadata:
+  internal: "true"
 ---
 
 # Release QA for Relmio
