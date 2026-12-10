@@ -104,7 +104,8 @@ export async function generatedFileDigests(sourceRoot = new URL("../../src/", im
   });
   for (const { path, contents } of bundle.files) files[`n8n-claude-oauth/${path}`] = contents;
   for (const path of IMAGE_SOURCES) files[`source/${path}`] = await readFile(new URL(path, sourceRoot), "utf8");
-  return Object.fromEntries(Object.entries(files).map(([name, text]) => [name, sha256(withoutVersion(text))]));
+  // A Windows checkout may hold CRLF in files read from disk; the recorded digests are of LF text.
+  return Object.fromEntries(Object.entries(files).map(([name, text]) => [name, sha256(withoutVersion(text.replaceAll("\r\n", "\n")))]));
 }
 
 export const GENERATED_FILE_SHA256 = Object.freeze({
@@ -147,7 +148,8 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "n8n-claude-oauth/app/package.json": "167067703f85caae1140e817378c86c5324746943f29b2a2cbe40efe49e26717",
   "n8n-claude-oauth/.env": "b0ca719201bcfbad31c1feda15a31b0bfc223f5fc44ba46a95df2c6900c96937",
   "n8n-claude-oauth/launch.json": "607ae9c9f14258bccea2bb260d55c0f20e9d166b1c2427ffab937982c96853c7",
-  "source/gateway/openai-oauth-sidecar.mjs": "a810e26d759429ea75e656bf30dbdf4f6e1555ecf5867d25519c03163b739faa",
+  // Changed on purpose in this release: system messages are sent upstream as developer messages.
+  "source/gateway/openai-oauth-sidecar.mjs": "97bd91e0a267b82b7d78b280a2d950c98af5f0005503e58344ce0a1e1c4cc575",
   "source/gateway/codex-app-server.mjs": "e6fea758bc0013b2b1e0f48727accfc69251a6552323e46e5ee5a9bc24b2fc92",
   "source/gateway/codex-chat.js": "b4a98a9c44b60391e6b17d522e097d18ed3d5582f94717666f72b8fa625d6bb1",
   "source/services/siwc-session.mjs": "3c822a29dd86e3cf33275950b5531483cfaa0d181c014fec31362060e1a54467",

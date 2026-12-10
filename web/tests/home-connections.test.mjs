@@ -42,7 +42,8 @@ test("How it works lists every route once, for n8n and for developers, with guid
     ["SuperGrok OAuth Experimental", "Codex Chat Adapter Experimental", "Codex App Server Experimental"],
   ]);
 
-  const links = [...html.matchAll(/<a[^>]*href="([^"]+)"/gu)].map(([, href]) => href);
+  // Route links only; the Claude notice below the lists carries its own policy link.
+  const links = groups.flatMap(([, , body]) => [...body.matchAll(/<a[^>]*href="([^"]+)"/gu)].map(([, href]) => href));
   assert.equal(links.length, 8, "one guide link per route");
   for (const href of links) {
     const [slug, fragment] = href.slice("/docs/".length).split("#");
