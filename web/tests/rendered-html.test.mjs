@@ -146,10 +146,14 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   assert.ok(claudeButton, "Claude is a selectable route");
   assert.match(claudeButton, />Experimental<\/span>/u);
   assert.equal((selector.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
-  const claudeHref = selector.match(/href="([^"]+)"[^>]*>Read the Claude guide<\/a>/u)?.[1];
-  assert.equal(claudeHref, "/docs/claude-subscription");
-  assert.ok(documentationBySlug.has(claudeHref.slice("/docs/".length)), "Claude guide slug exists");
-  assert.equal((await requestApp(claudeHref)).status, 200);
+  const claudeHref = selector.match(/href="([^"]+)"[^>]*>Read about the policy risk<\/a>/u)?.[1];
+  assert.equal(claudeHref, "/docs/claude-subscription#policy-risk");
+  const [claudePath, claudeSection] = claudeHref.split("#");
+  assert.ok(documentationBySlug.has(claudePath.slice("/docs/".length)), "Claude guide slug exists");
+  const sections = JSON.parse(await readFile(new URL("../app/docs/generated-sections.json", import.meta.url), "utf8"));
+  assert.ok(sections.some((section) => section.slug === "claude-subscription" && section.id === claudeSection),
+    "the policy section exists");
+  assert.equal((await requestApp(claudePath)).status, 200);
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";
