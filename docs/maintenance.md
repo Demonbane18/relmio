@@ -168,6 +168,28 @@ the existing n8n service to recover the sidecar. To rebuild an installed VPS
 ChatGPT sidecar from the current version, follow
 [Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar).
 
+### Companions after a Relmio upgrade
+
+After you upgrade Relmio, you can keep managing companions that an earlier
+version set up on this computer. You do not need to set them up again. Before
+Relmio acts on a companion, it checks that the managed files are the ones
+Relmio generated. That check accepts the exact files any release from 0.20.0 on
+generated, so status, sign-in, sign-out, key rotation and removal keep working.
+A file that was edited after setup still fails the check.
+
+A Claude companion on this computer keeps the Claude Code release it was built
+with. When a later Relmio pins a newer release, status, sign-out and removal
+still work. Renewal, sign-in and model checks ask you to remove the companion
+with **Keep my Claude sign-in for a reinstall**, then set it up again.
+
+When you publish a release, add its version and the Grok base image it
+generates to `PREVIOUS_RELEASES` in `src/domain/local-endpoints.js`. `npm test`
+fails until every published release since 0.20.0 is listed. When the Claude
+Code pin moves on, keep the earlier release in `PINS` in
+`src/claude/companion.js`. Any other change to a generated Compose file or
+Dockerfile, or to the Grok gateway sources, breaks this check for earlier
+companions, so plan how they stay manageable before you make it.
+
 ### Node.js security floors and base images
 
 Relmio follows the Node.js security releases. The current floors come from the
@@ -194,10 +216,9 @@ with until it is rebuilt:
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
 | Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
 
-Until a SuperGrok image on this computer is rebuilt, sign-in and key rotation
-accept exactly the Dockerfile that Relmio 0.25.1 generated with the floating
-`node:22-bookworm-slim` base, in addition to the current one. Any other edit
-still fails the ownership check.
+Until a companion is rebuilt, its files from the earlier release still pass the
+ownership check described in
+[Companions after a Relmio upgrade](#companions-after-a-relmio-upgrade).
 
 To raise the floors after a Node.js security release:
 
@@ -213,8 +234,8 @@ To raise the floors after a Node.js security release:
    from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
    `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
 5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
-6. If a generated Dockerfile changes, check every attestation that compares it
-   with the current generator and document the rebuild step above.
+6. Leave the earlier entries in `PREVIOUS_RELEASES` as they are. The release
+   that ships the new base adds its own entry with the new `NODE_22_IMAGE`.
 
 ## Recheck OpenAI sources
 

@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 
 import {
-  acquireLocalEndpointChangeLock, activateLocalClientCredentialRotation,
+  acquireLocalEndpointChangeLock, activateLocalClientCredentialRotation, attestLocalGrokBuildInstallation,
   getLocalDockerStatus, getManagedLocalEndpointStatus, installLocalEndpoint,
   inspectStoppedLocalSiwcInstallation, manageLocalSiwcInstallation,
   prepareLocalClientCredentialRotation, resolveLocalInstallRoot,
@@ -23,6 +23,7 @@ import {
 } from "../src/services/siwc-session.mjs";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
 import { acquireLocalIntegrationLifecycleLock } from "../src/services/local-integration-lifecycle-lock.js";
+import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const DOCKER_HOST = process.platform === "win32"
   ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
@@ -418,24 +419,141 @@ test("standalone SuperGrok rotation revokes the old bearer and restores both fil
   assert.equal(await verify(rejected.clientCredential), 401);
 });
 
-test("a Grok Build endpoint built by 0.25.1 still attests only its exact previous Dockerfile", async t => {
-  const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-previous-")));
+// The files every listed release generated, written over a fresh install with the same identity and key.
+const RELEASES = Object.keys(RELEASE_SHA256);
+async function useReleaseFiles(root, target, release) {
+  for (const [name, text] of Object.entries(releaseFiles(release)[target])) {
+    await writeFile(join(root, name), text, { mode: 0o600 });
+  }
+}
+async function grokFromRelease(t, release) {
+  const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-upgrade-")));
   t.after(() => rm(homeDirectory, { recursive: true, force: true }));
-  const target = "xai-grok-build";
-  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
-  const dependencies = deps(homeDirectory, fakeDocker({ target }));
-  await installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, dependencies);
-  const dockerfile = join(root, "Dockerfile");
-  const current = await readFile(dockerfile, "utf8");
-  assert.match(current, /^FROM node:22\.24\.0-bookworm-slim@sha256:[a-f0-9]{64}$/mu);
+  const root = await resolveLocalInstallRoot({ target: "xai-grok-build", homeDirectory, env: {} });
+  const dependencies = deps(homeDirectory, fakeDocker({ target: "xai-grok-build" }));
+  await installLocalEndpoint({ plan: { target: "xai-grok-build", port: 14502 }, confirmed: true }, dependencies);
+  await useReleaseFiles(root, "xai-grok-build", release);
+  return { root, dependencies, signIn: () => attestLocalGrokBuildInstallation({ installDirectory: root }, dependencies) };
+}
 
-  await writeFile(dockerfile, current.replace(/^FROM \S+$/mu, "FROM node:22-bookworm-slim"));
-  assert.equal((await prepareLocalClientCredentialRotation({ target }, dependencies)).target, target);
-  await writeFile(dockerfile, current.replace(/^FROM \S+$/mu, "FROM node:22-bookworm"));
-  await assert.rejects(
-    () => prepareLocalClientCredentialRotation({ target }, dependencies),
-    /managed Grok Build files changed/u,
-  );
+test("Grok Build endpoints from earlier releases keep sign-in and key rotation after an upgrade", async t => {
+  const target = "xai-grok-build";
+  for (const release of RELEASES) {
+    const { root, dependencies, signIn } = await grokFromRelease(t, release);
+    assert.equal((await signIn()).installDirectory, root, release);
+    const staged = await prepareLocalClientCredentialRotation({ target }, {
+      ...dependencies, randomBytes: () => Buffer.alloc(32, 0xee),
+    });
+    await activateLocalClientCredentialRotation(staged, dependencies);
+    const compose = await readFile(join(root, "docker-compose.yml"), "utf8");
+    assert.ok(compose.includes(`RELMIO_GATEWAY_VERSION: ${release}\n`), release);
+    assert.ok(compose.includes(`RELMIO_GATEWAY_TOKEN_SHA256: ${staged.tokenSha256}\n`), release);
+    assert.equal((await signIn()).installDirectory, root, release);
+  }
+});
+
+test("Grok Build sign-in and key rotation still refuse edited files and markers", async t => {
+  const target = "xai-grok-build";
+  const { root, dependencies, signIn } = await grokFromRelease(t, "0.22.2");
+  const edit = async (name, change) => {
+    const path = join(root, name);
+    const original = await readFile(path, "utf8");
+    assert.notEqual(change(original), original, name);
+    await writeFile(path, change(original));
+    await assert.rejects(signIn, /changed|could not be attested|invalid/u, name);
+    await assert.rejects(() => prepareLocalClientCredentialRotation({ target }, dependencies),
+      /changed|could not be attested|invalid/u, name);
+    await writeFile(path, original);
+  };
+  for (const name of ["Dockerfile", ".dockerignore", "docker-compose.yml", "gateway.js", "chat.js", "session.js"]) {
+    await edit(name, oneByteEdit);
+  }
+  // A version no release wrote, and a marker whose schema or key hash was edited.
+  await edit("docker-compose.yml", text => text.replace("RELMIO_GATEWAY_VERSION: 0.22.2\n", "RELMIO_GATEWAY_VERSION: 0.22.9\n"));
+  await edit(".managed-by-relmio.json", text => text.replace('"schemaVersion":2', '"schemaVersion":3'));
+  await edit(".managed-by-relmio.json", text => text.replace(/"tokenSha256":"[a-f0-9]{64}"/u, `"tokenSha256":"${"e".repeat(64)}"`));
+  assert.equal((await signIn()).installDirectory, root);
+});
+
+test("Codex endpoints from earlier releases keep status, key rotation and account actions after an upgrade", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const dependencies = deps(homeDirectory, fakeDocker({ target, destinationRoot }));
+    await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+    const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+    const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
+      target, registrationId, action, expectedGeneration, confirmed: true,
+    }, dependencies);
+    let generation;
+    for (const release of RELEASES) {
+      const label = `${target} from ${release}`;
+      await useReleaseFiles(root, target, release);
+      const status = await getManagedLocalEndpointStatus({ target }, dependencies);
+      assert.equal(status.state, "healthy", label);
+      const staged = await prepareLocalClientCredentialRotation({ target }, {
+        ...dependencies, randomBytes: () => Buffer.alloc(32, 0xee),
+      });
+      await activateLocalClientCredentialRotation(staged, dependencies);
+      assert.ok((await readFile(join(root, "docker-compose.yml"), "utf8")).includes(`RELMIO_PACKAGE_VERSION: "${release}"\n`), label);
+      await manage("disable-plan", (await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.auth.account.generation);
+      const stopped = await inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies);
+      generation = (await manage("enable-plan", stopped.account.generation)).account.generation;
+    }
+    // Sign-out ends the account's session, so it runs once, on the oldest release's file.
+    await useReleaseFiles(root, target, RELEASES[0]);
+    assert.equal((await manage("sign-out", generation)).account.session, "signed-out", target);
+  }
+});
+
+test("an interrupted Codex install from an earlier release still resumes or reconciles after an upgrade", async t => {
+  {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+    const runner = fakeDocker({ target: plan.target, destinationRoot, failStart: true });
+    await installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner));
+    await useReleaseFiles(await resolveLocalInstallRoot({ target: plan.target, homeDirectory, env: {} }), plan.target, "0.22.2");
+    runner.setFailStart(false);
+    const resume = await reviewLocalSiwcResume({ target: plan.target, registration }, deps(homeDirectory, runner));
+    const result = await installLocalEndpoint({ plan: resume.plan, registration, resume, confirmed: true },
+      deps(homeDirectory, runner, { randomBytes: () => Buffer.alloc(32, 0xee) }));
+    assert.equal(result.runtimeState, "running");
+  }
+  {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+    const runner = fakeDocker({ target: plan.target, destinationRoot, loseAcceptAck: true });
+    await assert.rejects(() => installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner)),
+      error => error.remoteOutcomeUnknown === true);
+    await useReleaseFiles(await resolveLocalInstallRoot({ target: plan.target, homeDirectory, env: {} }), plan.target, "0.22.2");
+    const result = await reconcileLocalSiwcHandoff({ target: plan.target, registration, confirmed: true }, deps(homeDirectory, runner));
+    assert.equal(result.outcome, "finished");
+  }
+});
+
+test("Codex status and account actions still refuse an edited Compose file or marker", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const target = plan.target;
+  const dependencies = deps(homeDirectory, fakeDocker({ target, destinationRoot }));
+  await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+  await useReleaseFiles(root, target, "0.22.2");
+  const generation = (await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.auth.account.generation;
+  const edit = async (name, change) => {
+    const path = join(root, name);
+    const original = await readFile(path, "utf8");
+    assert.notEqual(change(original), original, name);
+    await writeFile(path, change(original));
+    assert.equal((await getManagedLocalEndpointStatus({ target }, dependencies)).state, "unavailable", name);
+    await assert.rejects(() => prepareLocalClientCredentialRotation({ target }, dependencies), /changed|invalid|attested|not installed/u, name);
+    await assert.rejects(() => manageLocalSiwcInstallation({ target, registrationId, action: "disable-plan",
+      expectedGeneration: generation, confirmed: true }, dependencies), /changed|invalid|attested|not installed/u, name);
+    await assert.rejects(() => inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies),
+      /changed|invalid|attested|not installed/u, name);
+    await writeFile(path, original);
+  };
+  await edit("docker-compose.yml", oneByteEdit);
+  await edit("docker-compose.yml", text => text.replace('RELMIO_PACKAGE_VERSION: "0.22.2"\n', 'RELMIO_PACKAGE_VERSION: "0.22.9"\n'));
+  await edit(".managed-by-relmio.json", text => text.replace('"schemaVersion":3', '"schemaVersion":4'));
+  await edit(".managed-by-relmio.json", text => text.replace(`"registrationId":"${registrationId}"`, '"registrationId":"registration_codex_other"'));
+  assert.equal((await getManagedLocalEndpointStatus({ target }, dependencies)).state, "healthy");
 });
 
 test("Codex endpoints transfer only the selected verified session into fresh protected volumes", async t => {

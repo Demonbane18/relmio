@@ -14,7 +14,8 @@ import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
 
 const ALIAS = "relmio-claude";
-const IMAGE = `relmio-claude:${CANDIDATE_VERSION}`;
+// A companion keeps the image tag and Claude Code binary of the release it was built with.
+const imageOf = marker => `relmio-claude:${marker.launchConfig.version}`;
 const VOLUME = "relmio-claude_claude-account";
 const MARKER = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";
@@ -22,7 +23,7 @@ const ID = /^[a-f0-9]{64}$/u;
 const SHA = /^[a-f0-9]{64}$/u;
 const FILES = ["Dockerfile", "compose.yml", "login.sh", "renew.sh", "app/src/gateway/claude-chat.js", "app/src/claude/launcher.js", "app/package.json", ".env", "launch.json"];
 const DOCKER_ENV = new Set(["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "BUILDKIT_HOST"]);
-const AUTH_ARGS = ["env", "-i", "HOME=/home/claude", "USER=claude", "LOGNAME=claude", "CLAUDE_CONFIG_DIR=/data/account/config", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=/tmp", `/opt/claude/${CANDIDATE_VERSION}/claude`, "auth"];
+const authArgs = version => ["env", "-i", "HOME=/home/claude", "USER=claude", "LOGNAME=claude", "CLAUDE_CONFIG_DIR=/data/account/config", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=/tmp", `/opt/claude/${version}/claude`, "auth"];
 // http.get to 127.0.0.1 with Host relmio-claude:14502. fetch() cannot set Host, and companionHost mode rejects loopback Host.
 export const LOCAL_CLAUDE_HEALTH_PROBE = 'const http=require("node:http");let b="";process.stdin.setEncoding("utf8");process.stdin.on("data",x=>{b+=x;if(b.length>256)process.exit(2)});process.stdin.on("end",()=>{if(!/^[A-Za-z0-9_-]{43}$/u.test(b))process.exit(2);let n=0;const once=()=>{const req=http.get({host:"127.0.0.1",port:14502,path:"/health",headers:{Host:"relmio-claude:14502",Authorization:"Bearer "+b},timeout:1000},res=>{res.resume();if(res.statusCode===200){process.stdout.write("ok");return}process.exit(1)});req.on("timeout",()=>req.destroy());req.on("error",()=>{if(++n>=90)process.exit(1);setTimeout(once,1000)})};once()})';
 export const LOCAL_CLAUDE_MODELS_PROBE = 'const http=require("node:http");let b="";process.stdin.setEncoding("utf8");process.stdin.on("data",x=>{b+=x;if(b.length>256)process.exit(2)});process.stdin.on("end",()=>{if(!/^[A-Za-z0-9_-]{43}$/u.test(b))process.exit(2);const req=http.get({host:"127.0.0.1",port:14502,path:"/v1/models",headers:{Host:"relmio-claude:14502",Authorization:"Bearer "+b},timeout:10000},res=>{let d="";res.setEncoding("utf8");res.on("data",c=>d+=c);res.on("end",()=>{if(res.statusCode!==200)process.exit(1);try{process.stdout.write(JSON.stringify(JSON.parse(d).data.map(m=>m.id)))}catch{process.exit(1)}})});req.on("timeout",()=>req.destroy());req.on("error",()=>process.exit(1))})';
@@ -67,7 +68,7 @@ async function inspect(deps, root, host, kind, name) {
 function options(deps = {}) {
   return { fileSystem: defaultFileSystem, env: process.env, homeDirectory: homedir(), runProcess: runLocalProcess,
     platform: process.platform, lockDownPath: lockDownLocalPath, getProcessIdentity: getLocalProcessIdentity,
-    now: () => new Date(), ...deps };
+    now: () => new Date(), claudeVersion: CANDIDATE_VERSION, ...deps };
 }
 // Owner decision: local Claude is macOS/Linux only. The refusal runs before any Docker call, lock or write.
 export const LOCAL_CLAUDE_UNSUPPORTED_MESSAGE = "Claude on this computer needs macOS or Linux. It is not available on Windows.";
@@ -118,11 +119,19 @@ async function readMarker(deps, root) {
       FILES.some(name => !SHA.test(marker.files[name] ?? "")) || (marker.imageId !== null && !/^sha256:[a-f0-9]{64}$/u.test(marker.imageId ?? ""))) throw new Error("The local Claude managed marker is invalid.");
   validateLocalDockerHost(marker.dockerHost, { platform: deps.platform });
   validateDockerName(marker.network); validateDockerName(marker.n8nContainerName);
-  renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime());
+  // An approval Relmio wrote for any Claude Code release it pinned, so a later pin cannot lock the companion out.
+  renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime(), marker.launchConfig?.version);
   if (JSON.stringify(marker.launchConfig.models) !== JSON.stringify(marker.models) ||
       marker.expiresAt !== marker.launchConfig.qualification.expiresAt ||
       marker.files["launch.json"] !== sha(`${JSON.stringify(marker.launchConfig, null, 2)}\n`)) throw new Error("The local Claude approval marker is invalid.");
   return marker;
+}
+// Renewal, sign-in and model checks start Claude Code, so they need the release this Relmio pins.
+// Status, sign-out and removal work with the release the companion was built with.
+function requireCurrentPin(deps, marker) {
+  if (marker.launchConfig.version !== deps.claudeVersion) {
+    throw new Error(`This Claude companion uses Claude Code ${marker.launchConfig.version}, but Relmio now uses ${deps.claudeVersion}. Remove it with Keep my Claude sign-in for a reinstall, then set it up again.`);
+  }
 }
 function owned(container, marker) {
   const labels = container?.Config?.Labels;
@@ -216,7 +225,7 @@ async function attestContainer(deps, root, marker, { running = true, container }
   if (!item) { if (!running) return null; throw new Error("The managed Claude companion is missing."); }
   const host = item.HostConfig; const mounts = item.Mounts;
   const network = item.NetworkSettings?.Networks?.[marker.network];
-  if (!ID.test(item.Id ?? "") || item.Image !== marker.imageId || item.Config?.Image !== IMAGE ||
+  if (!ID.test(item.Id ?? "") || item.Image !== marker.imageId || item.Config?.Image !== imageOf(marker) ||
       item.Config?.User !== "10001:10001" || (running && item.State?.Running !== true) ||
       host?.ReadonlyRootfs !== true || !host.CapDrop?.includes("ALL") || !host.SecurityOpt?.includes("no-new-privileges:true") ||
       Object.keys(host.PortBindings ?? {}).length !== 0 || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) ||
@@ -254,7 +263,7 @@ async function ownedImage(deps, root, marker, { absentAllowed = false, recorded 
     if (absentAllowed) return null;
     throw new Error("The local Claude companion image is missing.");
   }
-  const result = await docker(deps, { args: ["image", "inspect", "--format", "{{json .}}", recorded ? marker.imageId : IMAGE], cwd: root, dockerHost: marker.dockerHost });
+  const result = await docker(deps, { args: ["image", "inspect", "--format", "{{json .}}", recorded ? marker.imageId : imageOf(marker)], cwd: root, dockerHost: marker.dockerHost });
   if (result.code !== 0 && absentAllowed) return null;
   if (result.code !== 0) throw new Error("The local Claude companion image is missing.");
   const image = json(result.stdout);
@@ -297,7 +306,7 @@ export async function installLocalN8nClaude({ plan, confirmed, review }, depende
       dockerHost: normalized.dockerHost, n8nContainerId: normalized.n8nContainerId,
       n8nContainerName: normalized.n8nContainerName, dockerNetworkId: normalized.dockerNetworkId,
       tokenSha256: bundle.keySha256, launchConfig: bundle.launchConfig, expiresAt: bundle.expiresAt, imageId: null, files: {} };
-    const image = await docker(deps, { args: ["image", "inspect", IMAGE], cwd: dirname(resolve(root, "..", "..")), dockerHost: marker.dockerHost });
+    const image = await docker(deps, { args: ["image", "inspect", imageOf(marker)], cwd: dirname(resolve(root, "..", "..")), dockerHost: marker.dockerHost });
     if (image.code === 0) throw new Error("An existing Claude image is not owned by this wizard. Remove the manual companion from its original bundle directory first.");
     if (!Array.isArray(bundle.files) || bundle.files.length !== FILES.length ||
         new Set(bundle.files.map(file => file.path)).size !== FILES.length ||
@@ -362,6 +371,7 @@ export async function attestLocalN8nClaudeInstallation({ installDirectory }, dep
   const deps = options(dependencies); const root = rootPath(installDirectory);
   const marker = await readMarker(deps, root);
   if (!marker) throw new Error("The wizard-managed local Claude companion is not installed.");
+  requireCurrentPin(deps, marker);
   if (await dockerHost(deps, root) !== marker.dockerHost) throw new Error("The selected local Docker context changed.");
   await ownedImage(deps, root, marker);
   await attestFiles(deps, root, marker);
@@ -398,7 +408,7 @@ export async function getLocalN8nClaudeAuthStatus(_request = {}, dependencies = 
   const deps = options(dependencies);
   const root = await resolveLocalN8nClaudeInstallRoot(deps);
   const installed = await attestLocalN8nClaudeInstallation({ installDirectory: root }, deps);
-  const result = await docker(deps, { args: ["exec", "-w", "/data/account/empty", installed.containerId, ...AUTH_ARGS, "status", "--json"],
+  const result = await docker(deps, { args: ["exec", "-w", "/data/account/empty", installed.containerId, ...authArgs(deps.claudeVersion), "status", "--json"],
     cwd: root, dockerHost: installed.dockerHost, maxOutputBytes: 64 * 1024, timeoutMs: 60_000 });
   if (![0, 1].includes(result?.code)) throw dockerFailure(new Error("The Claude sign-in status check failed."));
   return parseClaudeAuthStatus(result.stdout);
@@ -457,7 +467,7 @@ async function rollbackInstall(deps, root, marker, { keepVolume = false }) {
   // ownedImage only accepts this attempt's install label, so a build that tagged the image and then failed is still removed.
   const imageId = await ownedImage(deps, root, marker, { absentAllowed: true });
   if (imageId) {
-    await run(deps, root, marker.dockerHost, ["image", "rm", IMAGE]);
+    await run(deps, root, marker.dockerHost, ["image", "rm", imageOf(marker)]);
     if (await ownedImage(deps, root, marker, { absentAllowed: true })) throw new Error("The Claude image remains.");
   }
   if (!(await stat(deps.fileSystem, root))) return;
@@ -474,19 +484,20 @@ export async function changeLocalN8nClaude({ action, confirmed, review, keepLogi
   return withChange(dependencies, async (deps, root) => {
     const marker = await readMarker(deps, root);
     if (!marker) throw new Error("The wizard-managed local Claude companion is not installed.");
+    if (action === "renew") requireCurrentPin(deps, marker);
     if (await dockerHost(deps, root) !== marker.dockerHost) throw new Error("The selected Docker context changed.");
     const launchImageMissing = action === "remove" && !(await ownedImage(deps, root, marker, { absentAllowed: true, recorded: true }));
     await attestFiles(deps, root, marker, { skipLaunch: launchImageMissing });
     const container = await attestContainer(deps, root, marker, { running: action === "sign-out" });
     if (action === "renew" && !container) throw new Error("The managed Claude companion is missing.");
     if (action === "sign-out") {
-      await run(deps, root, marker.dockerHost, ["exec", "-w", "/data/account/empty", container.Id, ...AUTH_ARGS, "logout"], { timeoutMs: 60_000, maxOutputBytes: 4096 });
+      await run(deps, root, marker.dockerHost, ["exec", "-w", "/data/account/empty", container.Id, ...authArgs(marker.launchConfig.version), "logout"], { timeoutMs: 60_000, maxOutputBytes: 4096 });
       return { target: LOCAL_N8N_CLAUDE_TARGET, changed: true };
     }
     if (action === "renew") {
       // The host may not read launch.json once it is 10001-owned; readMarker proved this text hashes to the marker.
       const previous = { contents: `${JSON.stringify(marker.launchConfig, null, 2)}\n`, hash: marker.files["launch.json"] };
-      marker.launchConfig = renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime());
+      marker.launchConfig = renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime(), deps.claudeVersion);
       marker.expiresAt = marker.launchConfig.qualification.expiresAt;
       const contents = `${JSON.stringify(marker.launchConfig, null, 2)}\n`;
       marker.files["launch.json"] = sha(contents);
@@ -512,7 +523,7 @@ export async function changeLocalN8nClaude({ action, confirmed, review, keepLogi
     const volume = await docker(deps, { args: ["volume", "inspect", VOLUME], cwd: root, dockerHost: marker.dockerHost });
     if (!keepLogin && volume.code === 0) throw new Error("The Claude login volume remains. Managed files were kept.");
     const imageId = await ownedImage(deps, root, marker, { absentAllowed: true });
-    if (imageId) await run(deps, root, marker.dockerHost, ["image", "rm", IMAGE]);
+    if (imageId) await run(deps, root, marker.dockerHost, ["image", "rm", imageOf(marker)]);
     await removeFiles(deps, root, marker);
     return { target: LOCAL_N8N_CLAUDE_TARGET, removed: true, loginKept: keepLogin && volume.code === 0 };
   });

@@ -51,7 +51,7 @@ export function createLocalN8nSuperGrokDockerignore() {
   return createLocalDockerignore("xai-grok-build");
 }
 
-export function createLocalN8nSuperGrokComposeFile({ installId, networkName, tokenSha256 }) {
+export function createLocalN8nSuperGrokComposeFile({ installId, networkName, tokenSha256, version = packageManifest.version }) {
   const id = validateInstallId(installId);
   const network = validateDockerName(networkName);
   const verifier = validateSha256Verifier(tokenSha256);
@@ -65,7 +65,7 @@ export function createLocalN8nSuperGrokComposeFile({ installId, networkName, tok
     init: true
     environment:
       RELMIO_GATEWAY_TOKEN_SHA256: ${verifier}
-      RELMIO_GATEWAY_VERSION: ${packageManifest.version}
+      RELMIO_GATEWAY_VERSION: ${version}
       RELMIO_GATEWAY_HOST: 0.0.0.0
       RELMIO_GATEWAY_PORT: "14502"
       RELMIO_GATEWAY_PUBLIC_PORT: "14502"
