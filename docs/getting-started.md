@@ -211,6 +211,9 @@ so install Relmio persistently before relying on these lifecycle commands.
 - [Claude subscription (experimental)](./claude-subscription.md) for the
   wizard and command-line setup of the owner-only Claude Code companion for n8n,
   and its limits.
+- [Build n8n workflows with your own coding agent](./agentic-n8n.md) to let
+  Codex or Claude Code build and test workflows through n8n's MCP server,
+  using your Relmio connections.
 - [Troubleshooting](./troubleshooting.md) when setup stops.
 - [Security](./security.md) for account, network, and credential rules.
 
