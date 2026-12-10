@@ -6,6 +6,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
+import { CONNECT_CODES } from "../src/domain/connect-codes.js";
 import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
 import { wizardApiError } from "../src/ui/session.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
@@ -198,6 +199,23 @@ const TYPED_REFUSALS = [
   "vps_step_compose_config", "vps_step_build", "vps_step_start", "vps_step_image_check", "vps_host_unsupported_cpu",
   "install_unconfirmed",
 ];
+// The same rules hold for every connection and discovery outcome in the shared code table.
+const ONE_SENTENCE_CODES = [...new Set([...TYPED_REFUSALS, ...Object.keys(CONNECT_CODES)])];
+// Codes that reach the wizard from installers, sign-in and the companion endpoints.
+const RUNTIME_CODES = [
+  "access_denied", "siwc_lock_deadline", "owner_status_unavailable", "model_check_failed",
+  "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable",
+  "invalid_command", "invalid_configuration", "store_unsafe", "store_busy", "discovery_failed",
+  "images_off", "images_reauthorize", "images_unavailable", "images_login_failed", "images_device_login_disabled", "images_failed",
+  "vps_sidecar_unknown", "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE", "LOCAL_N8N_STACK_RETRYABLE_STARTUP", "invalid_client", "invalid_grant",
+  "unauthorized", "forbidden", "host_rejected", "origin_rejected", "busy", "not_found", "body_too_large", "body_limit",
+  "content_type_required", "content_type", "stream_required", "invalid_json", "invalid_request", "invalid_tool_history",
+  "unknown_model", "model_not_found", "model_unavailable", "unsupported_parameter", "bad_request", "stopping", "timeout",
+  "request_timeout", "stream_interrupted", "turn_interrupted", "upstream_failed", "invalid_upstream", "provider_error",
+  "provider_quota", "login_required", "billing_required", "runtime_mismatch", "unexpected_tools", "cleanup_failed",
+  "launch_config_invalid", "runtime_unqualified", "unsafe_runtime_path", "binary_pin_mismatch", "account_locked",
+  "runtime_changed", "launch_cancelled", "launch_failed",
+];
 
 test("error help covers every recovery code and the codes pages branch on", async () => {
   const server = await readFile(new URL("../src/web/server.js", import.meta.url), "utf8");
@@ -218,6 +236,7 @@ test("error help covers every recovery code and the codes pages branch on", asyn
     // /api/plan refuses a second VPS install with vps_sidecar_<state>.
     "vps_sidecar_owned", "vps_sidecar_updating", "vps_sidecar_staged", "vps_sidecar_partial",
     ...TYPED_REFUSALS,
+    ...RUNTIME_CODES,
   ];
   const acquisition = await readFile(new URL("../src/local-model/acquisition.mjs", import.meta.url), "utf8");
   const modelErrors = /const ERROR_CODES = new Set\(\[([^\]]+)\]\)/u.exec(acquisition);
@@ -234,7 +253,7 @@ test("error help covers every recovery code and the codes pages branch on", asyn
 
 test("every typed refusal has one entry: a title, one sentence and at most three steps", async () => {
   const troubleshooting = await readFile(new URL("../docs/troubleshooting.md", import.meta.url), "utf8");
-  for (const code of TYPED_REFUSALS) {
+  for (const code of ONE_SENTENCE_CODES) {
     const entry = GUIDE_ERRORS.codes[code];
     assert.ok(entry, `codes.${code} is missing`);
     assert.ok(entry.title?.trim(), `codes.${code} has a title`);
@@ -245,8 +264,8 @@ test("every typed refusal has one entry: a title, one sentence and at most three
 
   // The facts the entries must carry.
   const steps = (code) => GUIDE_ERRORS.codes[code].steps.join(" ");
-  assert.ok(steps("vps_prereq_docker_dir").includes("sudo install -d -o root -g root -m 0755 /docker"));
-  assert.match(GUIDE_ERRORS.codes.vps_prereq_docker_dir.say, /does not create that folder/u);
+  assert.ok(steps("vps_prereq_docker_dir_missing").includes("sudo install -d -o root -g root -m 0755 /docker"));
+  assert.match(GUIDE_ERRORS.codes.vps_prereq_docker_dir_missing.say, /does not create that folder/u);
   for (const code of ["ssh_root_login_disabled", "ssh_auth_refused", "ssh_not_root"]) {
     assert.match(steps(code), /ChatGPT, Assistant, SuperGrok and Claude setups need a direct root sign-in/u, code);
     assert.match(steps(code), /Only the Local model setup also accepts another account, with passwordless sudo -n/u, code);

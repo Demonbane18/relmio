@@ -45,6 +45,7 @@ import {
 } from "../domain/validation.js";
 import { SIDECAR_HOSTNAME } from "../domain/templates.js";
 import { VPS_NETWORK_UNSUPPORTED } from "../domain/vps-network.js";
+import { connectError } from "../domain/connect-codes.js";
 import {
   ASSISTANT_ROOT,
   validateAssistantSearxngSelection,
@@ -1476,9 +1477,7 @@ function requireAssistantSearxngSelection(value) {
 }
 
 function assistantPrerequisiteError(instanceAi) {
-  return new Error(instanceAi?.status === "disabled"
-    ? "The AI Assistant module is disabled. Remove instance-ai from N8N_DISABLED_MODULES in your n8n deployment, then redeploy or restart it yourself."
-    : "The selected n8n container's AI Assistant prerequisite could not be verified. Check the n8n version and module settings. Relmio does not read file-backed module settings.");
+  return connectError(instanceAi?.status === "disabled" ? "n8n_assistant_module_disabled" : "n8n_assistant_module_unverified");
 }
 
 function requireEnabledInstanceAi(state, containerName) {
@@ -1522,32 +1521,45 @@ function requireAssistantNetworkSupport(networks, networkName, includeSearxng) {
 }
 
 // Plain review warnings. They inform the owner and never refuse the plan.
-function assistantPlanWarnings(container) {
-  return container?.n8nSandboxPresent === true
-    ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
-    : [];
+function assistantPlanWarnings(container, networks) {
+  return [
+    ...(container?.n8nSandboxPresent === true
+      ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
+      : []),
+    ...(networks?.probe?.modules?.agents === "off"
+      ? ["The agents module is turned off in this n8n, and the n8n Assistant needs it. Remove agents from N8N_DISABLED_MODULES in your own n8n deployment."]
+      : []),
+  ];
 }
+
+// A choice discovery did not return, or no longer returns, means the page holds
+// an older answer than the server.
+const staleSelection = () => Object.assign(connectError("vps_selection_stale"), { recovery: "review-again" });
 
 function requireDiscoveredContainer(state, containerName) {
   const container = state.discovery?.containers.find(
     (candidate) => candidate.name === containerName,
   );
-  if (!container) {
-    throw new Error("Select an n8n container found by this wizard.");
-  }
+  if (!container) throw staleSelection();
   return container;
 }
 
 function requireDiscoveredNetwork(state, containerName, networkName) {
   requireDiscoveredContainer(state, containerName);
   const networks = state.networksByContainer.get(containerName)?.networks ?? [];
-  if (!networks.includes(networkName)) {
-    throw new Error("Select a Docker network found by this wizard.");
-  }
+  if (!networks.includes(networkName)) throw staleSelection();
   return networkName;
 }
 
-function safeErrorMessage(error) {
+// The discovered n8n containers that share the selected one's deployment: its
+// Compose project, or every container without one.
+function discoveredGroup(state, containerName) {
+  const containers = state.discovery?.containers ?? [];
+  const project = containers.find((candidate) => candidate.name === containerName)?.composeProject ?? null;
+  return containers.filter((candidate) => (candidate.composeProject ?? null) === project);
+}
+
+export function safeErrorMessage(error) {
   const message =
     typeof error?.safeMessage === "string"
       ? error.safeMessage
@@ -2545,9 +2557,36 @@ function createSafeLocalN8nDiscovery(discovery, previewMode, managedTarget = nul
           ),
           disposable: network?.disposable === true,
         })),
+        ...(Array.isArray(container.rejectedNetworks) ? {
+          rejectedNetworks: container.rejectedNetworks.map((network) => ({
+            name: requireSafeDockerName(network?.name, "Docker network name"),
+            reason: requireLocalChoice(network?.reason, LOCAL_NETWORK_REJECTIONS, "network reason"),
+          })),
+        } : {}),
+        ...(container.n8nVersion === undefined ? {} : {
+          n8nVersion: container.n8nVersion === null ? null : requireSafeDisplayValue(container.n8nVersion, "n8n version", 64),
+        }),
       };
     }),
+    ...(Array.isArray(discovery.candidates) ? {
+      candidates: discovery.candidates.map((candidate) => ({
+        name: requireSafeDockerName(candidate?.name, "n8n container name"),
+        image: requireSafeDisplayValue(candidate?.image, "n8n image", 255),
+        state: requireLocalChoice(candidate?.state, DOCKER_STATES, "container state"),
+        reason: requireLocalChoice(candidate?.reason, LOCAL_CANDIDATE_REASONS, "candidate reason"),
+      })),
+    } : {}),
   };
+}
+
+const LOCAL_NETWORK_REJECTIONS = new Set(["default-bridge", "host", "none", "internal", "not-local-bridge", "unverified"]);
+const LOCAL_CANDIDATE_REASONS = new Set(["stopped", "derived-image"]);
+const DOCKER_STATES = new Set(["created", "restarting", "running", "removing", "paused", "exited", "dead"]);
+function requireLocalChoice(value, choices, label) {
+  if (!choices.has(value)) {
+    throw Object.assign(new Error(`The discovered ${label} is invalid.`), { statusCode: 502 });
+  }
+  return value;
 }
 
 function createSafeLocalN8nPlan(plan) {
@@ -5788,6 +5827,7 @@ async function handleApi(request, response, path, state) {
       const networks = await state.services.discoverNetworks(
         connection,
         body.containerName,
+        { group: discoveredGroup(state, body.containerName) },
       );
       requireUnchangedVpsSession(state, sessionSnapshot);
       state.networksByContainer.set(body.containerName, networks);
@@ -6508,7 +6548,8 @@ async function handleApi(request, response, path, state) {
       );
       const instanceAi = requireEnabledInstanceAi(state, body.containerName);
       requireAssistantNetworkSupport(state.networksByContainer.get(body.containerName), body.networkName, includeSearxng);
-      const warnings = assistantPlanWarnings(requireDiscoveredContainer(state, body.containerName));
+      const warnings = assistantPlanWarnings(requireDiscoveredContainer(state, body.containerName),
+        state.networksByContainer.get(body.containerName));
       state.assistantPlan = null;
       invalidateSuperGrokPlan(state);
       invalidateClaudePlan(state);
@@ -6564,6 +6605,7 @@ async function handleApi(request, response, path, state) {
       const freshNetworks = await state.services.discoverNetworks(
         connection,
         body.containerName,
+        { group: discoveredGroup(state, body.containerName) },
       );
       requireFreshAssistantInstallState(reviewedPlan, freshNetworks, body);
       requireAssistantNetworkSupport(freshNetworks, body.networkName, includeSearxng);

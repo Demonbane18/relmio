@@ -2416,17 +2416,17 @@ test("assistant installation rechecks live network and prerequisite state after 
     {
       label: "instance-ai availability is no longer confirmed",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "configured" } },
-      expected: /prerequisite/i,
+      code: "n8n_assistant_module_unverified",
     },
     {
       label: "instance-ai is explicitly disabled after review",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "disabled" } },
-      expected: /N8N_DISABLED_MODULES/i,
+      code: "n8n_assistant_module_disabled",
     },
     {
       label: "instance-ai cannot be verified from live settings",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "unknown" } },
-      expected: /prerequisite/i,
+      code: "n8n_assistant_module_unverified",
     },
   ];
 
@@ -2462,7 +2462,11 @@ test("assistant installation rechecks live network and prerequisite state after 
       });
 
       assert.equal(response.status, 400);
-      assert.match((await response.json()).error, scenario.expected);
+      const failure = await response.json();
+      if (scenario.code) {
+        assert.equal(failure.code, scenario.code);
+        if (scenario.code.endsWith("disabled")) assert.match(failure.error, /N8N_DISABLED_MODULES/u);
+      } else assert.match(failure.error, scenario.expected);
       assert.equal(discoveryCalls, 2);
       assert.equal(installCalls, 0);
     });

@@ -172,8 +172,19 @@ A refusal carries a code, and **Help** states what to do. The
   direct root login for ChatGPT, Assistant, SuperGrok and Claude. Only the
   self-hosted model accepts passwordless `sudo -n`. Relmio does not ask you
   to enable root login or edit sudoers.
-- `vps_prereq_docker_dir`: create `/docker` yourself with the command above,
-  then check again.
+- `vps_prereq_docker_dir_missing`: create `/docker` yourself with the command
+  above, then check again. `vps_prereq_docker_dir` now means the folder exists
+  but is a link, is not owned by root, or others can write to it.
+- `vps_prereq_docker_snap`, `vps_prereq_podman`, `vps_prereq_kubernetes`,
+  `n8n_native` and `vps_prereq_rootless`: the server has no usable Docker CLI
+  or socket, and the check names the likely reason. `vps_prereq_sudo` means a
+  `sudo -n` account asked for a password. `vps_prereq_timeout` means the
+  read-only checks took longer than 30 seconds.
+- `ssh_host_not_found`, `ssh_port_refused`, `ssh_unreachable`,
+  `ssh_scan_failed`, `ssh_host_key_changed`, `ssh_connect_failed` and
+  `ssh_agent_unavailable`: the identity check or connection stopped before
+  sign-in finished. Relmio picks the code from the SSH library's failure type
+  only and never shows its text.
 - `vps_prereq_linux`, `vps_prereq_uid`, `vps_prereq_tools`,
   `vps_prereq_probe`, `vps_prereq_docker_cli`, `vps_prereq_docker_context`,
   `vps_prereq_docker_engine`, `vps_prereq_compose` and `vps_prereq_rootless`:
@@ -195,6 +206,47 @@ A refusal carries a code, and **Help** states what to do. The
   changed.
 - `vps_host_unsupported_cpu`: use an `x86_64` or `aarch64` server for that
   setup. Nothing was written.
+
+### What discovery detects
+
+Discovery reads Docker metadata only. It never looks inside n8n, calls its
+API or reads Compose or `.env` files. It lists every container once with its
+ID, state, image, name and five labels read by name, so proxy labels, command
+lines and mounts are never printed. Each read has a 20-second deadline; a
+failure reports `vps_docker_read_failed`.
+
+- **Which n8n:** running containers from the official image can be selected.
+  When several run and the others are queue workers, the main one is
+  preselected (`n8n_main_auto_selected`). A stopped official n8n
+  (`n8n_stopped`, with the `docker start` command for you to run) and a
+  container that looks like n8n but uses another image (`n8n_derived_image`)
+  explain an empty list and are never selectable. When Docker has no n8n at
+  all, one more read names other places n8n may run: `n8n_other_runtime` or
+  `n8n_native`, otherwise `n8n_not_found`.
+- **Hosting shape:** the Hostinger n8n template, n8n's own Compose setup,
+  DigitalOcean's 1-Click app, Coolify, Dokploy, EasyPanel, CapRover,
+  Portainer, CasaOS, Umbrel, plain `docker run`, and reverse proxies such as
+  Traefik or Caddy. This is guidance only; a panel adds the warning
+  `n8n_panel_managed`.
+- **The selected n8n:** one inspect of n8n and the other containers of its
+  Compose project reads the networks, the image's version label, whether a
+  container runs as a worker, and a fixed list of settings:
+  `EXECUTIONS_MODE`, `N8N_ENABLED_MODULES`, `N8N_DISABLED_MODULES`,
+  `N8N_SSRF_PROTECTION_ENABLED`, `N8N_SSRF_ALLOWED_HOSTNAMES` and
+  `N8N_UNVERIFIED_PACKAGES_ENABLED`. For their `_FILE` forms,
+  `N8N_CONFIG_FILES` and `N8N_SSRF_ALLOWED_IP_RANGES` it notes only that they
+  are set. Docker prints no other setting, and the raw values never leave
+  Relmio: the allow list becomes a yes or no per companion hostname.
+- **Recommended network:** a network every worker shares and that reaches
+  the internet, `proxy` first. Warnings name what may stop a companion:
+  workers on another network or server, address filtering that blocks the
+  companion hostname, an untested n8n version, the AI Agent reroute on n8n
+  2.43 and later, or the agents module turned off for the Assistant. n8n on
+  only the default bridge, the host network or an internal network gets the
+  owner-run steps; Relmio does not change n8n or its networks.
+
+Discovery runs three SSH commands, plus one when Docker lists a container by
+image ID and one when no n8n runs. The n8n check runs three.
 
 **Hosting options** shows root-sign-in guidance beside Managed for the
 root-only components. Choosing a provider does not change the sign-in name,

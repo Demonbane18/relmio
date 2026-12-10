@@ -109,6 +109,7 @@ test("discovery resolves image IDs without full inspection of unrelated containe
   });
   assert.deepEqual((await discover()).containers, [{
     containerId: N8N_ID, containerName: "n8n", image, networks: [],
+    rejectedNetworks: [{ name: "bridge", reason: "default-bridge" }], n8nVersion: null,
   }]);
   for (failedPhase of ["image", "container"]) await assert.rejects(discover);
 });
@@ -140,7 +141,54 @@ test("explicit official n8n gets discovery capacity ahead of unknown image IDs",
       }));
     },
   });
-  assert.deepEqual(discovery.containers, [{ containerId: N8N_ID, containerName: "n8n", image, networks: [] }]);
+  assert.deepEqual(discovery.containers, [{ containerId: N8N_ID, containerName: "n8n", image, networks: [],
+    rejectedNetworks: [{ name: "bridge", reason: "default-bridge" }], n8nVersion: null }]);
+});
+
+test("local discovery says why each network was left out and keeps eligible networks unchanged", async () => {
+  const image = "docker.n8n.io/n8nio/n8n:2.42.5";
+  const networkId = name => createHashLike(name);
+  const createHashLike = name => name.padEnd(64, "0").replace(/[^a-f0-9]/gu, "a").slice(0, 64);
+  const records = {
+    shared: { Driver: "bridge", Scope: "local", Internal: false },
+    swarm: { Driver: "overlay", Scope: "swarm", Internal: false },
+    backend: { Driver: "bridge", Scope: "local", Internal: true },
+  };
+  const ok = stdout => ({ code: 0, stdout });
+  const run = ({ running = true, listed } = {}) => discoverLocalN8nSidecarTargets({
+    env: {},
+    async runProcess({ args }) {
+      if (args[0] === "context") return ok(args[1] === "show" ? "desktop-linux" : JSON.stringify(DOCKER_HOST));
+      if (args[0] === "version") return ok("29.7.2");
+      if (args[0] === "compose") return ok("2.39.1");
+      if (args[0] === "ps" && args.includes("--all")) return ok(listed.map(entry => JSON.stringify(entry)).join("\n"));
+      if (args[0] === "ps") return ok([{ ID: N8N_ID.slice(0, 12), Image: image, Names: "n8n" }, ...(listed ?? []).filter(entry => entry.State === "running")].map(entry => JSON.stringify(entry)).join("\n"));
+      if (args[0] === "network") {
+        const name = args.at(-1);
+        return ok(JSON.stringify({ Id: networkId(name), Name: name, ...records[name], Containers: { [N8N_ID]: {} }, Labels: {} }));
+      }
+      return ok(JSON.stringify({
+        Id: N8N_ID, Name: "/n8n", Config: { Image: image, Labels: { "org.opencontainers.image.version": "2.42.5" } },
+        State: { Running: running }, NetworkSettings: { Networks: { bridge: {}, shared: {}, swarm: {}, backend: {} } },
+      }));
+    },
+  });
+  const [container] = (await run()).containers;
+  assert.deepEqual(container.networks, [{ dockerNetworkId: networkId("shared"), networkName: "shared", disposable: false }]);
+  assert.deepEqual(container.rejectedNetworks, [
+    { name: "bridge", reason: "default-bridge" }, { name: "swarm", reason: "not-local-bridge" }, { name: "backend", reason: "internal" },
+  ]);
+  assert.equal(container.n8nVersion, "2.42.5");
+  // With no running n8n, stopped official n8n and lookalikes explain the empty list.
+  const empty = await run({ running: false, listed: [
+    { ID: "a".repeat(12), Image: "n8nio/n8n:2.40.7", Names: "n8n-old", State: "exited" },
+    { ID: "b".repeat(12), Image: "ghcr.io/acme/n8n-ffmpeg:1", Names: "n8n-ffmpeg", State: "running" },
+  ] });
+  assert.deepEqual(empty.containers, []);
+  assert.deepEqual(empty.candidates, [
+    { name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped" },
+    { name: "n8n-ffmpeg", image: "ghcr.io/acme/n8n-ffmpeg:1", state: "running", reason: "derived-image" },
+  ]);
 });
 
 const fakeRevocationProvider = async url => {

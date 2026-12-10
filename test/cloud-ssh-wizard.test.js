@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { connectVerified, formatSha256Fingerprint, getSshCapabilities } from "../src/infrastructure/ssh.js";
-import { ADMIN_PROBE, LOGIN_PROBE, administrativeCommand, parseAdministrativeProbe } from "../src/infrastructure/ssh-administration.js";
+import { connectVerified, formatSha256Fingerprint, getSshCapabilities, scanHostFingerprint } from "../src/infrastructure/ssh.js";
+import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+import { ADMIN_PROBE, LOGIN_PROBE, SUDO_PROBE, administrativeCommand, parseAdministrativeProbe } from "../src/infrastructure/ssh-administration.js";
 import { VPS_OPERATION_LOCKS } from "../src/domain/vps-build-state.js";
 import { describeVpsNetworkSupport } from "../src/domain/vps-network.js";
 import { withVpsOperationLock } from "../src/services/vps-operation-lock.js";
@@ -19,11 +20,12 @@ const probeOutput = (info = {}, compose = "2.39.2") => `0\nunix:///var/run/docke
 
 // A fake SSH wire only. Administrative identity, exact authentication validation,
 // command wrapping and scope are supplied by the actual infrastructure export.
-// `login` and `admin` replace what the two read-only probes answer.
+// `login` and `admin` replace what the two read-only probes answer; `sudo`
+// answers the raw sudo check that follows a sudo -n probe exit of 1.
 class WireClient extends EventEmitter {
-  constructor(uid, { login, admin } = {}) {
+  constructor(uid, { login, admin, sudo } = {}) {
     super();
-    Object.assign(this, { uid, login, admin, commands: [], inputs: [], uploads: 0 });
+    Object.assign(this, { uid, login, admin, sudo, commands: [], inputs: [], uploads: 0 });
   }
   connect(config) {
     this.config = config;
@@ -36,7 +38,8 @@ class WireClient extends EventEmitter {
     if (command === LOGIN_PROBE) ({ stdout, code } = this.login ?? { stdout: `${this.uid}\n`, code: 0 });
     else if (["root", "sudo-n"].some(mode => command === administrativeCommand(ADMIN_PROBE, mode))) {
       ({ stdout, code } = this.admin ?? { stdout: probeOutput(), code: 0 });
-    } else throw new Error("Unexpected remote execution in credential-denial fixture");
+    } else if (command === SUDO_PROBE && this.sudo) ({ stdout, code } = this.sudo);
+    else throw new Error("Unexpected remote execution in credential-denial fixture");
     const channel = new EventEmitter();
     channel.stderr = new EventEmitter();
     channel.write = value => { this.inputs.push(value); return true; };
@@ -172,6 +175,8 @@ const PROBE_REFUSALS = {
   70: "vps_prereq_linux", 71: "vps_prereq_uid", 72: "vps_prereq_tools", 73: "vps_prereq_docker_dir",
   74: "vps_prereq_docker_cli", 75: "vps_prereq_docker_context", 76: "vps_prereq_docker_engine",
   77: "vps_prereq_compose", 78: "vps_prereq_builder_config", 79: "vps_prereq_default_builder",
+  80: "vps_prereq_docker_snap", 81: "vps_prereq_podman", 82: "vps_prereq_kubernetes",
+  83: "vps_prereq_docker_dir_missing", 84: "vps_prereq_rootless", 85: "n8n_native",
 };
 
 async function refusedConnect(t, wire, request = rootRequest) {
@@ -201,6 +206,26 @@ test("each probe refusal reaches the browser as its own sentence with its code",
   }
 });
 
+test("a failed identity check reaches the browser with its code and Relmio's own sentence", async t => {
+  // A fake ssh2 wire that fails the way a closed port does.
+  class RefusedPort extends EventEmitter {
+    connect() {
+      queueMicrotask(() => {
+        this.emit("error", Object.assign(new Error("connect ECONNREFUSED 203.0.113.9:22 private-ssh2-detail"), { level: "client-socket", code: "ECONNREFUSED" }));
+        this.emit("close");
+      });
+    }
+    end() { this.closed = true; }
+  }
+  const f = await fixture(t, { scanHostFingerprint: input => scanHostFingerprint(input, { createClient: () => new RefusedPort() }) });
+  const response = await f.call("/api/ssh/fingerprint", { host: rootRequest.host, port: 22 });
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.code, "ssh_port_refused");
+  assert.equal(body.error, CONNECT_CODES.ssh_port_refused.say);
+  assert.doesNotMatch(JSON.stringify(body), /ECONNREFUSED|203\.0\.113|private-ssh2-detail/u);
+});
+
 test("sign-in refusals reach the browser with their codes and only the validated account name", async t => {
   const redirected = await refusedConnect(t, {
     login: { code: 142, stdout: 'Please login as the user "ubuntu" rather than the user "root".\n\n' },
@@ -214,7 +239,11 @@ test("sign-in refusals reach the browser with their codes and only the validated
   assert.doesNotMatch(JSON.stringify(garbled), /private-motd-line|ubuntu/u);
   assert.equal((await refusedConnect(t, { uid: 1000 })).code, "ssh_not_root");
   assert.equal((await refusedConnect(t, { admin: { code: 0, stdout: probeOutput({ SecurityOptions: ["name=rootless"] }) } })).code, "vps_prereq_rootless");
-  assert.equal((await refusedConnect(t, { admin: { code: 1, stdout: "" } }, sudoRequest)).code, "vps_prereq_probe");
+  // sudo -n exits 1 when it wants a password: the raw sudo check tells that apart.
+  const sudoDenied = await refusedConnect(t, { admin: { code: 1, stdout: "" }, sudo: { code: 1, stdout: "private-sudo-policy" } }, sudoRequest);
+  assert.equal(sudoDenied.code, "vps_prereq_sudo");
+  assert.doesNotMatch(JSON.stringify(sudoDenied), /private-sudo-policy/u);
+  assert.equal((await refusedConnect(t, { admin: { code: 1, stdout: "" }, sudo: { code: 0, stdout: "" } }, sudoRequest)).code, "vps_prereq_probe");
 });
 
 test("a retained operation lock reaches the browser by name, without its path", async t => {

@@ -7,6 +7,40 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Changed
+
+- Server connections now say why they stopped, each with its own code and
+  Help entry: an address that does not resolve, a closed SSH port, a server
+  that does not answer, a changed host key, a missing SSH agent, a sudo that
+  asks for a password, a server check that times out, a missing `/docker`
+  folder (now apart from an unsafe one), Docker installed as a snap, Podman,
+  Kubernetes, and n8n running without Docker. These extra checks run only on
+  the failure path; a server that passes runs the same commands as before.
+- Finding n8n on a server reads Docker in fewer commands. It explains a
+  stopped n8n with the command to start it yourself, names a container that
+  looks like n8n but uses another image, recognises common hosting shapes
+  (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,
+  Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) and
+  reverse proxies, and preselects the main n8n when the others are queue
+  workers.
+- The n8n check reads the version from the n8n image and, from Docker
+  metadata only, queue mode and its workers, address filtering
+  (`N8N_SSRF_PROTECTION_ENABLED` and the allow list), module settings and the
+  unverified community packages setting. It reads only those named settings
+  and never returns their raw values. It recommends the network every worker
+  shares and warns when workers, address filtering, the n8n version or a
+  hosting panel may stop a companion. These are warnings; no install that
+  worked before is refused.
+- Discovery reads time out after 20 seconds and report that Docker did not
+  answer, without an unknown-outcome warning, because nothing was written.
+- On this computer, discovery says why it left a network out (Docker's
+  default bridge, host or none, an internal network or a network that is not
+  a local bridge), reports the n8n version label and explains a stopped or
+  custom-image n8n.
+- Help covers more codes that pages already showed: sign-in declines, model
+  check and image sign-in errors, local stack startup and lock errors, and the
+  errors the Codex Chat Adapter, SuperGrok and Claude endpoints return.
+
 ## [0.25.1] - 2026-12-02
 
 Relmio 0.25.1 fixes problems found in an audit of 0.25.0: one-time keys that

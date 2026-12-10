@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
+import { CONNECT_CODES } from "../domain/connect-codes.js";
 import { INSTALL_ROOT } from "../domain/safety.js";
 import { validateUsername } from "../domain/validation.js";
 
 export const MAX_UPLOAD_BYTES = 1_000_000;
 export const DOCKER_ENDPOINT = "unix:///var/run/docker.sock";
 export const LOGIN_PROBE = "/usr/bin/id -u";
+// Asked raw, and only after a sudo -n probe exited 1, to tell a password prompt
+// apart from any other probe failure.
+export const SUDO_PROBE = "/usr/bin/sudo -n /usr/bin/true";
 const BUILDER_ENV_GUARD = 'if [ -n "${BUILDX_BUILDER:-}${BUILDX_CONFIG:-}${BUILDKIT_HOST:-}${DOCKER_CONFIG:-}${COMPOSE_BAKE:-}" ] || [ "${DOCKER_BUILDKIT:-1}" != 1 ]; then exit 78; fi';
 const MODEL_ROOT = `${INSTALL_ROOT}/local-model`;
 const MODEL_FILES = new Set(["Dockerfile.acquisition", ".dockerignore", "catalog.mjs", "acquisition.mjs", "compose.yaml", ".managed-by-relmio.json", ".managed-by-relmio.json.next"]);
@@ -45,8 +49,25 @@ const prerequisites = Object.freeze({
   77: ["vps_prereq_compose", "Docker Compose is unavailable in the selected administrative context. An administrator must install or repair the Compose plugin."],
   78: ["vps_prereq_builder_config", "Custom Docker or Buildx configuration, builder selectors and disabled BuildKit are unsupported. Remove those selectors first; Relmio will not switch a remote builder or use the classic builder."],
   79: ["vps_prereq_default_builder", "The existing default Docker context and built-in default builder are required. Custom, shadowed or ambiguous saved builder selections are unsupported; Relmio will not switch or initialize them."],
+  // Common causes the probe names on its failure branches only.
+  ...Object.fromEntries([
+    [80, "vps_prereq_docker_snap"], [81, "vps_prereq_podman"], [82, "vps_prereq_kubernetes"],
+    [83, "vps_prereq_docker_dir_missing"], [84, "vps_prereq_rootless"], [85, "n8n_native"],
+  ].map(([exit, code]) => [exit, [code, CONNECT_CODES[code].say]])),
 });
 const prerequisite = code => refuse(...prerequisites[code]);
+
+// Hints run only inside `|| { ...; exit N; }` failure branches, so a host that
+// passes every check runs exactly the commands it ran before they existed.
+const otherwise = (hints, exit) => `{ ${hints}; exit ${exit}; }`;
+const ROOTLESS_HINT = "if ls /run/user/*/docker.sock >/dev/null 2>&1; then exit 84; fi";
+// microk8s is a snap, so its command sits outside the administrative PATH.
+const NO_DOCKER_HINTS = [
+  "if [ -x /snap/bin/docker ]; then exit 80; fi",
+  "if command -v podman >/dev/null 2>&1; then exit 81; fi",
+  "if command -v kubectl >/dev/null 2>&1 || command -v k3s >/dev/null 2>&1 || command -v microk8s >/dev/null 2>&1 || [ -x /snap/bin/microk8s ]; then exit 82; fi",
+  "if systemctl is-active --quiet n8n 2>/dev/null; then exit 85; fi",
+].join("; ");
 
 // Every probe is read-only. In particular, do not test dd by creating a file.
 export const ADMIN_PROBE = [
@@ -58,19 +79,19 @@ export const ADMIN_PROBE = [
   "dd --version >/dev/null || exit 72",
   "/usr/bin/stat --version >/dev/null || exit 72",
   '[ -r /proc/self/mountinfo ] || exit 72',
-  '[ -d /docker ] && [ ! -L /docker ] && [ "$(stat -c %u /docker)" = 0 ] || exit 73',
+  `[ -d /docker ] && [ ! -L /docker ] && [ "$(stat -c %u /docker)" = 0 ] || ${otherwise("if [ ! -e /docker ] && [ ! -L /docker ]; then exit 83; fi", 73)}`,
   'mode=$(stat -c %a /docker) || exit 73; [ "$((0$mode & 0022))" = 0 ] || exit 73',
-  'binary=$(command -v docker) || exit 74; case "$binary" in /*) ;; *) exit 74;; esac',
+  `binary=$(command -v docker) || ${otherwise(NO_DOCKER_HINTS, 74)}; case "$binary" in /*) ;; *) exit 74;; esac`,
   '[ "$(stat -Lc %u "$binary")" = 0 ] || exit 74',
   'mode=$(stat -Lc %a "$binary") || exit 74; [ "$((0$mode & 0022))" = 0 ] || exit 74',
   'if [ -n "${DOCKER_CONTEXT:-}" ]; then endpoint=$(docker context inspect "$DOCKER_CONTEXT" --format \'{{.Endpoints.docker.Host}}\') || exit 75; elif [ -n "${DOCKER_HOST:-}" ]; then endpoint=$DOCKER_HOST; else endpoint=$(docker context inspect --format \'{{.Endpoints.docker.Host}}\') || exit 75; fi',
-  `[ "$endpoint" = ${quoteShell(DOCKER_ENDPOINT)} ] || exit 75`,
+  `[ "$endpoint" = ${quoteShell(DOCKER_ENDPOINT)} ] || ${otherwise(ROOTLESS_HINT, 75)}`,
   BUILDER_STATE_PROBE,
   "unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH",
   `DOCKER_HOST=${quoteShell(DOCKER_ENDPOINT)}; export DOCKER_HOST`,
-  '[ -S /var/run/docker.sock ] && [ "$(stat -Lc %u /var/run/docker.sock)" = 0 ] || exit 76',
+  `[ -S /var/run/docker.sock ] && [ "$(stat -Lc %u /var/run/docker.sock)" = 0 ] || ${otherwise(ROOTLESS_HINT, 76)}`,
   "printf '0\\n%s\\n%s\\ndefault\\n' \"$endpoint\" \"$binary\"",
-  "docker info --format '{{json .}}' || exit 76",
+  `docker info --format '{{json .}}' || ${otherwise(ROOTLESS_HINT, 76)}`,
   "docker compose version --short || exit 77",
   "printf 'default\\n'",
 ].join("; ");
@@ -113,7 +134,7 @@ export function parseAdministrativeProbe(result) {
   try { info = JSON.parse(lines[4]); } catch { throw fail(); }
   if (Array.isArray(info?.SecurityOptions) && info.SecurityOptions.some(option => typeof option === "string" && /rootless|podman/iu.test(option)) ||
       [info?.ServerVersion, info?.OperatingSystem].some(value => typeof value === "string" && /podman/iu.test(value))) {
-    throw refuse("vps_prereq_rootless", "The managed VPS adapter requires a local rootful Docker Engine; rootless Docker and Podman are unsupported.");
+    throw prerequisite(84);
   }
   if (!info || info.OSType !== "linux" || typeof info.ServerVersion !== "string" ||
       !/^\d+\.\d+\.\d+/u.test(info.ServerVersion) || !Array.isArray(info.SecurityOptions) ||

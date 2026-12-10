@@ -2,177 +2,156 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createImageVersionsCommand,
   createInspectContainerImagesCommand,
-  createInspectN8nEnabledModulesCommand,
   createInspectNetworkDetailsCommand,
-  createInspectNetworksCommand,
+  createInstanceProbeCommand,
   discoverN8n,
   discoverNetworks,
-  parseDockerPsOutput,
 } from "../src/services/discovery.js";
+import { fakeDockerHost } from "./helpers/fake-docker.js";
 
-const VERSION_COMMAND = "docker version --format '{{.Server.Version}}'";
-const COMPOSE_COMMAND = "docker compose version --short";
-const PS_COMMAND = "docker ps --filter status=running --format '{{json .}}'";
-const LABELS_COMMAND = "docker ps --all --format '{{.ID}}|{{.Label \"com.docker.compose.project\"}}|{{.Label \"com.docker.compose.service\"}}'";
-const row = (container) => JSON.stringify({ State: "running", ...container });
-const n8nImageId = `sha256:${"a".repeat(64)}`;
-const imageRow = `image|${JSON.stringify(n8nImageId)}\n`;
+const imageId = `sha256:${"a".repeat(64)}`;
+const n8n = (fields = {}) => ({ id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n", imageId, networks: ["n8n_default"], ...fields });
+const WRITE_VERBS = /\b(?:stop|restart|rm|exec|run|start|kill|update|create|connect|prune|pull|build|up|down)\b/u;
+// Reads that only build a command string: every one validates before anything runs.
+const HOSTILE_NAMES = ["n8n; docker stop n8n", "$(id)", "n8n`id`", "n'8n", "n\"8n", "n8n x", "--help", "", "../n8n"];
 
-const dockerPsOutput = [
-  row({ ID: "traefik-id", Image: "traefik", Names: "n8n-traefik-1" }),
-  row({ ID: "n8n-id", Image: "docker.n8n.io/n8nio/n8n", Names: "n8n-n8n-1" }),
-  row({ ID: "other-id", Image: "ghcr.io/example/worker:latest", Names: "worker-1" }),
-].join("\n");
-
-// A string is a successful command's output; an object sets the exit code too.
-function createFakeRemote(outputs) {
-  const commands = [];
-
-  return {
-    commands,
-    async exec(command) {
-      commands.push(command);
-      if (!(command in outputs)) {
-        throw new Error(`Unexpected command: ${command}`);
-      }
-      const output = outputs[command];
-      return typeof output === "string"
-        ? { stdout: output, stderr: "", code: 0 }
-        : { stdout: "", stderr: "", code: 0, ...output };
-    },
-  };
-}
-
-const discover = (ps, { labels = "", ...more } = {}) => discoverN8n(createFakeRemote({
-  [VERSION_COMMAND]: "28.3.2\n", [COMPOSE_COMMAND]: "2.38.2\n", [PS_COMMAND]: ps, [LABELS_COMMAND]: labels, ...more,
-}));
-
-test("parseDockerPsOutput finds only running official n8n images", () => {
-  const containers = parseDockerPsOutput(dockerPsOutput);
-
-  assert.deepEqual(containers, [
-    {
-      id: "n8n-id",
-      image: "docker.n8n.io/n8nio/n8n",
-      name: "n8n-n8n-1",
-      state: "running",
-      composeProject: null,
-      n8nSandboxPresent: false,
-    },
-  ]);
-});
-
-test("discoverN8n uses read-only Docker commands", async () => {
-  const remote = createFakeRemote({
-    [VERSION_COMMAND]: "28.3.2\n",
-    [COMPOSE_COMMAND]: "2.38.2\n",
-    [PS_COMMAND]: dockerPsOutput,
-    [LABELS_COMMAND]: "",
-  });
+test("discovery reads Docker three times, each with a 20 second deadline and no write", async () => {
+  const remote = fakeDockerHost({ containers: [
+    { id: "0f1e2d3c4b5a", name: "n8n-traefik-1", image: "traefik:v3.1" },
+    n8n(),
+    { id: "b2c3d4e5f6a7", name: "worker-1", image: "ghcr.io/example/worker:latest" },
+  ] });
 
   const result = await discoverN8n(remote);
 
   assert.equal(result.dockerVersion, "28.3.2");
   assert.equal(result.composeVersion, "2.38.2");
-  assert.equal(result.containers[0].name, "n8n-n8n-1");
+  assert.deepEqual(result.containers, [{
+    id: "a1b2c3d4e5f6", image: "docker.n8n.io/n8nio/n8n", name: "n8n-n8n-1", state: "running",
+    composeProject: null, n8nSandboxPresent: false, roleHint: "main", manager: "run", recommended: true,
+  }]);
   assert.equal(Object.hasOwn(result, "noneFoundMessage"), false);
-  assert.ok(remote.commands.every((command) => !/\b(stop|restart|rm|exec|run|start|kill|update)\b/.test(command)));
-  // Nothing is listed by image ID here, so no container is inspected.
-  assert.ok(remote.commands.every((command) => !/\binspect\b/u.test(command)));
+  assert.deepEqual(result.reverseProxy, { present: true, kinds: ["traefik"] });
+  assert.equal(remote.calls.length, 3);
+  assert.ok(remote.calls.every(({ options }) => options?.timeoutMs === 20_000));
+  assert.ok(remote.commands.every((command) => !WRITE_VERBS.test(command.replace(/--format '.*'/u, ""))));
+  // The listing reads labels by name, never Docker's whole row with every label, command and mount.
+  assert.ok(remote.commands.every((command) => !command.includes("{{json .}}")));
 });
 
-test("a container Docker lists by image ID is resolved with one inspect of those containers only", async () => {
+test("a container Docker lists by image ID is resolved with one inspect, and stopped ones are capped at 16", async () => {
   const moved = "a1b2c3d4e5f6";
   const foreign = "0f1e2d3c4b5a";
   const gone = "9a8b7c6d5e4f";
-  const ps = [
-    row({ ID: moved, Image: "3f8a1b2c9d0e", Names: "n8n-n8n-1" }),
-    row({ ID: foreign, Image: "sha256:" + "7".repeat(64), Names: "worker-1" }),
-    row({ ID: gone, Image: "5e4d3c2b1a09", Names: "n8n-old-1" }),
-    row({ ID: "b2c3d4e5f6a7", Image: "n8nio/n8n:1.99.0", Names: "n8n-second-1" }),
-  ].join("\n");
   const inspect = createInspectContainerImagesCommand([moved, foreign, gone]);
   assert.equal(inspect, `docker container inspect --format '{{.Id}}|{{.Config.Image}}' ${moved} ${foreign} ${gone}`);
-  const remote = createFakeRemote({
-    [VERSION_COMMAND]: "28.3.2\n", [COMPOSE_COMMAND]: "2.38.2\n", [PS_COMMAND]: ps, [LABELS_COMMAND]: "",
-    // Docker exits non-zero because one container went away; the others still print.
-    [inspect]: { code: 1, stdout: `${moved}${"0".repeat(52)}|docker.n8n.io/n8nio/n8n:1.98.2\n${foreign}${"1".repeat(52)}|ghcr.io/example/worker:latest\n` },
-  });
-
+  // Docker exits non-zero because one container went away; the others still print.
+  const remote = fakeDockerHost({ containers: [
+    { id: moved, name: "n8n-n8n-1", image: "3f8a1b2c9d0e", configImage: "docker.n8n.io/n8nio/n8n:1.98.2" },
+    { id: foreign, name: "worker-1", image: `sha256:${"7".repeat(64)}`, configImage: "ghcr.io/example/worker:latest" },
+    { id: "b2c3d4e5f6a7", name: "n8n-second-1", image: "n8nio/n8n:1.99.0" },
+  ] });
+  const listed = remote.exec.bind(remote);
+  remote.exec = async (command, options) => {
+    const result = await listed(command, options);
+    // The third container is listed, then gone before the inspect.
+    return command.startsWith("docker ps") ? { ...result, stdout: `${result.stdout}${JSON.stringify([gone, "running", "5e4d3c2b1a09", "n8n-old-1", "", "", "", "", ""])}\n` } : result;
+  };
   const result = await discoverN8n(remote);
-
   assert.deepEqual(result.containers.map(({ id, image, name }) => ({ id, image, name })), [
     { id: moved, image: "docker.n8n.io/n8nio/n8n:1.98.2", name: "n8n-n8n-1" },
     { id: "b2c3d4e5f6a7", image: "n8nio/n8n:1.99.0", name: "n8n-second-1" },
   ]);
-  assert.deepEqual(remote.commands.filter((command) => /\binspect\b/u.test(command)), [inspect]);
+  assert.deepEqual(remote.commands.filter((command) => command.includes("{{.Config.Image}}")), [inspect]);
   for (const ids of [[], ["n8n; docker stop n8n"], ["a1b2c3d4e5f6", "--help"], "a1b2c3d4e5f6"]) {
-    assert.throws(() => createInspectContainerImagesCommand(ids), /invalid/i);
+    assert.throws(() => createInspectContainerImagesCommand(ids), /invalid/iu);
   }
-  // An inspect answer for another container, or with unexpected text, resolves nothing.
-  const unresolved = await discover(row({ ID: moved, Image: "3f8a1b2c9d0e", Names: "n8n-n8n-1" }), {
-    [createInspectContainerImagesCommand([moved])]: `${foreign}${"0".repeat(52)}|n8nio/n8n\n${moved}${"0".repeat(52)}|n8nio/n8n extra|field\n`,
-  });
-  assert.deepEqual(unresolved.containers, []);
+
+  // Every running row listed by image ID resolves; stopped rows only up to 16.
+  const running = Array.from({ length: 40 }, (_, index) => ({ id: index.toString(16).padStart(12, "0"), name: `n8n-${index}`, image: "f".repeat(12), configImage: "n8nio/n8n" }));
+  const stopped = Array.from({ length: 20 }, (_, index) => ({ id: (index + 100).toString(16).padStart(12, "0"), name: `old-${index}`, image: "e".repeat(12), configImage: "n8nio/n8n", state: "exited" }));
+  const large = fakeDockerHost({ containers: [...running, ...stopped] });
+  const many = await discoverN8n(large);
+  assert.deepEqual(many.containers.map((container) => container.id), running.map((container) => container.id));
+  const asked = large.commands.find((command) => command.includes("{{.Config.Image}}")).split(" ").slice(5);
+  assert.equal(asked.length, 40 + 16);
 });
 
 test("the first usable container name is taken and one odd name does not hide the rest", async () => {
-  const result = await discover([
-    row({ ID: "a1b2c3d4e5f6", Image: "n8nio/n8n", Names: "n8n-main,legacy-alias" }),
-    row({ ID: "b2c3d4e5f6a7", Image: "n8nio/n8n", Names: "linked/alias,n8n-linked" }),
-    row({ ID: "c3d4e5f6a7b8", Image: "n8nio/n8n", Names: "parent/child" }),
-    row({ ID: "d4e5f6a7b8c9", Image: "n8nio/n8n", Names: "n8n-last" }),
-  ].join("\n"));
-
+  const result = await discoverN8n(fakeDockerHost({ containers: [
+    { id: "a1b2c3d4e5f6", names: "n8n-main,legacy-alias", name: "n8n-main", image: "n8nio/n8n" },
+    { id: "b2c3d4e5f6a7", names: "linked/alias,n8n-linked", name: "n8n-linked", image: "n8nio/n8n" },
+    { id: "c3d4e5f6a7b8", names: "parent/child", name: "parent-child", image: "n8nio/n8n" },
+    { id: "d4e5f6a7b8c9", names: "n8n-last", name: "n8n-last", image: "n8nio/n8n" },
+  ] }));
   assert.deepEqual(result.containers.map((container) => container.name), ["n8n-main", "n8n-linked", "n8n-last"]);
 });
 
 test("each n8n container reports its Compose project and whether that project runs n8n's sandbox", async () => {
-  const result = await discover([
-    row({ ID: "a1b2c3d4e5f6", Image: "docker.n8n.io/n8nio/n8n", Names: "n8n-n8n-1" }),
-    row({ ID: "b2c3d4e5f6a7", Image: "n8nio/n8n", Names: "solo-n8n-1" }),
-    row({ ID: "c3d4e5f6a7b8", Image: "n8nio/n8n", Names: "plain-n8n" }),
-    row({ ID: "d4e5f6a7b8c9", Image: "n8nio/n8n", Names: "odd-n8n-1" }),
-  ].join("\n"), { labels: [
-    "a1b2c3d4e5f6|n8n|n8n",
+  const result = await discoverN8n(fakeDockerHost({ containers: [
+    { id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n", project: "n8n", service: "n8n" },
     // n8n's own sandbox service in the same project; it counts even when stopped.
-    "e5f6a7b8c9d0|n8n|sandbox-api",
-    "b2c3d4e5f6a7|solo|n8n",
+    { id: "e5f6a7b8c9d0", name: "n8n-sandbox-api-1", image: "n8nio/sandbox", project: "n8n", service: "sandbox-api", state: "exited" },
+    { id: "b2c3d4e5f6a7", name: "solo-n8n-1", image: "n8nio/n8n", project: "solo", service: "n8n" },
     // A sandbox-api service in another project says nothing about `solo`.
-    "f6a7b8c9d0e1|other|sandbox-api",
-    "c3d4e5f6a7b8||",
+    { id: "f6a7b8c9d0e1", name: "other-sandbox-1", image: "n8nio/sandbox", project: "other", service: "sandbox-api" },
+    { id: "c3d4e5f6a7b8", name: "plain-n8n", image: "n8nio/n8n" },
     // Label text that is not a Compose project name is ignored.
-    "d4e5f6a7b8c9|Odd Project; id|sandbox-api",
-    "not-an-id|n8n|sandbox-api|extra",
-  ].join("\n") });
-
-  assert.deepEqual(result.containers.map(({ name, composeProject, n8nSandboxPresent }) => ({ name, composeProject, n8nSandboxPresent })), [
-    { name: "n8n-n8n-1", composeProject: "n8n", n8nSandboxPresent: true },
-    { name: "solo-n8n-1", composeProject: "solo", n8nSandboxPresent: false },
-    { name: "plain-n8n", composeProject: null, n8nSandboxPresent: false },
-    { name: "odd-n8n-1", composeProject: null, n8nSandboxPresent: false },
+    { id: "d4e5f6a7b8c9", name: "odd-n8n-1", image: "n8nio/n8n", project: "Odd Project; id", service: "sandbox-api" },
+  ] }));
+  assert.deepEqual(result.containers.map(({ name, composeProject, n8nSandboxPresent, manager }) => ({ name, composeProject, n8nSandboxPresent, manager })), [
+    { name: "n8n-n8n-1", composeProject: "n8n", n8nSandboxPresent: true, manager: "compose" },
+    { name: "solo-n8n-1", composeProject: "solo", n8nSandboxPresent: false, manager: "compose" },
+    { name: "plain-n8n", composeProject: null, n8nSandboxPresent: false, manager: "run" },
+    { name: "odd-n8n-1", composeProject: null, n8nSandboxPresent: false, manager: "run" },
   ]);
 });
 
-test("finding no n8n says what was looked for", async () => {
-  const result = await discover(row({ ID: "a1b2c3d4e5f6", Image: "ghcr.io/example/custom-n8n", Names: "custom-n8n" }));
+test("finding no n8n keeps the old sentence, explains it with a code and asks once where n8n may be", async () => {
+  const remote = fakeDockerHost({ containers: [{ id: "a1b2c3d4e5f6", name: "postgres", image: "postgres:17" }] });
+  const result = await discoverN8n(remote);
 
   assert.deepEqual(result.containers, []);
-  assert.match(result.noneFoundMessage, /running/u);
   assert.match(result.noneFoundMessage, /n8nio\/n8n/u);
   assert.ok(result.noneFoundMessage.length <= 240);
+  assert.deepEqual(result.findings.map(({ code, level }) => [code, level]), [["n8n_not_found", "fail"]]);
+  assert.equal(remote.calls.length, 4, "one hint read joins the three discovery reads");
+  assert.ok(remote.commands.at(-1).startsWith("[ -x /snap/bin/docker ]"));
 });
 
-test("discoverNetworks validates the container name and prefers proxy", async () => {
-  const command = createInspectNetworksCommand("n8n-n8n-1");
-  const enabledModulesCommand = createInspectN8nEnabledModulesCommand("n8n-n8n-1");
-  const remote = createFakeRemote({
-    [command]: "n8n_default\nproxy\n",
-    [enabledModulesCommand]: `${imageRow}configured|"core, instance-ai, queue"\n`,
-    [createInspectNetworkDetailsCommand(["n8n_default", "proxy"])]: '"n8n_default"|"bridge"|false|""|false|false\n"proxy"|"bridge"|false|""|false|false\n',
-  });
+test("Docker that fails, times out or prints nothing usable is reported as one read failure, never an unknown outcome", async () => {
+  const listing = "docker ps --all --format '[";
+  for (const failure of [{ code: 1, stdout: "private-daemon-error" }, "timeout", { code: 0, stdout: "{not-json}\nprivate-row\n" }]) {
+    const remote = fakeDockerHost({ containers: [n8n()], fail: { [listing]: failure } });
+    await assert.rejects(() => discoverN8n(remote), (error) => {
+      assert.equal(error.code, "vps_docker_read_failed");
+      assert.notEqual(error.remoteOutcomeUnknown, true);
+      assert.doesNotMatch(error.message, /private-|outcome/u);
+      return true;
+    });
+  }
+  await assert.rejects(() => discoverN8n(fakeDockerHost({ fail: { "docker version": "timeout" } })), (error) => error.code === "vps_docker_read_failed");
+});
 
+test("the instance probe takes validated container names only, at most 16", () => {
+  for (const name of HOSTILE_NAMES) {
+    assert.throws(() => createInstanceProbeCommand(["n8n-n8n-1", name]), /invalid/iu, JSON.stringify(name));
+    assert.throws(() => createInspectNetworkDetailsCommand([name]), /invalid/iu, JSON.stringify(name));
+  }
+  assert.throws(() => createInstanceProbeCommand([]), /invalid/iu);
+  assert.throws(() => createInstanceProbeCommand(Array.from({ length: 17 }, (_, index) => `n8n-${index}`)), /invalid/iu);
+  for (const ids of [[], ["sha256:abc"], [`sha256:${"a".repeat(64)}; id`], Array.from({ length: 9 }, () => imageId), imageId]) {
+    assert.throws(() => createImageVersionsCommand(ids), /invalid/iu);
+  }
+});
+
+test("discoverNetworks reads the instance in three commands and prefers proxy", async () => {
+  const remote = fakeDockerHost({
+    containers: [n8n({ networks: ["n8n_default", "proxy"], env: ["N8N_ENABLED_MODULES=core, instance-ai, queue"] })],
+    versions: { [imageId]: "2.40.7" },
+  });
   const result = await discoverNetworks(remote, "n8n-n8n-1");
 
   assert.deepEqual(result.networks, ["n8n_default", "proxy"]);
@@ -182,35 +161,25 @@ test("discoverNetworks validates the container name and prefers proxy", async ()
     n8n_default: { supported: true, reason: null, message: null },
     proxy: { supported: true, reason: null, message: null },
   });
-  assert.ok(remote.commands.every((command) => !/\bdocker exec\b/i.test(command)));
-  assert.ok(remote.commands.some((command) => command.startsWith("docker inspect n8n-n8n-1 --format")));
-  assert.ok(remote.commands.every((command) => !/json \.Config\.Env/i.test(command)));
-  assert.ok(remote.commands.every((command) => /^docker (?:inspect|container inspect|network inspect) /u.test(command)));
-  assert.throws(
-    () => createInspectNetworksCommand("n8n-n8n-1; docker stop n8n"),
-    /invalid/i,
-  );
-  for (const names of [[], ["proxy; docker stop n8n"], ["proxy", "--help"], "proxy"]) {
-    assert.throws(() => createInspectNetworkDetailsCommand(names), /invalid/i);
-  }
+  assert.equal(result.probe.n8n.line, "2-legacy");
+  assert.equal(remote.calls.length, 3);
+  assert.ok(remote.calls.every(({ options }) => options?.timeoutMs === 20_000));
+  assert.ok(remote.commands.every((command) => /^docker (?:container inspect|network inspect|image inspect) /u.test(command)));
+  for (const name of HOSTILE_NAMES) await assert.rejects(() => discoverNetworks(remote, name), /invalid/iu);
+  assert.equal(remote.calls.length, 3, "a refused name runs nothing");
 });
 
 test("networks that cannot carry a Relmio container are marked and never recommended over one that can", async () => {
-  const networks = async (names, details) => discoverNetworks(createFakeRemote({
-    [createInspectNetworksCommand("n8n")]: `${names.join("\n")}\n`,
-    [createInspectN8nEnabledModulesCommand("n8n")]: `${imageRow}disabled|"instance-ai"\n`,
-    ...(names.length ? { [createInspectNetworkDetailsCommand(names)]: details } : {}),
+  const networks = (names, details = {}, fail) => discoverNetworks(fakeDockerHost({
+    containers: [n8n({ name: "n8n", networks: names })], networks: details,
+    ...(fail ? { fail: { "docker network inspect": fail } } : {}),
   }), "n8n");
 
-  const mixed = await networks(["bridge", "backend", "n8n_default", "swarm_net", "ingress", "attachable", "unknown"], [
-    '"bridge"|"bridge"|false|"true"|false|false',
-    '"backend"|"bridge"|true|""|false|false',
-    '"n8n_default"|"bridge"|false|""|false|false',
-    '"swarm_net"|"overlay"|false|""|false|false',
-    '"ingress"|"overlay"|false|""|true|true',
-    '"attachable"|"overlay"|false|""|true|false',
-    '"unknown"|"overlay"|false|""|null|null',
-  ].join("\n"));
+  const mixed = await networks(["bridge", "backend", "n8n_default", "swarm_net", "ingress", "attachable", "unknown"], {
+    backend: { internal: true }, swarm_net: { driver: "overlay", attachable: false },
+    ingress: { driver: "overlay", attachable: true, ingress: true }, attachable: { driver: "overlay", attachable: true },
+    unknown: { driver: "overlay", attachable: null, ingress: null },
+  });
   assert.deepEqual(Object.fromEntries(Object.entries(mixed.support).map(([name, entry]) => [name, entry.reason])),
     { bridge: "default-bridge", backend: "internal", n8n_default: null, swarm_net: "swarm-only", ingress: "swarm-only", attachable: null, unknown: null });
   assert.equal(mixed.recommended, "n8n_default");
@@ -220,111 +189,81 @@ test("networks that cannot carry a Relmio container are marked and never recomme
   }
 
   // proxy is preferred only while it can be used.
-  const internalProxy = await networks(["proxy", "edge"], '"proxy"|"bridge"|true|""|false|false\n"edge"|"bridge"|false|""|false|false\n');
-  assert.equal(internalProxy.recommended, "edge");
+  assert.equal((await networks(["proxy", "edge"], { proxy: { internal: true } })).recommended, "edge");
   // With nothing usable the first network is still offered, marked.
-  const hostOnly = await networks(["host"], '"host"|"host"|false|""|false|false\n');
+  const hostOnly = await networks(["host"]);
   assert.equal(hostOnly.recommended, "host");
   assert.equal(hostOnly.support.host.reason, "host");
 
   // A failed or unreadable inspect leaves networks unmarked, except Docker's predefined names.
-  for (const details of [{ code: 1, stdout: "private-daemon-error" }, "not|the|expected|shape\n{broken", '"elsewhere"|"bridge"|true|""|false|false\n']) {
-    const unknown = await networks(["bridge", "none", "backend"], details);
+  for (const failure of [{ code: 1, stdout: "private-daemon-error" }, { code: 0, stdout: "not|the|expected|shape\n{broken" }, "timeout"]) {
+    const unknown = await networks(["bridge", "none", "backend"], {}, failure);
     assert.deepEqual(Object.fromEntries(Object.entries(unknown.support).map(([name, entry]) => [name, entry.reason])),
       { bridge: "default-bridge", none: "none", backend: null });
     assert.equal(unknown.recommended, "backend");
     assert.equal(JSON.stringify(unknown).includes("private-daemon-error"), false);
   }
 
-  const empty = await networks([], "");
+  const empty = await networks([]);
   assert.deepEqual([empty.networks, empty.recommended, empty.support], [[], null, {}]);
 });
 
-function discoverAssistant({ modules = "", containerVersion, imageVersion, imageId = n8nImageId, fileSetting } = {}) {
-  const remote = { async exec(command) {
-    if (command === createInspectNetworksCommand("n8n")) return { code: 0, stdout: "" };
-    if (/^docker (?:container )?inspect n8n /u.test(command)) {
-      const image = command.includes(".Config.Labels")
-        ? `version|${JSON.stringify(containerVersion ?? "")}\n`
-        : `image|${JSON.stringify(imageId)}\n`;
-      const fileBacked = fileSetting && command.includes(fileSetting) ? "file-backed\n" : "";
-      return { code: 0, stdout: image + modules + fileBacked };
-    }
-    if (command.startsWith(`docker image inspect ${n8nImageId} `)) {
-      return imageVersion === undefined
-        ? { code: 1, stderr: "private-daemon-error" }
-        : { code: 0, stdout: JSON.stringify(imageVersion) };
-    }
-    assert.fail(`Unexpected Docker read: ${command}`);
-  } };
-  return discoverNetworks(remote, "n8n");
+test("a selection that is gone, stopped or replaced since discovery is stale", async () => {
+  const group = [{ id: "a1b2c3d4e5f6", name: "n8n-n8n-1", composeProject: null }];
+  const stale = (containers) => assert.rejects(() => discoverNetworks(fakeDockerHost({ containers }), "n8n-n8n-1", { group }),
+    (error) => error.code === "vps_selection_stale");
+  await stale([]);
+  await stale([n8n({ running: false })]);
+  await stale([n8n({ id: "0f0f0f0f0f0f" })]);
+  assert.equal((await discoverNetworks(fakeDockerHost({ containers: [n8n()] }), "n8n-n8n-1", { group })).networks[0], "n8n_default");
+});
+
+function assistant({ env = [], version, image = imageId } = {}) {
+  return discoverNetworks(fakeDockerHost({
+    containers: [n8n({ name: "n8n", networks: [], imageId: image, env })],
+    versions: version === undefined ? {} : { [imageId]: version },
+  }), "n8n");
 }
 
-test("Assistant discovery relies on the selected image, not the container version label", async () => {
-  const older = await discoverAssistant({ containerVersion: "2.50.0", imageVersion: "2.34.0" });
-  assert.deepEqual(older.instanceAi, { status: "missing" });
-  const stock = await discoverAssistant({ imageVersion: "2.35.0" });
-  assert.deepEqual(stock.instanceAi, { status: "enabled" });
-  const invalid = await discoverAssistant({ imageId: "n8nio/n8n:latest", imageVersion: "2.50.0" });
-  assert.deepEqual(invalid.instanceAi, { status: "unknown" });
+test("Assistant discovery relies on the selected image's own version", async () => {
+  assert.deepEqual((await assistant({ version: "2.34.0" })).instanceAi, { status: "missing" });
+  assert.deepEqual((await assistant({ version: "2.35.0" })).instanceAi, { status: "enabled" });
+  assert.deepEqual((await assistant({ image: "n8nio/n8n:latest", version: "2.50.0" })).instanceAi, { status: "unknown" });
 });
 
 test("Assistant discovery refuses to attest file-backed module settings without reading them", async () => {
-  for (const fileSetting of ["N8N_DISABLED_MODULES_FILE", "N8N_ENABLED_MODULES_FILE"]) {
-    const result = await discoverAssistant({
-      fileSetting, imageVersion: "2.50.0", modules: 'configured|"instance-ai"\n',
-    });
-    assert.deepEqual(result.instanceAi, { status: "unknown" }, fileSetting);
+  for (const file of ["N8N_DISABLED_MODULES_FILE", "N8N_ENABLED_MODULES_FILE"]) {
+    const result = await assistant({ version: "2.50.0", env: ["N8N_ENABLED_MODULES=instance-ai", `${file}=/run/secrets/private-modules`] });
+    assert.deepEqual(result.instanceAi, { status: "unknown" }, file);
+    assert.equal(JSON.stringify(result).includes("private-modules"), false);
   }
 });
 
 test("Assistant discovery reports only module availability on older, stock and explicitly disabled n8n", async () => {
-  for (const [imageVersion, modules, status] of [
-    ["2.34.0", "", "missing"],
-    ["2.50.0", "", "enabled"],
-    ["2.50.0", 'configured|"other-module"\n', "enabled"],
-    ["2.50.0", 'disabled|"core, instance-ai"\n', "disabled"],
-    ["2.50.0", 'configured|"instance-ai"\ndisabled|"instance-ai"\n', "disabled"],
-    ["2.35.0-rc.1", "", "missing"],
-    ["unreadable-version", "", "missing"],
-    ["unreadable-version", 'configured|"other-module"\n', "configured"],
-    [undefined, "", "missing"],
+  for (const [version, env, status] of [
+    ["2.34.0", [], "missing"],
+    ["2.50.0", [], "enabled"],
+    ["2.50.0", ["N8N_ENABLED_MODULES=other-module"], "enabled"],
+    ["2.50.0", ["N8N_DISABLED_MODULES=core, instance-ai"], "disabled"],
+    ["2.50.0", ["N8N_ENABLED_MODULES=instance-ai", "N8N_DISABLED_MODULES=instance-ai"], "disabled"],
+    ["2.35.0-rc.1", [], "missing"],
+    ["unreadable-version", [], "missing"],
+    ["unreadable-version", ["N8N_ENABLED_MODULES=other-module"], "configured"],
+    [undefined, [], "missing"],
   ]) {
-    const result = await discoverAssistant({ imageVersion, modules });
-    assert.deepEqual(result.instanceAi, { status });
+    assert.deepEqual((await assistant({ version, env })).instanceAi, { status }, `${version} ${env}`);
   }
 });
 
 test("Assistant discovery matches comma-delimited entries without returning raw settings", async () => {
-  const enabled = await discoverAssistant({ modules: 'configured|"community-nodes,  instance-ai  , queue"\n' });
-  assert.deepEqual(enabled.instanceAi, { status: "enabled" });
+  assert.deepEqual((await assistant({ env: ["N8N_ENABLED_MODULES=community-nodes,  instance-ai  , queue"] })).instanceAi, { status: "enabled" });
   for (const modules of ["core instance-ai", "community-nodes, instance-ai queue", "instance-ai-preview, queue", "queue, instance-ai-extra"]) {
-    const result = await discoverAssistant({ modules: `configured|${JSON.stringify(modules)}\n` });
-    assert.deepEqual(result.instanceAi, { status: "configured" });
+    assert.deepEqual((await assistant({ env: [`N8N_ENABLED_MODULES=${modules}`] })).instanceAi, { status: "configured" });
   }
-  const result = await discoverAssistant({ modules: 'configured|"instance-ai, unexpected-secret-value"\n' });
+  const result = await assistant({ env: ["N8N_ENABLED_MODULES=instance-ai, unexpected-secret-value"] });
   assert.deepEqual(result.instanceAi, { status: "enabled" });
   assert.equal(JSON.stringify(result).includes("unexpected-secret-value"), false);
-  await assert.rejects(
-    () => discoverAssistant({ modules: 'configured|"instance-ai"\nconfigured|"queue"\n' }),
-    /could not be verified/i,
-  );
-});
-
-test("discovery reports malformed Docker output without exposing raw data", () => {
-  assert.throws(
-    () => parseDockerPsOutput("{not-json}"),
-    /could not understand Docker/i,
-  );
-});
-
-test("image-ID discovery does not silently truncate the running container list", async () => {
-  const ids = Array.from({ length: 40 }, (_, index) => index.toString(16).padStart(12, "0"));
-  const ps = ids.map((id, index) => row({ ID: id, Image: "f".repeat(12), Names: `n8n-${index}` })).join("\n");
-  const result = await discover(ps, {
-    [createInspectContainerImagesCommand(ids)]: ids.map(id => `${id}${"0".repeat(52)}|n8nio/n8n`).join("\n"),
-  });
-  assert.equal(result.containers.length, ids.length);
-  assert.deepEqual(result.containers.map(container => container.id), ids);
-  assert.deepEqual(parseDockerPsOutput(row({ ID: ids[0], Image: "n8nio/n8n" })), []);
+  // A setting given twice cannot be attested; the Assistant stays refused and other flows go on.
+  const twice = await assistant({ version: "2.50.0", env: ["N8N_ENABLED_MODULES=instance-ai", "N8N_ENABLED_MODULES=queue"] });
+  assert.deepEqual(twice.instanceAi, { status: "unknown" });
 });
