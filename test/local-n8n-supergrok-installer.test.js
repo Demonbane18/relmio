@@ -234,7 +234,6 @@ test("SuperGrok sign-in, status and removal still refuse edited files and marker
   assert.equal((await signIn()).installDirectory, root);
   assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" });
 });
-
 test("owned cleanup does not require the original n8n container", async (t) => {
   const directory = await home(t); const runProcess = runner();
   await installLocalN8nSuperGrok({ plan: plan(), confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess }));

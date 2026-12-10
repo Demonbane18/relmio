@@ -55,8 +55,8 @@ Run `relmio local` to open local setup directly. If you use NPX, run
 These are the versions with the Node.js security fixes of 2026-12-09. The
 `relmio` command warns on any other Node.js version and still starts. The
 hosted curl, PowerShell, and Command Prompt installers reuse an installed
-Node.js only at these versions and only with `npx`; otherwise they say why and
-use a checksum-verified temporary runtime instead.
+Node.js only at these versions and only with the `npx` in its folder;
+otherwise they say why and use a checksum-verified temporary runtime instead.
 
 The ChatGPT flow stores each verified registration separately. If the
 provider grants identity but not `chatgpt.tokens.use.direct`, the account

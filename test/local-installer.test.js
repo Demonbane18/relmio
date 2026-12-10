@@ -555,7 +555,6 @@ test("Codex status and account actions still refuse an edited Compose file or ma
   await edit(".managed-by-relmio.json", text => text.replace(`"registrationId":"${registrationId}"`, '"registrationId":"registration_codex_other"'));
   assert.equal((await getManagedLocalEndpointStatus({ target }, dependencies)).state, "healthy");
 });
-
 test("Codex endpoints transfer only the selected verified session into fresh protected volumes", async t => {
   for (const target of ["codex-chat", "codex-chatgpt"]) {
     const fixtureT = await fixture(t, target);

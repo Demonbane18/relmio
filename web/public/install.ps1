@@ -42,16 +42,6 @@
       -ErrorAction Stop
   }
 
-  function Find-RelmioNpxCommand {
-    $command = Get-Command "npx.cmd" -CommandType Application -ErrorAction SilentlyContinue |
-      Select-Object -First 1
-    if ($null -eq $command) {
-      $command = Get-Command "npx" -CommandType Application, ExternalScript -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    }
-    return $command
-  }
-
   # Node.js floors from the security release of 2026-12-09
   # (https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
   # Only lines 24 and 26 are reused. Raise both floors with each Node.js security release.
@@ -83,22 +73,44 @@
   try {
     Push-Location -LiteralPath $HOME
     $locationPushed = $true
-    $nodeCommand = Get-Command "node" -CommandType Application -ErrorAction SilentlyContinue |
-      Select-Object -First 1
-    $npxCommand = Find-RelmioNpxCommand
+    # Reuse only the node program this shell runs, found on an absolute PATH entry, and the
+    # npx beside it, so npm and Relmio run on the runtime that was checked.
+    $nodeCommand = Get-Command "node" -ErrorAction SilentlyContinue | Select-Object -First 1
 
     if ($null -ne $nodeCommand) {
-      $installedNodeVersion = & $nodeCommand.Source --version 2>$null
-      $installedNodeVersion = if ($LASTEXITCODE -eq 0) { ([string]$installedNodeVersion).Trim() } else { "" }
-      $nodeProblem = Get-RelmioNodeVersionProblem -VersionText $installedNodeVersion
+      $onWindows = [IO.Path]::DirectorySeparatorChar -eq [char]"\"
+      $absolutePathPattern = if ($onWindows) { '^(?:[A-Za-z]:[\\/]|[\\/]{2})' } else { '^/' }
+      $npxName = if ($onWindows) { "npx.cmd" } else { "npx" }
+      $installedNodeVersion = ""
+      $nodeProblem = $null
+      if ($nodeCommand.CommandType -ne "Application" -or
+          -not (Test-Path -LiteralPath $nodeCommand.Source -PathType Leaf)) {
+        $nodeProblem = "The node command is not a program file"
+      } else {
+        $nodeDirectory = Split-Path -Parent $nodeCommand.Source
+        $absolutePathEntries = @(
+          $env:PATH.Split([IO.Path]::PathSeparator) |
+            ForEach-Object { $_.Trim('"') } |
+            Where-Object { $_ -match $absolutePathPattern } |
+            ForEach-Object { $_.TrimEnd("\", "/") }
+        )
+        if ($absolutePathEntries -notcontains $nodeDirectory.TrimEnd("\", "/")) {
+          $nodeProblem = "The node command comes from a relative PATH entry"
+        }
+      }
+      if ($null -eq $nodeProblem) {
+        $installedNodeVersion = & $nodeCommand.Source --version 2>$null
+        $installedNodeVersion = if ($LASTEXITCODE -eq 0) { ([string]$installedNodeVersion).Trim() } else { "" }
+        $nodeProblem = Get-RelmioNodeVersionProblem -VersionText $installedNodeVersion
+      }
       if ($null -ne $nodeProblem) {
         Write-RelmioInstallerMessage "$nodeProblem; using a verified temporary runtime."
-      } elseif ($null -eq $npxCommand) {
-        Write-RelmioInstallerMessage "Installed Node.js $installedNodeVersion has no npx; using a verified temporary runtime."
+      } elseif (-not (Test-Path -LiteralPath (Join-Path $nodeDirectory $npxName) -PathType Leaf)) {
+        Write-RelmioInstallerMessage "Installed Node.js $installedNodeVersion has no $npxName in its folder; using a verified temporary runtime."
       } else {
         Write-RelmioInstallerMessage "Using installed Node.js $installedNodeVersion runtime."
         [Environment]::SetEnvironmentVariable("RELMIO_FOREGROUND_WIZARD", "1", "Process")
-        & $npxCommand.Source --yes --ignore-scripts relmio@latest
+        & (Join-Path $nodeDirectory $npxName) --yes --ignore-scripts relmio@latest
         $relmioStatus = $LASTEXITCODE
         if ($relmioStatus -ne 0) {
           throw "Relmio finished with status $relmioStatus."

@@ -197,7 +197,10 @@ Relmio follows the Node.js security releases. The current floors come from the
 Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). The hosted
 installers, both Start Wizard launchers, `engines.node` and the `relmio`
 startup warning use the same rule. Other release lines, including end-of-life
-25, line 22 and unreleased majors, are not reused.
+25, line 22 and unreleased majors, are not reused. The installers check only
+the `node` program the shell runs, from an absolute PATH entry (in Command
+Prompt, the first `node.exe`), and run only the `npx` in its folder, so npm and
+Relmio use the runtime that was checked.
 
 Generated Docker images pin an exact tag and its multi-arch index digest:
 `node:24.24.0-bookworm-slim` for both ChatGPT sidecars, both Codex images, the

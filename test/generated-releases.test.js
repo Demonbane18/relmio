@@ -67,8 +67,10 @@ test("every published release since 0.20.0 stays recognized after later upgrades
 
 test("the Grok gateway sources still match what every listed release installed", async () => {
   // Grok Build sign-in compares the installed copies with these files byte for byte. Changing them
-  // needs a reviewed way to keep earlier installs manageable first.
+  // needs a reviewed way to keep earlier installs manageable first. The recorded hashes come from the
+  // repository's LF files; a Windows checkout may hold CRLF, so line endings are normalized first.
   for (const [installed, source] of [["gateway.js", "runtime.js"], ["chat.js", "chat.js"], ["session.js", "session.js"]]) {
-    assert.equal(sha256(await readFile(new URL(`../src/supergrok/${source}`, import.meta.url), "utf8")), GROK_SOURCE_SHA256[installed], source);
+    const text = (await readFile(new URL(`../src/supergrok/${source}`, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+    assert.equal(sha256(text), GROK_SOURCE_SHA256[installed], source);
   }
 });

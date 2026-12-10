@@ -21,7 +21,7 @@ Treat installer failures as release blockers. Preserve user work and secrets whi
 
 - Start from a clean-user fixture with no `.relmio` directory and no local n8n Docker stack. Missing prerequisites must be reported inside the browser wizard, not terminate the CLI before the browser opens.
 - Verify bare `relmio`, bare NPX, and repository `npm start` launches use the foreground wizard without initializing persistent local state. Exercise `start`, `status`, `open`, and `stop` separately when testing the opt-in persistent dashboard.
-- Exercise both `install.cmd` and `install.ps1` with installed Node 24 and the checksum-verified portable fallback.
+- Exercise both `install.cmd` and `install.ps1` with an installed Node.js 24 (24.24.0 or newer) or 26 (26.15.0 or newer), an older or unrelated runtime ahead of it on PATH, and the checksum-verified portable fallback. Reuse only the first `node` on PATH and the `npx` in its folder.
 - Keep `RELMIO_FOREGROUND_WIZARD=1` scoped to the child invocation and verify restoration afterward.
 - Invoke npm on Windows through the current Node runtime or `npx.cmd`; never rely on shell execution of a POSIX shim.
 - Test with inherited or extra profile ACL entries. Foreground browser handoff must use a fresh, owner-only temporary root and must not require the persistent `.relmio` root to be healthy.
