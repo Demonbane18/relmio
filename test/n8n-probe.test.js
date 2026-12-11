@@ -150,6 +150,14 @@ test("the instance probe parser rejects any line the template never prints", () 
   }
   assert.equal(parseInstanceProbe(probeRecord().replace("\nend", ""))[0].unknown, true, "a record needs its end line");
   assert.equal(parseInstanceProbe(`${probeRecord()}\n${" ".repeat(70 * 1024)}`)[0].unknown, true, "oversized output");
+  // Oversized output is never read past the limit, and no record keeps more networks than the cap.
+  const flood = Array.from({ length: 9000 }, (_, index) => `net "n${index}"`).join("\n");
+  const oversized = parseInstanceProbe(`${probeRecord().replace("\nend", `\n${flood}\nend`)}\n${probeRecord({ id: "f".repeat(64), name: "late" })}`);
+  assert.deepEqual(oversized.map(({ name, unknown }) => [name, unknown]), [["n8n", true]], "a record past the limit is never read");
+  assert.equal(oversized[0].networks.length, 32);
+  const crowded = record({ networks: Array.from({ length: 33 }, (_, index) => `net${index}`) });
+  assert.deepEqual([crowded.unknown, crowded.networks.length], [true, 32], "more networks than the cap");
+  assert.equal(record({ networks: Array.from({ length: 32 }, (_, index) => `net${index}`) }).unknown, false);
 });
 
 test("secret-looking environment values never leave the probe", () => {
