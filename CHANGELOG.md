@@ -27,8 +27,10 @@ checks the registry separately after publication.
   the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
   the label, hosts, private address, health path, wire protocols, model source,
   sign-in and who keeps the credentials. Capabilities are true, false or
-  unknown, and each known one names its source. Generated files are byte for
-  byte the same as before, so installed connections keep working unchanged.
+  unknown, and each known one names its source. The checked digests are not a
+  literal byte comparison: version values are removed and CRLF becomes LF
+  before hashing, the inputs are fixed, and some generated files are left out.
+  Installs still compare exact file contents.
 
 ### Security
 

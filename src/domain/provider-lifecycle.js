@@ -3,7 +3,7 @@
 // Browser pages may load this module, so it imports nothing.
 //
 // Plans and staged installs record a connection's `label`, `protocol` and `upstreamAuth`, and
-// installs compare their generated files byte for byte. Changing one of those values, or an
+// installs compare their generated files by exact contents. Changing one of those values, or an
 // address, locks existing installs out unless they get a reviewed update path first.
 
 function deepFreeze(value) {

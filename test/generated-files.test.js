@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { GENERATED_FILE_SHA256, generatedFileDigests } from "./fixtures/generated-files.mjs";
 
-// Installs compare their files with freshly generated ones, so any byte change locks them out.
-test("generated companion files and copied image sources keep the bytes installs already carry", async () => {
+// Normalized digest for fixed inputs. Not a literal byte comparison: version values are removed and CRLF becomes LF before hashing. Some generated files are left out.
+test("generated companion files match the normalized fixed-input digests", async () => {
   assert.deepEqual(await generatedFileDigests(), GENERATED_FILE_SHA256);
 });

@@ -177,7 +177,7 @@ async function lstatIfExists(fileSystem, path) {
   }
 }
 
-function assertDirectoryMetadata(metadata) {
+export function assertDirectoryMetadata(metadata) {
   if (metadata.isSymbolicLink()) {
     throw new Error("Relmio refuses to use a symbolic link in its managed path.");
   }
@@ -1651,6 +1651,7 @@ export async function getManagedLocalEndpointStatus(
     env = process.env,
     homeDirectory = homedir(),
     lockDownPath = lockDownLocalPath,
+    readLiveAccounts = true,
   } = {},
 ) {
   const safeTarget = validateLocalTarget(target);
@@ -1804,7 +1805,7 @@ export async function getManagedLocalEndpointStatus(
     });
     const records = parseComposeStatusRecords(result.stdout);
     let account = null;
-    if (safeTarget !== "xai-grok-build" &&
+    if (readLiveAccounts !== false && safeTarget !== "xai-grok-build" &&
         records.length === 1 && records[0]?.State === "running") {
       try {
         account = (await runCodexSiwcCommand({
