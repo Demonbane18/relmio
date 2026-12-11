@@ -10,6 +10,7 @@ import {
   createLocalDockerEnvironment,
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
+import { LOCAL_IMAGE_MISSING } from "../domain/local-endpoints.js";
 
 import {
   acquireLocalN8nSuperGrokChangeLock,
@@ -75,7 +76,9 @@ export async function runGrokBuildLogin({ target = LOCAL_TARGET, action, install
     let attested;
     try {
       attested = await attestInstallation({ installDirectory: canonicalInstallDirectory });
-    } catch {
+    } catch (error) {
+      // `compose run` below would build a missing image, so attestation refuses first and says why.
+      if (error?.code === LOCAL_IMAGE_MISSING) throw error;
       throw new Error("The managed local Grok Build endpoint could not be attested.");
     }
     if (

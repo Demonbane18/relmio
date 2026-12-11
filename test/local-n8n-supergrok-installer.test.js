@@ -17,6 +17,7 @@ import {
   resolveLocalN8nSuperGrokInstallRoot,
 } from "../src/services/local-n8n-supergrok-installer.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { runGrokBuildLogin } from "../src/services/grok-login.js";
 import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const HOST = process.platform === "win32" ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
@@ -67,6 +68,7 @@ function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = tru
   result.setExternalN8n = ({ available = n8nAvailable, changed = changedN8n } = {}) => { n8nAvailable = available; changedN8n = changed; };
   result.setForeignResource = (value) => { foreignResource = value; };
   result.setSidecarRunning = (value) => { started = value; };
+  result.setImageMissing = (value) => { image = !value; };
   return result;
 }
 const deps = (more = {}) => withTestLocalSecurity({ randomBytes: () => Buffer.from(`${INSTALL}${"1".repeat(32)}${"2".repeat(64)}`, "hex"), readRuntime: async () => "export default 1;", readChat: async () => "export default 2;", readSession: async () => "export default 3;", ...more });
@@ -184,8 +186,10 @@ async function fromRelease(t, release) {
   await fs.writeFile(join(root, ".managed-by-relmio.json"), `${JSON.stringify(marker)}\n`);
   return {
     root,
+    runProcess,
     signIn: () => attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })),
     status: async () => (await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).state,
+    snapshot: async () => (await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).snapshot,
     remove: () => removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })),
   };
 }
@@ -197,6 +201,34 @@ test("SuperGrok bridges from earlier releases keep sign-in, status and removal a
     assert.equal(await status(), "healthy", release);
     assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" }, release);
   }
+});
+
+test("a SuperGrok bridge an earlier release built needs a security rebuild and keeps its removal", async (t) => {
+  for (const release of ["0.22.2", "0.25.1"]) {
+    const { snapshot, status, remove } = await fromRelease(t, release);
+    assert.equal(await status(), "healthy", release);
+    assert.deepEqual((await snapshot()).securityRebuild, ["node-base"], release);
+    assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" }, release);
+  }
+});
+
+test("without its image a SuperGrok bridge refuses sign-in before Compose could build it", async (t) => {
+  const { root, runProcess, signIn } = await fromRelease(t, "0.22.2");
+  runProcess.setImageMissing(true);
+  const before = runProcess.calls.length;
+  const imageMissing = { code: "local_image_missing" };
+  await assert.rejects(signIn, imageMissing);
+  let spawned = false;
+  await assert.rejects(() => runGrokBuildLogin({
+    target: "n8n-supergrok-oauth", action: "logout", installDirectory: root, environment: {},
+    resolveInstallRoot: async () => root, acquireLock: async () => async () => {},
+    attestInstallation: request => attestLocalN8nSuperGrokInstallation(request, deps({ runProcess })),
+    spawnProcess() { spawned = true; },
+  }), imageMissing);
+  assert.equal(spawned, false);
+  assert.equal(runProcess.calls.slice(before).some(({ args }) => ["build", "pull", "run", "up"].some(word => args.includes(word))), false);
+  runProcess.setImageMissing(false);
+  assert.equal((await signIn()).installDirectory, root);
 });
 
 test("SuperGrok sign-in, status and removal still refuse edited files and markers", async (t) => {

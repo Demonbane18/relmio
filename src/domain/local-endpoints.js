@@ -10,21 +10,66 @@ export const GROK_BUILD_CLI_VERSION = "1.0.13";
 // multi-arch index digest Docker Hub serves for each tag. Raise both with each release.
 export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8";
 export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070";
-// What earlier releases wrote into the files they generated: their version and the Grok image base.
-// Attestation also accepts the exact files each of them generated, so an upgrade keeps their installs
-// manageable. Releases before 0.20.0 are not listed: some of their files differ in more than these
+// What earlier releases wrote into the files they generated: their version and the Grok image base,
+// and why the runtime they built needs a security rebuild. Attestation also accepts the exact files each
+// of them generated, so an upgrade keeps their installs manageable, but owning an install does not make
+// its runtime current. Every release before this one built on a floating Node.js base ("node-base"), and
+// before 0.25.1 the Codex runtimes pinned ws 8.22.0 ("codex-ws", see the 0.25.1 security entry in
+// CHANGELOG.md). Releases before 0.20.0 are not listed: some of their files differ in more than these
 // values. Add every release when it is published; a test compares this list with CHANGELOG.md.
 export const PREVIOUS_RELEASES = Object.freeze([
-  ["0.20.0", "node:22-bookworm-slim"],
-  ["0.21.0", "node:22-bookworm-slim"],
-  ["0.22.0", "node:22-bookworm-slim"],
-  ["0.22.1", "node:22-bookworm-slim"],
-  ["0.22.2", "node:22-bookworm-slim"],
-  ["0.23.0", "node:22-bookworm-slim"],
-  ["0.24.0", "node:22-bookworm-slim"],
-  ["0.25.0", "node:22-bookworm-slim"],
-  ["0.25.1", "node:22-bookworm-slim"],
-].map(([version, grokBaseImage]) => Object.freeze({ version, grokBaseImage })));
+  ["0.20.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.21.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.22.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.22.1", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.22.2", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.23.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.24.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.25.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
+  ["0.25.1", "node:22-bookworm-slim", ["node-base"]],
+].map(([version, grokBaseImage, securityRebuild]) =>
+  Object.freeze({ version, grokBaseImage, securityRebuild: Object.freeze(securityRebuild) })));
+export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws"]);
+
+// Why an install's runtime needs a security rebuild: what its release records, and an older Node.js
+// base whenever its Dockerfile is not the one this version writes. That second check matters for Codex,
+// whose Compose file this version writes exactly as the release that shares its version number did.
+// Only the Codex runtimes contain ws.
+export function securityRebuildReasons(target, release, dockerfileIsCurrent) {
+  const reasons = new Set(release?.securityRebuild ?? []);
+  if (!dockerfileIsCurrent) reasons.add("node-base");
+  if (!target.startsWith("codex")) reasons.delete("codex-ws");
+  return SECURITY_REBUILD_REASONS.filter((reason) => reasons.has(reason));
+}
+
+// A reason list from a status snapshot, or {} when there is none. Throws on anything else.
+export function copySecurityRebuild(value) {
+  if (value === undefined) return {};
+  if (!Array.isArray(value) || value.length === 0 || new Set(value).size !== value.length ||
+      !value.every((reason) => SECURITY_REBUILD_REASONS.includes(reason))) {
+    throw new TypeError("The security rebuild status is invalid.");
+  }
+  return { securityRebuild: [...value] };
+}
+
+export const LOCAL_IMAGE_MISSING = "local_image_missing";
+// Docker Compose builds a missing service image from the installed files before `compose run`, and
+// `run` has no flag that stops it. Maintenance reads the image first and refuses with this instead.
+export function createLocalImageMissingError() {
+  return Object.assign(new Error(
+    "This connection's Docker image is missing, and Relmio does not build it again from the installed files. Replace the connection with this version of Relmio first. Nothing was changed.",
+  ), { code: LOCAL_IMAGE_MISSING });
+}
+
+// The image tag Compose gives a local service: its `image:` value, or `<project>-<service>` for native
+// Codex, whose file has none.
+export function createLocalServiceImageName(target, installId) {
+  const id = validateInstallId(installId);
+  if (target === "codex-chatgpt") return `relmio-codex-chatgpt-${id}-codex`;
+  if (target === "codex-chat") return `relmio-codex-chat-${id}:local`;
+  if (target === "xai-grok-build") return `relmio-grok-build-${id}:local`;
+  throw new TypeError("The local endpoint target is invalid.");
+}
 export const GROK_BUILD_REQUIREMENTS_TOML = [
   "[ui]",
   "disable_bypass_permissions_mode = true",
@@ -44,7 +89,8 @@ export const GROK_BUILD_REQUIREMENTS_TOML = [
 const PACKAGE_VERSION = packageManifest.version;
 // This version's values first, then each earlier release's.
 export const GENERATED_RELEASES = Object.freeze([
-  Object.freeze({ version: PACKAGE_VERSION, grokBaseImage: NODE_22_IMAGE }), ...PREVIOUS_RELEASES,
+  Object.freeze({ version: PACKAGE_VERSION, grokBaseImage: NODE_22_IMAGE, securityRebuild: Object.freeze([]) }),
+  ...PREVIOUS_RELEASES,
 ]);
 
 function createLocalTargetDefinition(targetId, runtimeMetadata) {
@@ -210,7 +256,7 @@ export function createGrokBuildComposeFile({ port, tokenSha256, installId, versi
   const safeInstallId = validateInstallId(installId);
   return `services:
   grok-build:
-    image: relmio-grok-build-${safeInstallId}:local
+    image: ${createLocalServiceImageName("xai-grok-build", safeInstallId)}
     build:
       context: .
       dockerfile: Dockerfile
@@ -469,7 +515,7 @@ export function createCodexChatComposeFile({ port, tokenSha256, installId, regis
   const safeVerifier = validateSha256Verifier(tokenSha256);
   const safeInstallId = validateInstallId(installId);
   const safeRegistrationId = validateSiwcRegistrationId(registrationId);
-  const gatewayImage = `relmio-codex-chat-${safeInstallId}:local`;
+  const gatewayImage = createLocalServiceImageName("codex-chat", safeInstallId);
 
   return `services:
   codex-chat:

@@ -8,6 +8,7 @@ import { getLocalN8nSuperGrokStatus } from "./local-n8n-supergrok-installer.js";
 import { getLocalN8nModelStatus } from "./local-n8n-model-installer.js";
 import { getLocalN8nClaudeStatus } from "./local-n8n-claude-installer.js";
 import { createSafeLocalN8nClaudeSnapshot } from "../domain/local-n8n-claude.js";
+import { copySecurityRebuild } from "../domain/local-endpoints.js";
 
 const SERVICE_DEFINITIONS = Object.freeze([
   Object.freeze({
@@ -211,6 +212,7 @@ function copyEndpointSnapshot(target, snapshot) {
     ...(siwc ? { registrationId: siwc.registrationId, migrationRequired: siwc.migrationRequired,
       ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}) } : {}),
     canRotateCredential: snapshot.canRotateCredential,
+    ...copySecurityRebuild(snapshot.securityRebuild),
   };
 }
 
@@ -287,6 +289,7 @@ function copySuperGrokSnapshot(snapshot) {
     endpoint: "http://n8n-supergrok:14502/v1",
     auth: { configured: true, disclosure: "one-time" },
     canRemove: true,
+    ...copySecurityRebuild(snapshot.securityRebuild),
   };
 }
 

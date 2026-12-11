@@ -15,7 +15,8 @@ import {
   reviewLocalCodexLegacyMigration, reviewLocalCodexSiwcReplacement,
   reviewLocalSiwcResume, reconcileLocalSiwcHandoff,
 } from "../src/services/local-installer.js";
-import { GROK_BUILD_CLI_VERSION } from "../src/domain/local-endpoints.js";
+import { GROK_BUILD_CLI_VERSION, NODE_24_IMAGE } from "../src/domain/local-endpoints.js";
+import { runGrokBuildLogin } from "../src/services/grok-login.js";
 import { runSiwcHandoffCli } from "../src/services/siwc-handoff.mjs";
 import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
 import {
@@ -79,6 +80,7 @@ function fakeDocker({
   target, destinationRoot, failAccept = false, failStart = false, foreignResource = false,
   contextHost = DOCKER_HOST, projectInstallId = installId,
   selectedRegistrationId = registrationId, containerId = CONTAINER_ID, loseAcceptAck = false,
+  imageMissing = false,
 } = {}) {
   const calls = [];
   const grok = target === "xai-grok-build";
@@ -87,6 +89,10 @@ function fakeDocker({
   const port = grok ? 14502 : target === "codex-chat" ? 14501 : 14500;
   const containerPort = target === "codex-chatgpt" ? 4500 : port;
   const volumes = grok ? ["grok-home"] : ["codex-state", "siwc-store", "codex-workspace"];
+  // The tag Compose gives the service image; native Codex has no `image:` key. Replacement tests
+  // route several projects through one runner, so any install of this target matches.
+  const serviceImage = grok ? /^relmio-grok-build-[a-f0-9]{32}:local$/u
+    : target === "codex-chat" ? /^relmio-codex-chat-[a-f0-9]{32}:local$/u : /^relmio-codex-chatgpt-[a-f0-9]{32}-codex$/u;
   let imageBuilt = false;
   let volumesReady = false;
   let installed = false;
@@ -115,6 +121,10 @@ function fakeDocker({
     const args = spec.args;
     const joined = args.join(" ");
     const ok = stdout => ({ code: 0, stdout, stderr: "" });
+    if (args[0] === "image" && args[1] === "inspect") {
+      return !imageMissing && serviceImage.test(args.at(-1))
+        ? ok(`sha256:${"7".repeat(64)}\n`) : { code: 1, stdout: "", stderr: "No such image" };
+    }
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return ok(`${JSON.stringify(contextHost)}\n`);
     if (joined === "context show") return ok("desktop-linux\n");
     if (args[0] === "network" && args[1] === "inspect" &&
@@ -196,7 +206,8 @@ function fakeDocker({
     if (joined.includes(`build ${service}`)) { imageBuilt = true; return ok(""); }
     if (joined.includes("up -d --wait")) {
       if (failStart) return { code: 1, stdout: "", stderr: "start failed" };
-      installed = true; running = true; return ok("");
+      // Codex creates its volumes with the host helper first; Grok gets its network and volume here.
+      installed = true; running = true; volumesReady = true; return ok("");
     }
     if (joined.includes(`stop --timeout 30 ${service}`)) { running = false; return ok(""); }
     if (foreignResource) return { code: 1, stdout: "", stderr: "foreign resource" };
@@ -207,6 +218,7 @@ function fakeDocker({
   runner.setFailStart = value => { failStart = value; };
   runner.setRegistrationId = value => { selectedRegistrationId = value; };
   runner.setFailAccept = value => { failAccept = value; };
+  runner.setImageMissing = value => { imageMissing = value; };
   return runner;
 }
 
@@ -481,6 +493,7 @@ test("Codex endpoints from earlier releases keep status, key rotation and accoun
     const dependencies = deps(homeDirectory, fakeDocker({ target, destinationRoot }));
     await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
     const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+    const currentCompose = await readFile(join(root, "docker-compose.yml"), "utf8");
     const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
       target, registrationId, action, expectedGeneration, confirmed: true,
     }, dependencies);
@@ -490,6 +503,8 @@ test("Codex endpoints from earlier releases keep status, key rotation and accoun
       await useReleaseFiles(root, target, release);
       const status = await getManagedLocalEndpointStatus({ target }, dependencies);
       assert.equal(status.state, "healthy", label);
+      // Releases before 0.25.1 built their runtime with ws 8.22.0.
+      if (release !== "0.25.1") assert.deepEqual(status.snapshot.securityRebuild, ["node-base", "codex-ws"], label);
       const staged = await prepareLocalClientCredentialRotation({ target }, {
         ...dependencies, randomBytes: () => Buffer.alloc(32, 0xee),
       });
@@ -497,11 +512,189 @@ test("Codex endpoints from earlier releases keep status, key rotation and accoun
       assert.ok((await readFile(join(root, "docker-compose.yml"), "utf8")).includes(`RELMIO_PACKAGE_VERSION: "${release}"\n`), label);
       await manage("disable-plan", (await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.auth.account.generation);
       const stopped = await inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies);
+      // Pausing works on such a runtime, but it does not start again until it is replaced.
+      if (status.snapshot.securityRebuild) {
+        await assert.rejects(() => manage("enable-plan", stopped.account.generation),
+          { code: "local_security_rebuild_required" }, label);
+        await writeFile(join(root, "docker-compose.yml"), currentCompose, { mode: 0o600 });
+      }
       generation = (await manage("enable-plan", stopped.account.generation)).account.generation;
     }
     // Sign-out ends the account's session, so it runs once, on the oldest release's file.
     await useReleaseFiles(root, target, RELEASES[0]);
     assert.equal((await manage("sign-out", generation)).account.session, "signed-out", target);
+  }
+});
+
+// Docker calls that could build or pull an image, or stop a running endpoint.
+const changing = calls => calls.filter(({ args }) =>
+  ["build", "pull", "run", "up", "stop"].some(word => args.includes(word)));
+const imageMissing = { code: "local_image_missing" };
+
+test("maintenance never builds or pulls: without its image a SuperGrok endpoint refuses sign-in and key rotation", async t => {
+  const target = "xai-grok-build";
+  const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-image-")));
+  t.after(() => rm(homeDirectory, { recursive: true, force: true }));
+  const runner = fakeDocker({ target });
+  const dependencies = deps(homeDirectory, runner);
+  await installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, dependencies);
+  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+  await useReleaseFiles(root, target, "0.22.2");
+  const staged = await prepareLocalClientCredentialRotation({ target }, {
+    ...dependencies, randomBytes: () => Buffer.alloc(32, 0xee),
+  });
+  const managedFiles = () => Promise.all(["docker-compose.yml", ".managed-by-relmio.json"]
+    .map(name => readFile(join(root, name), "utf8")));
+  const files = await managedFiles();
+
+  runner.setImageMissing(true);
+  const before = runner.calls.length;
+  let spawned = false;
+  await assert.rejects(() => runGrokBuildLogin({
+    action: "logout", installDirectory: root, environment: {},
+    resolveInstallRoot: async () => root, acquireLock: async () => async () => {},
+    attestInstallation: request => attestLocalGrokBuildInstallation(request, dependencies),
+    spawnProcess() { spawned = true; },
+  }), imageMissing);
+  await assert.rejects(() => prepareLocalClientCredentialRotation({ target }, dependencies), imageMissing);
+  await assert.rejects(() => activateLocalClientCredentialRotation(staged, dependencies), imageMissing);
+  assert.equal(spawned, false);
+  assert.deepEqual(changing(runner.calls.slice(before)), []);
+  assert.deepEqual(await managedFiles(), files);
+
+  // With the image present, rotation recreates the service from it alone.
+  runner.setImageMissing(false);
+  const from = runner.calls.length;
+  await activateLocalClientCredentialRotation(staged, dependencies);
+  const started = changing(runner.calls.slice(from)).map(({ args }) => args.join(" "));
+  assert.equal(started.length, 1);
+  assert.match(started[0], / up .*--no-build --pull never /u);
+});
+
+test("maintenance never builds or pulls: without its image a Codex endpoint refuses its account actions", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const runner = fakeDocker({ target, destinationRoot });
+    const dependencies = deps(homeDirectory, runner);
+    await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+    const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+    const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
+      target, registrationId, action, expectedGeneration, confirmed: true,
+    }, dependencies);
+    const inspect = () => inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies);
+
+    // This version's install refuses too.
+    await manage("disable-plan", (await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.auth.account.generation);
+    const stopped = await inspect();
+    runner.setImageMissing(true);
+    let before = runner.calls.length;
+    await assert.rejects(() => manage("enable-plan", stopped.account.generation), imageMissing, target);
+    await assert.rejects(inspect, imageMissing, target);
+    assert.deepEqual(changing(runner.calls.slice(before)), [], target);
+    runner.setImageMissing(false);
+    before = runner.calls.length;
+    const { account } = await manage("enable-plan", stopped.account.generation);
+    const started = runner.calls.slice(before).filter(({ args }) => args.includes("up")).map(({ args }) => args.join(" "));
+    assert.equal(started.length, 1, target);
+    assert.match(started[0], / up .*--no-build --pull never /u, target);
+
+    // An install an earlier release generated: nothing stops, starts or builds without the image.
+    await useReleaseFiles(root, target, "0.22.2");
+    const staged = await prepareLocalClientCredentialRotation({ target }, {
+      ...dependencies, randomBytes: () => Buffer.alloc(32, 0xee),
+    });
+    runner.setImageMissing(true);
+    before = runner.calls.length;
+    await assert.rejects(() => prepareLocalClientCredentialRotation({ target }, dependencies), imageMissing, target);
+    await assert.rejects(() => activateLocalClientCredentialRotation(staged, dependencies), imageMissing, target);
+    for (const action of ["sign-out", "disable-plan"]) {
+      await assert.rejects(() => manage(action, account.generation), imageMissing, `${target} ${action}`);
+    }
+    assert.deepEqual(changing(runner.calls.slice(before)), [], target);
+    runner.setImageMissing(false);
+    assert.equal((await manage("sign-out", account.generation)).account.session, "signed-out", target);
+  }
+});
+
+test("maintenance never builds or pulls: without its image a frozen Codex handoff is not reconciled", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker({ target: plan.target, destinationRoot, failAccept: true });
+  await assert.rejects(() => installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner)));
+  runner.setImageMissing(true);
+  const before = runner.calls.length;
+  await assert.rejects(() => reconcileLocalSiwcHandoff({ target: plan.target, registration, confirmed: true },
+    deps(homeDirectory, runner)), imageMissing);
+  assert.deepEqual(changing(runner.calls.slice(before)), []);
+  runner.setImageMissing(false);
+  assert.equal((await reconcileLocalSiwcHandoff({ target: plan.target, registration, confirmed: true },
+    deps(homeDirectory, runner))).outcome, "not-accepted");
+});
+
+// What an earlier release left: its Compose file and a Dockerfile on the floating Node.js base it used.
+async function useEarlierCodexRuntime(root, target, release) {
+  await useReleaseFiles(root, target, release);
+  const path = join(root, "Dockerfile");
+  await writeFile(path, (await readFile(path, "utf8")).replace(NODE_24_IMAGE, "node:24-bookworm-slim"), { mode: 0o600 });
+}
+
+test("a Codex runtime an earlier release built needs a security rebuild and is not resumed", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const runner = fakeDocker({ target, destinationRoot });
+    const dependencies = deps(homeDirectory, runner);
+    await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+    const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+    const current = await Promise.all(["docker-compose.yml", "Dockerfile"].map(name => readFile(join(root, name), "utf8")));
+    const status = () => getManagedLocalEndpointStatus({ target }, dependencies);
+    const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
+      target, registrationId, action, expectedGeneration, confirmed: true,
+    }, dependencies);
+    const inspect = () => inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies);
+
+    const fresh = await status();
+    assert.equal(Object.hasOwn(fresh.snapshot, "securityRebuild"), false, target);
+    await manage("disable-plan", fresh.snapshot.auth.account.generation);
+    let generation = (await manage("enable-plan", (await inspect()).account.generation)).account.generation;
+
+    // 0.25.1 wrote the same Compose file as this version; its Dockerfile tells them apart.
+    for (const [release, reasons] of [["0.22.2", ["node-base", "codex-ws"]], ["0.25.1", ["node-base"]]]) {
+      const label = `${target} from ${release}`;
+      await useEarlierCodexRuntime(root, target, release);
+      const owned = await status();
+      assert.equal(owned.state, "healthy", label);
+      assert.deepEqual(owned.snapshot.securityRebuild, reasons, label);
+      await manage("disable-plan", owned.snapshot.auth.account.generation);
+      const stopped = await inspect();
+      const before = runner.calls.length;
+      await assert.rejects(() => manage("enable-plan", stopped.account.generation),
+        { code: "local_security_rebuild_required" }, label);
+      assert.deepEqual(changing(runner.calls.slice(before)), [], label);
+      assert.equal((await status()).state, "stopped", label);
+      for (const [index, name] of ["docker-compose.yml", "Dockerfile"].entries()) {
+        await writeFile(join(root, name), current[index], { mode: 0o600 });
+      }
+      generation = (await manage("enable-plan", stopped.account.generation)).account.generation;
+    }
+    // Sign-out still works on such a runtime.
+    await useEarlierCodexRuntime(root, target, "0.22.2");
+    assert.equal((await manage("sign-out", generation)).account.session, "signed-out", target);
+  }
+});
+
+test("a SuperGrok runtime an earlier release built needs a security rebuild", async t => {
+  const target = "xai-grok-build";
+  const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "relmio-grok-rebuild-")));
+  t.after(() => rm(homeDirectory, { recursive: true, force: true }));
+  const dependencies = deps(homeDirectory, fakeDocker({ target }));
+  await installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, dependencies);
+  const fresh = await getManagedLocalEndpointStatus({ target }, dependencies);
+  assert.equal(fresh.state, "healthy");
+  assert.equal(Object.hasOwn(fresh.snapshot, "securityRebuild"), false);
+  for (const release of ["0.22.2", "0.25.1"]) {
+    await useReleaseFiles(await resolveLocalInstallRoot({ target, homeDirectory, env: {} }), target, release);
+    const owned = await getManagedLocalEndpointStatus({ target }, dependencies);
+    assert.equal(owned.state, "healthy", release);
+    assert.deepEqual(owned.snapshot.securityRebuild, ["node-base"], release);
   }
 });
 

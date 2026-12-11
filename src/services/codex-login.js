@@ -4,9 +4,22 @@ import {
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
 import { validateSiwcRegistrationId } from "../domain/safety.js";
+import { createLocalImageMissingError, createLocalServiceImageName } from "../domain/local-endpoints.js";
 
 const SERVICES = Object.freeze({ "codex-chatgpt": "codex", "codex-chat": "codex-chat" });
 const COMMANDS = new Set(["host", "accept", "receipt", "account", "account-live", "models", "sign-out", "disable-plan", "enable-plan"]);
+
+// Refuses before a Compose command that would build the service image from the installed files when
+// the image is missing. Only the reviewed setup and replacement paths build, from this version's files.
+export async function assertLocalServiceImage({ target, projectName, installRoot, dockerHost, runProcess = runLocalProcess }) {
+  const result = await runProcess({
+    file: "docker",
+    args: ["image", "inspect", "--format", "{{.Id}}", createLocalServiceImageName(target, projectName.slice(-32))],
+    cwd: installRoot,
+    dockerHost,
+  });
+  if (result?.code !== 0) throw createLocalImageMissingError();
+}
 
 /** Run the installed, registration-scoped SIWC session manager in an owned Codex image. */
 export async function runCodexSiwcCommand({
@@ -30,6 +43,7 @@ export async function runCodexSiwcCommand({
     throw new TypeError("The handoff receipt request is invalid.");
   }
   const live = command === "account-live" || command === "models";
+  if (!live) await assertLocalServiceImage({ target, projectName, installRoot, dockerHost, runProcess });
   const result = await runProcess({
     file: "docker",
     args: live

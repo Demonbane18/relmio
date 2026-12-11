@@ -16,8 +16,11 @@ checks the registry separately after publication.
   SuperGrok sign-in (`relmio grok login`, with or without `--n8n`) and key
   rotation failed. Every upgrade did this, back to the releases that added these
   companions. Relmio now accepts the exact files any release from 0.20.0 on
-  generated, so you do not need to set these companions up again. A file edited
-  after setup is still refused.
+  generated, so status, sign-out, key rotation and removal work again. A file
+  edited after setup is still refused. Accepting the files does not update
+  the runtime an earlier release built: the dashboard shows such a companion
+  as **Replace with this version**, with the steps, and Relmio does not resume
+  plan use on a paused Codex companion until it is replaced.
 - If a later Relmio pins a newer Claude Code release, a local Claude companion
   built with the earlier one keeps its status, sign-out and removal. Renewal,
   sign-in and model checks ask you to remove it with **Keep my Claude sign-in
@@ -26,6 +29,13 @@ checks the registry separately after publication.
 
 ### Security
 
+- Maintenance on a local companion no longer builds or pulls an image. Key
+  rotation and resuming plan use start the service with `--no-build` and
+  `--pull never`. Before sign-in, sign-out, plan changes and the other
+  commands that start a one-off container, Relmio checks that the service
+  image exists. If it is missing, Relmio refuses with `local_image_missing`
+  and asks you to replace the companion, instead of letting Docker Compose
+  build it from the files an earlier release left.
 - Relmio now follows the Node.js security releases of October 21, November 11
   and December 9, 2026. The hosted installers and the Start Wizard launchers
   reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
@@ -63,7 +73,11 @@ checks the registry separately after publication.
     before its runtime started under 0.25.1 cannot be retried with this
     version; remove it and set it up again.
 
-  Installed companions keep working and stay manageable until then.
+  Installed companions keep running until then, and Relmio never stops one
+  on its own. On this computer the dashboard shows Codex, Codex Chat Adapter,
+  SuperGrok and SuperGrok for n8n companions that still need this as
+  **Replace with this version**. Their sign-out, key rotation and removal keep
+  working, but a paused Codex companion does not resume until it is replaced.
   Versions, checksums and digests are in
   `docs/node24-luna-source-check-2026-09-14.md`.
 

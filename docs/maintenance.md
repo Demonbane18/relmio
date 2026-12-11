@@ -171,19 +171,39 @@ ChatGPT sidecar from the current version, follow
 ### Companions after a Relmio upgrade
 
 After you upgrade Relmio, you can keep managing companions that an earlier
-version set up on this computer. You do not need to set them up again. Before
-Relmio acts on a companion, it checks that the managed files are the ones
-Relmio generated. That check accepts the exact files any release from 0.20.0 on
-generated, so status, sign-in, sign-out, key rotation and removal keep working.
-A file that was edited after setup still fails the check.
+version set up on this computer. Before Relmio acts on a companion, it checks
+that the managed files are the ones Relmio generated. That check accepts the
+exact files any release from 0.20.0 on generated, so status, sign-in,
+sign-out, key rotation and removal keep working. A file that was edited after
+setup still fails the check.
+
+Passing that check does not make the companion's runtime current. Every
+earlier release built its images on an older Node.js base, and before 0.25.1
+the Codex runtimes also pinned `ws` 8.22.0, which the 0.25.1 security entry in
+`CHANGELOG.md` fixes. The dashboard shows such a Codex, Codex Chat Adapter,
+SuperGrok or SuperGrok for n8n companion as **Replace with this version**, with
+the steps from the table in
+[Node.js security floors and base images](#nodejs-security-floors-and-base-images).
+Until you replace it, sign-out, key rotation and removal keep working and
+Relmio never stops it on its own. Relmio does not resume plan use on a paused
+Codex companion until it is replaced.
+
+Maintenance never builds or pulls an image. Key rotation and resuming plan use
+start the service with `--no-build` and `--pull never`, which `compose up` has
+had since Docker Compose 2.17.0. `compose run`, which sign-in, sign-out and
+plan changes use, has no flag that stops it from building a missing image, so
+Relmio first checks that the service image exists. If it does not, the action
+stops with `local_image_missing`. Replace the companion with this version
+instead of rebuilding its old files.
 
 A Claude companion on this computer keeps the Claude Code release it was built
 with. When a later Relmio pins a newer release, status, sign-out and removal
 still work. Renewal, sign-in and model checks ask you to remove the companion
 with **Keep my Claude sign-in for a reinstall**, then set it up again.
 
-When you publish a release, add its version and the Grok base image it
-generates to `PREVIOUS_RELEASES` in `src/domain/local-endpoints.js`. `npm test`
+When you publish a release, add its version, the Grok base image it generates
+and why its runtimes need a security rebuild, if they do, to
+`PREVIOUS_RELEASES` in `src/domain/local-endpoints.js`. `npm test`
 fails until every published release since 0.20.0 is listed. When the Claude
 Code pin moves on, keep the earlier release in `PINS` in
 `src/claude/companion.js`. Any other change to a generated Compose file or
@@ -220,7 +240,7 @@ with until it is rebuilt:
 | Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
 
 Until a companion is rebuilt, its files from the earlier release still pass the
-ownership check described in
+ownership check, and the dashboard asks you to replace it, as described in
 [Companions after a Relmio upgrade](#companions-after-a-relmio-upgrade).
 
 To raise the floors after a Node.js security release:
@@ -237,8 +257,10 @@ To raise the floors after a Node.js security release:
    from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
    `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
 5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
-6. Leave the earlier entries in `PREVIOUS_RELEASES` as they are. The release
-   that ships the new base adds its own entry with the new `NODE_22_IMAGE`.
+6. Keep the version and base of the earlier entries in `PREVIOUS_RELEASES`, and
+   add `node-base` to the security rebuild reasons of any entry that lacks it.
+   The release that ships the new base adds its own entry with the new
+   `NODE_22_IMAGE` and no `node-base` reason.
 
 ## Recheck OpenAI sources
 
