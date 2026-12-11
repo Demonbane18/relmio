@@ -130,7 +130,7 @@ unchanged, and do not change the companion, n8n or the provider.
 | --- | --- | --- |
 | `401` | The Relmio key in the credential is missing, wrong or from another install. | The user fixes the credential in n8n. Never ask for the key. |
 | `404` from SuperGrok or Claude | Use Responses API is on. | Turn it off. |
-| `404 images_off` from the ChatGPT sidecar | The image add-on is off. | The user turns it on in Relmio. |
+| `404 images_off` from the ChatGPT sidecar | The optional image add-on is off. It uses a separate Codex sign-in that OpenAI does not document for other apps, so it can stop working without notice. | Tell the user. Only the user decides whether to turn it on in Relmio. |
 | `409 busy` from Claude | A second request arrived while one was running. | Batch Size 1, Max Retries 0, no parallel runs. |
 | `catalog_unavailable` | The sidecar can't read the account's model list. | The user checks the account in Relmio. |
 | An unsupported field or route | The request uses something the companion doesn't implement. | Remove that option or tool. See Limits. |
