@@ -1209,25 +1209,30 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
   display: none;
 }
 
+.ready-columns > :is(#ready-n8n-recipe, #n8n-local-model-management) {
+  grid-column: 1 / -1;
+}
+#ready-install-details:has(> #install-result-list[hidden]) { display: none; }
+.ready-columns:has(#install-result-list[hidden]) > #ready-n8n-recipe { display: none; }
 @media (min-width: 64rem) {
-  .ready-columns > #install-result-list {
+  .ready-columns #install-result-list {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--rm-space-2) var(--rm-space-4);
   }
 
-  .ready-columns > #install-result-list > div:not([hidden]) {
+  .ready-columns #install-result-list > div:not([hidden]) {
     display: grid;
     align-content: start;
     gap: 0.125rem;
     min-width: 0;
   }
 
-  .ready-columns > #install-result-list > div[hidden] {
+  .ready-columns #install-result-list > div[hidden] {
     display: none;
   }
 
-  .ready-columns > #install-result-list :is(dd, code) {
+  .ready-columns #install-result-list :is(dd, code) {
     overflow-wrap: anywhere;
     font-family: var(--rm-font-mono);
   }
@@ -1238,11 +1243,14 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
     align-items: start;
     gap: var(--rm-space-2) var(--rm-space-4);
   }
+  .ready-columns:not(:has(#n8n-stack-removal:not([hidden]))):has(> #ready-n8n-recipe:not([hidden])) {
+    row-gap: var(--rm-space-1);
+  }
 
   .ready-columns:not(:has(#n8n-stack-removal:not([hidden]))) > * {
     margin-bottom: 0;
   }
-  .ready-columns:not(:has(#n8n-stack-removal:not([hidden]))) > :is(#install-result-list, #codex-login) {
+  .ready-columns:not(:has(#n8n-stack-removal:not([hidden]))) > :is(#ready-install-details[open], #codex-login) {
     grid-column: 1 / -1;
   }
   .ready-columns > #n8n-claude-management {
@@ -1266,7 +1274,7 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
   }
 
   .ready-columns:has(#n8n-stack-addons:not([hidden])) > :is(
-    #n8n-stack-open, #install-result-list, #n8n-stack-addons, .ready-safety
+    #n8n-stack-open, #ready-install-details, #n8n-stack-addons, .ready-safety
   ) {
     grid-column: 1 / -1;
     margin-bottom: 0;
@@ -1790,11 +1798,11 @@ body[data-current-step="4"] .setup-shell {
   gap: var(--rm-space-2);
 }
 
-.claude-card > .rm-terminal {
+.claude-view .rm-terminal {
   box-shadow: none;
 }
 
-.claude-card .rm-terminal__body {
+.claude-view .rm-terminal__body {
   padding-block: 0.5rem;
 }
 

@@ -339,7 +339,7 @@ test("navigation clears one-time local values", async () => {
   };
   const clear = runInNewContext(`${source}; clearOneTimeSetupValues;`, { element, state: {}, clearChatTesterState() {} });
   clear();
-  for (const id of ["result-credential", "n8n-elsewhere-key", "result-sandbox-key", "result-n8n-settings"]) assert.equal(element(id).textContent, "");
+  for (const id of ["result-credential", "claude-client-key", "result-sandbox-key", "result-n8n-settings"]) assert.equal(element(id).textContent, "");
 });
 
 test("local OAuth endpoint planning emits only target and port", async () => {

@@ -300,13 +300,10 @@
 
 @media (min-width: 48rem) {
   .route-login {
-    grid-template-areas: "text code" "note code";
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "code note";
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .route-login__text {
-    grid-area: text;
-  }
 
   .route-login__code {
     grid-area: code;
@@ -324,23 +321,7 @@
   }
 }
 
-/* The n8n credential values read across one row, label above value. */
-.route-values {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-  gap: var(--rm-space-3) var(--rm-space-6);
-}
 
-.route-values > div {
-  display: grid;
-  gap: 0.125rem;
-  min-width: 0;
-}
-
-.route-values dd {
-  overflow-wrap: anywhere;
-}
-
-.route-login__text,
 .route-login__code {
   display: grid;
   gap: var(--rm-space-1);
@@ -398,3 +379,5 @@
 .route-main:has(> #hosting-alternative:not([hidden])) > :not(#hosting-alternative) {
   display: none;
 }
+.route-login:not(:has(#device-link:not([hidden]), #device-code:not(:empty))) { display: none; }
+.route-secret > code { min-width: 0; overflow-wrap: anywhere; flex: 1; }

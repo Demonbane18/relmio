@@ -24,6 +24,7 @@ test("local model completion reflects acquisition, failure, and verified inferen
     state, element, setMessage: (message) => messages.push(message),
     validateLocalModelStatus() {}, modelGigabytes: (bytes) => String(bytes),
     scheduleLocalModelPoll() {}, clearLocalModelPoll() {},
+    renderReadyRecipe() {},
   });
   const downloading = { status: "downloading", modelId: "qwen3:0.6b", endpoint: "http://n8n-local-model:11434/v1",
     progress: { status: "downloading", completed: 0, total: 522653277 } };

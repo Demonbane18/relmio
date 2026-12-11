@@ -639,6 +639,7 @@ test("model polling completion replaces download feedback with the final status"
     ["progress", new FakeElement("p", { hidden: true })],
   ]);
   const state = { manual: false, timer: null };
+  let recipeModel;
   const renderStatus = runInNewContext(
     `${script.slice(start, end)}\nrenderStatus`,
     {
@@ -646,16 +647,19 @@ test("model polling completion replaces download feedback with the final status"
       el(id) { return nodes.get(id); },
       message(text) { nodes.get("message").textContent = text; },
       schedulePoll() {},
+      renderReadyRecipe() { recipeModel = nodes.get("selected-model").textContent; },
       state,
       validStatus(status) { return status; },
     },
   );
   renderStatus({ state: "downloading", modelId: "qwen3:0.6b" });
+  assert.equal(recipeModel, undefined, "a downloading model has no Ready recipe");
   nodes.get("message").textContent = "Action applied.";
   nodes.get("progress").hidden = false;
   renderStatus({ state: "model-ready", modelId: "qwen3:0.6b" });
   assert.equal(nodes.get("progress").hidden, true);
   assert.equal(nodes.get("message").textContent, nodes.get("installation-state").textContent);
+  assert.equal(recipeModel, "qwen3:0.6b", "Ready renders the selected model");
 });
 
 test("setup fingerprint result reveals confirmation after rendering without stealing later focus", async () => {

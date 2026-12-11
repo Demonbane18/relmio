@@ -17,8 +17,11 @@ API key, which need no Relmio companion.
    connection does not authorize model requests.
 4. Select the existing n8n container and one of its Docker networks. Review the
    exact plan and separately approve background workflow use before install.
-5. Copy the one-time Relmio bearer from the result screen and enter it manually
-   in n8n. Relmio does not edit n8n's credential or Compose configuration.
+5. Save the one-time Relmio key from the result screen. For n8n created by
+   Relmio on this computer, select the credential it added if that succeeded.
+   For other n8n installations, or if the credential could not be confirmed,
+   check n8n and enter the settings manually. Relmio does not change your
+   existing n8n Compose configuration.
 
 The sidecar publishes no host port. From n8n, use its private Docker hostname:
 
@@ -28,8 +31,8 @@ http://n8n-openai-oauth:10531/v1
 
 ![n8n and the Relmio companion share one private Docker network on your server. The companion publishes no port to the internet, so it is reachable only on that network, at its private address.](../src/ui/figures/docker-network.svg)
 
-In the n8n OpenAI credential, enter the one-time Relmio bearer shown by the
-wizard in the API key field. It authorizes the sidecar, not OpenAI. On OpenAI
+In the n8n OpenAI credential, enter the one-time Relmio key shown by the
+wizard in the API Key field. It authorizes the sidecar, not OpenAI. On OpenAI
 Chat Model node version 1.3, turn **Use Responses API** on. The wizard's model
 catalog belongs to the selected account; a listed model is not proof of
 entitlement or host admission.
@@ -52,6 +55,33 @@ Which node and credential to use depends on the n8n version:
 These request shapes were checked against the sidecar with the client
 libraries that n8n 2.50.9 and 3.5.6 use, not with a live n8n.
 
+### Follow the Ready screen
+
+The wizard's **In n8n** block puts the credential fields beside the model
+node's settings, with a copy button for each value you need. **Relmio key**
+is the key that protects your companion; it is not your ChatGPT sign-in or
+an OpenAI Platform API key. Save it directly in n8n's credential store.
+
+The OpenAI credential and OpenAI Chat Model recipe stays first. If the
+detected version supports the Custom Endpoint node, the wizard shows that
+recipe in a closed disclosure labelled as untested on your n8n version.
+When the version is unknown, it also shows the version requirements. These
+notes distinguish recorded older-n8n tests from a live test on your own
+installation. The alternative refers to the same Relmio key without
+displaying it again.
+
+**Copy test workflow** copies bundled JSON from this wizard, with no key,
+saved sign-in or chosen model added to it. Paste it onto the n8n canvas,
+select your Relmio credential and model, then run it once. The copy action
+does not contact n8n or run the workflow. Keep a key held for an incomplete
+installation private and unused until its warning is resolved.
+
+Claude, SuperGrok and local-model Ready screens use the same field layout
+with their own settings. Claude uses text-only Basic LLM Chain workflows;
+SuperGrok uses Chat Completions. A local model uses the ignored `local-only`
+placeholder, not a Relmio key. Follow the recipe for that connection rather
+than copying another connection's API setting.
+
 ## Supported request paths
 
 | Route | Behavior |
@@ -65,14 +95,14 @@ For a basic OpenAI Chat Model workflow, select a catalog model and begin with
 a simple text prompt. A Responses request uses the full input array; send
 history in the request instead of a stored response/conversation ID.
 
-A simple HTTP Request node can call the private Responses route. Keep the bearer
+A simple HTTP Request node can call the private Responses route. Keep the Relmio key
 in an n8n credential, not in a URL, browser bundle, workflow text, or command
 argument:
 
 ```text
 Method: POST
 URL: http://n8n-openai-oauth:10531/v1/responses
-Authorization: Bearer <one-time Relmio bearer from the wizard>
+Authorization: Bearer <Relmio key from the wizard>
 Content-Type: application/json
 ```
 

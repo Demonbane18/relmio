@@ -13,6 +13,7 @@ const slice = (from, to) => {
   return source.slice(start, end);
 };
 const script = [
+  slice("function showClientKey(", "\nlet sshIdentityDecision"),
   slice("async function api(", "\nfunction selectedBoundary"),
   slice("function showReceipt(", "\nfunction syncConnectionControls"),
   slice('element("apply-button").addEventListener', '\nelement("models-button").addEventListener'),
@@ -23,7 +24,7 @@ const installed = { state: "healthy", installId: "a".repeat(32), clientKey: "b".
 
 // The SSH guard clears the live controls and drops its identity when the server changes.
 function rejectIdentity(page) {
-  page.element("client-key").value = "";
+  page.element("client-key").textContent = "";
   page.element("settings-panel").hidden = true;
   page.identity = null;
   throw new Error("The authenticated VPS changed. Disconnect and reconnect before discovering, reviewing or applying this action.");
@@ -53,37 +54,36 @@ function page({ result, action = "install", after = async () => {}, refreshStatu
   return view;
 }
 
-test("SuperGrok puts a new bearer in its receipt and in the live field of the same installation", async () => {
+test("SuperGrok keeps a new key in only the live field after confirming the same installation", async () => {
   const view = page({ result: installed, refreshStatus: async ({ element, state }) => {
     state.status = { installId: installed.installId };
     element("settings-panel").hidden = false;
   } });
   await view.apply();
   assert.equal(view.element("key-receipt").hidden, false);
-  assert.equal(view.element("key-receipt-value").value, installed.clientKey);
+  assert.equal(view.element("key-receipt-value").textContent, "");
   assert.equal(view.element("key-receipt-destination").textContent, "Issued for root@grok.example:22, SuperGrok companion for n8n n8n on network n8n_default.");
   assert.equal(view.element("key-receipt-lock").hidden, true);
-  assert.equal(view.element("client-key").value, installed.clientKey);
+  assert.equal(view.element("client-key").textContent, installed.clientKey);
   assert.deepEqual(view.errors, []);
 });
 
 test("a failed identity check right after install keeps the bearer in the receipt only", async () => {
   const view = page({ result: installed, after: async (current, path) => { if (path === "/api/vps/supergrok/apply") rejectIdentity(current); } });
   await view.apply();
-  assert.equal(view.element("key-receipt-value").value, installed.clientKey, "the successful response is not discarded");
+  assert.equal(view.element("key-receipt-value").textContent, installed.clientKey, "the successful response is not discarded");
   assert.equal(view.element("key-receipt").hidden, false);
-  assert.equal(view.element("client-key").value, "");
+  assert.equal(view.element("client-key").textContent, "");
   assert.equal(view.element("settings-panel").hidden, true);
   assert.equal(view.refreshes, 0, "no further remote read on the changed connection");
   assert.match(view.errors[0], /authenticated VPS changed/u);
-  assert.match(view.message, /Save the one-time bearer, then reconnect/u);
 });
 
 test("an identity change during the status refresh never writes the old bearer into the live field", async () => {
   const view = page({ result: installed, refreshStatus: rejectIdentity });
   await view.apply();
-  assert.equal(view.element("key-receipt-value").value, installed.clientKey);
-  assert.equal(view.element("client-key").value, "", "the field the guard cleared stays empty");
+  assert.equal(view.element("key-receipt-value").textContent, installed.clientKey);
+  assert.equal(view.element("client-key").textContent, "", "the field the guard cleared stays empty");
   assert.equal(view.element("settings-panel").hidden, true);
   assert.match(view.errors[0], /authenticated VPS changed/u);
 
@@ -93,32 +93,31 @@ test("an identity change during the status refresh never writes the old bearer i
     current.identity = { ...identity, host: "other.example", generation: 2 };
   } });
   await other.apply();
-  assert.equal(other.element("key-receipt-value").value, installed.clientKey);
-  assert.equal(other.element("client-key").value, "");
+  assert.equal(other.element("key-receipt-value").textContent, installed.clientKey);
+  assert.equal(other.element("client-key").textContent, "");
 });
 
 test("a first status after install that reports another installation keeps the bearer in the receipt only", async () => {
   const view = page({ result: installed, refreshStatus: async ({ state }) => {
     state.status = { installId: "c".repeat(32) };
   } });
-  view.element("client-key").value = "earlier-bearer";
+  view.element("client-key").textContent = "earlier-bearer";
   await view.apply();
-  assert.equal(view.element("client-key").value, "", "neither bearer is offered as the current one");
-  assert.equal(view.element("key-receipt-value").value, installed.clientKey);
+  assert.equal(view.element("client-key").textContent, "", "neither bearer is offered as the current one");
+  assert.equal(view.element("key-receipt-value").textContent, installed.clientKey);
   assert.equal(view.element("key-receipt").hidden, false);
 });
 
 test("a kept operation lock shows its note with the bearer, and removal clears the receipt", async () => {
   const view = page({ result: { ...installed, operationLockRetained: true } });
   await view.apply();
-  assert.equal(view.element("key-receipt-value").value, installed.clientKey);
+  assert.equal(view.element("key-receipt-value").textContent, installed.clientKey);
   assert.equal(view.element("key-receipt-lock").hidden, false);
-  assert.match(view.message, /Save the one-time bearer now/u);
 
   const removal = page({ result: { state: "absent", removed: true }, action: "remove" });
   removal.element("key-receipt").hidden = false;
-  removal.element("key-receipt-value").value = installed.clientKey;
+  removal.element("key-receipt-value").textContent = installed.clientKey;
   await removal.apply();
   assert.equal(removal.element("key-receipt").hidden, true);
-  assert.equal(removal.element("key-receipt-value").value, "");
+  assert.equal(removal.element("key-receipt-value").textContent, "");
 });

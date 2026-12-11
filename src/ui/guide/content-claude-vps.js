@@ -286,8 +286,8 @@ export const GUIDE = {
           id: "key",
           target: "#copy-key[data-guide-state=fresh]",
           action: "press",
-          title: "Save the n8n key now",
-          say: "This key lets n8n reach the Claude helper and is shown only once. Press the copy button and save it in an n8n OpenAI credential. It is not a Claude login.",
+          title: "Save the Relmio key now",
+          say: "This Relmio key lets n8n reach the Claude helper and is shown only once. Copy it into an n8n OpenAI credential. It is not a Claude login.",
           done: "clicked",
         },
         {
@@ -321,7 +321,7 @@ export const GUIDE = {
           action: "read",
           title: "Set up the text workflow",
           say: "Use the settings shown here for a text-only n8n workflow, one request at a time.",
-          find: "Use a Basic LLM Chain with an OpenAI Chat Model. Turn Use Responses API off and set Max Retries 0, Timeout at least 135000 ms and Batch Size 1. Create an OpenAI credential with the shown Base URL and your saved key as the API key.",
+          find: "Use a Basic LLM Chain with an OpenAI Chat Model. Turn Use Responses API off and set Max Retries 0, Timeout at least 135000 ms and Batch Size 1. Create an OpenAI credential with the shown Base URL and your saved Relmio key as the API Key.",
           done: "manual",
         },
         {
@@ -329,7 +329,7 @@ export const GUIDE = {
           target: "#models-button",
           action: "press",
           title: "Check approved models",
-          say: "Type your saved n8n key in the box, then press Check models. It lists the approved models without asking Claude anything, so it does not prove your sign-in.",
+          say: "Type your saved Relmio key in the box, then press Check models. It lists the approved models without asking Claude anything, so it does not prove your sign-in.",
           done: "clicked",
         },
         {
@@ -353,7 +353,7 @@ export const GUIDE = {
           target: "#settings-panel [data-action=replace]",
           action: "read",
           title: "Replace the companion and key",
-          say: "This rebuilds the helper and makes a new n8n key while keeping your Claude sign-in. Use it when you need a fresh companion or have lost the key. It does not clear an account lock in the saved login volume.",
+          say: "This rebuilds the helper and makes a new Relmio key while keeping your Claude sign-in. Use it when you need a fresh companion or have lost the key. It does not clear an account lock in the saved login volume.",
           done: "manual",
         },
         {

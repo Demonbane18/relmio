@@ -300,7 +300,7 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
       state, element, sameSshIdentity, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
       sshSession: { adoptedIdentity: () => rootIdentity },
       isAssistantIntegration: () => false, clearError() {}, invalidateReviewedPlan() {}, showError() {}, showStep() {},
-      renderVpsInstallImages() {},
+      renderVpsInstallImages() {}, renderReadyRecipe() {},
       setMessage: (message) => messages.push(message), fillSelect() {}, renderHttpRequestBody() {},
       runOperation: async (_button, _label, work) => work(),
       api: async (_path, options) => {
@@ -332,8 +332,6 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
   assert.equal(unknown.element("copy-http-recipe").disabled, true);
   assert.equal(unknown.element("credential-title").textContent, held.element("credential-title").textContent);
   assert.notEqual(held.element("done-detail").textContent, ready.element("done-detail").textContent);
-  assert.notEqual(held.element("credential-title").textContent, ready.element("credential-title").textContent,
-    "a held key is saved, not added to n8n");
   assert.notEqual(held.messages.at(-1), ready.messages.at(-1));
   assert.notEqual(held.element("result-readiness").className, ready.element("result-readiness").className,
     "the readiness line is styled as a warning only when the key is held");

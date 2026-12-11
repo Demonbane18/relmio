@@ -8,6 +8,7 @@
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
     <link rel="stylesheet" href="/local-model-vps.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
@@ -259,18 +260,10 @@
               </div>
             </header>
             <div class="rm-panel__body">
-              <dl class="rm-dl route-settings">
-                <div><dt>Private base URL</dt><dd><code id="base-url">http://n8n-local-model:11434/v1</code><button id="copy-url" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy base URL" title="Copy base URL"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></dd></div>
-                <div><dt>Model</dt><dd><code id="selected-model"></code><button id="copy-model" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy model" title="Copy model"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></dd></div>
-                <div><dt>API key</dt><dd><code id="placeholder-key">local-only</code><button id="copy-key" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy ignored placeholder" title="Copy ignored placeholder"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button><span class="rm-small rm-muted">An ignored placeholder. It does not authenticate the runtime.</span></dd></div>
-              </dl>
-              <div class="rm-callout rm-callout--warning">
-                <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
-                <div class="rm-callout__content">
-                  <strong class="rm-callout__title">Use Responses API: Off</strong>
-                  <p class="rm-callout__body">This recipe uses Chat Completions. Set it in the OpenAI Chat Model node.</p>
-                </div>
-              </div>
+              <section id="n8n-settings" data-n8n-recipe>
+                <code id="base-url"></code>
+                <code id="selected-model"></code>
+              </section>
               <p class="rm-small rm-muted">Start with a short fixed prompt. Inference readiness does not set up the Assistant sandbox or tool use.</p>
             </div>
             <footer class="rm-panel__footer">

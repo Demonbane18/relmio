@@ -2,6 +2,7 @@ import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./s
 import { initWizardTopbar } from "./topbar.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, clearHostReport, findingError, markRejectedField, readSshIdentity, recommendedContainer, renderNextStep, sameSshIdentity, setFieldError, showConnectFindings, showHostReport, topFinding, validateSshIdentity } from "./ssh-form.js";
 import { getHostingProvider } from "../domain/hosting-providers.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 const el = (id) => document.getElementById(id);
@@ -10,6 +11,12 @@ const STATES = new Set(["absent", "unavailable", "partial", "runtime-ready", "do
 const ENDPOINT = "http://n8n-local-model:11434/v1";
 const RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
 const state = { busy: false, fingerprint: null, connectedIdentity: null, generation: 0, plan: null, status: null, timer: null, manual: false, discovery: null, networks: null };
+function renderReadyRecipe() {
+  renderConnectRecipe(el("n8n-settings"), { companion: "local-model",
+    model: el("selected-model"), url: el("base-url"),
+    copyIds: { url: "copy-url", model: "copy-model", apiKey: "copy-key" },
+    announce: message, showError: error });
+}
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust", onChange: invalidate, allowSudo: true });
 function selectedHosting() {
   try { return getHostingProvider(el("hosting-provider").value); }
@@ -242,6 +249,7 @@ function renderStatus(status) {
   if (status.state === "model-ready") {
     el("selected-model").textContent = status.modelId;
     el("readiness").textContent = "The model answered a bounded check. Test your own n8n workflow separately. This is not proof that every workflow works.";
+    renderReadyRecipe();
   }
   if (status.state === "downloading") schedulePoll();
   else {
@@ -542,40 +550,6 @@ el("disconnect").addEventListener("click", () => { void perform("Disconnectingâ€
   clearConnectFindings();
   state.status = null; message("Disconnected. The owned model remains on your server.");
 }); });
-async function copyText(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const input = document.createElement("textarea");
-    input.value = text;
-    input.style.position = "fixed";
-    input.style.opacity = "0";
-    document.body.append(input);
-    try {
-      input.focus();
-      input.select();
-      if (!document.execCommand("copy")) throw new Error("Clipboard unavailable.");
-    } finally {
-      input.remove();
-      button.focus();
-    }
-  }
-}
-for (const [id, targetId] of [["copy-url", "base-url"], ["copy-model", "selected-model"], ["copy-key", "placeholder-key"]]) {
-  el(id).addEventListener("click", async (event) => {
-    if (state.busy) return;
-    const button = event.currentTarget;
-    const text = el(targetId).textContent;
-    if (!text) return;
-    try {
-      await copyText(text, button);
-      flashCopied(button);
-      message("Copied to clipboard.");
-    } catch {
-      error("Clipboard unavailable; select and copy the text manually.");
-    }
-  });
-}
 window.addEventListener("pagehide", () => { clearTimeout(state.timer); state.timer = null; });
 bindFingerprintHelper({ valueId: "fingerprint", announce: message });
 

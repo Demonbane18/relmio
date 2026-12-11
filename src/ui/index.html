@@ -11,6 +11,7 @@
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/siwc.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
@@ -746,50 +747,18 @@
                 <div id="sidecar-ready-content" class="setup-results">
                   <div class="setup-results__main">
                     <p id="result-plan-badge" class="rm-status" data-tone="success">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
-                    <p id="result-account" class="rm-small"></p>
                     <p id="result-readiness" class="rm-small" role="status" aria-live="polite"></p>
                     <a id="result-readiness-usage" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
-                    <section aria-labelledby="credential-title">
-                      <div class="setup-results__head">
-                        <h3 id="credential-title" class="rm-h3">1. Add the Relmio client credential</h3>
-                        <button
-                          id="copy-settings"
-                          class="rm-button rm-button--sm copy-value"
-                          type="button"
-                          data-copy-group="credential"
-                          data-copy-label="OpenAI credential settings"
-                          aria-label="Copy all OpenAI credential settings"
-                          title="Copy all OpenAI credential settings"
-                        ><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy all</button>
-                      </div>
-                      <dl class="rm-dl setup-values">
-                        <div>
-                          <dt>Base URL</dt>
-                          <dd class="setup-value">
-                            <code id="result-url">http://n8n-openai-oauth:10531/v1</code>
-                            <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-url" data-copy-label="Base URL" aria-label="Copy Base URL" title="Copy Base URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>One-time Relmio client key</dt>
-                          <dd class="setup-value">
-                            <code id="result-key"></code>
-                            <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-key" data-copy-label="Relmio client key" aria-label="Copy Relmio client key" title="Copy Relmio client key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Organization ID</dt>
-                          <dd>Leave empty</dd>
-                        </div>
-                        <div>
-                          <dt>Custom header</dt>
-                          <dd>Off</dd>
-                        </div>
-                      </dl>
+                    <section id="credential-title" data-n8n-recipe>
+                      <code id="result-url"></code>
+                      <code id="result-key"></code>
+                      <button id="copy-settings" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy Relmio key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
+                      <code id="result-model"></code>
+                      <label class="rm-visually-hidden" for="result-model-picker">Choose a model</label>
+                      <select id="result-model-picker" class="rm-select" aria-label="Choose a model"></select>
                     </section>
 
-                    <p class="rm-small rm-muted">This key is not an OpenAI OAuth token.</p>
-                    <p id="result-usage" class="rm-small rm-muted"><strong>Plan and usage:</strong> Relmio counts the text requests n8n sends through it, but not model checks or images. See them later under Manage the installed ChatGPT session.</p>
+                    <p class="rm-small rm-muted">Relmio key: shown once. This key is not an OpenAI OAuth token.</p>
                     <section id="result-images" aria-labelledby="result-images-title" hidden>
                       <p class="rm-small"><strong id="result-images-title">Image generation:</strong> <span id="result-images-status" role="status" aria-live="polite"></span></p>
                       <details id="result-images-pending" class="rm-disclosure rm-disclosure--plain" hidden>
@@ -808,39 +777,19 @@
                   </div>
 
                   <div class="setup-results__side">
-                    <aside id="responses-api-notice" class="rm-callout setup-responses" aria-label="Provider-specific n8n setting">
-                      <span class="rm-icon rm-icon--info rm-callout__icon" aria-hidden="true"></span>
-                      <div class="rm-callout__content">
-                        <strong class="rm-callout__title">ChatGPT plan: Use Responses API on</strong>
-                        <p class="rm-callout__body">This private sidecar uses the public Responses API. Its Chat Completions route translates supported text messages only. A model list does not guarantee a completed workflow.</p>
-                      </div>
-                      <button class="rm-icon-button rm-icon-button--sm rm-callout__close" type="button" data-dismiss-toast="responses-api-notice" aria-label="Dismiss Responses API reminder"><span class="rm-icon rm-icon--x rm-icon--sm" aria-hidden="true"></span></button>
-                    </aside>
 
-                    <details class="rm-disclosure">
-                      <summary>2. OpenAI Chat Model for AI Agent or Basic LLM Chain</summary>
+                    <details class="rm-disclosure rm-disclosure--compact">
+                      <summary>Account models and usage</summary>
                       <div class="rm-disclosure__body">
-                        <dl class="rm-dl setup-values">
-                          <div>
-                            <dt>Selected model</dt>
-                            <dd class="setup-value">
-                              <label class="rm-visually-hidden" for="result-model-picker">Choose a model</label>
-                              <select id="result-model-picker" class="rm-select"></select>
-                              <code id="result-model"></code>
-                              <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-model" data-copy-label="model ID" aria-label="Copy model ID" title="Copy model ID"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Responses API</dt>
-                            <dd>On for Chat Model node version 1.3</dd>
-                          </div>
-                        </dl>
+                    <p id="result-account" class="rm-small"></p>
                         <p>Models listed for this registration: <span id="result-models"></span></p>
                         <p>Select a model from this account's catalog. A listed model can still be unavailable for a specific request or serving region.</p>
+                    <p id="result-usage" class="rm-small rm-muted"><strong>Plan and usage:</strong> Relmio counts the text requests n8n sends through it, but not model checks or images. See them later under Manage the installed ChatGPT session.</p>
+                    <p class="rm-small rm-muted">You can close this wizard with Control+C. The connection on your server keeps running.</p>
                       </div>
                     </details>
 
-                    <details class="rm-disclosure">
+                    <details class="rm-disclosure rm-disclosure--compact">
                       <summary>HTTP Request node</summary>
                       <div class="rm-disclosure__body">
                         <dl class="rm-dl setup-values">
@@ -869,13 +818,12 @@
                           </div>
                           <div>
                             <dt>Bearer token</dt>
-                            <dd>Use the one-time Relmio client key shown above.</dd>
+                            <dd>Use the Relmio key shown above.</dd>
                           </div>
                           <div>
                             <dt>Authorization header</dt>
                             <dd class="setup-value">
-                              <code id="result-http-auth"></code>
-                              <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-http-auth" data-copy-label="Authorization header" aria-label="Copy Authorization header" title="Copy Authorization header"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
+                              <code id="result-http-auth">Bearer &lt;Relmio key&gt;</code>
                             </dd>
                           </div>
                           <div>
@@ -905,15 +853,11 @@
                             title="Copy recipe for the HTTP Request node"
                           ><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy recipe</button>
                         </p>
+                    <p class="rm-small">Paste the Relmio key only into your n8n credential, not into a workflow.</p>
                       </div>
                     </details>
 
-                    <details class="rm-disclosure">
-                      <summary>n8n examples</summary>
-                      <div class="rm-disclosure__body"><p>The README has AI Agent, Basic LLM Chain, JSON, and cURL examples. Start with no built-in tools.</p></div>
-                    </details>
 
-                    <p class="rm-small rm-muted">You can close this wizard with Control+C. The connection on your server keeps running.</p>
                   </div>
                 </div>
               </div>
@@ -952,11 +896,11 @@
                 </label>
                 <label id="background-consent-row" class="rm-check setup-approval">
                   <input id="background-consent" type="checkbox" />
-                  <span>I authorize this selected account's ChatGPT plan for my n8n background workflows on this destination. I will set the one-time local client key in n8n myself.</span>
+                  <span>I authorize this selected account's ChatGPT plan for my n8n background workflows on this destination. I will set the one-time Relmio key in n8n myself.</span>
                 </label>
                 <label id="vps-migration-row" class="rm-check setup-approval" hidden>
                   <input id="vps-migration-consent" type="checkbox" />
-                  <span>I approve stopping only the attested old Relmio sidecar. Preserve its old credential offline and install a fresh SIWC runtime; I will enter the new local client key in n8n.</span>
+                  <span>I approve stopping only the attested old Relmio sidecar. Preserve its old credential offline and install a fresh SIWC runtime; I will enter the new Relmio key in n8n.</span>
                 </label>
                 <label id="vps-replacement-row" class="rm-check setup-approval" hidden>
                   <input id="vps-replacement-consent" type="checkbox" />

@@ -77,6 +77,14 @@ checks the registry separately after publication.
   Refresh status.
 - Shorter first screens keep the next choice visible and put optional
   explanations in disclosures.
+- Ready screens show n8n credential fields beside the model node's settings,
+  with separate copy buttons.
+- The connection key is labelled Relmio key, while the local model keeps its
+  ignored `local-only` placeholder.
+- Newer n8n versions get a closed Custom Endpoint alternative labelled as
+  untested, while the OpenAI credential recipe stays first.
+- Copy test workflow copies the connection's bundled example without adding
+  a key, saved sign-in or chosen model.
 - Server connections now say why they stopped, each with its own code and
   Help entry: an address that does not resolve, a closed SSH port, a server
   that does not answer, a changed host key, a missing SSH agent, a sudo that

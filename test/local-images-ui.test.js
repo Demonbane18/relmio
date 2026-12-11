@@ -25,11 +25,14 @@ async function harness(apiResult, { install = false } = {}) {
     if (!nodes.has(id)) {
       const handlers = {};
       nodes.set(id, {
-        id, handlers, hidden: false, disabled: false, checked: false, open: false, textContent: "", value: "", attributes: new Map(),
+        id, handlers, children: [], hidden: false, disabled: false, checked: false, open: false, textContent: "", value: "", attributes: new Map(),
         get href() { return this.attributes.get("href") ?? ""; },
         set href(value) { this.attributes.set("href", value); },
         set innerHTML(_value) { throw new Error("untrusted text must use textContent"); },
         removeAttribute(name) { this.attributes.delete(name); },
+        toggleAttribute(name, on) { if (on) this.attributes.set(name, ""); else this.attributes.delete(name); },
+        querySelector(selector) { return id === "result-credential-row" && selector === "dd" ? element("result-credential-value") : null; },
+        prepend(...children) { this.children.unshift(...children); },
         addEventListener(type, handler) { handlers[type] = handler; },
         setCustomValidity() {},
         focus() { events.push(`focus:${id}`); },
@@ -66,6 +69,7 @@ async function harness(apiResult, { install = false } = {}) {
     isN8nAssistant: () => false, isN8nStack: () => false, isCodexChat: () => false,
     isGrokBuild: (target) => target === "xai-grok-build",
     clearLocalModelPoll() {}, invalidateLocalModelReview() {}, renderInstalledSiwcModels() {}, renderFooterForTarget() {},
+    renderReadyRecipe(companion) { assert.equal(companion, "chatgpt"); events.push(`recipe:${companion}`); },
     appendPolicyNotice() {}, replaceListItems() {}, resetBasicAuthPasswordVisibility() {}, selectedManagedStack: () => null,
     startInstallProgress() { return true; }, stopInstallProgress() { events.push("install-stopped"); },
     showStep(step) { events.push(`step:${step}`); },
@@ -203,6 +207,9 @@ test("unchecked sidecar install keeps image generation untouched", async () => {
   await ui.element("install-button").handlers.click({ currentTarget: ui.element("install-button") });
   assert.deepEqual(plain(ui.calls.map(({ path }) => path)), ["/api/local/install"]);
   assert.equal(ui.element("result-credential").textContent, result.clientCredential);
+  assert.equal(ui.element("result-credential-value").children[0], ui.element("result-credential"));
+  assert.ok(ui.events.includes("recipe:chatgpt"));
+  assert.equal(ui.events.some(event => event.startsWith("error:")), false);
   assert.equal(ui.element("installed-images").open, false);
 });
 

@@ -1,6 +1,7 @@
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 const element = (id) => document.getElementById(id);
@@ -17,6 +18,16 @@ const state = {
   discovery: null,
   networks: null,
 };
+function renderReadyRecipe() {
+  renderConnectRecipe(element("n8n-settings"), { companion: "supergrok",
+    key: element("client-key"), keyButton: element("copy-key"), model: element("recipe-model"),
+    announce: setMessage, showError });
+}
+function showClientKey(value) {
+  element("client-key").textContent = value;
+  element("key-receipt-value").textContent = value ? "" : state.receiptKey ?? "";
+  element("copy-receipt").hidden = Boolean(value);
+}
 let sshIdentityDecision = 0;
 const hostReport = () => ({ flow: "supergrok", container: element("container").value, network: element("network").value });
 const sshSession = createCredentialSshGuard({ token, hostReport, onIdentityDecision() { sshIdentityDecision++; }, onMismatch() {
@@ -283,7 +294,7 @@ function invalidateBoundaryState() {
   invalidateReview();
   stopLoginPolling({ clearVisible: true });
   state.status = null;
-  element("client-key").value = "";
+  showClientKey("");
   element("settings-panel").hidden = true;
   element("models-result").textContent = "";
   clearConnectFindings();
@@ -293,14 +304,16 @@ function invalidateBoundaryState() {
 // server and n8n boundary it was issued for. Refreshes and a changed SSH identity
 // leave it; only a chosen boundary change, a removal or leaving the page clear it.
 function showReceipt(key, identity, { containerName, networkName }, lockRetained) {
-  element("key-receipt-value").value = key;
+  state.receiptKey = key;
+  showClientKey("");
   element("key-receipt-destination").textContent = `Issued for ${identity.username}@${identity.host}:${identity.port}, SuperGrok companion for n8n ${containerName} on network ${networkName}.`;
   element("key-receipt-lock").hidden = !lockRetained;
   element("key-receipt").hidden = false;
 }
 
 function clearReceipt() {
-  element("key-receipt-value").value = "";
+  state.receiptKey = null;
+  element("key-receipt-value").textContent = "";
   element("key-receipt").hidden = true;
 }
 
@@ -323,7 +336,7 @@ function selectOptions(node, values) {
 
 function renderStatus(next) {
   if (state.status?.installId !== next.installId) {
-    element("client-key").value = "";
+    showClientKey("");
     element("models-result").textContent = "";
   }
   state.status = next;
@@ -340,6 +353,7 @@ function renderStatus(next) {
       ? action !== "cancel-sign-in"
       : action === "cancel-sign-in" || (action === "install" ? next.state !== "absent" : action === "remove" ? next.state === "absent" : next.state !== "healthy");
   }
+  renderReadyRecipe();
   setStage(next.state === "healthy" ? 4 : 2);
 }
 
@@ -555,12 +569,12 @@ element("apply-button").addEventListener("click", () => {
     if (result.clientKey) {
       showReceipt(result.clientKey, identity, reviewed, result.operationLockRetained === true);
       // The live field waits for a status that confirms this installation and server.
-      element("client-key").value = "";
+      showClientKey("");
     }
     if (result.removed) clearReceipt();
     if (result.sshIdentityUnverified) {
       setMessage(result.clientKey
-        ? "The reviewed companion action completed. Save the one-time bearer, then reconnect to verify VPS status."
+        ? "The reviewed companion action completed. Save the one-time Relmio key, then reconnect to verify VPS status."
         : "The reviewed companion action completed. Reconnect to verify VPS status.");
       return;
     }
@@ -568,7 +582,7 @@ element("apply-button").addEventListener("click", () => {
     // The live field gets the bearer only once a status confirms the same installation on the same verified server.
     if (result.clientKey && typeof result.installId === "string" && state.status?.installId === result.installId &&
       sameSshIdentity(identity, sshSession.adoptedIdentity())) {
-      element("client-key").value = result.clientKey;
+      showClientKey(result.clientKey);
     }
     if (result.state === "pending") {
       stopLoginPolling();
@@ -576,16 +590,19 @@ element("apply-button").addEventListener("click", () => {
       scheduleLoginPoll(result.installId, generation, 1_500);
     }
     if (result.state === "cancelled" || result.removed) stopLoginPolling({ clearVisible: true });
-    if (result.removed) element("client-key").value = "";
+    if (result.removed) showClientKey("");
     setMessage(result.operationLockRetained === true
-      ? "SuperGrok was installed. Save the one-time bearer now and read the note under it."
+      ? "SuperGrok was installed. Save the one-time Relmio key now and read the note under it."
       : result.removed ? "The SuperGrok companion was removed. Existing n8n is unchanged." : "The reviewed companion action completed. Existing n8n is unchanged.");
   });
 });
 
 element("models-button").addEventListener("click", () => {
   void perform("Checking your account models…", async () => {
-    const result = await api("/api/vps/supergrok/models", { installId: state.status?.installId, clientKey: element("client-key").value });
+    const saved = element("saved-client-key");
+    const key = saved.value || element("client-key").textContent;
+    saved.value = "";
+    const result = await api("/api/vps/supergrok/models", { installId: state.status?.installId, clientKey: key });
     element("models-result").textContent = result.status === 200
       ? `Available models: ${result.models.join(", ")}`
       : result.code === "login_required"
@@ -595,37 +612,16 @@ element("models-button").addEventListener("click", () => {
   });
 });
 
-// Copies a bearer from its password field. Some browsers refuse the clipboard
-// API here, so a hidden text area copies it instead.
-async function copyBearer(button, input) {
-  if (state.busy || !input.value) return;
+element("copy-receipt").addEventListener("click", async () => {
+  if (state.busy || !element("key-receipt-value").textContent) return;
   try {
-    try {
-      await navigator.clipboard.writeText(input.value);
-    } catch {
-      const fallback = document.createElement("textarea");
-      fallback.value = input.value;
-      fallback.style.position = "fixed";
-      fallback.style.opacity = "0";
-      document.body.append(fallback);
-      try {
-        fallback.focus();
-        fallback.select();
-        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable.");
-      } finally {
-        fallback.remove();
-        button.focus();
-      }
-    }
-    flashCopied(button);
-    setMessage("Local bearer copied. Paste it directly into the n8n credential.");
+    await navigator.clipboard.writeText(element("key-receipt-value").textContent);
+    flashCopied(element("copy-receipt"));
+    setMessage("Relmio key copied. Paste it directly into the n8n credential.");
   } catch {
-    showError(new Error("Clipboard access was refused by the browser. Select the local bearer manually."));
+    showError(new Error("Copy failed. Select the Relmio key manually."));
   }
-}
-
-element("copy-key").addEventListener("click", (event) => copyBearer(event.currentTarget, element("client-key")));
-element("copy-receipt").addEventListener("click", (event) => copyBearer(event.currentTarget, element("key-receipt-value")));
+});
 
 element("disconnect-button").addEventListener("click", () => {
   void perform("Disconnecting…", async () => {
@@ -642,8 +638,8 @@ element("disconnect-button").addEventListener("click", () => {
 
 window.addEventListener("pagehide", () => {
   stopLoginPolling();
-  element("client-key").value = "";
   clearReceipt();
+  showClientKey("");
 });
 
 element("settings-back").addEventListener("click", () => {
@@ -653,6 +649,7 @@ element("settings-back").addEventListener("click", () => {
 element("selection-continue").addEventListener("click", () => {
   if (!state.busy && !element("settings-panel").hidden) setStage(4);
 });
+renderReadyRecipe();
 
 new MutationObserver(syncView).observe(element("main-content"), { subtree: true, attributeFilter: ["hidden"] });
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: readProjectMeta });

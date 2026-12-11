@@ -797,14 +797,15 @@ body[data-current-step="5"] [data-step-actions="5"] {
   gap: var(--rm-space-4) var(--rm-space-6);
 }
 
-/* Keep the one-time key available without offering setup or test instructions. */
-#sidecar-ready-content[data-key-held] {
-  grid-template-columns: minmax(0, 1fr);
+/* The shared recipe uses the panel's full width; optional detail follows it. */
+#sidecar-ready-content { grid-template-columns: minmax(0, 1fr); }
+#sidecar-ready-content .setup-results__side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rm-space-2) var(--rm-space-4);
 }
-
-#sidecar-ready-content[data-key-held] :is(.setup-results__side, #copy-settings, .setup-values > div:not(:has(#result-key))) {
-  display: none;
-}
+#sidecar-ready-content[data-key-held] .setup-results__side { display: none; }
+#result-account:empty, #result-readiness:empty { display: none; }
 
 .setup-results__main,
 .setup-results__side,
@@ -840,25 +841,6 @@ body[data-current-step="5"] [data-step-actions="5"] {
   margin-bottom: var(--rm-space-2);
 }
 
-/* From 1024 to 1279px each result column is narrow. The base URL and key
-   take the full column under their labels, so they wrap less; the short
-   rows keep label and value side by side. The heading wraps beside Copy all
-   instead of pushing it to its own row. Together this keeps step 5 on one
-   screen when a held key adds its warning. */
-@media (min-width: 64rem) and (max-width: 79.99rem) {
-  .setup-results__main .setup-values :is(dt:has(+ dd.setup-value), dd.setup-value) {
-    grid-column: 1 / -1;
-  }
-
-  .setup-results__main .setup-values dd.setup-value {
-    margin-bottom: var(--rm-space-1);
-  }
-
-  .setup-results__head > .rm-h3 {
-    flex: 1 1 10rem;
-    min-width: 0;
-  }
-}
 
 /* The stacked values need less width than the settings block. */
 @media (min-width: 64rem) {

@@ -48,8 +48,11 @@ test("a local finalization failure holds the one-time key instead of telling the
   const run = (result) => {
     const nodes = new Map();
     const element = (id) => {
-      if (!nodes.has(id)) nodes.set(id, { children: [], textContent: "", hidden: false, disabled: false, open: true,
-        replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); } });
+      if (!nodes.has(id)) nodes.set(id, { children: [], attributes: new Map(), textContent: "", hidden: false, disabled: false, open: true,
+        replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); },
+        prepend(...children) { this.children.unshift(...children); },
+        querySelector(selector) { return id === "result-credential-row" && selector === "dd" ? element("result-credential-value") : null; },
+        toggleAttribute(name, on) { if (on) this.attributes.set(name, ""); else this.attributes.delete(name); } });
       return nodes.get(id);
     };
     const state = { catalogLabels: new Map(), chatTester: {} };
@@ -60,6 +63,7 @@ test("a local finalization failure holds the one-time key instead of telling the
       isN8nSuperGrok: () => false, isN8nAssistant: () => false, isN8nStack: () => false,
       isGrokBuild: () => false, isCodexChat: () => false, clearLocalModelPoll() {},
       renderInstalledSiwcOwner() {},
+      renderReadyRecipe(companion) { assert.equal(companion, "chatgpt"); },
       appendPolicyNotice(container, heading, detail) { container.heading = heading; container.detail = detail; },
     });
     render({ ...siwcInstallResult(), target: "n8n-openai-oauth", endpoint: "http://n8n-openai-oauth:10531/v1",
@@ -77,6 +81,9 @@ test("a local finalization failure holds the one-time key instead of telling the
   assert.equal(ready.element("installed-siwc-model").disabled, false);
   assert.equal(ready.state.installedSiwcModelLocked, false);
   assert.equal(ready.element("local-siwc-owner").open, false, "session changes start collapsed on the Ready step");
+  assert.equal(held.element("result-credential-value").children[0], held.element("result-credential"));
+  assert.equal(held.element("ready-n8n-recipe").attributes.has("data-key-held"), true);
+  assert.equal(ready.element("ready-n8n-recipe").attributes.has("data-key-held"), false);
 });
 
 test("both Codex target footers use the same SIWC boundary without changing SuperGrok guidance", async () => {

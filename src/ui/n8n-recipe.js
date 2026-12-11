@@ -1,0 +1,148 @@
+import { connectInstructions } from "../domain/n8n-connect-instructions.js";
+import { flashCopied, publishConnectFacts } from "./session.js";
+
+const WORKFLOWS = Object.freeze({
+  chatgpt: "chatgpt-plan.json", supergrok: "supergrok.json", claude: "claude.json", "local-model": "local-model.json",
+});
+
+// Keys stay in the page's one value element. Alternative recipes refer to it;
+// neither a second form nor a workflow ever receives a copy of the secret.
+export function renderN8nRecipe(root, instructions, { key, model, url, keyButton, modelPicker, copyIds = {}, companion, announce, showError } = {}) {
+  if (instructions.primary.evidence !== "tested") throw new TypeError("An untested recipe cannot be the main setup.");
+  const doc = root.ownerDocument;
+  const focused = doc.activeElement === modelPicker ? modelPicker : doc.activeElement === keyButton ? keyButton : null;
+  const make = (tag, text, className) => {
+    const node = doc.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  const copy = (button, value, label) => {
+    button.type = "button";
+    button.onclick = async () => {
+      try {
+        const text = await value();
+        if (!text) throw new Error("No value to copy.");
+        await navigator.clipboard.writeText(text);
+        flashCopied(button);
+        announce?.(`${label} copied.`);
+      } catch {
+        showError?.(new Error(`Copy failed. Select the ${label} manually.`));
+      }
+    };
+    return button;
+  };
+  const copyButton = (value, label, existing) => {
+    const button = existing ?? make("button", undefined, "rm-icon-button rm-icon-button--sm");
+    button.setAttribute("aria-label", `Copy ${label}`);
+    if (!existing) {
+      const icon = make("span", undefined, "rm-icon rm-icon--copy rm-icon--sm");
+      icon.setAttribute("aria-hidden", "true");
+      button.append(icon);
+    }
+    return copy(button, value, label);
+  };
+  const recipe = (data, primary) => {
+    const columns = make("div", undefined, "n8n-recipe__columns");
+    for (const [heading, fields] of [
+      [`Credentials > New > ${data.credential.n8nName}`, data.credential.fields],
+      [data.node.n8nName, data.node.settings],
+    ]) {
+      const section = make("section");
+      section.append(make("h4", heading, "rm-field__label"));
+      const list = make("dl", undefined, "rm-dl n8n-recipe__fields");
+      for (const field of fields) {
+        const row = make("div");
+        row.dataset.n8nField = field.id;
+        row.append(make("dt", field.label));
+        const value = make("dd", undefined, "n8n-recipe__value");
+        const ref = field.value?.ref;
+        let source;
+        if (ref === "key") {
+          source = primary && key ? key : make("span", "Relmio key shown above");
+        } else if (ref === "model") {
+          source = primary && model ? model : make("span", model?.textContent || "Choose a model in n8n");
+        } else {
+          source = primary && field.id === "url" && url ? url
+            : primary && field.id === "apiKey" && key ? key : make("span", field.value || field.note);
+          if (source === url || source === key) source.textContent = field.value;
+        }
+        value.append(source);
+        if (primary && ref === "model" && modelPicker) {
+          source.hidden = true;
+          value.append(modelPicker);
+        }
+        const canCopy = field.copy || ref === "model" || ["maxRetries", "timeout", "batchSize"].includes(field.id);
+        if (canCopy) {
+          const button = copyButton(
+            () => ref === "key" ? key?.textContent : ref === "model" ? model?.textContent : source.textContent,
+            ref === "key" ? "Relmio key" : field.label,
+            primary && field.id === "apiKey" ? keyButton : undefined,
+          );
+          if (primary && copyIds[field.id]) button.id = copyIds[field.id];
+          value.append(button);
+        }
+        if (field.note && field.value) value.append(make("span", field.note, "rm-small rm-muted"));
+        row.append(value);
+        list.append(row);
+      }
+      section.append(list);
+      if (fields === data.node.settings && data.node.parents.length > 1) section.append(make("p", `Use with ${data.node.parents.join(" or ")}.`, "rm-small rm-muted"));
+      columns.append(section);
+    }
+    return columns;
+  };
+  root.classList.add("n8n-recipe");
+  root.replaceChildren(make("h3", "In n8n", "rm-h3"), recipe(instructions.primary, true));
+  const reroute = instructions.notes.find(({ code }) => code === "n8n_agent_reroute");
+  for (const note of instructions.notes.filter(({ code }) => !code.startsWith("custom_endpoint_") && code !== "n8n_agent_reroute")) {
+    if (reroute && note.code === "n8n_version_untested") {
+      const details = make("details", undefined, "rm-disclosure rm-disclosure--compact");
+      const body = make("div", undefined, "rm-disclosure__body");
+      body.append(make("p", reroute.text, "rm-small"));
+      details.append(make("summary", note.text), body);
+      root.append(details);
+    } else root.append(make("p", note.text, "rm-small n8n-recipe__note"));
+  }
+  if (instructions.alternative) {
+    const alternative = make("details", undefined, "rm-disclosure rm-disclosure--compact");
+    const untested = instructions.notes.find(({ code }) => code === "custom_endpoint_untested");
+    alternative.append(make("summary", untested?.text ?? instructions.alternative.node.n8nName));
+    const body = make("div", undefined, "rm-disclosure__body");
+    for (const note of instructions.notes.filter(({ code }) => code.startsWith("custom_endpoint_") && code !== "custom_endpoint_untested")) {
+      body.append(make("p", note.text, "rm-small"));
+    }
+    body.append(recipe(instructions.alternative, false));
+    alternative.append(body);
+    root.append(alternative);
+  }
+  const actions = make("div", undefined, "rm-cluster");
+  const workflow = make("button", "Copy test workflow", "rm-button rm-button--sm");
+  workflow.dataset.n8nWorkflow = companion;
+  copy(workflow, async () => {
+    const file = WORKFLOWS[companion];
+    if (!file) throw new Error("No workflow for this companion.");
+    const response = await fetch(`/examples/n8n/${file}`, { credentials: "omit", mode: "same-origin", redirect: "error" });
+    if (!response.ok) throw new Error("The bundled workflow is unavailable.");
+    return response.text();
+  }, "test workflow");
+  const guide = make("a", "Configure n8n", "rm-link rm-link--standalone");
+  guide.href = "https://relmio.jpfusin.tech/docs/n8n-configuration";
+  guide.target = "_blank";
+  guide.rel = "noopener noreferrer";
+  guide.append(make("span", " (opens in a new tab)", "rm-visually-hidden"));
+  actions.append(workflow, guide);
+  const footer = make("div", undefined, "n8n-recipe__footer");
+  footer.append(actions, make("p", "Paste onto the n8n canvas, pick your Relmio credential and model, then run it once.", "rm-small rm-muted"));
+  root.append(footer);
+  focused?.focus({ preventScroll: true });
+}
+
+// The probe publishes only this bounded version line. Never pass key or model
+// values to the domain module, even when the page knows no n8n version.
+export function renderConnectRecipe(root, options) {
+  const line = root.ownerDocument.body.dataset.guideN8nLine ?? "unknown";
+  const instructions = connectInstructions({ companion: options.companion, line });
+  renderN8nRecipe(root, instructions, options);
+  publishConnectFacts({ recipe: instructions.primary.id });
+}

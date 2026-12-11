@@ -19,6 +19,8 @@ function nodes() {
     if (!entries.has(id)) entries.set(id, {
       value: "", checked: false, dataset: {}, disabled: false, hidden: false, open: false, textContent: "",
       handlers: {}, children: [], setCustomValidity() {}, replaceChildren(...items) { this.children = items; },
+      querySelector(selector) { return id === "result-credential-row" && selector === "dd" ? element("result-credential-value") : null; },
+      prepend(...items) { this.children.unshift(...items); },
       addEventListener(name, handler) { this.handlers[name] = handler; },
       set innerHTML(_) { throw new Error("Never use innerHTML for server text"); },
     });
@@ -183,6 +185,7 @@ test("Ready opens local n8n and offers matching add-ons only", () => {
     assert.equal(element("n8n-stack-addons").hidden, false);
     assert.deepEqual(buttons.map(({ hidden }) => hidden), [false, false, false, assistantMode !== "disabled"]);
     assert.equal(element("result-n8n").textContent, stack.n8nContainerName);
+    assert.equal(element("result-credential-value").children[0], element("result-credential"));
     assert.equal(element("result-network").textContent, stack.networkName);
     assert.equal(element("result-deployment-row").hidden, true);
     assert.equal(element("done-detail").textContent, publicAccess === "none"
@@ -417,29 +420,21 @@ test("Docker install and refresh appear only when unavailable and refresh runs t
   assert.equal(element("docker-status-actions").hidden, false);
 });
 
-test("credential success keeps key in closed disclosure; failure exposes manual key", () => {
-  const { element } = nodes();
+test("credential import status never creates a second copy of the key", () => {
+  const status = { hidden: true, textContent: "" };
   const render = runInNewContext(`${source('function renderN8nCredentialStatus(result)', '\nfunction renderInstallResult')}; renderN8nCredentialStatus`, {
-    element, isN8nLocalModel: predicates.isN8nLocalModel,
+    element(id) { assert.equal(id, "n8n-credential-status"); return status; },
   });
-  const key = "one-time-test-key";
-  for (const state of ["created", "updated"]) {
-    render({ target: "n8n-openai-oauth", clientCredential: key,
+  for (const state of ["created", "updated", "failed"]) {
+    render({ target: "n8n-openai-oauth", clientCredential: "one-time-test-key",
       n8nCredential: { state, name: '<img src=x onerror="oops">' } });
-    assert.match(element("n8n-credential-status").textContent, /Added to n8n as "<img/u);
-    assert.equal(element("result-credential-row").hidden, true);
-    assert.equal(element("n8n-key-elsewhere").hidden, false);
-    assert.equal(element("n8n-key-elsewhere").open, false);
-    assert.equal(element("n8n-elsewhere-key").textContent, key);
-    assert.equal(element("one-time-note").hidden, true);
+    assert.equal(status.hidden, false);
+    assert.ok(!status.textContent.includes("one-time-test-key"));
+    if (state !== "failed") assert.match(status.textContent, /Added to n8n as "<img/u);
+    else assert.match(status.textContent, /Check n8n/u);
   }
-  render({ target: "n8n-openai-oauth", clientCredential: key, n8nCredential: { state: "failed", name: "Relmio ChatGPT plan" } });
-  assert.match(element("n8n-credential-status").textContent, /Check n8n for the named credential before adding the key below manually/u);
-  assert.equal(element("n8n-key-elsewhere").hidden, true);
-  assert.equal(element("result-credential-row").hidden, false);
-  render({ target: "n8n-local-model", n8nCredential: { state: "created", name: "Relmio local model" } });
-  assert.equal(element("local-model-placeholder-row").hidden, true);
-  assert.equal(element("n8n-elsewhere-key").textContent, "local-only");
+  render({ target: "n8n-local-model" });
+  assert.equal(status.hidden, true);
 });
 
 test("healthy stack row opens validated local URL, never an unhealthy endpoint", () => {

@@ -274,7 +274,6 @@
 .route-receipt__title { font-weight: 600; }
 .route-receipt .rm-small { overflow-wrap: anywhere; }
 .claude-review-checks { display: grid; gap: var(--rm-space-3); }
-.claude-status-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--rm-space-2); }
 .claude-vps .rm-terminal__body { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The sign-in command keeps its full height; the panel body gives way instead. */
 .claude-vps #settings-panel .rm-terminal { flex: none; }
@@ -290,3 +289,5 @@
 .route-main:has(> #hosting-alternative:not([hidden])) > :not(#hosting-alternative) {
   display: none;
 }
+.claude-vps #settings-panel .rm-panel__body { gap: var(--rm-space-2); }
+.route-secret > code { min-width: 0; overflow-wrap: anywhere; flex: 1; }

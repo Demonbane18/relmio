@@ -148,7 +148,9 @@ Noninteractive sudo and Docker-daemon access are root-equivalent powers, not an 
 
 ## Configure an n8n workflow model
 
-Create an **OpenAI-compatible** model credential/provider in n8n and enter the values shown by the completed Relmio flow:
+The Ready screen's **In n8n** block shows the credential and node fields to
+copy. Create an **OpenAI** credential and use an **OpenAI Chat Model** node
+with the values shown by the completed Relmio flow:
 
 ```text
 Base URL: http://n8n-local-model:11434/v1
@@ -158,6 +160,16 @@ Use Responses API: Off
 ```
 
 The API-key field is required by some n8n dialogs, but Ollama ignores its value. `local-only` is a placeholder, not a password or authentication boundary. Use the exact selected ID. The managed model API has no published host port and is reachable through the selected eligible network; its peers and Docker host administrator remain trusted. The documented recipe uses Chat Completions with Responses API disabled. This is a recipe setting, not a claim that Ollama lacks a Responses endpoint. For manual Render setup, substitute the actual Render internal hostname from its service dashboard rather than the managed Docker alias.
+
+When the n8n version allows it, a closed disclosure also shows the Custom
+Endpoint recipe, marked as untested on that version. Its authentication
+setting is **None**; the OpenAI recipe remains the default. An unknown n8n
+version shows the version requirements too.
+
+**Copy test workflow** copies the bundled local-model example with no
+credential or chosen model added. Paste it onto the n8n canvas, select your
+credential and exact model ID, then run it yourself. This copy action does
+not make a model request or change n8n.
 
 Qwen thinking output can consume a small output-token allowance before any visible answer appears. In the native Ollama 0.34.4 smoke with `qwen3:0.6b`, a 32-token Chat Completions request returned an empty visible answer; explicitly setting `reasoning_effort: "none"` produced a visible answer. The native API's `think: false` also passed the acquisition probe. Use those controls only where your client exposes them, or allow enough output tokens and inspect the actual response. Relmio does not configure these options inside n8n, and a `/no_think` prompt alone did not resolve that smoke case.
 

@@ -337,18 +337,3 @@
 .local-model-vps:has(.route-error:not([hidden])) .route-status {
   display: none;
 }
-
-/* Connect n8n */
-.route-settings dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--rm-space-1) var(--rm-space-3);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.route-settings dd > .rm-small {
-  flex-basis: 100%;
-  font-weight: 400;
-}

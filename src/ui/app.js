@@ -2,6 +2,7 @@ import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAc
 import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible } from "./session.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 
@@ -50,6 +51,14 @@ const state = {
 };
 
 const element = (id) => document.getElementById(id);
+function renderReadyRecipe() {
+  renderConnectRecipe(element("credential-title"), {
+    companion: "chatgpt", key: element("result-key"), model: element("result-model"),
+    url: element("result-url"), keyButton: element("copy-settings"), modelPicker: element("result-model-picker"),
+    announce: setMessage, showError,
+  });
+}
+renderReadyRecipe();
 const localEndpointLink = element("local-endpoint-link");
 bindWizardNavigation(localEndpointLink, "/local", token);
 bindWizardNavigation(element("vps-supergrok-start"), "/supergrok-vps", token);
@@ -311,14 +320,6 @@ function renderHttpRequestBody(model) {
     : "";
 }
 
-function copyCredentialSettings() {
-  return [
-    `Base URL: ${element("result-url").textContent}`,
-    `API Key: ${element("result-key").textContent}`,
-    "Organization ID: leave empty",
-    "Add Custom Header: off",
-  ].join("\n");
-}
 
 function copyHttpRecipe() {
   return [
@@ -327,7 +328,7 @@ function copyHttpRecipe() {
     "Authentication: Generic Credential Type",
     "Generic Auth Type: Bearer Auth",
     "Credential: Relmio sidecar",
-    `Bearer token: ${element("result-key").textContent}`,
+    "Bearer token: paste your Relmio key into the credential",
     `Authorization: ${element("result-http-auth").textContent}`,
     "Content-Type: application/json",
     "Send Headers: On",
@@ -342,9 +343,6 @@ function copyHttpRecipe() {
 function copyValueFor(button) {
   if (button.dataset.copyTarget) {
     return element(button.dataset.copyTarget).textContent;
-  }
-  if (button.dataset.copyGroup === "credential") {
-    return copyCredentialSettings();
   }
   if (button.dataset.copyGroup === "http") {
     return copyHttpRecipe();
@@ -1952,7 +1950,6 @@ element("install-button").addEventListener("click", async (event) => {
       state.vpsSignInRefresh = null;
       element("result-url").textContent = result.baseUrl;
       element("result-key").textContent = result.clientCredential;
-      element("result-http-auth").textContent = `Bearer ${result.clientCredential}`;
       element("result-account").textContent =
         `Installed account: ${installedAccount.label} · ${installedAccount.registrationId.slice(-8)}.`;
       // A finalization failure or an unverified runtime holds the key: no plan badge, the
@@ -1973,8 +1970,6 @@ element("install-button").addEventListener("click", async (event) => {
           : `The installed model check did not complete. Save the one-time key. ${failure ? siwcErrorText(failure) : "Check the installed owner before using n8n."}`;
       element("result-readiness").className = holdKey || !verifiedCatalog
         ? "rm-callout rm-callout--warning" : "rm-small";
-      element("credential-title").textContent = holdKey
-        ? "Save the Relmio client credential" : "1. Add the Relmio client credential";
       element("result-readiness-usage").hidden = failure?.recovery !== "manage-usage";
       // Image models answer only on the images route, so the chat recipe never offers them.
       const chatModels = result.models.filter((slug) => !slug.includes("image"));
@@ -1991,6 +1986,7 @@ element("install-button").addEventListener("click", async (event) => {
         `${result.baseUrl.replace(/\/$/u, "")}/chat/completions`;
       renderHttpRequestBody(selectedModel);
       renderVpsInstallImages(result);
+      renderReadyRecipe();
     }
     const assistantResult = assistant ? renderAssistantResult(result) : null;
     element("done-title").textContent = assistant
@@ -2006,8 +2002,8 @@ element("install-button").addEventListener("click", async (event) => {
       : result.finalizationFailure
         ? "Save the one-time key now. Do not configure n8n until finalization is resolved."
         : result.runtimeState !== "running"
-          ? "Save the one-time Relmio client key, but do not configure n8n until the owned runtime has been inspected."
-          : "Copy the one-time Relmio client key into n8n on this private network. The selected installation owns future token refresh and sign-out.";
+          ? "Save the Relmio key, but do not configure n8n until the owned runtime has been inspected."
+          : "Copy the Relmio key into n8n on this private network. The selected installation owns future token refresh and sign-out.";
     element("assistant-result").hidden = !assistant;
     element("sidecar-ready-content").hidden = assistant;
     showStep(5);
@@ -2018,7 +2014,7 @@ element("install-button").addEventListener("click", async (event) => {
         : result.runtimeState !== "running"
           ? "The destination owns the account, but its service status is uncertain. Save the one-time key and inspect the sidecar manually."
           : verifiedCatalog
-            ? "The selected ChatGPT registration is owned by the sidecar. Set the one-time local client key in n8n yourself."
+            ? "The selected ChatGPT registration is owned by the sidecar. Set the one-time Relmio key in n8n yourself."
             : "The sidecar is installed, but model access was not verified. Save its one-time key and check the installed owner.");
   } catch (error) {
     invalidateReviewedPlan();
@@ -2074,6 +2070,7 @@ element("result-model-picker").addEventListener("change", (event) => {
   const model = event.currentTarget.value;
   element("result-model").textContent = model;
   renderHttpRequestBody(model);
+  renderReadyRecipe();
 });
 
 // Step 3's main button follows the installed owner: a new install review, or the existing

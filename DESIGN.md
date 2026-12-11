@@ -381,6 +381,39 @@ Example step panel:
 </section>
 ```
 
+### n8n connection recipes
+
+The Ready views on `/`, `/local`, `/claude-vps`, `/supergrok-vps` and
+`/local-model-vps` use `src/ui/n8n-recipe.js`. Its In n8n block shows the
+credential fields beside the model node's settings, using kit definition
+lists and copy buttons. Keep this composition in `n8n-recipe.css`; it is not
+a second component kit.
+
+Get the instructions from `src/domain/n8n-connect-instructions.js`, using
+only the companion and the bounded n8n version line. Keep its field names,
+values and evidence notes intact. The OpenAI credential recipe stays first
+until a recorded test qualifies another recipe for that version. Show an
+available Custom Endpoint recipe in a closed disclosure labelled with the
+module's untested note. An unknown version shows the version requirements;
+it does not imply support.
+Keep the version warning visible. Its optional detail explains older AI Agent
+nodes' routing without adding another row to the Ready view. Sign-in commands,
+model checks and management actions stay in labelled disclosures; sign-in
+status stays visible.
+
+Keep the Relmio key in the page's existing value element. The alternative
+refers to that value without rendering a second copy, and the instruction
+module never receives it. Preserve the page's held-key and one-time-key
+warnings. Each copy button copies its field only and announces the result
+without moving focus.
+
+Copy test workflow fetches the companion's bundled JSON from the wizard's
+own origin. Never insert a key, saved sign-in or chosen model into that file.
+The person pastes it onto the n8n canvas, chooses a credential and model, then
+runs it themselves. Copying a workflow is not an installation or a successful
+model check.
+
+
 ## Setup guide
 
 Every wizard page loads the small `/guide.css` and `/guide.js` and names its
@@ -643,6 +676,10 @@ characters per line. Use sentence case for headings, buttons and labels.
 - Keep these product labels exact and distinct: n8n with ChatGPT sign-in,
   SuperGrok OAuth, n8n Code Sandbox, Codex Chat Adapter, Codex App Server, and
   Local model.
+- Call the connection credential a Relmio key in visible copy. Keep n8n's
+  actual field labels, such as API Key and Bearer Token, unchanged. A Relmio
+  key is not a provider API key or provider sign-in. The local model's
+  `local-only` value is an ignored placeholder, never a Relmio key or password.
 - Distinguish verified ChatGPT identity, permission to use its plan, and a
   completed model request. None implies the others or creates an OpenAI
   Platform API key. Describe the new local/self-hosted flow as SIWC preview;

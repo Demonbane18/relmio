@@ -10,6 +10,7 @@ import { CONNECT_CODES } from "../src/domain/connect-codes.js";
 import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
 import { publishConnectFacts, wizardApiError } from "../src/ui/session.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
+import { renderConnectRecipe } from "../src/ui/n8n-recipe.js";
 import { parseAdministrativeProbe, parseLoginUid } from "../src/infrastructure/ssh-administration.js";
 import { connectVerified, formatSha256Fingerprint } from "../src/infrastructure/ssh.js";
 import { requireSupportedVpsCpu, VPS_OPERATION_LOCKS, createVpsLockCommand, createVpsBuildStateCommand,
@@ -85,6 +86,7 @@ function parseCompound(text) {
 }
 
 function matches(elements, selector) {
+  if (selector.includes(",")) return selector.split(",").some(part => matches(elements, part.trim()));
   // A tip outside the result panel can depend on a state elsewhere in the document.
   const unless = /^:root:not\(:has\(([^()]+)\)\)\s+(.+)$/u.exec(selector);
   if (unless) return !matches(elements, unless[1]) && matches(elements, unless[2]);
@@ -166,7 +168,8 @@ function factStates(page, guide) {
 for (const [page, guide] of Object.entries(guides)) {
   test(`${page} guide points only at elements in ${PAGES[page]}`, async () => {
     const rendered = [...(page === "local" ? await localGuideStates()
-      : page === "claude-vps" ? await vpsGuideStates() : page === "vps" ? [pages.vps, heldVps()] : [pages[page]]), ...factStates(page, guide)];
+      : page === "claude-vps" ? await vpsGuideStates() : page === "vps" ? [pages.vps, heldVps()] : [pages[page]]),
+    ...await recipeGuideStates(page), ...factStates(page, guide)];
     assert.equal(guide.page, page);
     assert.ok(guide.title.trim() && guide.intro.trim());
     const body = pages[page].find((element) => element.tag === "body");
@@ -357,6 +360,8 @@ test("selector checks catch a renamed element", () => {
   assert.ok(matches(pages["supergrok-vps"], "#settings-panel [data-action=sign-in]"));
   assert.ok(!matches(pages["supergrok-vps"], "#ssh-panel [data-action=sign-in]"));
   assert.throws(() => matches(pages.vps, "#host:focus"), /Unsupported selector/u);
+  assert.ok(matches(pages.vps, "#missing, #vps-form #host"));
+  assert.ok(!matches(pages.vps, "#missing, #vps-form #hots"));
 });
 
 test("connect facts reach the guide only as values from their closed lists", () => {
@@ -400,9 +405,13 @@ function pageDom(page) {
   const elements = parseHtml(html[page]);
   const windows = {};
   const snapshots = [pages[page]];
+  const connected = node => {
+    while (node.parent) node = node.parent;
+    return node.tag === "#root";
+  };
   const query = (selector, scope = elements) => selector.split(",").flatMap(part => {
     const checked = part.endsWith(":checked");
-    return scope.filter(node => matches([node], checked ? part.slice(0, -8) : part) && (!checked || node.checked));
+    return scope.filter(node => connected(node) && matches([node], checked ? part.slice(0, -8) : part) && (!checked || node.checked));
   });
   const descendants = node => elements.filter(item => {
     for (let parent = item.parent; parent; parent = parent.parent) if (parent === node) return true;
@@ -423,8 +432,19 @@ function pageDom(page) {
     addEventListener(name, handler) { this.handlers[name] = handler; },
     querySelector(selector) { return query(selector, descendants(this))[0] ?? null; },
     querySelectorAll(selector) { return query(selector, descendants(this)); },
-    replaceChildren(...children) { this.children = children; },
-    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) {
+      for (const child of this.children) child.parent = null;
+      this.children = [];
+      this.append(...children);
+    },
+    append(...children) {
+      for (const child of children) {
+        if (typeof child === "string") continue;
+        if (child.parent?.children) child.parent.children = child.parent.children.filter(item => item !== child);
+        child.parent = this;
+        this.children.push(child);
+      }
+    },
     focus() { document.activeElement = this; }, scrollIntoView() {}, closest() { return null; },
     getBoundingClientRect() { return { top: 100, bottom: 130 }; },
     getClientRects() {
@@ -432,7 +452,10 @@ function pageDom(page) {
       return [{}];
     },
     setCustomValidity() {},
-    classList: { toggle() {} },
+    classList: {
+      add(...names) { node.attrs.set("class", [...new Set([...(node.attrs.get("class") ?? "").split(/\s+/u), ...names])].filter(Boolean).join(" ")); },
+      toggle() {},
+    },
   });
   for (const node of elements) {
     decorate(node);
@@ -449,8 +472,26 @@ function pageDom(page) {
   const document = { body: elements.find(node => node.tag === "body"), hidden: false,
     getElementById: element, querySelector: selector => query(selector)[0] ?? null,
     querySelectorAll: query, addEventListener() {},
-    createElement: tag => decorate({ tag, attrs: new Map(), parent: null }),
+    createElement(tag) {
+      const node = decorate({ tag, attrs: new Map(), parent: null });
+      attachProperties(node);
+      elements.push(node);
+      return node;
+    },
   };
+  function attachProperties(node) {
+    node.ownerDocument = document;
+    for (const [property, attribute] of [["id", "id"], ["className", "class"]]) {
+      Object.defineProperty(node, property, {
+        get() { return this.attrs.get(attribute) ?? ""; },
+        set(value) { this.attrs.set(attribute, String(value)); },
+      });
+    }
+  }
+  for (const node of elements) {
+    attachProperties(node);
+    node.parent.children?.push(node);
+  }
   const shown = selector => query(selector).some(node => {
     for (let current = node; current; current = current.parent) if (current.attrs.has("hidden")) return false;
     return true;
@@ -461,7 +502,7 @@ function pageDom(page) {
       setInterval: () => 1, clearInterval() {} },
     windows,
     capture() {
-      const copies = new Map(elements.map(node => [node, { tag: node.tag, attrs: new Map(node.attrs), parent: null }]));
+      const copies = new Map(elements.filter(connected).map(node => [node, { tag: node.tag, attrs: new Map(node.attrs), parent: null }]));
       for (const [node, copy] of copies) copy.parent = copies.get(node.parent) ?? node.parent;
       snapshots.push([...copies.values()]);
     },
@@ -471,6 +512,51 @@ function pageDom(page) {
     },
   };
 }
+
+// Render the page's own recipe wrapper, including the copy IDs it supplies.
+// Static markup alone cannot prove guide targets that the shared renderer creates.
+async function readyRecipeDom(page, companion) {
+  const dom = pageDom(page);
+  const source = page === "local" ? localSource : page === "claude-vps" ? claudeSource
+    : await readFile(new URL(`../src/ui/${page === "vps" ? "app" : page}.js`, import.meta.url), "utf8");
+  const start = source.indexOf("function renderReadyRecipe(");
+  const end = source.indexOf("\n}", start) + 2;
+  assert.ok(start >= 0 && end > start, `${page} has no Ready recipe wrapper`);
+  const render = runInNewContext(`${source.slice(start, end)}\nrenderReadyRecipe;`, {
+    element: dom.element, el: dom.element, renderConnectRecipe,
+    setMessage() {}, message() {}, showError(error) { throw error; }, error(failure) { throw failure; },
+  });
+  render(companion);
+  dom.capture();
+  return dom;
+}
+
+async function recipeGuideStates(page) {
+  if (["assistant", "hosting"].includes(page)) return [];
+  const companions = page === "local" ? ["chatgpt", "supergrok", "claude", "local-model"] : [undefined];
+  const rendered = [];
+  for (const companion of companions) rendered.push((await readyRecipeDom(page, companion)).snapshots.at(-1));
+  return rendered;
+}
+
+test("Ready tips reach the copy controls created by each page's recipe wrapper", async () => {
+  const model = await readyRecipeDom("local-model-vps");
+  for (const id of ["url", "copy-model", "key"]) {
+    const target = model.document.querySelector(guideTip("local-model-vps", id).target);
+    assert.equal(target?.tag, "button", id);
+    assert.equal(typeof target?.onclick, "function", `${id} copies its field`);
+    assert.ok(target.parent, `${id} belongs to the rendered recipe`);
+  }
+  for (const companion of ["chatgpt", "supergrok"]) {
+    const local = await readyRecipeDom("local", companion);
+    for (const [tip, field] of [["credential", "apiKey"], ["endpoint", "url"]]) {
+      const button = local.document.querySelector(`#ready-n8n-recipe [data-n8n-field=${field}] button`);
+      assert.ok(button, `${companion}/${field} copy button`);
+      assert.equal(typeof button.onclick, "function");
+      assert.ok(matches([button], guideTip("local", tip).target), `${companion}/${tip} reaches its recipe copy control`);
+    }
+  }
+});
 
 const guideTip = (page, id) => guides[page].chapters.flatMap(chapter => chapter.tips).find(tip => tip.id === id);
 function assertTipVisible(dom, page, id, expected) {
@@ -527,6 +613,7 @@ async function localGuideStates() {
     dashboardContractError: () => new Error("invalid dashboard"),
     isSafeDockerDisplayName: value => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u.test(value),
     resetDashboardActionReview() {}, renderFooterForTarget() {}, setBusy: () => true, clearError() {},
+    renderConnectRecipe() {}, setMessage() {},
     showError(error) { throw error; },
   };
   const ui = runInNewContext([
@@ -585,6 +672,7 @@ async function vpsGuideStates() {
   const ui = runInNewContext(`${claudeSource.replace(/^import .*;\r?\n/gmu, "")}\n({ state, refreshStatus });`, {
     ...dom, innerHeight: 720, readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
     flashCopied() {}, clearFieldError() {}, markRejectedField: text => text,
+    renderConnectRecipe() {},
     bindFingerprintHelper() {}, bindHostingReadiness() {}, clearConnectFindings() {}, renderNextStep() {},
     supportsServerHosting: () => true,
     showConnectFindings: () => null, topFinding: () => null, findingError: item => new Error(item.text), recommendedContainer: () => "",
@@ -627,18 +715,18 @@ async function vpsGuideStates() {
   ui.state.plan = { planId: "fixture-plan", plan: { action: "install", network: "n8n_default" } };
   element("confirm-action").checked = true;
   await dom.click("apply-button");
-  assert.equal(element("client-key").value, "one-time-fixture-key");
+  assert.equal(element("client-key").textContent, "one-time-fixture-key");
   assert.equal(element("copy-key").dataset.guideState, "fresh");
   assertTipVisible(dom, "claude-vps", "key", true);
   dom.capture();
   await ui.refreshStatus();
   assertTipVisible(dom, "claude-vps", "key", true);
-  element("client-key").value = "saved-key";
-  element("client-key").handlers.input();
+  element("saved-client-key").value = "saved-key";
+  element("saved-client-key").handlers.input();
   assert.notEqual(element("copy-key").dataset.guideState, "fresh");
   assertTipVisible(dom, "claude-vps", "key", false);
   dom.windows.pagehide();
-  assert.equal(element("client-key").value, "");
+  assert.equal(element("client-key").textContent, "");
   assertTipVisible(dom, "claude-vps", "key", false);
   return dom.snapshots;
 }

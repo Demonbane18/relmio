@@ -1714,6 +1714,14 @@ const UI_FILE_SOURCES = Object.freeze({
   "/topbar.js": ["../ui/topbar.js", "utf8"],
   "/ssh-form.js": ["../ui/ssh-form.js", "utf8"],
   "/hosting-archive.js": ["../ui/hosting-archive.js", "utf8"],
+  "/n8n-recipe.js": ["../ui/n8n-recipe.js", "utf8"],
+  "/n8n-recipe.css": ["../ui/n8n-recipe.css", "utf8"],
+  "/domain/n8n-connect-instructions.js": ["../domain/n8n-connect-instructions.js", "utf8"],
+  "/domain/provider-lifecycle.js": ["../domain/provider-lifecycle.js", "utf8"],
+  "/examples/n8n/chatgpt-plan.json": ["../../examples/n8n/chatgpt-plan.json", "utf8"],
+  "/examples/n8n/supergrok.json": ["../../examples/n8n/supergrok.json", "utf8"],
+  "/examples/n8n/claude.json": ["../../examples/n8n/claude.json", "utf8"],
+  "/examples/n8n/local-model.json": ["../../examples/n8n/local-model.json", "utf8"],
   "/domain/hosting-providers.js": ["../domain/hosting-providers.js", "utf8"],
   "/domain/connect-codes.js": ["../domain/connect-codes.js", "utf8"],
   "/guide.js": ["../ui/guide.js", "utf8"],
@@ -6994,7 +7002,9 @@ function createRequestHandler(state) {
                 ? "text/css; charset=utf-8"
                 : path.endsWith(".woff2")
                   ? "font/woff2"
-                  : "text/html; charset=utf-8";
+                  : path.endsWith(".json")
+                    ? "application/json; charset=utf-8"
+                    : "text/html; charset=utf-8";
       const contents = state.uiFiles[path];
       response.writeHead(200, {
         "Content-Type": contentType,

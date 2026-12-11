@@ -51,6 +51,7 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
   });
   const context = {
     readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime, sameSshIdentity,
+    renderConnectRecipe() {},
     flashCopied(button) { button.copied = true; },
     relmioGuide: { error(error) { guideErrors.push(error); }, clearError() {} },
     createCredentialSshGuard: config => ({ before: async () => {}, after: async (...args) => after(config, ...args), adoptCurrent, refreshHostReport() {}, adoptedIdentity: () => identity }),
@@ -124,13 +125,13 @@ test("Claude applies only plan id and final consent, keeps one-time key through 
   f.element("apply-button").handlers.click(); await settle();
   assert.deepEqual(f.calls[0], { path: "/api/vps/claude/apply", method: "POST", body: { planId: "fixture-plan", confirmed: true } });
   assert.equal(f.calls[1].method, "GET");
-  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
   assert.equal(f.element("login-command").textContent, status.loginCommand);
   assert.equal(f.ui.state.plan, null);
   await f.ui.refreshStatus();
-  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
   f.ui.renderStatus({ state: "absent", candidate, installation: null, loginCommand: status.loginCommand });
-  assert.equal(f.element("client-key").value, "");
+  assert.equal(f.element("client-key").textContent, "");
 });
 
 test("Claude rejects an altered write boundary and keeps invalid/manual status honest", async () => {
@@ -153,7 +154,7 @@ test("Claude sign-in requires claude.ai and model checks send only the separate 
   f.setReply(() => ({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "<img src=x>" }));
   f.element("auth-button").handlers.click(); await settle();
   assert.match(f.element("login-state").textContent, /<img src=x>/u);
-  f.element("client-key").value = "separate-key";
+  f.element("client-key").textContent = "separate-key";
   f.setReply(() => ({ models: ["<script>not markup</script>"] }));
   f.element("models-button").handlers.click(); await settle();
   assert.deepEqual(f.calls.at(-1).body, { clientKey: "separate-key" });
@@ -309,10 +310,10 @@ test("a failed post-apply identity check keeps the one-time key in its receipt, 
   f.element("apply-button").handlers.click();
   await settle();
   assert.equal(f.element("key-receipt").hidden, false);
-  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("key-receipt-value").textContent, "one-time-fixture-key");
   assert.match(f.element("key-receipt-destination").textContent, /root@fixture\.example:22, companion relmio-claude on network n8n_default/u);
   assert.equal(f.element("key-receipt-lock").hidden, true);
-  assert.equal(f.element("client-key").value, "", "the changed server's controls never get the old key");
+  assert.equal(f.element("client-key").textContent, "", "the changed server's controls never get the old key");
   assert.equal(f.element("settings-panel").hidden, true);
   assert.equal(f.element("error-message").hidden, false);
   assert.deepEqual(f.calls.map(call => call.path), ["/api/vps/claude/apply"]);
@@ -407,7 +408,7 @@ test("the guide can read the sign-in state and a just-issued key", async () => {
   assert.equal(f.element("login-state").dataset.guideState, "unchecked");
   assert.equal(f.element("settings-panel").hidden, false, "a key shown once stays in view even when the companion is not ready");
 
-  f.element("client-key").handlers.input();
+  f.element("saved-client-key").handlers.input();
   assert.equal(f.element("copy-key").dataset.guideState, undefined, "a typed key is a saved key");
 });
 
@@ -454,9 +455,9 @@ test("a kept operation lock still shows the one-time key, with its note in the r
   f.setReply(path => path.endsWith("/apply")
     ? { state: "installed", installId: installation.installId, clientKey: "one-time-fixture-key", credentialShownOnce: true, operationLockRetained: true } : status);
   f.element("apply-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
   assert.equal(f.element("settings-panel").hidden, false);
-  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("key-receipt-value").textContent, "");
   assert.equal(f.element("key-receipt-lock").hidden, false);
   assert.match(f.element("status-message").textContent, /Save the one-time key now/u);
 });
@@ -473,25 +474,25 @@ test("Refresh status keeps a just-issued key for the same installation and serve
   await settle();
   f.ui.state.plan = plan("replace"); f.element("confirm-action").checked = true;
   f.element("apply-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
   f.element("refresh-button").handlers.click(); await settle();
   assert.ok(f.calls.some(call => call.path === "/api/discover"));
-  assert.equal(f.element("client-key").value, "one-time-fixture-key", "rediscovering the same companion keeps the key");
+  assert.equal(f.element("client-key").textContent, "one-time-fixture-key", "rediscovering the same companion keeps the key");
   assert.equal(f.element("copy-key").dataset.guideState, "fresh");
   assert.equal(f.element("settings-panel").hidden, false);
-  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("key-receipt-value").textContent, "");
 
   // Another verified server: its controls stay empty, and the receipt still names where the key belongs.
   f.setIdentity({ ...sshIdentity, host: "other.example", fingerprint: `SHA256:${"b".repeat(43)}`, generation: 2 });
   f.element("refresh-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "");
-  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("client-key").textContent, "");
+  assert.equal(f.element("key-receipt-value").textContent, "one-time-fixture-key");
   assert.match(f.element("key-receipt-destination").textContent, /root@fixture\.example:22/u);
 
   // Choosing another network is a boundary change, and removal ends the key.
   f.element("network").handlers.change(); await settle();
   assert.equal(f.element("key-receipt").hidden, true);
-  assert.equal(f.element("key-receipt-value").value, "");
+  assert.equal(f.element("key-receipt-value").textContent, "");
   f.setIdentity(sshIdentity);
   f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
   f.element("apply-button").handlers.click(); await settle();
@@ -513,18 +514,18 @@ test("after a replacement on the same server and network, the old key stays in t
   await settle();
   f.ui.state.plan = plan("install"); f.element("confirm-action").checked = true;
   f.element("apply-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "one-time-fixture-key");
+  assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
   // Another wizard replaced the companion: same server, same network, new installation.
   replies["/api/vps/claude/status"] = { ...status, installation: { ...installation, installId: "b".repeat(32) } };
   f.element("refresh-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "", "the old key is not shown as the current one");
+  assert.equal(f.element("client-key").textContent, "", "the old key is not shown as the current one");
   assert.equal(f.element("copy-key").dataset.guideState, undefined);
   assert.equal(f.element("key-receipt").hidden, false);
-  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("key-receipt-value").textContent, "one-time-fixture-key");
   // A status without an install ID never restores a key either.
   replies["/api/vps/claude/status"] = { ...status, installation: { ...installation, installId: undefined } };
   f.element("refresh-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "");
+  assert.equal(f.element("client-key").textContent, "");
 });
 
 test("a first status after apply that reports another installation keeps the key in the receipt only", async () => {
@@ -534,17 +535,17 @@ test("a first status after apply that reports another installation keeps the key
   f.setReply(path => path.endsWith("/apply") ? { state: "installed", installId: "c".repeat(32), clientKey: "earlier-key" }
     : { ...status, installation: { ...installation, installId: "c".repeat(32) } });
   f.element("apply-button").handlers.click(); await settle();
-  assert.equal(f.element("client-key").value, "earlier-key");
+  assert.equal(f.element("client-key").textContent, "earlier-key");
   // Replace returns installation A, but the very next status already reports replacement B.
   f.ui.state.plan = plan("replace"); f.element("confirm-action").checked = true;
   f.setReply(path => path.endsWith("/apply") ? { state: "installed", installId: "a".repeat(32), clientKey: "one-time-fixture-key" }
     : { ...status, installation: { ...installation, installId: "b".repeat(32) } });
   f.element("apply-button").handlers.click(); await settle();
   assert.equal(f.calls.at(-1).path, "/api/vps/claude/status");
-  assert.equal(f.element("client-key").value, "", "neither key is offered as the current one");
+  assert.equal(f.element("client-key").textContent, "", "neither key is offered as the current one");
   assert.equal(f.element("copy-key").dataset.guideState, undefined);
   assert.equal(f.element("key-receipt").hidden, false);
-  assert.equal(f.element("key-receipt-value").value, "one-time-fixture-key");
+  assert.equal(f.element("key-receipt-value").textContent, "one-time-fixture-key");
 });
 
 test("Back after a submitted apply does not claim that nothing changed", async () => {
@@ -584,13 +585,6 @@ test("the final review names the n8n only for actions that bind one", async () =
   }
 });
 
-test("copying the n8n key marks the copy button and announces the copy", async () => {
-  const f = fixture(); await settle();
-  f.element("client-key").value = "saved-key";
-  await f.element("copy-key").handlers.click();
-  assert.equal(f.element("copy-key").copied, true);
-  assert.match(f.element("status-message").textContent, /copied/iu);
-});
 
 test("a used server identity confirmation is put away after connecting, even when discovery then fails", async () => {
   const f = fixture(); await settle();

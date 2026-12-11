@@ -8,6 +8,7 @@
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
     <link rel="stylesheet" href="/claude-vps.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
@@ -224,20 +225,24 @@
             <footer class="rm-panel__footer"><button id="cancel-review" class="rm-button rm-button--ghost" type="button">Back</button><button id="apply-button" class="rm-button rm-button--primary rm-push" type="button" disabled>Confirm action</button></footer>
           </section>
           <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
-            <header class="rm-panel__header"><div class="rm-panel__heading"><span class="rm-eyebrow">Step 4 of 4</span><h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2><p class="rm-muted">Run this command in your own terminal. Complete Claude sign-in there.</p></div></header>
+            <header class="rm-panel__header"><div class="rm-panel__heading"><span class="rm-eyebrow">Step 4 of 4</span><h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked. Open Sign-in and companion tools below.</p></div></header>
             <div class="rm-panel__body">
-              <div class="rm-terminal"><div class="rm-terminal__bar"><span>Your terminal</span><button id="copy-login" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy command</button></div><pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="login-command"></code></pre></div>
-              <div class="claude-status-row"><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p><p id="approval-expiry" class="rm-small" role="status"></p></div>
-              <div class="route-columns">
-                <div class="route-main">
-                  <div class="rm-field"><label class="rm-field__label" for="client-key">n8n API key</label><div class="route-secret"><input id="client-key" class="rm-input rm-input--mono" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-help" /><button id="copy-key" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy n8n API key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div><span id="key-help" class="rm-field__hint">Shown once after install or replacement. Save it in n8n, or enter your saved key to check models. This is not a Claude login.</span></div>
-                  <button id="models-button" class="rm-button" type="button">Check models</button>
-                  <p id="models-result" class="rm-small route-models" role="status"></p>
-                  <p class="rm-small">OpenAI credential Base URL: <code>http://relmio-claude:14502/v1</code></p>
-                </div>
-                <div id="n8n-settings" class="rm-callout rm-callout--warning"><div class="rm-callout__content"><strong class="rm-callout__title">Basic LLM Chain + OpenAI Chat Model</strong><p class="rm-callout__body">Use Responses API off. Max Retries 0. Timeout at least 135000 ms. Batch Size 1.</p><p class="rm-callout__body">Text only, one request at a time. Not AI Agent tools or the n8n AI Assistant.</p></div></div>
-              </div>
+              <section id="n8n-settings" data-n8n-recipe>
+                <code id="client-key"></code>
+                <button id="copy-key" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy Relmio key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
+                <code id="recipe-model"></code>
+              </section>
+              <p id="key-help" class="rm-small rm-muted">Relmio key: shown once after install or replacement. Save it in n8n. This is not a Claude login.</p>
+              <details class="rm-disclosure rm-disclosure--compact"><summary>Sign-in and companion tools</summary><div class="rm-disclosure__body">
+                <p id="approval-expiry" class="rm-small" role="status"></p>
+              <details class="rm-disclosure rm-disclosure--compact"><summary>Sign in to Claude in your terminal</summary><div class="rm-disclosure__body"><div class="rm-terminal"><div class="rm-terminal__bar"><span>Your terminal</span><button id="copy-login" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy command</button></div><pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="login-command"></code></pre></div></div></details>
+              <details class="rm-disclosure rm-disclosure--compact"><summary>Check models with a saved Relmio key</summary><div class="rm-disclosure__body">
+                <label class="rm-field" for="saved-client-key"><span class="rm-field__label">Relmio key</span><input id="saved-client-key" class="rm-input" type="password" autocomplete="off" spellcheck="false" /></label>
+                <button id="models-button" class="rm-button rm-button--sm" type="button">Check models</button>
+                <p id="models-result" class="rm-small route-models" role="status"></p>
+              </div></details>
               <details class="rm-disclosure"><summary>Manage companion and login storage</summary><div class="rm-disclosure__body"><p>Your Claude login stays in the server's private Docker volume. Root on that server can read it. Relmio never reads, copies or transmits Claude credentials.</p><div class="rm-cluster"><button class="rm-button" data-action="renew" type="button">Renew approval</button><button class="rm-button" data-action="replace" type="button">Replace companion and key</button><button class="rm-button" data-action="sign-out" type="button">Sign out</button><button class="rm-button rm-button--danger" data-action="remove" type="button">Remove companion</button></div></div></details>
+              </div></details>
             </div>
             <footer class="rm-panel__footer"><button id="settings-back" class="rm-button rm-button--ghost" type="button">Back</button><button id="auth-button" class="rm-button rm-button--primary rm-push" type="button">Check sign-in</button></footer>
           </section>
@@ -246,9 +251,9 @@
           <p id="error-message" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
           <div id="error-next" class="route-next" data-connect-next hidden></div>
           <section id="key-receipt" class="rm-card rm-card--compact route-receipt" aria-labelledby="key-receipt-title" hidden>
-            <p id="key-receipt-title" class="route-receipt__title">One-time n8n API key</p>
+            <p id="key-receipt-title" class="route-receipt__title">Relmio key: shown once</p>
             <p id="key-receipt-destination" class="rm-small rm-muted"></p>
-            <div class="route-secret"><input id="key-receipt-value" class="rm-input rm-input--mono" type="password" readonly autocomplete="off" spellcheck="false" aria-labelledby="key-receipt-title" aria-describedby="key-receipt-destination" /><button id="copy-receipt" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy the one-time n8n API key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div>
+            <div class="route-secret"><code id="key-receipt-value" aria-labelledby="key-receipt-title"></code><button id="copy-receipt" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy Relmio key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div>
             <p id="key-receipt-lock" class="rm-callout rm-callout--warning" hidden>Relmio could not confirm cleanup and kept the server's operation lock. Ask the server administrator to inspect it before another change.</p>
           </section>
           <p class="rm-small" data-runtime-help hidden>Inspect the companion logs before another action. For <code>account_locked</code>, stop every process and container using this account, then follow the <a class="rm-link" href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">account-lock recovery guide<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>

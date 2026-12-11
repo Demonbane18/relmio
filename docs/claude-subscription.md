@@ -172,7 +172,7 @@ including actions they take "through tools, browsers, or connected systems".
 ## How it works
 
 1. n8n's OpenAI Chat Model node sends a Chat Completions request to the
-   adapter, with a Relmio access key as its API key.
+   adapter, with a Relmio key as its API key.
 2. The adapter checks the key, the Host header and the request. It joins the
    messages into one prompt and starts a fresh `claude -p` process: one turn,
    no tools, no MCP servers and no saved session. The prompt goes in through
@@ -248,7 +248,7 @@ are not supported on the VPS.
    or restarted and that no port is published. Relmio then writes to
    `/docker/n8n-openai-oauth/claude`, builds the companion and starts
    `relmio-claude` on n8n's network.
-6. Copy the n8n API key. It is shown once, after an install or replacement.
+6. Copy the Relmio key. It is shown once, after an install or replacement.
    The server keeps only its SHA256.
 7. Run the sign-in command in your own terminal. The wizard builds it from the
    host and port you verified:
@@ -266,8 +266,8 @@ are not supported on the VPS.
    install still needs `python3` until you replace or reinstall it.
 8. In the wizard, choose **Check sign-in**. It is ready when it shows
    `loggedIn: true` and `authMethod: "claude.ai"`.
-9. Create the credential in n8n as described in
-   [Configure n8n](#configure-n8n). Then enter your saved key and choose
+9. Follow **In n8n** for the credential and node fields, also listed under
+   [Configure n8n](#configure-n8n). Then enter your saved Relmio key and choose
    **Check models**. That lists the approved models without sending a Claude
    prompt, so it does not prove your login. The key reaches the check on
    standard input inside the container, never in a command line.
@@ -499,17 +499,27 @@ covers the container hardening and lock recovery.
 
 ## Configure n8n
 
+The wizard's **In n8n** block shows the credential and node fields together.
+It keeps the OpenAI recipe first. An available Custom Endpoint recipe stays
+in a closed disclosure marked as untested on your n8n version and refers to
+the same Relmio key without displaying it again.
+
+**Copy test workflow** copies a bundled text-only example without a key or
+saved Claude sign-in. Paste it onto the n8n canvas, choose your credential
+and an approved model, then run it once after signing in. It does not run
+Claude or a workflow when copied.
+
 Create an **OpenAI** credential in n8n:
 
 | Field | Value |
 | --- | --- |
-| API Key | Your Relmio access key. In the wizard it is the one-time key it showed. Keep it in n8n's credential store, not in workflow JSON, expressions or URLs. |
+| API Key | Your Relmio key, shown once by the wizard. Keep it in n8n's credential store, not in workflow JSON, expressions or URLs. |
 | Base URL | `http://127.0.0.1:14502/v1` for native n8n, or `http://relmio-claude:14502/v1` for the Docker companion. |
 | Organization ID | Blank. |
 | Add Custom Header | Off. |
 
 Testing the credential lists your approved models without running Claude. It
-proves the network path and the access key, not your Claude login.
+proves the network path and the Relmio key, not your Claude login.
 
 Use a **Basic LLM Chain** with an **OpenAI Chat Model**, not an AI Agent:
 
