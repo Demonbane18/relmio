@@ -210,8 +210,10 @@ bridges, Assistant companions, or unrelated containers.
 The hosted curl, PowerShell, and Command Prompt launchers can use a verified
 temporary runtime. Git Bash always uses that path so its native Node child can
 run through `winpty`. In those cases the wizard remains a foreground, one-shot
-process and ends with that terminal session. The temporary runtime is removed,
-so install Relmio persistently before relying on these lifecycle commands.
+process and ends with that terminal session. Cleanup tries up to three times.
+If files remain, the installer prints the exact directory you can delete.
+This does not change the wizard's result. Install Relmio persistently before
+relying on these lifecycle commands.
 
 ## Choose a guide
 

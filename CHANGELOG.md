@@ -174,6 +174,9 @@ checks the registry separately after publication.
   from n8n 2.43.7, which uses Chat Completions, AI Agent 2.x on n8n 2.50.9 and
   3.x, which n8n reroutes to Chat Completions, and System messages in the
   OpenAI node. The dated check is `docs/openai-source-check-2026-12-11.md`.
+- The curl, PowerShell and Command Prompt installers keep the wizard's result
+  when temporary files are still busy. They try removal up to three times.
+  If files remain, they print the exact directory you can delete.
 
 ### Security
 
