@@ -155,7 +155,7 @@ test("local discovery says why each network was left out and keeps eligible netw
     backend: { Driver: "bridge", Scope: "local", Internal: true },
   };
   const ok = stdout => ({ code: 0, stdout });
-  const run = ({ running = true, listed } = {}) => discoverLocalN8nSidecarTargets({
+  const run = ({ running = true, listed, version = "2.42.5" } = {}) => discoverLocalN8nSidecarTargets({
     env: {},
     async runProcess({ args }) {
       if (args[0] === "context") return ok(args[1] === "show" ? "desktop-linux" : JSON.stringify(DOCKER_HOST));
@@ -168,7 +168,7 @@ test("local discovery says why each network was left out and keeps eligible netw
         return ok(JSON.stringify({ Id: networkId(name), Name: name, ...records[name], Containers: { [N8N_ID]: {} }, Labels: {} }));
       }
       return ok(JSON.stringify({
-        Id: N8N_ID, Name: "/n8n", Config: { Image: image, Labels: { "org.opencontainers.image.version": "2.42.5" } },
+        Id: N8N_ID, Name: "/n8n", Config: { Image: image, Labels: { "org.opencontainers.image.version": version } },
         State: { Running: running }, NetworkSettings: { Networks: { bridge: {}, shared: {}, swarm: {}, backend: {} } },
       }));
     },
@@ -179,6 +179,10 @@ test("local discovery says why each network was left out and keeps eligible netw
     { name: "bridge", reason: "default-bridge" }, { name: "swarm", reason: "not-local-bridge" }, { name: "backend", reason: "internal" },
   ]);
   assert.equal(container.n8nVersion, "2.42.5");
+  // The version is optional: a label longer than any real version is ignored and the container stays listed.
+  const [overlong] = (await run({ version: `2.42.5-${"a".repeat(60)}` })).containers;
+  assert.equal(overlong.n8nVersion, null);
+  assert.deepEqual(overlong.networks, container.networks);
   // With no running n8n, stopped official n8n and lookalikes explain the empty list.
   const empty = await run({ running: false, listed: [
     { ID: "a".repeat(12), Image: "n8nio/n8n:2.40.7", Names: "n8n-old", State: "exited" },
