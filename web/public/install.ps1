@@ -83,8 +83,13 @@
       $npxName = if ($onWindows) { "npx.cmd" } else { "npx" }
       $installedNodeVersion = ""
       $nodeProblem = $null
-      if ($nodeCommand.CommandType -ne "Application" -or
-          -not (Test-Path -LiteralPath $nodeCommand.Source -PathType Leaf)) {
+      if ($nodeCommand.CommandType -ne "Application") {
+        $nodeProblem = "The node command is not a program file"
+      } elseif ($nodeCommand.Source -notmatch $absolutePathPattern) {
+        # A node found through a relative PATH entry can have a relative Source, which this
+        # script cannot test from the home folder it moved to.
+        $nodeProblem = "The node command comes from a relative PATH entry"
+      } elseif (-not (Test-Path -LiteralPath $nodeCommand.Source -PathType Leaf)) {
         $nodeProblem = "The node command is not a program file"
       } else {
         $nodeDirectory = Split-Path -Parent $nodeCommand.Source
