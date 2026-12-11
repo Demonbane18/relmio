@@ -47,6 +47,8 @@ The workflows and the credential in `n8n/credentials.json` use the production ad
 
 No n8n server runs in the container. Each `n8n import:credentials`, `n8n import:workflow` and `n8n execute --id` call is its own process, so they never share the SQLite database or the task broker port. `N8N_LOG_FORMAT=json` lets `run.mjs` read the run from `n8n execute --rawOutput`.
 
+n8n 3 encrypts new credentials with a data key that it creates when a server starts. Without a server, `n8n import:credentials` on 3.5.6 fails with `No active encryption key found`. The container therefore sets `N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false`, the switch n8n's source documents for the earlier format, so the import uses the instance key as n8n 2 does. Older images ignore the variable. A setup that imports credentials into a real n8n 3 without starting it first would hit the same error.
+
 Most fixtures use the model id `gpt-5-relmio-harness`. LangChain 1.4.4, which n8n 2.40.7 to 3.5.6 use, sends the agent's system prompt with role `developer` only when the model id starts with `gpt-5` (except `gpt-5-chat`) or `o` and a digit, and role `system` otherwise. The `gpt-6-astra` fixtures and tests cover the second case: the sidecar sends a system message upstream as a developer message, because Sign in with ChatGPT accepts `instructions` or developer messages and rejects explicit system-role message items. The OpenAI node keeps its defaults, so it sends `store:true`; the check that every upstream request carries `store:false` proves the sidecar replaces it.
 
 ## Node types and versions
