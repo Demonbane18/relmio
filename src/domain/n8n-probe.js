@@ -22,6 +22,8 @@ const DOCKER_STATES = new Set(["created", "restarting", "running", "removing", "
 const MAX_FACT_ROWS = 200;
 const MAX_FACT_BYTES = 256 * 1024;
 const MAX_PROBE_BYTES = 64 * 1024;
+// More networks than any n8n container joins. Past it the record is unknown.
+const MAX_PROBE_NETWORKS = 32;
 const MAX_ENV_VALUE = 4096;
 const MAX_CANDIDATES = 5;
 const MAX_STOPPED_IMAGE_LOOKUPS = 16;
@@ -294,20 +296,24 @@ function readProbeLine(record, prefix, rest) {
     record.name = validateDockerName(value.replace(/^\//u, ""));
   } else {
     const network = validateDockerName(value);
-    if (!record.networks.includes(network)) record.networks.push(network);
+    if (!record.networks.includes(network)) {
+      if (record.networks.length >= MAX_PROBE_NETWORKS) return false;
+      record.networks.push(network);
+    }
   }
   return true;
 }
 
 // One record per container, from `c <id>` to `end`. Output over 64 KiB, a
 // record without its end line, or a line the probe never prints marks that
-// container unknown.
+// container unknown. Oversized output is never read past the limit: the part
+// that fits names the containers, and the rest costs no work.
 export function parseInstanceProbe(output) {
   if (typeof output !== "string") return [];
   const oversized = output.length > MAX_PROBE_BYTES;
   const records = [];
   let record = null;
-  for (const line of output.split("\n")) {
+  for (const line of (oversized ? output.slice(0, MAX_PROBE_BYTES) : output).split("\n")) {
     if (line === "") continue;
     const space = line.indexOf(" ");
     const prefix = space < 0 ? line : line.slice(0, space);

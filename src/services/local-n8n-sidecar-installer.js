@@ -707,12 +707,15 @@ function localNetworkRejection(inspected) {
 }
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[a-z\d-]+(?:\.[a-z\d-]+)*)?(?:\+[a-z\d-]+(?:\.[a-z\d-]+)*)?$/iu;
+const MAX_VERSION_LENGTH = 64;
 // ponytail: the container's merged labels, which a Compose label could
 // override; it only picks which connection steps to show. Inspect the image by
 // digest, as the VPS probe does, if it ever gates anything.
+// A label longer than any real version is ignored, as on a server: the version
+// is optional, so it must never cost the person their list of containers.
 function labelledN8nVersion(inspected) {
   const version = inspected?.Config?.Labels?.["org.opencontainers.image.version"];
-  return typeof version === "string" && SEMVER.test(version) ? version : null;
+  return typeof version === "string" && version.length <= MAX_VERSION_LENGTH && SEMVER.test(version) ? version : null;
 }
 
 export async function discoverLocalN8nSidecarTargets({
