@@ -144,6 +144,10 @@ test("the fingerprint helper compares what the host shows on this computer only"
   assert.equal(compareFingerprint([keygenLine(other, "ED25519"), keygenLine(`SHA256:${"z".repeat(43)}`, "ECDSA")].join("\n"), scanned), "mismatch");
   assert.equal(compareFingerprint(other, scanned), "mismatch");
   assert.equal(compareFingerprint(`${scanned}x`, scanned), "unreadable", "a longer token is not this fingerprint");
+  // Text over the limit is refused whole: clipping " "x1998 + value + "B" at 2048 would leave a match.
+  const scannedBody = `SHA256:${"A".repeat(43)}`;
+  assert.equal(compareFingerprint(`${" ".repeat(1998)}${scannedBody}B`, scannedBody), "toolong");
+  assert.equal(compareFingerprint(`${" ".repeat(2048 - scannedBody.length)}${scannedBody}`, scannedBody), "match", "exactly at the limit");
   // Text with no SHA256 fingerprint, and the older MD5 format ssh-keygen -E md5 prints.
   assert.equal(compareFingerprint("Permission denied (publickey).", scanned), "unreadable");
   const md5 = Array.from({ length: 16 }, (_, index) => (index * 17).toString(16).padStart(2, "0")).join(":");

@@ -131,7 +131,7 @@
                             <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
                             <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
                           </ol>
-                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
                           <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
                           <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
                         </div>

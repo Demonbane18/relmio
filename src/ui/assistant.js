@@ -485,6 +485,8 @@ function resetFingerprint() {
   invalidateReviewedPlan();
   state.fingerprint = null;
   element("fingerprint-box").hidden = true;
+  // A new or abandoned scan also clears the helper's paste and result.
+  element("fingerprint-value").textContent = "";
   element("fingerprint-confirm").checked = false;
   element("password").value = "";
   element("password").disabled = true;
@@ -628,7 +630,7 @@ element("fingerprint-button").addEventListener("click", async (event) => {
   if (!supportsServerHosting()) return;
   const button = event.currentTarget;
   clearError();
-  invalidateReviewedPlan();
+  resetFingerprint();
   for (const id of ["host", "port"]) {
     if (!element(id).checkValidity()) {
       showError(new Error(id === "host" ? "Hostname is invalid." : "Port is invalid."));

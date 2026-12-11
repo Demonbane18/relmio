@@ -185,6 +185,8 @@ function clearVpsFingerprintReview() {
   state.vpsReconnectRequired = true;
   state.fingerprint = null;
   element("fingerprint-box").hidden = true;
+  // A new or abandoned scan also clears the helper's paste and result.
+  element("fingerprint-value").textContent = "";
   element("fingerprint-confirm").checked = false;
   element("password").value = "";
   element("password").disabled = true;

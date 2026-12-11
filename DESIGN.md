@@ -328,8 +328,10 @@ Component rules:
   The helper explains the host's console, offers the read-only command to copy,
   and compares an optional paste locally. It may report a match, mismatch or
   unreadable format, but never sends the paste, runs the command, changes the
-  confirmation checkbox or focuses it. Clear the paste and comparison on each
-  new scan. The person must still compare a trusted source and confirm manually.
+  confirmation checkbox or focuses it. Clear the shown fingerprint, the paste
+  and the comparison when a scan starts, and keep them cleared if it fails.
+  Refuse a paste longer than 2,048 characters whole; never compare a clipped
+  part. The person must still compare a trusted source and confirm manually.
 - Findings say what was found and what to do next. Offer a copy button for a
   supplied command, a relevant link or Help without running a repair. Keep the
   reason for an automatic n8n or network choice beside that choice. On this

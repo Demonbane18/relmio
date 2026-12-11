@@ -507,13 +507,18 @@ export function clearConnectFindings({ reasonId = "connect-reason", nextId = "co
 
 const SHA256_VALUE = /^SHA256:([A-Za-z0-9+/]{43})$/u;
 
+const MAX_FINGERPRINT_PASTE = 2048;
+
 // Compares what someone pasted from their host with the fingerprint Relmio
 // read, on this computer only. It finds every SHA256 value in a multi-line
 // paste, and a lone value with or without spaces in it. Results: match,
-// mismatch, md5 (an older format), unreadable (no SHA256 value) or empty.
+// mismatch, md5 (an older format), unreadable (no SHA256 value), toolong or
+// empty. Longer text is refused whole: clipping it could cut a longer token
+// down to one that matches.
 export function compareFingerprint(pasted, scanned) {
-  const text = typeof pasted === "string" ? pasted.slice(0, 2048) : "";
+  const text = typeof pasted === "string" ? pasted : "";
   if (!text.trim()) return "empty";
+  if (text.length > MAX_FINGERPRINT_PASTE) return "toolong";
   const values = [...text.matchAll(/SHA256:([A-Za-z0-9+/]{43})(?![A-Za-z0-9+/])/gu)].map(([, value]) => value);
   const lone = /^(?:SHA256:)?([A-Za-z0-9+/]{43})=?$/u.exec(text.replace(/\s+/gu, ""))?.[1];
   if (lone) values.push(lone);
@@ -534,6 +539,7 @@ const FINGERPRINT_RESULTS = {
   mismatch: ["danger", "No match. A server has one fingerprint per key type, so paste every line your provider shows. If none matches, stop."],
   md5: ["warning", "This is an older MD5 fingerprint. Relmio shows SHA256."],
   unreadable: ["warning", "This text has no SHA256 fingerprint. Paste the lines that start with SHA256."],
+  toolong: ["warning", "Paste at most 2,048 characters: only the lines that start with SHA256."],
 };
 
 // The fingerprint step's helper. Pages keep writing the value Relmio read as

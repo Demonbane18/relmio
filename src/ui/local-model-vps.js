@@ -476,6 +476,8 @@ el("scan").addEventListener("click", () => {
     if (state.connectedIdentity) throw new Error("Disconnect before scanning another VPS host.");
     requireSupportedHosting();
     invalidate(); state.fingerprint = null; el("trust").checked = false; syncTrust();
+    // A new scan also clears the helper's paste and result, and they stay cleared if it fails.
+    el("fingerprint").textContent = ""; el("fingerprint-box").hidden = true;
     const result = await api("/api/ssh/fingerprint", { host: el("host").value, port: Number(el("port").value) });
     if (typeof result.fingerprint !== "string" || !result.fingerprint) throw new Error("Host fingerprint is unavailable.");
     for (const id of ["host", "port"]) clearFieldError(el(id), "error");
@@ -495,7 +497,7 @@ for (const id of ["host", "port"]) el(id).addEventListener("input", () => {
   invalidate();
   el("settings-panel").hidden = true;
   if (!state.connectedIdentity) {
-    state.fingerprint = null; el("fingerprint-box").hidden = true; el("trust").checked = false;
+    state.fingerprint = null; el("fingerprint-box").hidden = true; el("fingerprint").textContent = ""; el("trust").checked = false;
   }
   syncTrust();
 });
@@ -553,7 +555,7 @@ el("cancel-review").addEventListener("click", invalidate);
 el("apply").addEventListener("click", () => { void applyReview(); });
 el("disconnect").addEventListener("click", () => { void perform("Disconnecting…", async () => {
   invalidate(); await api("/api/disconnect", {}); el("selection-panel").hidden = true; el("settings-panel").hidden = true; el("manual-recovery").hidden = true;
-  state.connectedIdentity = null; state.fingerprint = null; el("trust").checked = false; el("fingerprint-box").hidden = true;
+  state.connectedIdentity = null; state.fingerprint = null; el("trust").checked = false; el("fingerprint-box").hidden = true; el("fingerprint").textContent = "";
   el("ssh-session").textContent = "No authenticated VPS session."; el("ssh-disconnect").hidden = true;
   clearHostReport();
   clearConnectFindings();

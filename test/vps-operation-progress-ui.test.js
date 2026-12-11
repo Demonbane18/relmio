@@ -695,7 +695,7 @@ test("setup fingerprint result reveals confirmation after rendering without stea
       ["fingerprint-button", button],
       ["fingerprint-box", box],
       ["fingerprint-confirm", confirm],
-      ["fingerprint-value", new FakeElement("code")],
+      ["fingerprint-value", new FakeElement("code", { textContent: "SHA256:old" })],
       ["host", Object.assign(new FakeElement("input"), { checkValidity: () => true, value: "example.test" })],
       ["port", Object.assign(new FakeElement("input"), { checkValidity: () => true, value: "22" })],
       ["password", Object.assign(new FakeElement("input"), { value: "old" })],
@@ -740,6 +740,8 @@ test("setup fingerprint result reveals confirmation after rendering without stea
     assert.equal(Boolean(confirm.scrolledIntoView), !failure && !moved && !stale);
     if (!failure && !moved && !stale) assert.equal(confirm.scrolledIntoView.block, "start");
     assert.equal(errorBox.hidden, !failure || stale);
+    // A new scan clears the old value, so the helper drops its paste and match; a failed scan leaves it cleared.
+    assert.equal(nodes.get("fingerprint-value").textContent, failure || stale ? "" : "SHA256:checked");
   }
 });
 
@@ -761,7 +763,7 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
   const state = { fingerprint: "SHA256:old" };
   let invalidations = 0;
   const helpers = runInNewContext(
-    `${script.slice(start, end)}\n({ renderFingerprint });`,
+    `${script.slice(start, end)}\n({ renderFingerprint, resetFingerprint });`,
     {
       supportsServerHosting: () => true,
       element(id) {
@@ -785,6 +787,10 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
   assert.equal(elements.get("password").disabled, true);
   assert.equal(elements.get("connect-button").disabled, true);
   assert.equal(invalidations, 1);
+  // Starting a rescan resets first, so a failed rescan cannot leave the old value and its match on screen.
+  helpers.resetFingerprint();
+  assert.equal(elements.get("fingerprint-value").textContent, "");
+  assert.equal(elements.get("fingerprint-box").hidden, true);
 });
 
 test("reviewed plan IDs stay opaque, gate installation, and invalidate on edits", async () => {
