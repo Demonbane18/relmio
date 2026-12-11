@@ -32,8 +32,9 @@ in your n8n credential.
    short sentence.
 
 Check the credential every time. These nodes accept any OpenAI credential,
-and a paid OpenAI API key would send the prompt to OpenAI instead of your
-companion. The files name a credential on purpose: n8n gives a pasted node
+and a paid OpenAI API key would send the prompt straight to the OpenAI API,
+billed to that key, instead of through your companion. The files name a
+credential on purpose: n8n gives a pasted node
 without one your most recently updated credential of that type
 ([n8n source](https://github.com/n8n-io/n8n/blob/n8n%403.5.6/packages/frontend/editor-ui/src/features/credentials/credentials.utils.ts#L46-L72)).
 

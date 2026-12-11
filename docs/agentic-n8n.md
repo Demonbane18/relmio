@@ -57,7 +57,11 @@ The agent never talks to a companion, and Relmio never talks to the agent.
   `/mcp-server/http`. For a local install on plain HTTP, such as
   `http://localhost:5678`, keep `http://`
   ([n8n](https://docs.n8n.io/connect/connect-to-n8n-mcp-server/mcp-client-examples)).
-- Your own Codex or Claude Code, signed in the way you normally use it.
+- Your own Codex or Claude Code, signed in the way you normally use it and run
+  by you on your computer. For unattended or CI runs,
+  [Codex's authentication guide](https://developers.openai.com/codex/auth.md)
+  asks for an API key and says not to expose Codex execution in untrusted or
+  public environments.
 - For workflows that call a model: a Relmio connection and its n8n
   credential. See [How workflows use your Relmio connections](#how-workflows-use-your-relmio-connections).
 
