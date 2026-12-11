@@ -1,8 +1,8 @@
-// Every file Relmio writes for a companion or copies into a companion image, for fixed inputs.
-// Installs compare their files with what Relmio generates, so a changed digest means existing
-// installs stop matching. GENERATED_FILE_SHA256 was captured from commit d0bc3bf: `git archive`
-// of src and package.json into a temporary folder, then generatedFileDigests(<folder>/src/).
-// Change a digest only together with a reviewed way for existing installs to keep working.
+// Normalized digests for fixed inputs. Not a literal byte comparison.
+// withoutVersion removes package and gateway version values. The return converts CRLF to LF before hashing.
+// One network, install id and model choice. Claude uses amd64, fixed models, key and time.
+// Left out: SIWC-generated package.json and package-lock.json, and local n8n-stack templates.
+// GENERATED_FILE_SHA256 was captured from commit d0bc3bf. Change a digest only together with a reviewed way for existing installs to keep working.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
@@ -104,7 +104,7 @@ export async function generatedFileDigests(sourceRoot = new URL("../../src/", im
   });
   for (const { path, contents } of bundle.files) files[`n8n-claude-oauth/${path}`] = contents;
   for (const path of IMAGE_SOURCES) files[`source/${path}`] = await readFile(new URL(path, sourceRoot), "utf8");
-  // A Windows checkout may hold CRLF in files read from disk; the recorded digests are of LF text.
+  // CRLF from a Windows checkout becomes LF before hashing. The recorded digests are of that normalized text.
   return Object.fromEntries(Object.entries(files).map(([name, text]) => [name, sha256(withoutVersion(text.replaceAll("\r\n", "\n")))]));
 }
 

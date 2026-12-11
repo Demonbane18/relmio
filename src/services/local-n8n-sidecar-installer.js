@@ -252,6 +252,7 @@ export async function getLocalN8nSidecarStatus({
   runProcess = runLocalProcess,
   platform = process.platform,
   lockDownPath = lockDownLocalPath,
+  readLiveAccounts = true,
 } = {}) {
   const absent = {
     target: LOCAL_N8N_SIDECAR_TARGET,
@@ -401,7 +402,7 @@ export async function getLocalN8nSidecarStatus({
       marker,
     });
     let account = null;
-    if (runtime?.running && !runtime.paused &&
+    if (readLiveAccounts !== false && runtime?.running && !runtime.paused &&
         statusRecord.State === "running") {
       try {
         account = (await runSiwcCli({

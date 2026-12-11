@@ -104,9 +104,10 @@ in [Configure n8n](n8n-configuration.md#claude-or-gemini-with-your-own-api-key)
 work this way. The n8n connection instructions
 (`src/domain/n8n-connect-instructions.js`) read their addresses, keys and
 protocols from the registry, and `relmio doctor` reads which connections may
-publish a port. Installs compare their files byte for byte with freshly
-generated ones, so tests check the registry against the generated files and keep
-every generated file unchanged.
+publish a port. Installs compare exact file contents with freshly generated
+ones. The digest check is not a literal byte comparison: it removes version
+values, converts CRLF to LF, covers fixed inputs only, and leaves some
+generated files out.
 
 ## Registration, transfer, and data boundaries
 
