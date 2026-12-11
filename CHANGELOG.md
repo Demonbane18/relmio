@@ -7,6 +7,12 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- The curl, PowerShell and Command Prompt installers keep the wizard's result
+  when temporary files are still busy. They try removal up to three times.
+  If files remain, they print the exact directory you can delete.
+
 ### Security
 
 - Relmio now follows the Node.js security releases of October 21, November 11
