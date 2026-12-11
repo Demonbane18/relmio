@@ -1,5 +1,6 @@
 import { connectInstructions } from "../domain/n8n-connect-instructions.js";
 import { flashCopied, publishConnectFacts } from "./session.js";
+import { bindFigureDisclosures } from "./figures.js";
 
 const WORKFLOWS = Object.freeze({
   chatgpt: "chatgpt-plan.json", supergrok: "supergrok.json", claude: "claude.json", "local-model": "local-model.json",
@@ -93,7 +94,9 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
     return columns;
   };
   root.classList.add("n8n-recipe");
-  root.replaceChildren(make("h3", "In n8n", "rm-h3"), recipe(instructions.primary, true));
+  const heading = make("div", undefined, "n8n-recipe__heading");
+  heading.append(make("h3", "In n8n", "rm-h3"));
+  root.replaceChildren(heading, recipe(instructions.primary, true));
   const reroute = instructions.notes.find(({ code }) => code === "n8n_agent_reroute");
   for (const note of instructions.notes.filter(({ code }) => !code.startsWith("custom_endpoint_") && code !== "n8n_agent_reroute")) {
     if (reroute && note.code === "n8n_version_untested") {
@@ -115,6 +118,20 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
     body.append(recipe(instructions.alternative, false));
     alternative.append(body);
     root.append(alternative);
+  }
+  if (instructions.primary.credential.fields.some(field => field.value?.ref === "key")) {
+    const details = make("details", undefined, "rm-disclosure rm-disclosure--compact");
+    const body = make("div", undefined, "rm-disclosure__body");
+    const figure = make("figure", undefined, "rm-figure");
+    const art = make("div", undefined, "rm-figure__art");
+    art.setAttribute("role", "img");
+    art.setAttribute("aria-label", "The Relmio key appears once. Copy it, then paste it into n8n's API Key field.");
+    art.dataset.figure = "key-once";
+    figure.append(art);
+    body.append(figure);
+    details.append(make("summary", "Shown once"), body);
+    heading.append(details);
+    bindFigureDisclosures(root);
   }
   const actions = make("div", undefined, "rm-cluster");
   const workflow = make("button", "Copy test workflow", "rm-button rm-button--sm");

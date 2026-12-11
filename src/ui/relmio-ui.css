@@ -1214,6 +1214,11 @@ details[open] > .rm-icon-button {
    successful copy. Its icon becomes a check, the button takes the success
    colour and settles from a light press. The accessible name stays the same;
    a polite status line announces the copy. A primary button keeps its colours. */
+:is(.rm-button, .rm-icon-button)[data-copy-feedback],
+:is(.rm-button, .rm-icon-button)[data-copy-feedback] > .rm-icon {
+  transition-property: transform, opacity;
+}
+
 :is(.rm-button, .rm-icon-button)[data-copied] {
   animation: rm-copied var(--rm-duration-fast) var(--rm-ease);
 }
@@ -1880,6 +1885,47 @@ a.rm-chip:hover {
   }
 }
 
+@keyframes rm-step-heading-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes local-success-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.rm-app--fit .rm-panel__heading {
+  animation: rm-step-heading-in var(--rm-duration) var(--rm-ease);
+}
+
+.rm-install-success {
+  animation: local-success-in var(--rm-duration-slow) var(--rm-ease);
+}
+
+.success-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--rm-success-line);
+  border-radius: 50%;
+  background: var(--rm-success-soft);
+  color: var(--rm-success);
+}
+
+.rm-eyebrow .success-mark {
+  display: inline-grid;
+  width: 1.125rem;
+  height: 1.125rem;
+  vertical-align: middle;
+}
+
 /* New content fades in: a step or section body when it is shown, the body of
    an opened disclosure or notice, and an alert. The fade replays each time the
    element starts to render or its <details> opens. Opacity only, so no box
@@ -1892,6 +1938,7 @@ a.rm-chip:hover {
   animation: rm-fade-in var(--rm-duration) var(--rm-ease);
 }
 
+.rm-fade-in-fast,
 [role="alert"] {
   animation: rm-fade-in var(--rm-duration-fast) var(--rm-ease);
 }
@@ -2760,6 +2807,10 @@ a.rm-chip:hover {
 .rm-figure {
   container-type: inline-size;
   margin: 0;
+}
+
+.rm-figure:has(.rm-figure__art:empty) {
+  display: none;
 }
 
 .rm-figure__art {

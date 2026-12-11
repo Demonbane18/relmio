@@ -649,6 +649,7 @@ test("model polling completion replaces download feedback with the final status"
       schedulePoll() {},
       renderReadyRecipe() { recipeModel = nodes.get("selected-model").textContent; },
       state,
+      pendingInstallSuccess: null,
       validStatus(status) { return status; },
     },
   );

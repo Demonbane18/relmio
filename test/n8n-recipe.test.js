@@ -21,6 +21,9 @@ function page() {
       setAttribute(name, value) { this.attributes.set(name, String(value)); },
       removeAttribute(name) { this.attributes.delete(name); },
       toggleAttribute(name, on) { if (on) this.attributes.set(name, ""); else this.attributes.delete(name); },
+      querySelectorAll(selector) { return this.children.flatMap(child => [...(selector === "[data-figure]" && child.dataset.figure ? [child] : []), ...child.querySelectorAll(selector)]); },
+      closest(selector) { return this.tagName === selector ? this : this.parent?.closest(selector) ?? null; },
+      addEventListener(name, handler) { this[name] = handler; },
     };
     nodes.push(node);
     return node;
@@ -61,6 +64,14 @@ test("every companion and version renders n8n's fields, notes and tested recipe 
     assert.equal(JSON.stringify(instructions), before, "the domain result never receives the key");
     assert.equal(p.nodes.filter(node => node._text.includes("<private-test-key>")).length, companion === "local-model" ? 0 : 1);
     assert.equal(p.nodes.some(node => [...node.attributes.values(), ...Object.values(node.dataset)].some(value => String(value).includes("<private-test-key>"))), false);
+    const art = p.nodes.find(node => node.dataset.figure === "key-once");
+    assert.equal(Boolean(art), companion !== "local-model");
+    if (art) {
+      assert.equal(art.attributes.get("role"), "img");
+      assert.match(art.attributes.get("aria-label"), /appears once.*API Key/u);
+      assert.ok(!art.closest("details").open);
+      assert.equal(typeof art.closest("details").toggle, "function", "figure is bound, not an empty placeholder");
+    }
   }
 });
 

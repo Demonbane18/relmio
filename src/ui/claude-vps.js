@@ -1,5 +1,5 @@
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
-import { flashCopied, readWizardSession, wizardApiError } from "./session.js";
+import { flashCopied, readWizardSession, showInstallSuccess, wizardApiError } from "./session.js";
 import { formatLocalDateTime } from "./time.js";
 import { initWizardTopbar } from "./topbar.js";
 import { renderConnectRecipe } from "./n8n-recipe.js";
@@ -97,6 +97,7 @@ function showErrorNext(error) {
 function showView(id) {
   const previous = currentView;
   currentView = id;
+  if (id !== "settings-panel") element("install-success").classList.toggle("rm-install-success", false);
   for (const panel of panels) {
     element(panel).hidden = panel !== id;
     element(panel).toggleAttribute("data-current", panel === id);
@@ -497,6 +498,12 @@ element("apply-button").addEventListener("click", () => {
     showLoginState("Sign-in has not been checked.");
     element("models-result").textContent = "";
     if (!result.sshIdentityUnverified) await refreshStatus();
+    if (["install", "replace"].includes(reviewed.plan.action) && !result.sshIdentityUnverified &&
+      !result.operationLockRetained && typeof result.installId === "string" &&
+      state.status?.installation?.installId === result.installId && state.status.installation.container === "running" &&
+      !state.status.installation.approvalExpired && sameSshIdentity(identity, sshSession.adoptedIdentity())) {
+      showInstallSuccess(element("install-success"));
+    }
     setMessage(result.operationLockRetained === true
       ? "Claude was installed. Save the one-time key now and read the note under it."
       : result.sshIdentityUnverified

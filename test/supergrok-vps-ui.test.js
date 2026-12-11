@@ -41,6 +41,7 @@ function page({ result, action = "install", after = async () => {}, refreshStatu
   const view = { element, state, identity, calls: [], errors: [], refreshes: 0, message: "" };
   runInNewContext(script, {
     token: "fixture", element, state, wizardApiError, sameSshIdentity,
+    showInstallSuccess(mark) { view.success = mark.id; },
     fetch: async path => { view.calls.push(path); return { ok: true, status: 200, json: async () => result }; },
     sshSession: { before: async () => {}, after: (path, value) => after(view, path, value), adoptedIdentity: () => view.identity },
     showError(error) { view.errors.push(error.message); },
@@ -120,4 +121,20 @@ test("a kept operation lock shows its note with the bearer, and removal clears t
   await removal.apply();
   assert.equal(removal.element("key-receipt").hidden, true);
   assert.equal(removal.element("key-receipt-value").textContent, "");
+});
+
+test("only a healthy verified install requests the Ready success moment", async () => {
+  for (const [action, result, status, expected] of [
+    ["install", installed, installed, "install-success"],
+    ["sign-in", installed, installed, undefined],
+    ["install", { ...installed, operationLockRetained: true }, installed, undefined],
+    ["install", { ...installed, sshIdentityUnverified: true }, installed, undefined],
+    ["install", installed, { ...installed, state: "partial" }, undefined],
+    ["install", installed, { ...installed, installId: "another" }, undefined],
+  ]) {
+    const view = page({ action, result, refreshStatus: async view => { view.state.status = status; } });
+    await view.apply();
+    assert.deepEqual(view.errors, []);
+    assert.equal(view.success, expected, action);
+  }
 });

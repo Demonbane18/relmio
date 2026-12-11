@@ -1,4 +1,4 @@
-import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
+import { flashCopied, readWizardSession, showInstallSuccess, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, clearHostReport, findingError, markRejectedField, readSshIdentity, recommendedContainer, renderNextStep, sameSshIdentity, setFieldError, showConnectFindings, showHostReport, topFinding, validateSshIdentity } from "./ssh-form.js";
 import { getHostingProvider } from "../domain/hosting-providers.js";
@@ -11,6 +11,7 @@ const STATES = new Set(["absent", "unavailable", "partial", "runtime-ready", "do
 const ENDPOINT = "http://n8n-local-model:11434/v1";
 const RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
 const state = { busy: false, fingerprint: null, connectedIdentity: null, generation: 0, plan: null, status: null, timer: null, manual: false, discovery: null, networks: null };
+let pendingInstallSuccess = null;
 function renderReadyRecipe() {
   renderConnectRecipe(el("n8n-settings"), { companion: "local-model",
     model: el("selected-model"), url: el("base-url"),
@@ -250,6 +251,11 @@ function renderStatus(status) {
     el("selected-model").textContent = status.modelId;
     el("readiness").textContent = "The model answered a bounded check. Test your own n8n workflow separately. This is not proof that every workflow works.";
     renderReadyRecipe();
+    if (pendingInstallSuccess && pendingInstallSuccess.installId === status.installId &&
+      sameSshIdentity(pendingInstallSuccess.identity, state.connectedIdentity)) {
+      pendingInstallSuccess = null;
+      showInstallSuccess(el("install-success"));
+    }
   }
   if (status.state === "downloading") schedulePoll();
   else {
@@ -407,6 +413,9 @@ async function applyReview() {
     await verifyConnectedIdentity();
     const result = await api("/api/vps/local-model/apply", { ...selected, planId: plan.planId, action: plan.action, confirmed: true, ...(plan.action === "remove" ? { clearModelCache: el("cache-confirm").checked } : {}) });
     invalidate();
+    if (plan.action === "install" && typeof result.installId === "string") {
+      pendingInstallSuccess = { installId: result.installId, identity: state.connectedIdentity };
+    }
     renderStatus(result);
     message("Action applied. Refresh or reopen the wizard at any time to inspect progress.");
   });
@@ -578,6 +587,7 @@ function syncView() {
   // Write only real changes: this runs from a MutationObserver on `hidden`.
   if (el("selection-continue").hidden !== el("settings-panel").hidden) el("selection-continue").hidden = el("settings-panel").hidden;
   if (shown.join() === view.shown) return;
+  if (next !== "settings-panel") el("install-success").classList.toggle("rm-install-success", false);
   const active = document.activeElement;
   const leaving = VIEWS.filter((id) => el(id).hasAttribute("data-current")).some((id) => el(id).contains(active));
   for (const id of VIEWS) el(id).toggleAttribute("data-current", shown.includes(id));

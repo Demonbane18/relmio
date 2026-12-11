@@ -149,9 +149,25 @@ const copiedTimers = new WeakMap();
 // shows a check. The accessible name never changes; the caller announces the
 // copy through its polite status line.
 export function flashCopied(button) {
+  button.toggleAttribute("data-copy-feedback", true);
   button.toggleAttribute("data-copied", true);
   clearTimeout(copiedTimers.get(button));
   copiedTimers.set(button, setTimeout(() => button.removeAttribute("data-copied"), 1_800));
+}
+
+// Called only by a verified install result, never by a Ready/status renderer.
+// CSS owns the motion; leaving early cancels it rather than replaying it later.
+export function showInstallSuccess(mark) {
+  mark.hidden = false;
+  mark.classList.add("rm-install-success");
+  const settled = () => {
+    mark.classList.remove("rm-install-success");
+    mark.removeEventListener("animationend", settled);
+    mark.removeEventListener("animationcancel", settled);
+  };
+  mark.addEventListener("animationend", settled);
+  mark.addEventListener("animationcancel", settled);
+  globalThis.relmioGuide?.installed?.();
 }
 
 // Runs a poll tick now, or once when the tab is shown again if it is hidden,

@@ -557,7 +557,6 @@ export const GUIDE = {
           title: "Install",
           say: "Press the install button. After a sign-in refresh it says Replace the sidecar. Building can take several minutes, so keep this page open.",
           done: "clicked",
-          installs: true,
         },
       ],
     },

@@ -202,7 +202,6 @@ export const GUIDE = {
           title: "Install",
           say: "Press Install and keep this page open until it finishes.",
           done: "clicked",
-          installs: true,
         },
       ],
     },

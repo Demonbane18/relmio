@@ -650,6 +650,24 @@ characters per line. Use sentence case for headings, buttons and labels.
   opened disclosure, notice or menu, an alert, and any block with
   `rm-fade-in`. A copy button settles from `scale(0.96)`. A progress bar and a
   finished step's connector move with `scaleX`.
+- Wizard step headings rise 8 px and fade with the body. Matched setups settle
+  from scale 0.98 whenever an answer changes. Both use `--rm-duration`
+  (180 ms) and `--rm-ease`; replacing the result wrapper keeps the cards'
+  controls and listeners intact without a script animation loop.
+- Fingerprint results fade for `--rm-duration-fast` (120 ms) when the local
+  comparison creates a result line. The confirmation box remains manual.
+- A verified server install shows the shared success mark with
+  `local-success-in` (scale 0.8 to 1) and uses the guide's existing
+  `rm-mascot-hop`. Each lasts `--rm-duration-slow` (280 ms), once. Ready
+  visibility alone is not success: reloads, revisits, status refreshes, held
+  keys and uncertain installs cannot start the moment. A local-model install
+  waits for its matching `model-ready` result on the same server.
+- Copy key and Copy test workflow use `flashCopied` and `rm-copied` (120 ms).
+  Their success colors change immediately; only the scale settles.
+- The kit's reduced-motion reset collapses these durations to 0.01 ms, leaving
+  the same text, controls and success mark. CSS timestamps determine progress,
+  not frame counts. There is no new loop or layout animation. The quest
+  mascot still changes steps immediately; a scripted marker glide is omitted.
 - A theme change may run inside `document.startViewTransition`; the kit times
   the root crossfade. The reduced-motion reset does not reach view-transition
   pseudo-elements, so the kit turns their animation off by name.
@@ -841,11 +859,11 @@ How they work:
   role="img" aria-label="…" data-figure="connect">` inside `<figure
   class="rm-figure">`, and call `renderFigures()` from `/figures.js`. It
   fetches both drawings from the wizard's own origin and imports them with
-  `DOMParser`, so the strict policy holds. A drawing that fails to load leaves
-  the slot empty.
-  Figures inside steps use this loader too. Load a disclosure's figure when
-  the person first opens it, once; an empty `data-figure` slot alone is not a
-  rendered figure.
+  `DOMParser`, so the strict policy holds. Empty figures have no layout box;
+  a failed drawing removes its figure while the nearby explanation stays.
+  `bindFigureDisclosures()` binds the slot's nearest disclosure and makes
+  one load attempt when it first opens, including after a failed request.
+  Opening an outer disclosure does not eagerly load a nested figure.
 - Docs: show the wide file as a Markdown image,
   `![What it shows](../src/ui/figures/connect.svg)`. GitHub and the npm package
   display the file. `web/scripts/generate-docs.mjs` points the image at the
@@ -853,6 +871,21 @@ How they work:
   Other guide images must be PNG or SVG files under `docs/`; the generator
   copies them to `web/public/docs-images` and records their size, and images
   after the first section heading load lazily. Every image needs alt text.
+
+Wizard slots stay optional and closed by default:
+
+| Step | Figure and disclosure |
+| --- | --- |
+| Every server route's review | `connect`, in See how the pieces connect. On ChatGPT, Claude and Local model this sits inside the existing review-details disclosure. Assistant and Local model explicitly explain that the plan-based drawing differs from their setup. |
+| Every server route's network choice | `docker-network`, in See the Docker network beside the hint. Network warnings stay visible. |
+| Ready with a Relmio key, including local companions | `key-once`, in Shown once beside In n8n. The ignored local-model placeholder and Assistant sandbox settings do not get a Relmio-key drawing. |
+| Server-check Help | `computer-server`, in Your computer and your server inside the help dock. It appears only while the hosting choice is visible. |
+
+Every slot has `role="img"` and an `aria-label` explaining the drawing.
+The wide/narrow drawings and their real text labels follow the kit theme;
+no wizard figure animates. The key disclosure shares the recipe heading's
+row so it adds no closed-state row. Assistant Ready keeps its model-choice
+explanation in a disclosure; its key and Platform warnings remain visible.
 
 Mechanisms compared before choosing:
 

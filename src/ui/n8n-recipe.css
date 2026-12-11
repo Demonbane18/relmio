@@ -4,6 +4,9 @@
   gap: var(--rm-space-1);
   min-width: 0;
 }
+.n8n-recipe__heading { display: flex; align-items: center; gap: var(--rm-space-3); }
+.n8n-recipe__heading > details { margin-inline-start: auto; }
+.n8n-recipe__heading:has(details[open]) { display: block; }
 .n8n-recipe__columns {
   display: grid;
   gap: var(--rm-space-4);

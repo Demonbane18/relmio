@@ -234,6 +234,7 @@
                 <label class="rm-field__label" for="network-select">Existing shared Docker network</label>
                 <select id="network-select" class="rm-select" aria-describedby="network-hint"></select>
                 <p id="network-hint" class="rm-field__hint">The sandbox joins this network. n8n stays unchanged.</p>
+                <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details>
               </div>
             </div>
             <p id="connect-reason" class="rm-small rm-muted assistant-connect-reason" hidden></p>
@@ -326,6 +327,7 @@
                 </ul>
               </section>
             </div>
+            <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><p class="rm-small">This drawing shows a plan-based companion. This setup adds Assistant tools instead; you choose its model provider separately in n8n.</p><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This Assistant setup adds tools, not a model provider." data-figure="connect"></div></figure></div></details>
           </div>
           <footer class="rm-panel__footer">
             <button class="rm-button rm-button--ghost back-button" type="button" data-back="2">Back</button>
@@ -340,7 +342,7 @@
         <section class="rm-panel assistant-step" data-step="4" aria-labelledby="ready-title" hidden>
           <header class="rm-panel__header">
             <div class="rm-panel__heading">
-              <span class="rm-eyebrow"><span class="rm-icon rm-icon--check-circle rm-icon--sm" aria-hidden="true"></span>Step 4 of 4</span>
+              <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
               <h2 id="ready-title" class="rm-h1" tabindex="-1">AI Assistant companion is ready</h2>
               <p class="rm-muted">Use these values in n8n. The sandbox key appears only in this result.</p>
             </div>
@@ -374,7 +376,7 @@
                   <div><dt>Model</dt><dd><code>Keep the current supported selection</code></dd></div>
                 </dl>
                 <p>Enter your OpenAI Platform API key in n8n. Relmio does not read, receive, or store that key. A ChatGPT or Codex sign-in is not a Platform API key, so Relmio does not offer it as the model provider.</p>
-                <p>Keep your current supported n8n model, including <code>openai/gpt-5.6-sol</code>, while n8n accepts it. Change it only if n8n rejects it or you choose another supported model. A listed model is not proof that every workflow works.</p>
+                <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>About the model choice</summary><div class="rm-disclosure__body"><p>Keep your current supported n8n model, including <code>openai/gpt-5.6-sol</code>, while n8n accepts it. Change it only if n8n rejects it or you choose another supported model. A listed model is not proof that every workflow works.</p></div></details>
                 <div class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Platform account limits">
                   <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
                   <div class="rm-callout__content">

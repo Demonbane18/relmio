@@ -176,7 +176,7 @@
             <div class="rm-panel__body">
               <div class="rm-form-grid">
                 <label class="rm-field"><span class="rm-field__label">Running n8n container</span><select id="container" class="rm-select"></select></label>
-                <label class="rm-field"><span class="rm-field__label">Shared private Docker network</span><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this existing network. n8n does not change.</span></label>
+                <div class="rm-field"><label class="rm-field__label" for="network">Shared private Docker network</label><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this existing network. n8n does not change.</span><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details></div>
               </div>
               <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
               <div id="connect-next" class="route-next" data-connect-next hidden></div>
@@ -214,6 +214,7 @@
                 </dl>
                 <div class="route-aside">
                   <p id="review-summary" class="route-summary"></p>
+                  <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="Your AI plan connects through sign-in to the Relmio companion on your server. n8n uses the Relmio key on a private network, with no public companion port." data-figure="connect"></div></figure></div></details>
                   <label class="rm-check rm-check--boxed"><input id="confirm-action" type="checkbox" /><span>I approve this action on only the reviewed SuperGrok companion.</span></label>
                 </div>
               </div>
@@ -226,7 +227,7 @@
           <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
             <header class="rm-panel__header">
               <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 4 of 4</span>
+                <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
                 <h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2>
                 <p id="login-state" class="rm-muted" role="status" aria-live="polite">Sign in with Grok, then save these values in your n8n credential.</p>
               </div>

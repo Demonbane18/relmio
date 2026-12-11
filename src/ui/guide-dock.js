@@ -6,6 +6,7 @@
 import { ACTION_LABELS, box, choosePlacement, currentTip, errorTarget, overlaps, selectChapter, tipDone, visitOutcome } from "./guide.js";
 import { createMascot, setMascotPose } from "./mascot.js";
 import { contextualHelp, HELP_FAQ, HELP_TERMS, helpState, UNKNOWN_HELP, validHelpMetadata } from "./guide/context.js";
+import { bindFigureDisclosures } from "./figures.js";
 
 const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
 // The rail column: the rail and the blocks the grid places under it, such as
@@ -358,6 +359,16 @@ export function mountGuide(host) {
     const source = make("p", "rm-small rm-muted");
     aboutBody.append(source);
     about.append(make("summary", "", "About this help"), aboutBody);
+    const figureHelp = make("details", "rm-disclosure rm-disclosure--plain rm-guide__find");
+    const figureBody = make("div", "rm-disclosure__body");
+    const figure = make("figure", "rm-figure");
+    const art = make("div", "rm-figure__art");
+    art.setAttribute("role", "img");
+    art.setAttribute("aria-label", "The wizard runs on this computer. A checked SSH connection reaches your server, where n8n and the Relmio companion sit side by side.");
+    art.dataset.figure = "computer-server";
+    figure.append(art);
+    figureBody.append(figure);
+    figureHelp.append(make("summary", "", "Your computer and your server"), figureBody);
     const actions = make("div", "rm-guide__actions");
     const back = iconButton("arrow-left", "Back", "rm-icon-button--outline");
     const forward = textButton("rm-button rm-button--sm", "Next tip");
@@ -368,7 +379,8 @@ export function mountGuide(host) {
     actions.append(back, forward, show, help, start, skip);
     // Cut to a short window, only the body scrolls; the head and actions stay.
     const body = make("div", "rm-guide__body");
-    body.append(topics, live, example, find, next, availability, about);
+    body.append(topics, live, example, find, figureHelp, next, availability, about);
+    bindFigureDisclosures(body);
     dock.append(head, body, actions);
     const chip = textButton("rm-guide-chip");
     const chipFace = make("span", "rm-guide-chip__mascot");
@@ -446,7 +458,7 @@ export function mountGuide(host) {
       (origin?.isConnected && visible(origin) ? origin : chip).focus();
     });
     return { layer, dock, mascot, eyebrow, progress, dots, close, title, say, steps, example, code, find, findText,
-      next, topics, topic, availability, about, source, actions, back, forward, show, help, start, skip,
+      next, topics, topic, availability, about, source, figureHelp, actions, back, forward, show, help, start, skip,
       chip, chipMascot, chipText, pointer, ring, cursor, label, track, finish, announce, jump };
   }
 
@@ -711,6 +723,7 @@ export function mountGuide(host) {
     ui.next.hidden = !ui.next.children.length;
     ui.progress.hidden = current === "error" || current === "help";
     ui.topics.hidden = ui.about.hidden = current !== "help";
+    ui.figureHelp.hidden = current !== "help" || !first("#hosting-provider");
     if (current === "help") {
       // Current step, then the visible tips, the questions and the words.
       const groups = [
@@ -1155,5 +1168,5 @@ export function mountGuide(host) {
   doc.addEventListener("scroll", drifted, { capture: true, passive: true });
   doc.addEventListener("focusin", follow, true);
   doc.addEventListener("focusout", (event) => { if (event.relatedTarget) placeSoon(); else follow(event); }, true);
-  return { refresh: schedule, openHelp };
+  return { refresh: schedule, openHelp, installed() { cheer(); schedule(); } };
 }

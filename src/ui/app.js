@@ -1,5 +1,5 @@
 import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
-import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible } from "./session.js";
+import { bindWizardNavigation, flashCopied, readWizardSession, showInstallSuccess, whenVisible } from "./session.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
 import { renderConnectRecipe } from "./n8n-recipe.js";
@@ -118,7 +118,10 @@ function renderRouteFinder() {
   const matches = !where || !ai ? []
     : [...(ai === "claude" ? ["claude-key-route"] : []), where === "server" ? FINDER_SERVER_ROUTES[ai] : "local-endpoint-link"];
   element("setup-other-routes").append(...finderCards);
-  element("setup-match-routes").append(...matches.map((id) => element(id).closest(".setup-route")));
+  const previous = element("setup-match-routes");
+  const matched = previous.cloneNode(false);
+  matched.append(...matches.map((id) => element(id).closest(".setup-route")));
+  previous.replaceWith(matched);
   element("setup-match").hidden = matches.length === 0;
   element("setup-other-summary").textContent = matches.length ? "Other setups" : "All setups";
   localEndpointLink.dataset.wizardIntent = where === "none" ? "local-n8n-stack"
@@ -939,6 +942,7 @@ function updateStepNavigation() {
 function showStep(step) {
   state.step = step;
   document.body.dataset.currentStep = String(step);
+  if (step !== 5) element("install-success").classList.toggle("rm-install-success", false);
   if (step === 5) dismissToast(element("global-safety"));
   let heading = null;
   for (const panel of document.querySelectorAll("[data-step]")) {
@@ -2007,6 +2011,9 @@ element("install-button").addEventListener("click", async (event) => {
     element("assistant-result").hidden = !assistant;
     element("sidecar-ready-content").hidden = assistant;
     showStep(5);
+    if (assistant || (verifiedCatalog && result.runtimeState === "running" && !result.finalizationFailure)) {
+      showInstallSuccess(element("install-success"));
+    }
     setMessage(assistant
       ? "Assistant companion verified. Your existing n8n was not restarted."
       : result.finalizationFailure

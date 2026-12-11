@@ -1088,29 +1088,12 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
   align-items: center;
 }
 
-.success-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 1px solid var(--rm-success-line);
-  border-radius: 50%;
-  background: var(--rm-success-soft);
-  color: var(--rm-success);
-}
 
 /* The mark confirms an install that just finished; management views never show it. */
 .success-mark {
   animation: local-success-in var(--rm-duration-slow) var(--rm-ease);
 }
 
-@keyframes local-success-in {
-  from {
-    opacity: 0;
-    transform: scale(0.8);
-  }
-}
 
 .result-value {
   display: flex;

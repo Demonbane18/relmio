@@ -1,6 +1,6 @@
 import { CONNECT_CODES, NEXT_KINDS } from "../domain/connect-codes.js";
 import { HOSTING_PROVIDERS, connectReadiness } from "../domain/hosting-providers.js";
-import { renderFigures } from "./figures.js";
+import { bindFigureDisclosures } from "./figures.js";
 import { bindWizardNavigation, flashCopied, publishConnectFacts, wizardApiError } from "./session.js";
 
 const element = (id) => document.getElementById(id);
@@ -543,7 +543,7 @@ const FINGERPRINT_RESULTS = {
 // it?" opens. It never reads or changes the confirmation checkbox, and each
 // new value clears the paste.
 export function bindFingerprintHelper({ valueId = "fingerprint-value", inputId = "fingerprint-trusted",
-  statusId = "fingerprint-compare-status", copyId = "fingerprint-copy", helpId = "fingerprint-help",
+  statusId = "fingerprint-compare-status", copyId = "fingerprint-copy",
   commandId = "fingerprint-command", commandCopyId = "fingerprint-command-copy", announce = () => {} } = {}) {
   const value = element(valueId);
   const input = element(inputId);
@@ -555,9 +555,9 @@ export function bindFingerprintHelper({ valueId = "fingerprint-value", inputId =
     status.hidden = !text;
     if (!text) return;
     status.dataset.tone = tone;
-    const dot = make("span", "rm-status__dot");
+    const dot = make("span", "rm-status__dot rm-fade-in-fast");
     dot.setAttribute("aria-hidden", "true");
-    status.append(dot, make("span", "", text));
+    status.append(dot, make("span", "rm-fade-in-fast", text));
   }
   // Every write by the page is a new scan, even of the same server, so the
   // paste and its result start over. The groups are this helper's own change,
@@ -575,13 +575,7 @@ export function bindFingerprintHelper({ valueId = "fingerprint-value", inputId =
   element(copyId)?.addEventListener("click", (event) => copyExact(event.currentTarget, shown, announce, "Fingerprint"));
   element(commandCopyId)?.addEventListener("click", (event) =>
     copyExact(event.currentTarget, element(commandId)?.textContent, announce, "Command"));
-  const help = element(helpId);
-  let drawn = false;
-  help?.addEventListener("toggle", () => {
-    if (!help.open || drawn) return;
-    drawn = true;
-    void renderFigures(help);
-  });
+  bindFigureDisclosures();
   const observer = new MutationObserver(refresh);
   observer.observe(value, { childList: true, characterData: true, subtree: true });
   refresh();

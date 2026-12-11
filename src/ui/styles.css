@@ -390,6 +390,17 @@ body[data-current-step="5"] [data-step-actions="5"] {
   gap: var(--rm-space-3) var(--rm-space-4);
 }
 
+#setup-match-routes {
+  animation: setup-match-in var(--rm-duration) var(--rm-ease);
+}
+
+@keyframes setup-match-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
 .setup-route {
   display: grid;
   grid-row: span 2;

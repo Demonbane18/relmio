@@ -207,7 +207,7 @@ for (const [page, guide] of Object.entries(guides)) {
     const installs = guide.chapters.flatMap((chapter) => chapter.tips.filter((tip) => "installs" in tip));
     assert.ok(installs.length <= 1, `${page} marks more than one install press`);
     for (const tip of installs) assert.deepEqual([tip.installs, tip.action, tip.done], [true, "press", "clicked"], `${page}/${tip.id}`);
-    assert.equal(installs.length, ["vps", "local", "assistant"].includes(page) ? 1 : 0, `${page} install-only press; generic apply can also remove or sign out`);
+    assert.equal(installs.length, page === "local" ? 1 : 0, `${page}: server routes celebrate only a verified install result`);
     assert.ok(guide.finish.title.trim() && guide.finish.say.trim());
     assert.ok(guide.finish.next.length > 0 && guide.finish.next.every((step) => step.trim()));
     const { held } = guide.finish;
@@ -673,6 +673,7 @@ async function vpsGuideStates() {
     ...dom, innerHeight: 720, readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
     flashCopied() {}, clearFieldError() {}, markRejectedField: text => text,
     renderConnectRecipe() {},
+    showInstallSuccess() {},
     bindFingerprintHelper() {}, bindHostingReadiness() {}, clearConnectFindings() {}, renderNextStep() {},
     supportsServerHosting: () => true,
     showConnectFindings: () => null, topFinding: () => null, findingError: item => new Error(item.text), recommendedContainer: () => "",

@@ -1,4 +1,4 @@
-import { bindWizardNavigation, readWizardSession, wizardApiError } from "./session.js";
+import { bindWizardNavigation, readWizardSession, showInstallSuccess, wizardApiError } from "./session.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
 
@@ -460,6 +460,7 @@ for (const eventName of OPERATION_BLOCKED_EVENTS) {
 }
 function showStep(step) {
   document.body.dataset.currentStep = String(step);
+  if (step !== 4) element("install-success").classList.toggle("rm-install-success", false);
   let activePanel = null;
   for (const panel of document.querySelectorAll("[data-step]")) {
     const active = Number(panel.dataset.step) === step;
@@ -838,6 +839,7 @@ element("install-button").addEventListener("click", async (event) => {
       element("searxng-note").textContent = "Web search is off, so no SearXNG service or settings file was installed. Its retained secret stays private.";
     }
     showStep(4);
+    showInstallSuccess(element("install-success"));
     setMessage("Companion verified. Enter these values in n8n’s AI Assistant settings.");
   } catch (error) {
     invalidateReviewedPlan();

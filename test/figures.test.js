@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { FIGURE_NAMES, renderFigures } from "../src/ui/figures.js";
+import { bindFigureDisclosures, FIGURE_NAMES, renderFigures } from "../src/ui/figures.js";
 import { startWizardServer } from "../src/web/server.js";
 
 const sessionToken = "test-session-token-that-is-long-enough-123456";
@@ -96,4 +96,49 @@ test("renderFigures fills known slots with both drawings and leaves failed or un
     assert.equal(slots[name].children, null, `${name} slot stays empty`);
   }
   assert.ok(requested.every((url) => /^\/figures\/[a-z-]+\.svg$/u.test(url) && !url.includes("not-a-figure")));
+});
+
+test("each disclosure loads its named pair once, including rapid reopening and failure", async t => {
+  const previous = { fetch: globalThis.fetch, DOMParser: globalThis.DOMParser, document: globalThis.document };
+  t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
+  const requested = [];
+  globalThis.fetch = async path => { requested.push(path); return { ok: !path.includes("docker-network"), text: async () => path }; };
+  globalThis.DOMParser = class { parseFromString(text) { return { documentElement: { namespaceURI: "http://www.w3.org/2000/svg", localName: "svg", text } }; } };
+  globalThis.document = { importNode: node => node };
+  const fixtures = FIGURE_NAMES.map(name => {
+    const figure = { removed: false, remove() { this.removed = true; } };
+    const details = { open: false, addEventListener(_event, fn) { this.toggle = fn; }, querySelectorAll: () => [slot] };
+    const slot = { dataset: { figure: name }, children: [], replaceChildren(...nodes) { this.children = nodes; },
+      closest: selector => selector === "details" ? details : figure };
+    return { slot, figure, details };
+  });
+  const root = { querySelectorAll: () => fixtures.map(({ slot }) => slot) };
+  bindFigureDisclosures(root);
+  bindFigureDisclosures(root);
+  assert.deepEqual(requested, [], "closed disclosures fetch nothing");
+  for (const { details } of fixtures) {
+    details.open = true; details.toggle();
+    details.open = false; details.toggle();
+    details.open = true; details.toggle();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  for (const { slot, figure, details } of fixtures) {
+    const name = slot.dataset.figure;
+    assert.equal(requested.filter(path => path === `/figures/${name}.svg`).length, 1);
+    assert.equal(requested.filter(path => path === `/figures/${name}-narrow.svg`).length, 1);
+    assert.equal(slot.children.length, name === "docker-network" ? 0 : 2);
+    assert.equal(figure.removed, name === "docker-network", "failure removes the entire empty figure");
+    details.toggle();
+  }
+  assert.equal(requested.length, FIGURE_NAMES.length * 2);
+});
+
+test("each server review and network choice has a labelled shared figure", async () => {
+  for (const file of ["index", "assistant", "claude-vps", "supergrok-vps", "local-model-vps"]) {
+    const html = await readFile(new URL(`../src/ui/${file}.html`, import.meta.url), "utf8");
+    for (const name of ["connect", "docker-network"]) {
+      assert.match(html, new RegExp(`role="img" aria-label="[^"]+" data-figure="${name}"`, "u"), file);
+      assert.equal((html.match(new RegExp(`data-figure="${name}"`, "gu")) ?? []).length, 1, file);
+    }
+  }
 });

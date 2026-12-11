@@ -177,7 +177,9 @@ test("the fingerprint helper never touches the confirmation and clears the paste
   status.dataset = {};
   status.append = function append(...items) { this.children.push(...items); };
   help.open = false;
-  help.querySelectorAll = selector => (selector === "[data-figure]" ? [{ dataset: { figure: "fingerprint" }, replaceChildren() {} }] : []);
+  const slot = { dataset: { figure: "fingerprint" }, replaceChildren() {}, closest: selector => selector === "details" ? help : null };
+  help.querySelectorAll = selector => selector === "[data-figure]" ? [slot] : [];
+  globalThis.document.querySelectorAll = selector => selector === "[data-figure]" ? [slot] : [];
   bindFingerprintHelper({ valueId: "fingerprint" });
   const changed = text => { value.textContent = text; for (const callback of observers) callback(); };
 

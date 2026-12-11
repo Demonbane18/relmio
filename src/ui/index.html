@@ -428,11 +428,12 @@
                       <div class="rm-disclosure__body"><p>Relmio uses read-only Docker commands here. It does not run commands inside n8n, change its image, or restart its container.</p></div>
                     </details>
                   </div>
-                  <label class="rm-field">
-                    <span class="rm-field__label">Private connection network</span>
+                  <div class="rm-field">
+                    <label class="rm-field__label" for="network-select">Private connection network</label>
                     <select id="network-select" class="rm-select" aria-describedby="network-hint"></select>
                     <span id="network-hint" class="rm-field__hint">The connection joins this network. Your n8n stays unchanged.</span>
-                  </label>
+                    <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details>
+                  </div>
                 </div>
                 <p id="connect-reason" class="rm-small rm-muted setup-connect-reason" hidden></p>
                 <div id="connect-next" class="setup-next setup-connect-next" data-connect-next hidden></div>
@@ -666,6 +667,7 @@
                   <div class="rm-disclosure__body">
                     <p class="rm-small setup-host-key">SSH host key <code id="ssh-review-fingerprint"></code></p>
                     <ul id="review-build-list" class="setup-list"></ul>
+                    <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="Your AI plan connects through sign-in to the Relmio companion on your server. n8n uses the Relmio key on a private network, with no public companion port." data-figure="connect"></div></figure></div></details>
                   </div>
                 </details>
                 <details id="install-images-row" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" hidden>
@@ -698,7 +700,7 @@
             <section class="setup-step" data-step="5" aria-labelledby="done-title" hidden>
               <header class="rm-panel__header">
                 <div class="rm-panel__heading">
-                  <span class="rm-eyebrow setup-done-eyebrow"><span class="rm-icon rm-icon--check-circle rm-icon--sm" aria-hidden="true"></span>Step 5 of 5</span>
+                  <span class="rm-eyebrow setup-done-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 5 of 5</span>
                   <h2 id="done-title" class="rm-h1" tabindex="-1">Connect n8n</h2>
                   <p id="done-detail" class="rm-muted">Copy these values into n8n on the same private network.</p>
                 </div>

@@ -737,6 +737,18 @@ test("a failed install earns no badge and no hop", (t) => {
   assert.notEqual(h.byClass("rm-guide").querySelector(".rm-mascot").getAttribute("data-pose"), "happy");
 });
 
+test("a verified install can reuse the mascot hop with the guide off", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = dockHarness(t);
+  h.refresh();
+  const mascot = h.byClass("rm-guide-chip").querySelector(".rm-mascot");
+  assert.notEqual(mascot.getAttribute("data-pose"), "happy");
+  h.guide.installed();
+  h.refresh();
+  assert.equal(mascot.getAttribute("data-pose"), "happy");
+  assert.equal(h.clicks(), 0, "success feedback cannot activate a page control");
+});
+
 test("route-wide activation guards leave help usable and block protected controls", async () => {
   for (const file of ["supergrok-vps.js", "claude-vps.js", "local-model-vps.js"]) {
     const source = await readFile(new URL(`../src/ui/${file}`, import.meta.url), "utf8");

@@ -53,6 +53,7 @@ function fixture({ after = async () => {}, adoptCurrent = async () => { throw ne
     readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime, sameSshIdentity,
     renderConnectRecipe() {},
     flashCopied(button) { button.copied = true; },
+    showInstallSuccess(mark) { shown.success = mark.id; shown.successes = (shown.successes ?? 0) + 1; },
     relmioGuide: { error(error) { guideErrors.push(error); }, clearError() {} },
     createCredentialSshGuard: config => ({ before: async () => {}, after: async (...args) => after(config, ...args), adoptCurrent, refreshHostReport() {}, adoptedIdentity: () => identity }),
     bindSshAuthentication: () => ({ sync() {}, request: expectedFingerprint => ({ expectedFingerprint }) }), clearFieldError() {}, markRejectedField: text => text,
@@ -128,8 +129,11 @@ test("Claude applies only plan id and final consent, keeps one-time key through 
   assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
   assert.equal(f.element("login-command").textContent, status.loginCommand);
   assert.equal(f.ui.state.plan, null);
+  assert.equal(f.shown.success, "install-success");
+  assert.equal(f.shown.successes, 1);
   await f.ui.refreshStatus();
   assert.equal(f.element("client-key").textContent, "one-time-fixture-key");
+  assert.equal(f.shown.successes, 1, "status refresh is not another install arrival");
   f.ui.renderStatus({ state: "absent", candidate, installation: null, loginCommand: status.loginCommand });
   assert.equal(f.element("client-key").textContent, "");
 });

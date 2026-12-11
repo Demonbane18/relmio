@@ -523,6 +523,7 @@ test("VPS integration review keeps summary fields and shows the stored sign-in w
   const elements = new Map();
   const fakeElement = () => ({
     children: [], dataset: {}, textContent: "",
+    classList: { toggle() {} },
     replaceChildren(...children) { this.children = children; },
   });
   // Keep the real markup's parent links and boolean attributes in the injected DOM.
@@ -713,6 +714,7 @@ test("earlier-step navigation clears plan approval and focuses visible destinati
       textContent: "", hidden: false, checked: false, disabled: false,
       focus() { focused.push(id); }, scrollIntoView() {},
       setAttribute() {}, removeAttribute() {},
+      classList: { toggle() {} },
     });
     return elements.get(id);
   };
@@ -1630,7 +1632,7 @@ test("the route finder shows the setup for each pair of answers and keeps every 
   const claudeBlock = html.slice(html.indexOf('id="vps-claude-start"'), html.indexOf('<div class="setup-route">', html.indexOf('id="vps-claude-start"')));
   assert.match(claudeBlock, /Not affiliated with or endorsed by Anthropic/u);
 
-  const list = id => ({ id, children: [], append(...items) {
+  const list = id => ({ id, children: [], cloneNode: () => list(id), replaceWith(node) { nodes.set(id, node); }, append(...items) {
     for (const item of items) {
       item.parent?.children.splice(item.parent.children.indexOf(item), 1);
       item.parent = this;
@@ -1659,7 +1661,7 @@ test("the route finder shows the setup for each pair of answers and keeps every 
       querySelectorAll: () => [],
     },
   });
-  const shown = () => match.children.map(block => block.card);
+  const shown = () => nodes.get("setup-match-routes").children.map(block => block.card);
   const expected = {
     server: { chatgpt: ["openai-vps-route"], claude: ["claude-key-route", "vps-claude-start"],
       supergrok: ["vps-supergrok-start"], "local-model": ["vps-local-model-start"] },

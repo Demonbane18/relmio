@@ -9,6 +9,9 @@ checks the registry separately after publication.
 
 ### Added
 
+- Setup pictures explain the private network, the review plan, the key shown
+  once, and the connection between your computer and server. Open a disclosure
+  or Help to see them; closed pictures take no extra space.
 - Five shared figures in `src/ui/figures` explain setup with pictures: how the
   pieces connect, this computer and your server, the Docker network, a key
   shown once, and a fingerprint match. Each has a wide and a narrow drawing,
@@ -54,6 +57,9 @@ checks the registry separately after publication.
 
 ### Changed
 
+- Step headings, matched setups and fingerprint results now ease into view.
+  A verified server install gets one success mark and mascot hop. Copy buttons
+  keep their short settle, and reduced motion makes these changes instant.
 - The start page asks where n8n runs and which AI you want, then shows matching
   setups with the remaining choices under Other setups.
 - Choosing Claude shows the guide for your own Anthropic API key before the

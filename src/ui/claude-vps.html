@@ -171,7 +171,7 @@
             <div class="rm-panel__body">
               <div class="rm-form-grid">
                 <label class="rm-field"><span class="rm-field__label">Running n8n container</span><select id="container" class="rm-select"></select></label>
-                <label class="rm-field"><span class="rm-field__label">Shared private Docker network</span><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this network. n8n does not change.</span></label>
+                <div class="rm-field"><label class="rm-field__label" for="network">Shared private Docker network</label><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this network. n8n does not change.</span><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details></div>
               </div>
               <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
               <div id="connect-next" class="route-next" data-connect-next hidden></div>
@@ -219,13 +219,13 @@
                 <div><dt>SHA-256</dt><dd><code id="review-sha"></code></dd></div>
                 <div><dt>Approval expires</dt><dd id="review-expiry"></dd></div>
               </dl>
-              <details class="rm-disclosure"><summary>Files and safety boundary</summary><div class="rm-disclosure__body"><p>Directory: <code>/docker/n8n-openai-oauth/claude</code>. Endpoint: <code>http://relmio-claude:14502/v1</code>. Lock: <code>/docker/n8n-openai-oauth/.claude-operation.lock</code>.</p><p>No changes or restarts to n8n. No published companion port. Renewal restarts only the Claude companion.</p></div></details>
+              <details class="rm-disclosure"><summary>Files and safety boundary</summary><div class="rm-disclosure__body"><p>Directory: <code>/docker/n8n-openai-oauth/claude</code>. Endpoint: <code>http://relmio-claude:14502/v1</code>. Lock: <code>/docker/n8n-openai-oauth/.claude-operation.lock</code>.</p><p>No changes or restarts to n8n. No published companion port. Renewal restarts only the Claude companion.</p><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="Your AI plan connects through sign-in to the Relmio companion on your server. n8n uses the Relmio key on a private network, with no public companion port." data-figure="connect"></div></figure></div></details></div></details>
               <label class="rm-check rm-check--boxed"><input id="confirm-action" type="checkbox" /><span>I approve this action on only the reviewed Claude companion.</span></label>
             </div>
             <footer class="rm-panel__footer"><button id="cancel-review" class="rm-button rm-button--ghost" type="button">Back</button><button id="apply-button" class="rm-button rm-button--primary rm-push" type="button" disabled>Confirm action</button></footer>
           </section>
           <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
-            <header class="rm-panel__header"><div class="rm-panel__heading"><span class="rm-eyebrow">Step 4 of 4</span><h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked. Open Sign-in and companion tools below.</p></div></header>
+            <header class="rm-panel__header"><div class="rm-panel__heading"><span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span><h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked. Open Sign-in and companion tools below.</p></div></header>
             <div class="rm-panel__body">
               <section id="n8n-settings" data-n8n-recipe>
                 <code id="client-key"></code>

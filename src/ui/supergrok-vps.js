@@ -1,5 +1,5 @@
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
-import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
+import { flashCopied, readWizardSession, showInstallSuccess, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
 import { renderConnectRecipe } from "./n8n-recipe.js";
 
@@ -112,6 +112,7 @@ function syncView() {
   // Write only real changes: this runs from a MutationObserver on `hidden`.
   if (continueButton.hidden !== element("settings-panel").hidden) continueButton.hidden = element("settings-panel").hidden;
   if (next === currentView) return;
+  if (next !== "settings-panel") element("install-success").classList.toggle("rm-install-success", false);
   const previous = element(currentView);
   const active = document.activeElement;
   for (const id of STAGE_VIEWS[3]) element(id).toggleAttribute("data-current", id === next);
@@ -583,6 +584,9 @@ element("apply-button").addEventListener("click", () => {
     if (result.clientKey && typeof result.installId === "string" && state.status?.installId === result.installId &&
       sameSshIdentity(identity, sshSession.adoptedIdentity())) {
       showClientKey(result.clientKey);
+      if (reviewed.action === "install" && state.status.state === "healthy" && !result.operationLockRetained) {
+        showInstallSuccess(element("install-success"));
+      }
     }
     if (result.state === "pending") {
       stopLoginPolling();

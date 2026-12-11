@@ -198,7 +198,7 @@
             <div class="rm-panel__body">
               <div class="rm-form-grid route-n8n-fields">
                 <label class="rm-field"><span class="rm-field__label">n8n container</span><select id="container" class="rm-select"></select></label>
-                <label class="rm-field"><span class="rm-field__label">Shared Docker network</span><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">Other containers on this network can reach Ollama's management API, which has no sign-in. Choose a trusted network.</span></label>
+                <div class="rm-field"><label class="rm-field__label" for="network">Shared Docker network</label><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">Other containers on this network can reach Ollama's management API, which has no sign-in. Choose a trusted network.</span><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details></div>
                 <label class="rm-field"><span class="rm-field__label">Allowlisted model</span><select id="model" class="rm-select"><option value="qwen3:0.6b">Qwen3 0.6B · 0.523 GB download</option><option value="qwen3:1.7b">Qwen3 1.7B · 1.359 GB download</option><option value="qwen3.5:2b">Qwen3.5 2B · 2.741 GB download</option><option value="qwen3.5:4b">Qwen3.5 4B · 3.390 GB download</option><option value="qwen3.5:9b">Qwen3.5 9B · 6.594 GB download</option></select></label>
               </div>
               <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
@@ -238,7 +238,7 @@
                 <p class="rm-small rm-muted">Downloads contact image and model registries. Prompts stay on the selected runtime, subject to n8n workflows and logs.</p>
                 <details class="rm-disclosure">
                   <summary>Technical details</summary>
-                  <div class="rm-disclosure__body"><p id="review-details" class="route-review-details"></p></div>
+                  <div class="rm-disclosure__body"><p id="review-details" class="route-review-details"></p><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><p class="rm-small">This drawing shows a plan-based companion. This setup runs a local model on your server instead, without an AI plan or a Relmio key.</p><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This local model setup needs neither the plan nor the key." data-figure="connect"></div></figure></div></details></div>
                 </details>
               </div>
               <div class="route-approvals">
@@ -254,7 +254,7 @@
           <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
             <header class="rm-panel__header">
               <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 4 of 4</span>
+                <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
                 <h2 id="settings-title" class="rm-h1" tabindex="-1">Connect n8n</h2>
                 <p id="readiness" class="rm-muted"></p>
               </div>
