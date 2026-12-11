@@ -362,8 +362,12 @@ Choose **ChatGPT for n8n**. Other local tools are available under **More connect
 The Ready screen's **In n8n** block shows the credential and node fields to
 copy. A newer Custom Endpoint recipe stays in a closed disclosure with its
 untested note; it refers to the same Relmio key without displaying it again.
-**Copy test workflow** copies a bundled example with no key or saved sign-in.
-Paste it into n8n, choose your credential and model, then run it yourself.
+The key goes into n8n's API Key field but unlocks your companion only; it is
+not an OpenAI Platform API key or a provider sign-in token.
+**Copy test workflow** copies a bundled example with no key or saved sign-in,
+and copying runs nothing. Paste it into n8n, choose your credential and model,
+then run it yourself. For the ChatGPT connection, running it sends the prompt
+through your sidecar to OpenAI and uses your ChatGPT plan.
 See [Configure n8n](docs/n8n-configuration.md#follow-the-ready-screen).
 
 ### Review hosting and integration plans

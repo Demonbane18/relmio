@@ -287,6 +287,7 @@ test("the start intent opens only offered setups on a fresh empty dashboard and 
   const document = { body: { dataset: { localView: "dashboard" } }, querySelectorAll: selector => selector === 'input[name="target"]' ? targets : [] };
   const state = { dashboardSnapshot: { services: [{ managed: false }] }, dashboardSnapshotStale: false };
   const opened = [];
+  const stages = [];
   const browserWindow = { location: { pathname: "/local", search: "", hash: "" }, addEventListener() {},
     history: { state: { relmioWizardSession: "a".repeat(43), relmioWizardIntent: "choose" },
       replaceState(value) { this.state = value; } } };
@@ -294,7 +295,7 @@ test("the start intent opens only offered setups on a fresh empty dashboard and 
   const api = runInNewContext(`${source('const startIntent =', '\nconst element =')}\n${source('function initializeLocalDashboard()', '\nfunction parseRelmioStreamEvent')}; ({initializeLocalDashboard, openStartIntent});`, {
     state, element, document, window: browserWindow, takeWizardIntent, syncDashboardNavigation() {},
     async enterDashboardView() { document.body.dataset.localView = "dashboard"; },
-    async enterSetupView(target) { opened.push(target ?? null); document.body.dataset.localView = "setup"; },
+    async enterSetupView(target, options = {}) { opened.push(target ?? null); stages.push(options.stage ?? null); document.body.dataset.localView = "setup"; },
     showError(error) { throw error; }, renderDashboardFailure(error) { throw error; },
   });
   api.initializeLocalDashboard();
@@ -312,6 +313,8 @@ test("the start intent opens only offered setups on a fresh empty dashboard and 
     document.body.dataset.localView = "dashboard";
     await api.openStartIntent(target.value);
     assert.equal(opened.at(-1), target.value);
+    // A matched setup is only preselected: its notices stay on screen before its settings.
+    assert.equal(stages.at(-1), "choose");
   }
   const count = opened.length;
   const blocked = targets[0]; blocked.disabled = true;

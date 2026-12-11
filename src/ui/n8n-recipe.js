@@ -5,6 +5,13 @@ import { bindFigureDisclosures } from "./figures.js";
 const WORKFLOWS = Object.freeze({
   chatgpt: "chatgpt-plan.json", supergrok: "supergrok.json", claude: "claude.json", "local-model": "local-model.json",
 });
+// What running the copied workflow does, named per route so no route claims another's provider.
+const RUN_EFFECT = Object.freeze({
+  chatgpt: "Running it sends the prompt through your sidecar to OpenAI and uses your ChatGPT plan. Your plan limits and any credits you allowed apply.",
+  supergrok: "Running it sends the prompt through your companion to xAI and uses your SuperGrok plan.",
+  claude: "Running it sends the prompt through your companion to Anthropic and uses your Claude plan.",
+  "local-model": "Running it sends the prompt to the model on your own server. No provider receives it.",
+});
 
 // Keys stay in the page's one value element. Alternative recipes refer to it;
 // neither a second form nor a workflow ever receives a copy of the secret.
@@ -150,7 +157,7 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
   guide.append(make("span", " (opens in a new tab)", "rm-visually-hidden"));
   actions.append(workflow, guide);
   const footer = make("div", undefined, "n8n-recipe__footer");
-  footer.append(actions, make("p", "Paste onto the n8n canvas, pick your Relmio credential and model, then run it once.", "rm-small rm-muted"));
+  footer.append(actions, make("p", `Copying does not run a request. Paste it onto the n8n canvas, check your Relmio credential and model, then run it once. ${RUN_EFFECT[companion] ?? ""}`.trim(), "rm-small rm-muted"));
   root.append(footer);
   focused?.focus({ preventScroll: true });
 }

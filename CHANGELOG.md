@@ -77,8 +77,16 @@ checks the registry separately after publication.
 - Server management controls appear only after an earlier installation is found.
 - The local chooser starts without a selection and waits for your choice
   before enabling Continue.
-- Set up on this computer opens the chooser directly when nothing is installed,
-  using an available setup from your answers once.
+- Set up on this computer opens the chooser directly when a fresh check finds
+  nothing installed, with the setup from your answers selected if it is
+  available. You read its notices there and press Continue yourself. The
+  shortcut is used once.
+- The Relmio key field on Ready screens says the key unlocks the companion
+  only and is not an OpenAI Platform API key or a provider sign-in token.
+- Copy test workflow says that copying runs nothing, and what running the
+  workflow sends and to whom for each connection.
+- The local Ready screen keeps Using ChatGPT plan and Manage usage visible
+  beside the n8n fields.
 - When Docker is unavailable, the local setup offers Install Docker and
   Refresh status.
 - Shorter first screens keep the next choice visible and put optional

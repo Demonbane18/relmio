@@ -55,10 +55,11 @@ the experimental companion stays a separate choice. The Gemini link explains
 how to connect n8n with your own Gemini API key, without a Relmio companion.
 
 **Set up on this computer** opens the local chooser directly if a fresh check
-finds no earlier Relmio installation. It uses the setup your answers pointed
-to when that option is available. Otherwise choose a connection yourself;
-**Continue** stays unavailable until you choose. The shortcut is used once,
-so refreshing or returning does not reopen the chooser. If Docker is
+finds no earlier Relmio installation. When the setup your answers pointed to
+is available, it starts selected so you can read its notices before pressing
+**Continue**. Otherwise choose a connection yourself; **Continue** stays
+unavailable until you choose. The shortcut is used once, so refreshing or
+returning does not reopen the chooser. If Docker is
 unavailable, use **Install Docker**, then **Refresh status** after installing
 or starting it.
 Run `relmio local` to open local setup directly. If you use NPX, run

@@ -197,7 +197,9 @@ Rules:
   history handoff. The next page removes it from history and consumes it once.
   Open the chooser only after a fresh inventory finds no managed installation.
   Accept only an enabled target offered by the chooser, or `choose` for no
-  selection. Refresh, reload and Back must not replay it.
+  selection. A target is only preselected: the chooser stays open so its
+  notices are shown before the settings and sign-in. Refresh, reload and Back
+  must not replay it.
 - The theme switch is the same radio group in both apps: name `color-theme`,
   values `system`, `light`, `dark`, stored under `relmio-color-mode`. An explicit
   choice sets `data-theme` on `<html>`; System removes it.

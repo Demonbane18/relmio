@@ -645,7 +645,7 @@ export const GUIDE = {
           target: "#sidecar-ready-content:not([data-key-held]) #result-readiness",
           action: "read",
           title: "Run a first test",
-          say: "Press Copy test workflow, paste it onto the n8n canvas, and choose your credential and model. Run it once. A listed model is not proof that a request will finish.",
+          say: "Press Copy test workflow, paste it onto the n8n canvas, and choose your credential and model. Running it once sends the prompt to OpenAI through your sidecar and uses your ChatGPT plan. A listed model is not proof that a request will finish.",
           example: "Reply with exactly: bridge works",
           done: "manual",
         },

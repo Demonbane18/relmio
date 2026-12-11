@@ -73,8 +73,10 @@ displaying it again.
 **Copy test workflow** copies bundled JSON from this wizard, with no key,
 saved sign-in or chosen model added to it. Paste it onto the n8n canvas,
 select your Relmio credential and model, then run it once. The copy action
-does not contact n8n or run the workflow. Keep a key held for an incomplete
-installation private and unused until its warning is resolved.
+does not contact n8n or run the workflow. For the ChatGPT connection, running
+it sends the prompt through your sidecar to OpenAI and uses your ChatGPT plan;
+your plan limits and any credits you allowed apply. Keep a key held for an
+incomplete installation private and unused until its warning is resolved.
 
 Claude, SuperGrok and local-model Ready screens use the same field layout
 with their own settings. Claude uses text-only Basic LLM Chain workflows;

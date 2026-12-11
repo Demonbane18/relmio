@@ -741,6 +741,7 @@ const siwc = createSiwcControls({
     state.catalogLabels.clear();
     element("installed-siwc-model").replaceChildren();
     element("installed-siwc-models").hidden = true;
+    element("installed-siwc-plan-badge").hidden = true;
     void forgetChatTester({ announce: false });
     element("n8n-oauth-status").textContent = n8nOAuthReadiness(account).status;
     updateReviewAvailability();
@@ -2808,7 +2809,7 @@ function focusVisibleSetupHeading() {
   });
 }
 
-async function enterSetupView(target = null, { checkDocker = true } = {}) {
+async function enterSetupView(target = null, { checkDocker = true, stage = null } = {}) {
   // A dashboard check that is still running belongs to the view being left.
   state.dashboardGeneration += 1;
   clearDashboardStaleTimer();
@@ -2842,7 +2843,7 @@ async function enterSetupView(target = null, { checkDocker = true } = {}) {
     // The dashboard's selected connection may have changed the rail notes; match the chosen card.
     renderFooterForTarget(state.target);
   }
-  showSetupStage(target ? "configure" : "choose", { focus: false });
+  showSetupStage(stage ?? (target ? "configure" : "choose"), { focus: false });
   showStep(1);
   // A management entry opens the Ready panel next, as a management screen with no install progress.
   state.managing = !checkDocker;
@@ -2946,8 +2947,10 @@ function initializeLocalDashboard() {
 }
 
 // From the start page: with nothing installed on this computer, the chooser
-// opens at once, on the setup the answers pointed at. The intent is used once,
-// only on a fresh inventory, and only when it names a setup the chooser offers.
+// opens at once, with the setup the answers pointed at selected. It stays on
+// the chooser so that setup's notices are read before its settings. The
+// intent is used once, only on a fresh inventory, and only when it names a
+// setup the chooser offers.
 function openStartIntent(intent) {
   const snapshot = state.dashboardSnapshot;
   if (!intent || document.body.dataset.localView !== "dashboard" || !snapshot || state.dashboardSnapshotStale ||
@@ -2955,7 +2958,7 @@ function openStartIntent(intent) {
   if (intent === "choose") return enterSetupView();
   const offered = [...document.querySelectorAll('input[name="target"]')]
     .some((input) => input.value === intent && !input.disabled);
-  return offered ? enterSetupView(intent) : undefined;
+  return offered ? enterSetupView(intent, { stage: "choose" }) : undefined;
 }
 
 function parseRelmioStreamEvent(block) {
@@ -4946,6 +4949,7 @@ function renderInstallResult(result) {
     element("installed-usage").open = false;
   } else {
     element("installed-siwc-models").hidden = true;
+    element("installed-siwc-plan-badge").hidden = true;
     element("local-siwc-owner").hidden = true;
     element("installed-usage").hidden = true;
   }
@@ -5989,6 +5993,7 @@ element("install-button").addEventListener("click", async (event) => {
       invalidatePlan();
       element("install-result-list").hidden = true;
       element("installed-siwc-models").hidden = true;
+      element("installed-siwc-plan-badge").hidden = true;
       element("chat-tester").hidden = true;
       element("local-siwc-owner").hidden = true;
       element("done-title").textContent = "Installation outcome needs owner inspection";
