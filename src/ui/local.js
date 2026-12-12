@@ -1578,7 +1578,7 @@ function resetDashboardActionReview() {
   renderInstalledImages(null, false);
 }
 
-function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, reviewedStopped = false }) {
+function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, reviewedStopped = false, listed = null }) {
   const ownerPanel = element("local-siwc-owner");
   const account = snapshot?.auth?.account ?? null;
   state.installedTarget = target;
@@ -1608,7 +1608,7 @@ function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, revie
   element("local-siwc-owner-status").textContent = snapshot?.migrationRequired
     ? "Legacy sign-in is not a Relmio SIWC registration. Review a fresh migration; old volumes stay offline."
     : serviceState === "partial"
-      ? "This installation owns the registration, but its runtime could not be verified. Do not send requests; inspect it manually."
+      ? "This installation owns the registration, but setup could not be verified. Do not send requests; inspect it manually."
       : account
         ? `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}. ${account.session === "connected"
           ? account.planEnabled ? "Using ChatGPT plan." : "Plan use paused." : "Signed out."}`
@@ -1618,10 +1618,28 @@ function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, revie
   const sidecar = target === "n8n-openai-oauth";
   element("local-siwc-images-signout-note").hidden = !sidecar || element("local-siwc-logout").hidden;
   element("local-siwc-images-pause-note").hidden = !sidecar || element("local-siwc-disable").hidden;
+  // Replacing the panel also invalidates any usage read still in flight for the old session.
+  const runningSidecar = sidecar && serviceState === "healthy";
+  state.installedUsage = runningSidecar ? { account, listed } : null;
+  element("installed-usage").hidden = !runningSidecar;
+  element("installed-usage").open = false;
+  clearUsageView("installed");
+  if (sidecar && state.dashboardUsage) {
+    state.dashboardUsage = null;
+    clearUsageView("dashboard");
+  }
   // Image generation needs the running sidecar this install owns; its status is read when opened.
   state.installImagesReady = false;
-  renderInstalledImages(null, sidecar && serviceState === "healthy" && account?.ownership === "owned");
+  renderInstalledImages(null, runningSidecar && account?.ownership === "owned");
   element("installed-images").open = false;
+}
+
+function clearUsageView(name) {
+  element(`${name}-usage-view`).textContent = "";
+  element(`${name}-usage-status`).textContent = "";
+  const refresh = element(`${name}-usage-refresh`);
+  refresh.disabled = false;
+  refresh.removeAttribute("aria-busy");
 }
 
 function showDashboardSiwcOwner(service) {
@@ -1633,11 +1651,6 @@ function showDashboardSiwcOwner(service) {
   clearChatTesterState();
   renderInstalledSiwcOwner(service);
   element("local-siwc-owner").open = true;
-  // Plan and usage starts closed; only the running n8n sidecar keeps request counts.
-  const usage = service.target === "n8n-openai-oauth" && service.state === "healthy";
-  state.installedUsage = usage ? { account: service.snapshot.auth?.account ?? null, listed: null } : null;
-  element("installed-usage").hidden = !usage;
-  element("installed-usage").open = false;
   const codexChat = isCodexChat(service.target);
   element("chat-tester").hidden = !codexChat || service.snapshot.auth?.configured !== true;
   if (codexChat && service.snapshot.auth?.configured === true) {
@@ -2448,7 +2461,7 @@ async function loadLocalUsage(name) {
 // Runs while the Plan and usage section is on screen: after each inventory check, on
 // navigation to the section and on Refresh usage.
 function showDashboardUsage() {
-  if (element("dashboard-usage").hidden) return;
+  if (element("local-dashboard").hidden || element("dashboard-usage").hidden) return;
   const service = state.dashboardSnapshot?.services.find(({ target }) => target === "n8n-openai-oauth");
   const healthy = service?.state === "healthy";
   element("dashboard-usage-refresh").hidden = !healthy;
@@ -2633,15 +2646,18 @@ async function changeInstalledImages(action, button, confirmId) {
   }
 }
 
+function verifiedSiwcInstall(result) {
+  return result.readiness === "verified" && result.runtimeState === "running" &&
+    !result.finalizationFailure && result.deploymentMode !== "partial";
+}
+
 async function startInstallImages(result) {
   const panel = element("installed-images");
   state.installImagesReady = true;
   renderInstalledImages(null);
   // The block stays closed so Ready fits one screen; its summary carries the status.
   panel.open = false;
-  const ready = result.readiness === "verified" && result.runtimeState === "running" &&
-    !result.finalizationFailure && result.deploymentMode !== "partial" &&
-    state.installedOwner?.account?.ownership === "owned";
+  const ready = verifiedSiwcInstall(result) && state.installedOwner?.account?.ownership === "owned";
   const later = "Sidecar installed. Image sign-in did not start. You can try again under the sidecar's Manage ChatGPT sign-out, then Image generation.";
   if (!ready) {
     element("installed-images-check").hidden = true;
@@ -2729,6 +2745,7 @@ function clearOneTimeSetupValues() {
   }
   element("chat-tester-model").replaceChildren();
   state.installedOwner = null;
+  state.installedUsage = null;
   clearChatTesterState();
 }
 
@@ -4555,7 +4572,8 @@ function updateLocalModelActionConfirmation() {
     (review.action === "remove" && !element("local-model-cache-confirm").checked);
 }
 
-function renderInstalledSiwcModels(models, account, { readiness = "verified", catalogFailure, runtimeFailure, finalizationFailure, runtimeState = "running", hostPublication = "none" } = {}) {
+function renderInstalledSiwcModels(models, account, result = { readiness: "verified", runtimeState: "running" }) {
+  const { readiness, catalogFailure, runtimeFailure, finalizationFailure, runtimeState } = result;
   const selector = element("installed-siwc-model");
   selector.replaceChildren();
   if (!Array.isArray(models)) throw new Error("The installed account model catalog is invalid.");
@@ -4568,23 +4586,28 @@ function renderInstalledSiwcModels(models, account, { readiness = "verified", ca
     option.textContent = state.catalogLabels.get(slug) ?? slug;
     selector.append(option);
   }
-  selector.disabled = models.length === 0 || Boolean(finalizationFailure);
+  const held = Boolean(finalizationFailure) || runtimeState !== "running";
+  selector.disabled = models.length === 0 || held;
   state.installedSiwcModelLocked = selector.disabled;
   element("installed-siwc-models").hidden = false;
   element("installed-siwc-account").textContent =
     `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}.`;
-  element("installed-siwc-plan-badge").hidden = Boolean(finalizationFailure) || runtimeState !== "running" || !account.planEnabled;
+  element("installed-siwc-plan-badge").hidden = held || accountUiState(account) !== "plan-active";
   const failure = finalizationFailure ?? runtimeFailure ?? catalogFailure;
-  const diagnostic = failure ? siwcErrorText(siwcErrorFromResponse(failure, failure.status ?? 502)) : "";
-  element("installed-siwc-model-status").textContent = finalizationFailure
-    ? `Finalization did not finish. ${diagnostic}`
-    : runtimeState !== "running"
-    ? `The destination owns this registration, but its runtime outcome is ${runtimeState}. ${hostPublication === "unknown" ? "Host publication could not be verified. " : ""}Do not send requests; inspect the installed service manually. ${diagnostic}`
-    : readiness !== "verified"
-      ? `The installed account model check did not complete. Save the one-time key; do not assume model access. ${diagnostic}`
-      : models.length
-        ? "This account listed these models during installation. A listed model does not prove a completed request."
-        : "No models were listed during installation. Secure the local tester key to check the current catalog.";
+  const diagnostic = element("installed-siwc-model-diagnostic");
+  diagnostic.textContent = failure ? siwcErrorText(siwcErrorFromResponse(failure, failure.status ?? 502)) : "";
+  diagnostic.hidden = !failure;
+  const status = element("installed-siwc-model-status");
+  if (finalizationFailure) {
+    status.textContent = "Finalization failed. Do not use the key yet.";
+  } else if (runtimeState !== "running") {
+    status.textContent = runtimeState === "stopped" ? "Service stopped. Do not send requests." : "Runtime unverified. Do not send requests.";
+  } else if (readiness !== "verified") {
+    status.textContent = failure?.recovery === "manage-usage"
+      ? "Model check failed. Check your ChatGPT usage." : "Model check failed. Access is unverified.";
+  } else {
+    status.textContent = models.length ? "A listed model can still fail or hit a usage limit." : "No models listed. Access is unverified.";
+  }
   element("installed-siwc-usage-recovery").hidden = failure?.recovery !== "manage-usage";
 }
 
@@ -4861,8 +4884,10 @@ function renderInstallResult(result) {
       .join("\n")
     : "";
   element("codex-production-warning").hidden = grokBuild || n8nTarget;
-  element("chat-tester").hidden = n8nTarget || !codexChat || Boolean(result.finalizationFailure) ||
-    (result.runtimeState !== undefined && result.runtimeState !== "running");
+  const siwcTarget = sidecar || result.target === "codex-chatgpt" || codexChat;
+  const runtimeUncertain = siwcTarget && result.runtimeState !== "running";
+  const holdKey = Boolean(result.finalizationFailure) || runtimeUncertain;
+  element("chat-tester").hidden = n8nTarget || !codexChat || holdKey;
   if (codexChat && !state.chatTester.keyId) {
     element("chat-tester-endpoint").value = result.endpoint;
   }
@@ -4874,9 +4899,9 @@ function renderInstallResult(result) {
     : "Not for production.";
   element("done-title").textContent = result.finalizationFailure
     ? "Installation needs finalization"
-    : result.runtimeState && result.runtimeState !== "running"
+    : runtimeUncertain
     ? "Installation owns the account; runtime needs inspection"
-    : (sidecar || result.target === "codex-chatgpt" || codexChat) && result.readiness !== "verified"
+    : siwcTarget && result.readiness !== "verified"
       ? "Installed; model check unverified"
       : stack ? "New local n8n is ready"
         : sidecar ? "Private n8n sidecar is installed"
@@ -4887,8 +4912,6 @@ function renderInstallResult(result) {
                   : "Codex App Server is installed";
   // A finalization failure or an unverified runtime holds the one-time key: save it, but
   // never tell the person to use it yet.
-  const siwcTarget = sidecar || result.target === "codex-chatgpt" || codexChat;
-  const runtimeUncertain = siwcTarget && result.runtimeState !== undefined && result.runtimeState !== "running";
   element("done-detail").textContent = result.finalizationFailure
     ? "Save the one-time key now. Do not use it until finalization is resolved."
     : runtimeUncertain
@@ -4905,7 +4928,7 @@ function renderInstallResult(result) {
   const keyUse = sidecar ? "you enter the key in n8n" : "a client uses this key";
   appendPolicyNotice(
     element("client-warning"),
-    result.finalizationFailure || runtimeUncertain
+    holdKey
       ? "Do not use this key yet"
       : stack
         ? result.publicAccess === "ngrok" ? "Public link needs Basic Auth" : "Private to this computer"
@@ -4942,23 +4965,17 @@ function renderInstallResult(result) {
   );
   // Setup facts are secondary once healthy n8n settings are shown. Held-key
   // warnings stay beside the key, outside the installation disclosure.
-  element((sidecar || n8nSuperGrok) && !result.finalizationFailure && !runtimeUncertain
+  element((sidecar || n8nSuperGrok) && !holdKey
     ? "ready-install-notes" : "ready-safety-list").append(element("client-warning"));
-  if (sidecar || result.target === "codex-chatgpt" || codexChat) {
+  if (siwcTarget) {
     const account = normalizeSiwcAccount(result.account);
     renderInstalledSiwcModels(result.models, account, result);
-    renderInstalledSiwcOwner({ target: result.target,
-      state: result.runtimeState && result.runtimeState !== "running" ? "partial" : "healthy",
+    renderInstalledSiwcOwner({ target: result.target, state: holdKey ? "partial" : "healthy",
+      listed: result.readiness === "verified" ? result.models.length : null,
       snapshot: { registrationId: account.registrationId,
-        migrationRequired: false, auth: { configured: result.runtimeState !== "unknown" &&
-          result.runtimeState !== "stopped" && account.planEnabled, account } } });
+        migrationRequired: false, auth: { configured: !holdKey && account.planEnabled, account } } });
     // Session changes are a secondary task on the Ready step.
     element("local-siwc-owner").open = false;
-    // Plan and usage reads the counts when opened; only the running n8n sidecar keeps them.
-    const usage = sidecar && (result.runtimeState ?? "running") === "running" && !result.finalizationFailure;
-    state.installedUsage = usage ? { account, listed: result.models.length } : null;
-    element("installed-usage").hidden = !usage;
-    element("installed-usage").open = false;
   } else {
     element("installed-siwc-models").hidden = true;
     element("installed-siwc-plan-badge").hidden = true;
@@ -4969,7 +4986,7 @@ function renderInstallResult(result) {
   if (sidecar || n8nSuperGrok) {
     element("recipe-model").textContent = result.models[0] ?? "";
     renderReadyRecipe(sidecar ? "chatgpt" : "supergrok");
-    element("ready-n8n-recipe").toggleAttribute("data-key-held", Boolean(result.finalizationFailure) || runtimeUncertain);
+    element("ready-n8n-recipe").toggleAttribute("data-key-held", holdKey);
     element("result-endpoint-row").hidden = true;
     element("result-credential-row").hidden = true;
   }
@@ -5635,44 +5652,69 @@ async function manageInstalledSiwc(action, button) {
   }
   if (setBusy(button, true, "Checking installed owner…") === false) return;
   clearError();
+  const sidecar = owner.target === "n8n-openai-oauth";
+  const resume = action === "enable-plan";
+  let result;
+  let account;
   try {
-    const sidecar = owner.target === "n8n-openai-oauth";
-    const result = await api(sidecar ? "/api/local/n8n/siwc/manage" : "/api/local/siwc/manage", {
+    result = await api(sidecar ? "/api/local/n8n/siwc/manage" : "/api/local/siwc/manage", {
       method: "POST",
       body: { registrationId: owner.account.registrationId,
         expectedGeneration: owner.account.generation, action, confirmed: true,
-        ...(sidecar ? { ...(action === "enable-plan" ? { backgroundConsent: true } : {}) }
+        ...(sidecar ? { ...(resume ? { backgroundConsent: true } : {}) }
           : { target: owner.target }) },
     });
-    const account = normalizeSiwcAccount(result.account);
-    clearChatTesterState();
-    element("installed-siwc-models").hidden = true;
-    element("installed-siwc-plan-badge").hidden = true;
-    renderInstalledSiwcOwner({
-      target: owner.target, state: result.runtimeStopped ? "stopped" : "healthy",
-      reviewedStopped: result.runtimeStopped === true,
-      snapshot: { migrationRequired: false, registrationId: account.registrationId,
-        auth: { configured: !result.runtimeStopped && account.planEnabled, account } },
-    });
-    if (owner.target === "codex-chat" && result.runtimeStopped === false) {
-      element("chat-tester").hidden = false;
-      element("chat-tester-status").textContent = "Secure the saved Relmio key again before testing.";
-    } else element("chat-tester").hidden = true;
-    const message = (result.revocation === "unconfirmed"
-      ? "Local credentials were cleared, but provider revocation was not confirmed. Disconnect Relmio in ChatGPT settings."
-      : action === "sign-out"
-        ? "The installed session was signed out. Old Codex credentials remain separate."
-        : action === "disable-plan"
-          ? "Plan use paused at this installation. Its Relmio service is stopped."
-          : "Plan use was enabled at this installation. Only its owned Relmio service was started.") +
-      imagesRevocationText(result.imagesRevocation);
-    element("local-siwc-owner-status").textContent = message;
-    setMessage(message);
+    if (state.installedOwner !== owner) return;
+    account = normalizeSiwcAccount(result.account);
+    if (account.registrationId !== owner.account.registrationId || result.runtimeStopped !== !resume ||
+        (resume && accountUiState(account) !== "plan-active")) {
+      throw new Error("The installed account change was not confirmed. Check the installation again.");
+    }
   } catch (error) {
     showError(error);
+    return;
   } finally {
     setBusy(button, false);
   }
+
+  // Restore the old control snapshot before resetting approvals and any pending usage refresh.
+  clearChatTesterState();
+  element("success-mark").hidden = true;
+  element("installed-siwc-models").hidden = true;
+  element("installed-siwc-plan-badge").hidden = !resume;
+  const hasKey = Boolean(element("result-credential").textContent);
+  if (hasKey) {
+    element("done-step-caption").hidden = true;
+    element("done-detail").textContent = resume ? "Plan use resumed. The model list has not been checked again."
+      : action === "sign-out" ? "Signed out of ChatGPT. The service is stopped." : "Plan use is paused. The service is stopped.";
+  }
+  if (sidecar) {
+    // Management returns no new catalog. Keep only the one-time key and its safety note.
+    const recipe = element("ready-n8n-recipe");
+    if (hasKey) recipe.toggleAttribute("data-key-held", true);
+    else recipe.hidden = true;
+    element("n8n-credential-status").hidden = true;
+    element("client-warning").hidden = true;
+  }
+  renderInstalledSiwcOwner({
+    target: owner.target, state: resume ? "healthy" : "stopped", reviewedStopped: !resume,
+    snapshot: { migrationRequired: false, registrationId: account.registrationId,
+      auth: { configured: resume, account } },
+  });
+  element("chat-tester").hidden = owner.target !== "codex-chat" || !resume;
+  if (!element("chat-tester").hidden) {
+    element("chat-tester-status").textContent = "Secure the saved Relmio key again before testing.";
+  }
+  const message = (result.revocation === "unconfirmed"
+    ? "Local credentials were cleared, but provider revocation was not confirmed. Disconnect Relmio in ChatGPT settings."
+    : action === "sign-out"
+      ? "The installed session was signed out. Old Codex credentials remain separate."
+      : action === "disable-plan"
+        ? "Plan use paused at this installation. Its Relmio service is stopped."
+        : "Plan use was enabled at this installation. Only its owned Relmio service was started.") +
+    imagesRevocationText(result.imagesRevocation);
+  element("local-siwc-owner-status").textContent = message;
+  setMessage(message);
 }
 for (const [id, action] of [
   ["local-siwc-enable", "enable-plan"],
@@ -5928,8 +5970,8 @@ element("install-button").addEventListener("click", async (event) => {
     });
     renderInstallResult(result);
     state.planId = null;
-    showStep(4, { installed: true });
     const chatgptTarget = ["n8n-openai-oauth", "codex-chatgpt", "codex-chat"].includes(result.target);
+    showStep(4, { installed: !chatgptTarget || verifiedSiwcInstall(result) });
     setMessage(
       result.finalizationFailure
         ? "Save the one-time key now. Do not use it until the reported finalization issue is resolved."
@@ -6485,8 +6527,6 @@ element("chat-tester-secure-form").addEventListener("submit", async (event) => {
     state.catalogLabels = new Map(state.chatTester.models.map(({ slug, display_name }) => [slug, display_name]));
     renderInstalledSiwcModels(state.chatTester.models.map(({ slug }) => slug),
       normalizeSiwcAccount(catalog.account));
-    element("installed-siwc-model-status").textContent =
-      "Current models returned by the installed account. Choose one above to test; a listed model does not guarantee a completed response.";
     element("chat-tester-secure-form").hidden = true;
     element("chat-tester-message-form").hidden = false;
     setChatTesterStatus("Temporary test session secured. Send a message before the key expires.");

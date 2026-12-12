@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { siwcAccount, siwcInstallResult } from "./helpers/siwc-wizard.js";
-import { normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText } from "../src/ui/siwc-controls.js";
+import { accountUiState, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText } from "../src/ui/siwc-controls.js";
 
 async function harness() {
   const source = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
@@ -17,7 +17,7 @@ async function harness() {
   };
   const render = runInNewContext(`${source.slice(start, end)}; renderInstalledSiwcModels`, {
     element, state: { catalogLabels: new Map() }, document: { createElement: () => ({}) },
-    siwcErrorFromResponse, siwcErrorText,
+    accountUiState, siwcErrorFromResponse, siwcErrorText,
   });
   return { element, render };
 }
@@ -26,9 +26,31 @@ test("installed model choices clear stale catalog entries and retain only curren
   const { element, render } = await harness();
   render(["listed-model-a", "listed-model-b"], siwcAccount);
   assert.equal(element("installed-siwc-model").children.length, 2);
-  render([], siwcAccount, { readiness: "unverified", catalogFailure: { error: "Catalog unavailable", status: 503, recovery: "retry-later" } });
+  const listed = element("installed-siwc-model-status").textContent;
+  assert.ok(listed);
+  render([], siwcAccount, { readiness: "unverified", runtimeState: "running",
+    catalogFailure: { error: "Catalog unavailable", status: 503, recovery: "retry-later" } });
   assert.equal(element("installed-siwc-model").children.length, 0);
   assert.equal(element("installed-siwc-model").disabled, true);
+  assert.equal(element("installed-siwc-usage-recovery").hidden, true);
+  const unavailable = element("installed-siwc-model-status").textContent;
+  assert.ok(unavailable && unavailable !== listed);
+  const problem = "Catalog unavailable <untrusted>";
+  render([], siwcAccount, { readiness: "unverified", runtimeState: "running",
+    catalogFailure: { error: problem, status: 429, recovery: "manage-usage" } });
+  assert.equal(element("installed-siwc-model").children.length, 0);
+  assert.equal(element("installed-siwc-model").disabled, true);
+  const failed = element("installed-siwc-model-status").textContent;
+  assert.ok(failed && failed !== listed && failed !== unavailable);
+  assert.equal(element("installed-siwc-model-diagnostic").textContent, problem);
+  assert.equal(element("installed-siwc-usage-recovery").hidden, false);
+  render([], siwcAccount);
+  assert.notEqual(element("installed-siwc-model-status").textContent, failed);
+  assert.equal(element("installed-siwc-model-diagnostic").textContent, "");
+  assert.equal(element("installed-siwc-usage-recovery").hidden, true);
+  render(["listed-model-b"], siwcAccount);
+  assert.equal(element("installed-siwc-model-status").textContent, listed);
+  assert.equal(element("installed-siwc-model").disabled, false);
 });
 
 test("post-transfer finalization failure keeps recovery visible and disables plan-use controls", async () => {
@@ -58,7 +80,7 @@ test("a local finalization failure holds the one-time key instead of telling the
     const state = { catalogLabels: new Map(), chatTester: {} };
     const render = runInNewContext(`${source.slice(start, end)}; renderInstallResult`, {
       element, state, document: { createElement: () => ({}) },
-      normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
+      accountUiState, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
       isN8nLocalModel: () => false, isN8nSidecar: (target) => target === "n8n-openai-oauth",
       isN8nSuperGrok: () => false, isN8nAssistant: () => false, isN8nStack: () => false,
       isGrokBuild: () => false, isCodexChat: () => false, clearLocalModelPoll() {},
@@ -96,6 +118,7 @@ test("the Ready plan badge clears after pausing, changing companion and leaving 
   const nodes = new Map();
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, { hidden: true, checked: false, textContent: "", children: [],
+      attributes: new Set(), toggleAttribute(name, on) { if (on) this.attributes.add(name); else this.attributes.delete(name); },
       replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); } });
     return nodes.get(id);
   };
@@ -107,10 +130,11 @@ test("the Ready plan badge clears after pausing, changing companion and leaving 
     between("function showStep(step,", "\nasync function api"),
     "({ renderInstalledSiwcModels, manageInstalledSiwc, renderClaudeManagement, showStep });",
   ].join("\n"), {
-    state, element, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
+    state, element, accountUiState, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
     document: { body: { dataset: {} }, createElement: () => ({}), querySelectorAll: () => [] },
     window: { scrollTo() {} }, preferredScrollBehavior: () => "auto",
-    api: async () => ({ account: { ...siwcAccount, planEnabled: false }, runtimeStopped: true }),
+    api: async (_path, { body }) => ({ account: { ...siwcAccount, planEnabled: false,
+      session: body.action === "sign-out" ? "signed-out" : "connected" }, runtimeStopped: true }),
     setBusy: () => true, clearError() {}, clearChatTesterState() {}, renderInstalledSiwcOwner() {},
     imagesRevocationText: () => "", setMessage() {}, showError(error) { throw error; },
     normalizeN8nClaudeDashboardSnapshot() {}, renderClaudeStatus() {}, renderReadyRecipe() {},
@@ -122,9 +146,19 @@ test("the Ready plan badge clears after pausing, changing companion and leaving 
     assert.equal(element("installed-siwc-plan-badge").hidden, false);
   };
   ready();
+  element("ready-n8n-recipe").hidden = false;
   element("local-siwc-owner-confirm").checked = true;
   await ui.manageInstalledSiwc("disable-plan", {});
   assert.equal(element("installed-siwc-plan-badge").hidden, true, "paused plan is not shown as in use");
+  assert.equal(element("ready-n8n-recipe").hidden, true, "management without a key has no recipe");
+  ready();
+  element("ready-n8n-recipe").hidden = false;
+  element("result-credential").textContent = "one-time-key";
+  await ui.manageInstalledSiwc("sign-out", {});
+  assert.equal(element("installed-siwc-plan-badge").hidden, true);
+  assert.equal(element("ready-n8n-recipe").hidden, false, "the key remains visible after sign-out");
+  assert.equal(element("ready-n8n-recipe").attributes.has("data-key-held"), true);
+  assert.equal(element("result-credential").textContent, "one-time-key");
   ready();
   ui.renderClaudeManagement({ models: ["claude-sonnet-5-5"] });
   assert.equal(element("installed-siwc-plan-badge").hidden, true, "Claude management has no ChatGPT badge");

@@ -928,7 +928,7 @@
                       <p class="rm-small rm-muted">Uses a separate Codex sign-in, not the sidecar's Sign in with ChatGPT permission. OpenAI does not document this image route for other apps, so it may stop working. OpenAI recommends an API key for automation.</p>
                       <p class="rm-small rm-muted">Leave this unchecked to install without image sign-in. If selected, Relmio starts Codex sign-in after installation. You still approve it on OpenAI's page.</p>
                       <ul class="rm-small rm-muted">
-                        <li>Images use your Codex limits about 3 to 5 times faster on average than similar turns without images, then credits. Free plans cannot use them. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
+                        <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
                         <li>This computer stores a full Codex sign-in, including a refresh token, in the sidecar's Docker volume. Administrators, Docker users and backups can access it.</li>
                         <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
                         <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
@@ -1188,6 +1188,20 @@
                 </dl>
                 <ul id="ready-install-notes" class="ready-safety__list"></ul>
                 </details>
+                <div id="installed-siwc-models" hidden>
+                  <p id="installed-siwc-model-status" class="rm-small rm-muted" role="status" aria-live="polite"></p>
+                  <details class="rm-disclosure rm-disclosure--compact">
+                    <summary>Account and model selection</summary>
+                    <div class="rm-disclosure__body">
+                      <p id="installed-siwc-account" class="rm-small"></p>
+                      <label class="rm-field" for="installed-siwc-model"><span class="rm-field__label">Account model</span>
+                        <select id="installed-siwc-model" class="rm-select" aria-describedby="installed-siwc-model-status"></select>
+                      </label>
+                      <p id="installed-siwc-model-diagnostic" class="rm-small" hidden></p>
+                      <a id="installed-siwc-usage-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
+                    </div>
+                  </details>
+                </div>
                 <p id="n8n-credential-status" class="rm-small" role="status" hidden></p>
                 <section id="n8n-stack-addons" class="rm-card rm-card--muted rm-card--compact" aria-labelledby="n8n-stack-addons-title" hidden>
                   <h3 id="n8n-stack-addons-title" class="rm-h3">Add to this n8n</h3>
@@ -1199,15 +1213,6 @@
                     <button class="rm-button rm-button--sm" type="button" data-stack-addon="n8n-ai-assistant">Add Assistant tools</button>
                   </div>
                 </section>
-                <details id="installed-siwc-models" class="rm-disclosure rm-disclosure--compact" hidden>
-                  <summary>Account and model selection</summary><div class="rm-disclosure__body">
-                  <p id="installed-siwc-account" class="rm-small"></p>
-                  <label class="rm-field" for="installed-siwc-model"><span class="rm-field__label">Account model</span>
-                    <select id="installed-siwc-model" class="rm-select"></select>
-                  </label>
-                  <p id="installed-siwc-model-status" class="rm-small rm-muted" role="status" aria-live="polite">Only models listed for the selected account are shown. Each request can still fail or reach a usage limit.</p>
-                  <a id="installed-siwc-usage-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
-                </div></details>
 
                 <aside id="ready-safety" class="rm-callout rm-callout--warning ready-safety">
                   <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
@@ -1286,7 +1291,7 @@
                     <button id="installed-images-check" class="rm-button rm-button--sm" type="button">Check image generation</button>
                     <p class="rm-small rm-muted">Image generation uses a separate Codex sign-in, the way Hermes Agent does it. It isn't the official Sign in with ChatGPT, and OpenAI doesn't document this route for other apps, so it can stop working at any time. OpenAI recommends an API key for automation.</p>
                     <ul class="rm-small rm-muted">
-                      <li>Images use your plan's Codex limits 3 to 5 times faster than text, then credits. Free plans can't use it. Your Codex limits are at <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">chatgpt.com/codex/settings/usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</li>
+                      <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
                       <li>This computer stores a full Codex sign-in for the account in the sidecar's Docker volume. Anyone with administrator or Docker access on this computer, and any backup of Docker's data, can read it.</li>
                       <li>Anyone who can run workflows in this n8n can make images with this account. Turn this on only if nobody else uses it.</li>
                       <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
