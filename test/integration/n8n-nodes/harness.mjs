@@ -7,9 +7,14 @@ import { createSidecarHandler, createSidecarServer } from "../../../src/gateway/
 
 // A fixed, made-up client key. The sidecar keeps only its SHA-256; nothing here reaches OpenAI.
 export const TEST_KEY = "relmio-harness-test-key-not-secret";
-// LangChain 1.4.4 (n8n 2.40.7) sends a system prompt as role "developer" only for ids starting "gpt-5" or "o<digit>",
-// and the sidecar refuses role "system". Real SIWC catalogs list gpt-5.x ids, so the fake id keeps that prefix.
+// LangChain 1.4.4 (n8n 2.40.7 to 3.5.6) sends a system prompt as role "developer" only for ids starting "gpt-5"
+// (except "gpt-5-chat") or "o<digit>", and as role "system" for any other id. This id keeps the "gpt-5" prefix so the
+// older fixtures cover the
+// developer path; CATALOG_MODEL covers the system path.
 export const MODEL = "gpt-5-relmio-harness";
+// An id from the real SIWC catalog. LangChain and the AI SDK's OpenAI-compatible provider send it a system prompt
+// with role "system", which the sidecar has to send upstream as a developer message.
+export const CATALOG_MODEL = "gpt-6-astra";
 export const ANSWER = "Relmio harness answer";
 export const TOOL_ARGUMENTS = JSON.stringify({ input: "6*7" });
 export const TOOL_RESULT = "42";
@@ -70,7 +75,7 @@ export async function startSidecar({ fetchImpl, host = "127.0.0.1", port = 0 }) 
     runtimeId: "harness",
     tokenVerifier: createHash("sha256").update(TEST_KEY).digest(),
     getToken: async () => ({ accessToken: LEASE }),
-    discovery: { listModels: async () => ({ models: [{ id: MODEL, display_name: "Relmio harness model" }] }), recordOutcome() {}, recordActivity() {}, close() {} },
+    discovery: { listModels: async () => ({ models: [MODEL, CATALOG_MODEL].map((id) => ({ id, display_name: id })) }), recordOutcome() {}, recordActivity() {}, close() {} },
     imagesStatus: async () => ({ state: "off" }),
     fetchImpl,
   });
@@ -83,15 +88,21 @@ export async function startSidecar({ fetchImpl, host = "127.0.0.1", port = 0 }) 
 }
 
 const responsesText = (json) => json?.output?.find((item) => item?.type === "message")?.content?.[0]?.text;
+const agentOutput = { "AI Agent": (json) => json?.output };
 
-// One entry per workflow in n8n/workflows: the node whose output must carry ANSWER, and whether a tool runs.
+// One entry per workflow: the node whose output must carry ANSWER, whether a tool runs, the model id, and the folder
+// under n8n/. Workflows in workflows-2.50 need n8n 2.50.0 or 3.4.0.
 export const WORKFLOWS = [
   { id: "RelmioHttpRequest", outputs: { "Responses API": responsesText, "Chat Completions": (json) => json?.choices?.[0]?.message?.content } },
-  { id: "RelmioAgentResponses", outputs: { "AI Agent": (json) => json?.output }, tool: "Calculator" },
-  { id: "RelmioAgentChat", outputs: { "AI Agent": (json) => json?.output }, tool: "Calculator" },
+  { id: "RelmioAgentResponses", outputs: agentOutput, tool: "Calculator" },
+  { id: "RelmioAgentChat", outputs: agentOutput, tool: "Calculator" },
   { id: "RelmioBasicLlmChain", outputs: { "Basic LLM Chain": (json) => json?.text } },
   { id: "RelmioOpenAiMessage", outputs: { "Message a model": (json) => json?.output?.[0]?.content?.[0]?.text } },
-];
+  { id: "RelmioAgentCatalog", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL },
+  { id: "RelmioAgentV2Chat", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL, folder: "workflows-2.50" },
+  { id: "RelmioCustomChat", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL, folder: "workflows-2.50" },
+  { id: "RelmioCustomResponses", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL, folder: "workflows-2.50" },
+].map((spec) => ({ folder: "workflows", ...spec }));
 
 // `n8n execute --rawOutput` logs the run as one info message; with N8N_LOG_FORMAT=json each log line is a JSON object.
 export function parseExecuteOutput(stdout) {
@@ -107,6 +118,29 @@ export function parseExecuteOutput(stdout) {
   return run;
 }
 
+// What every run checks on the requests that reached the mock upstream. `tool` names a tool the first request must
+// offer and whose result a later request must carry.
+export function upstreamProblems(requests, { model = MODEL, tool } = {}) {
+  const problems = [];
+  if (!requests.length) problems.push("the mock upstream saw no request");
+  requests.forEach(({ body }, index) => {
+    const at = `upstream request ${index + 1}`;
+    if (body.model !== model) problems.push(`${at}: model ${JSON.stringify(body.model)}`);
+    if (body.store !== false) problems.push(`${at}: store is not false`);
+    if (body.stream !== true) problems.push(`${at}: stream is not true`);
+    if (body.tools?.some((entry) => entry?.type === "function")) problems.push(`${at}: function tools outside additional_tools`);
+    if (body.input?.some((item) => item?.type === "item_reference")) problems.push(`${at}: an item_reference reached upstream`);
+    if (body.input?.some((item) => item?.role === "system")) problems.push(`${at}: a system message reached upstream`);
+  });
+  if (tool) {
+    const offered = requests[0]?.body.input?.find((item) => item?.type === "additional_tools")?.tools ?? [];
+    if (!offered.some((entry) => entry.name === tool)) problems.push(`the first request did not offer ${tool} in additional_tools`);
+    const outputs = requests.slice(1).flatMap(({ body }) => body.input?.filter((item) => item?.type === "function_call_output") ?? []);
+    if (!outputs.some((item) => JSON.stringify(item.output ?? "").includes(TOOL_RESULT))) problems.push(`no later request carried the ${tool} result ${TOOL_RESULT}`);
+  }
+  return problems;
+}
+
 export function checkExecution(spec, run, requests) {
   const problems = [];
   const { error, runData = {} } = run?.data?.resultData ?? {};
@@ -115,20 +149,5 @@ export function checkExecution(spec, run, requests) {
     const json = runData[node]?.at(-1)?.data?.main?.[0]?.[0]?.json;
     if (text(json) !== ANSWER) problems.push(`${node} returned ${JSON.stringify(text(json) ?? null)}`);
   }
-  if (!requests.length) problems.push("the mock upstream saw no request");
-  requests.forEach(({ body }, index) => {
-    const at = `upstream request ${index + 1}`;
-    if (body.model !== MODEL) problems.push(`${at}: model ${JSON.stringify(body.model)}`);
-    if (body.store !== false) problems.push(`${at}: store is not false`);
-    if (body.stream !== true) problems.push(`${at}: stream is not true`);
-    if (body.tools?.some((tool) => tool?.type === "function")) problems.push(`${at}: function tools outside additional_tools`);
-    if (body.input?.some((item) => item?.type === "item_reference")) problems.push(`${at}: an item_reference reached upstream`);
-  });
-  if (spec.tool) {
-    const offered = requests[0]?.body.input?.find((item) => item?.type === "additional_tools")?.tools ?? [];
-    if (!offered.some((tool) => tool.name === spec.tool)) problems.push(`the first request did not offer ${spec.tool} in additional_tools`);
-    const outputs = requests.slice(1).flatMap(({ body }) => body.input?.filter((item) => item?.type === "function_call_output") ?? []);
-    if (!outputs.some((item) => JSON.stringify(item.output ?? "").includes(TOOL_RESULT))) problems.push(`no later request carried the ${spec.tool} result ${TOOL_RESULT}`);
-  }
-  return problems;
+  return [...problems, ...upstreamProblems(requests, spec)];
 }

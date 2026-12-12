@@ -9,11 +9,20 @@ import { promisify } from "node:util";
 import { LOCAL_N8N_STACK_IMAGES } from "../../../src/templates/local-n8n-stack/index.js";
 import { checkExecution, createMockUpstream, parseExecuteOutput, startSidecar, WORKFLOWS } from "./harness.mjs";
 
+// The last 2.x release and the 3.x stable release on 2026-12-10, pinned to Docker Hub's multi-arch indexes. They have
+// the Custom Endpoint Chat Model (n8n 2.50.0 and 3.4.0), and their AI Agent 2 to 2.3 sends an OpenAI Chat Model on a
+// custom base URL to Chat Completions, so the workflows-2.50 folder runs only on these two.
+const NEWER_IMAGES = Object.freeze([
+  "n8nio/n8n:2.50.9@sha256:04712e5f2308a6c102ac7ae8eaa733eafae2ef4270fc2333593da615ec4cc573",
+  "n8nio/n8n:3.5.6@sha256:9a233a6b05e1265c17b6969e4e8514529981cb2b9711c8b8e3d5be2b6b44eb03",
+]);
 export const IMAGES = Object.freeze([
   // The owner's n8n version, pinned to Docker Hub's multi-arch index.
   "n8nio/n8n:2.40.7@sha256:ffeb52485f78b1b06c9a832205853cf75da72a07a514c9a27724df85979d6c34",
   LOCAL_N8N_STACK_IMAGES.n8n,
+  ...NEWER_IMAGES,
 ]);
+export const workflowsFor = (image) => WORKFLOWS.filter(({ folder }) => folder === "workflows" || NEWER_IMAGES.includes(image));
 // The production hostname and port, so credentials and workflows match a real install. The sidecar only answers
 // Host values on its private allowlist, which is why host.docker.internal is not used.
 const SIDECAR_HOST = "n8n-openai-oauth";
@@ -37,6 +46,10 @@ export function containerArgs(project, gateway, harnessDir, encryptionKey, image
     "--mount", `type=bind,src=${harnessDir},dst=/harness,readonly`,
     "--env", `N8N_ENCRYPTION_KEY=${encryptionKey}`, "--env", "N8N_LOG_FORMAT=json", "--env", "N8N_DIAGNOSTICS_ENABLED=false",
     "--env", "N8N_VERSION_NOTIFICATIONS_ENABLED=false", "--env", "N8N_COMMUNITY_PACKAGES_ENABLED=false",
+    // n8n 3 encrypts new credentials with a data key that only a started server creates, so
+    // `import:credentials` fails with "No active encryption key found". This documented switch makes
+    // it use the instance key, as n8n 2 does. Older images ignore it.
+    "--env", "N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false",
     // No n8n server runs: each CLI command below is its own process, so they never share a database or task broker port.
     "--entrypoint", "node", image, "-e", "setInterval(() => {}, 1 << 30)"];
 }
@@ -52,6 +65,7 @@ const tail = (text = "") => text.slice(-4000);
 async function runImage(image) {
   const project = `relmio-n8n-nodes-${randomBytes(4).toString("hex")}`;
   const upstream = createMockUpstream();
+  const workflows = workflowsFor(image);
   const results = [];
   let sidecar;
   const cleanup = async () => {
@@ -73,8 +87,8 @@ async function runImage(image) {
     // Bound to this run's own bridge address, so only containers on the run's network can reach it.
     sidecar = await startSidecar({ fetchImpl: upstream.fetchImpl, host: gateway, port: SIDECAR_PORT });
     await n8n(["import:credentials", "--input=/harness/credentials.json"]);
-    await n8n(["import:workflow", "--separate", "--input=/harness/workflows"]);
-    for (const spec of WORKFLOWS) {
+    for (const folder of new Set(workflows.map((spec) => spec.folder))) await n8n(["import:workflow", "--separate", `--input=/harness/${folder}`]);
+    for (const spec of workflows) {
       const before = upstream.requests.length;
       const began = Date.now();
       let problems;
@@ -103,7 +117,7 @@ async function runImage(image) {
     try { await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`); }
     catch (error) { console.error(`Could not write the step summary: ${error.message}`); process.exitCode = 1; }
   }
-  if (results.length !== WORKFLOWS.length || results.some(({ problems }) => problems.length)) process.exitCode = 1;
+  if (results.length !== workflows.length || results.some(({ problems }) => problems.length)) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

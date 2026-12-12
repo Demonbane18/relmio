@@ -146,6 +146,15 @@ function additionalTool(tool) {
   return tool?.type === "function" && (tool.parameters === undefined || tool.strict === undefined)
     ? { ...tool, parameters: tool.parameters ?? null, strict: tool.strict ?? null } : tool;
 }
+// SIWC accepts `instructions` or developer messages and rejects explicit system-role message items; OpenAI
+// documents both roles as developer-provided instructions. LangChain sends "system" to model ids it does not know.
+const asDeveloper = (item) => item.role === "system" ? { ...item, role: "developer" } : item;
+function validSystemMessage(item) {
+  const { type, content } = item;
+  return (type === undefined || type === "message") && Object.keys(item).every((key) => ["type", "role", "content"].includes(key)) &&
+    (typeof content === "string" || Array.isArray(content) && content.length > 0 &&
+      content.every((part) => isObject(part) && part.type === "input_text" && typeof part.text === "string" && Object.keys(part).length === 2));
+}
 function checkInput(input) {
   if (!Array.isArray(input) || input.length === 0 || input.length > 256) return "input";
   const flatNames = new Set();
@@ -154,7 +163,7 @@ function checkInput(input) {
   const results = new Set();
   for (const item of input) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return "input";
-    if (item.role === "system" || item.type === "message" && item.role === "system") return "input";
+    if (item.role === "system") return "input";
     if (JSON.stringify(item).match(/"type":"(?:input_audio|audio|input_video|video|image_generation_call|file_search_call|code_interpreter_call|computer_call|mcp_call|tool_search)"/u)) return "input";
     if (item.type === "additional_tools") {
       if (item.role !== "developer" || !Array.isArray(item.tools) || !item.tools.length || item.tools.length > MAX_TOOLS ||
@@ -389,12 +398,17 @@ function createItemCache(now) {
     },
   };
 }
-function expandReferences(input, itemCache) {
-  if (!Array.isArray(input) || !input.some((item) => item?.type === "item_reference")) return input;
+function normalizeResponsesInput(input, itemCache) {
+  if (!Array.isArray(input) || !input.some((item) => item?.role === "system" || item?.type === "item_reference")) return input;
   const expanded = [];
   let bytes = 0;
   const seen = new Set();
   for (const item of input) {
+    if (item?.role === "system") {
+      if (!validSystemMessage(item)) return failure("System messages must contain only text.", "input");
+      expanded.push(asDeveloper(item));
+      continue;
+    }
     if (item?.type !== "item_reference") { expanded.push(item); continue; }
     if (!validItemId(item.id)) return failure("An input item reference needs a valid item id.", "input");
     // AI SDK references a multi-part message once per part; the item itself goes upstream once.
@@ -791,14 +805,14 @@ function translateChat(body) {
           typeof message.content !== "string") return { error: "messages" };
       completedCalls.add(message.tool_call_id);
       input.push({ type: `${seenCalls.get(message.tool_call_id)}_output`, call_id: message.tool_call_id, output: message.content });
-    } else if (["user", "assistant", "developer"].includes(message.role)) {
+    } else if (["user", "assistant", "developer", "system"].includes(message.role)) {
       if (Object.keys(message).some((key) => !["role", "content", "tool_calls"].includes(key)) ||
           message.role !== "assistant" && message.tool_calls !== undefined ||
           // n8n's AI Agent (LangChain) replays a tool-call turn with `content: []`; treat it like no content.
           !(typeof message.content === "string" || message.role === "assistant" &&
             (message.content === null || message.content === undefined ||
               Array.isArray(message.content) && message.content.length === 0) && Array.isArray(message.tool_calls))) return { error: "messages" };
-      if (typeof message.content === "string" && (message.content !== "" || !message.tool_calls?.length)) input.push({ role: message.role, content: message.content });
+      if (typeof message.content === "string" && (message.content !== "" || !message.tool_calls?.length)) input.push(asDeveloper({ role: message.role, content: message.content }));
       if (message.tool_calls !== undefined) {
         if (!Array.isArray(message.tool_calls) || !message.tool_calls.length || message.tool_calls.length > MAX_TOOL_CALLS) return { error: "messages" };
         for (const call of message.tool_calls) {
@@ -1019,7 +1033,7 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
       if (isObject(body)) {
         // n8n's model check sends max_output_tokens; SIWC rejects it, so the cap cannot be honored either way.
         const { max_output_tokens: _cap, ...rest } = body;
-        const input = expandReferences(rest.input, itemCache);
+        const input = normalizeResponsesInput(rest.input, itemCache);
         if (input instanceof Response) return input;
         body = { ...rest, input };
       }

@@ -23,8 +23,9 @@ are checked separately. Relmio does not import a personal Codex login or turn
 ChatGPT sign-in into an OpenAI Platform API key. SuperGrok uses its own session.
 The website's `/api/chat` remains off and returns `410 Gone`; local setup does
 not enable hosted chat. See the
-[2026-12-02 OpenAI source check](docs/openai-source-check-2026-12-02.md) for
+[2026-12-11 OpenAI source check](docs/openai-source-check-2026-12-11.md) for
 the current comparison. The
+[2026-12-02 source check](docs/openai-source-check-2026-12-02.md),
 [2026-11-11 source check](docs/openai-source-check-2026-11-11.md),
 [2026-10-05 source check](docs/openai-source-check-2026-10-05.md) and
 [v0.22.2 addendum](docs/openai-source-check-2026-10-07.md#addendum-v0222-release)
@@ -195,7 +196,7 @@ SIWC Terms §1 says persistent authentication tokens must be local and
 user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
 VPS storage. See [VPS and n8n](docs/vps-and-n8n.md) and the
-[2026-12-02 source check](docs/openai-source-check-2026-12-02.md).
+[2026-12-11 source check](docs/openai-source-check-2026-12-11.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -436,10 +437,12 @@ The sidecar sends supported requests to `/v1/responses`. The
 function tools into a Responses request. Function tools go upstream in one
 `additional_tools` item, and n8n runs the tools itself. The route allows up to
 32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
-in total. It rejects a named `tool_choice`, tool namespaces, custom tools in
-streamed requests, system messages, and inputs it cannot preserve. Chat
-clients receive only final-answer text; reasoning items and intermediate
-commentary are not passed on. The Responses route passes OpenAI's events
+in total. It sends system messages upstream as developer messages and rejects
+a named `tool_choice`, tool namespaces, custom tools in streamed requests,
+and inputs it cannot preserve. On the Responses route, a system message can
+contain text or a nonempty list of `input_text` parts. Extra fields are
+refused before the sidecar sends the message as a developer instruction.
+Chat clients receive only final-answer text. The Responses route passes OpenAI's events
 through unchanged, except failure events, which it rewrites with a safe
 error. On 2026-10-05 a two-turn LangChain tool test passed through the real
 gateway on one ChatGPT account, streaming over both routes. That is not a
