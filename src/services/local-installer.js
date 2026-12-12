@@ -34,6 +34,7 @@ import {
 } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { runCodexSiwcCommand } from "./codex-login.js";
+import { isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile } from "./bounded-managed-file.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
   finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
@@ -1592,15 +1593,9 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
     throw new Error("The native Codex login installation requires fresh SIWC sign-in and reviewed migration.");
   }
   const composePath = join(installRoot, COMPOSE_FILENAME);
-  await assertRegularManagedMarker(
-    fileSystem, composePath, "The installed Codex Compose file is unsafe.",
-  );
-  const contents = await fileSystem.readFile(composePath, "utf8");
-  if (contents.length > 512 * 1024) {
-    throw new Error("The installed Codex Compose file is invalid.");
-  }
+  const contents = await readBoundedRegularFile(fileSystem, composePath);
   const values = [...contents.matchAll(/^[ \t]*RELMIO_GATEWAY_TOKEN_SHA256:[ \t]*([a-f0-9]{64})[ \t]*$/gmu)];
-  if (values.length !== 1) throw new Error("The installed Codex capability verifier is invalid.");
+  if (values.length !== 1) throw ownedFileMismatch("The installed Codex capability verifier is invalid.");
   const options = {
     port: marker.port, tokenSha256: values[0][1],
     installId: marker.installId, registrationId: marker.registrationId,
@@ -1608,7 +1603,7 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
   const expected = marker.target === "codex-chat"
     ? createCodexChatComposeFile(options)
     : createCodexComposeFile(options);
-  if (contents !== expected) throw new Error("The installed Codex Compose file changed.");
+  if (contents !== expected) throw ownedFileMismatch("The installed Codex Compose file changed.");
 }
 
 async function verifyWindowsManagedLocalEndpointPathSecurity({
@@ -1862,8 +1857,8 @@ export async function getManagedLocalEndpointStatus(
       return { target: safeTarget, managed: true, state: "stopped", snapshot };
     }
     return { target: safeTarget, managed: true, state: "partial" };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    return isOwnedFileMismatch(error) ? { ...unavailable, ownedMismatch: true } : unavailable;
   }
 }
 

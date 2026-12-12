@@ -38,6 +38,7 @@ import {
   assertNoLocalSiwcOneOffContainers,
 } from "./local-integration-lifecycle-lock.js";
 import { usageRecordFromCli } from "./model-discovery.mjs";
+import { readBoundedRegularFile } from "./bounded-managed-file.js";
 
 const COMPOSE_FILENAME = "docker-compose.yml";
 const MANAGED_MARKER = ".managed-by-relmio.json";
@@ -1011,17 +1012,14 @@ async function assertManagedSiwcCompose(fileSystem, installRoot, marker) {
     throw new Error("The legacy bridge needs a fresh SIWC sign-in and reviewed migration.");
   }
   const path = join(installRoot, COMPOSE_FILENAME);
-  const metadata = await lstatIfExists(fileSystem, path);
-  if (!metadata?.isFile?.() || metadata.isSymbolicLink()) {
-    throw new Error("The installed SIWC Compose file is missing or unsafe.");
-  }
   const expected = createLocalN8nSidecarComposeFile({
     installId: marker.installId,
     networkName: marker.networkName,
     registrationId: marker.registrationId,
     tokenSha256: marker.tokenSha256,
   });
-  if (await fileSystem.readFile(path, "utf8") !== expected) {
+  const contents = await readBoundedRegularFile(fileSystem, path);
+  if (contents !== expected) {
     throw new Error("The installed SIWC Compose file changed; the owned service was not mutated.");
   }
 }

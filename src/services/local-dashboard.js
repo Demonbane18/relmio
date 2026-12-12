@@ -408,7 +408,10 @@ function sanitizeService(definition, result) {
       : unavailableService(definition);
   }
   if (result.state === "unavailable" || result.managed !== true) {
-    return unavailableService(definition);
+    return {
+      ...unavailableService(definition),
+      ...(result.ownedMismatch === true ? { ownedMismatch: true } : {}),
+    };
   }
   if (result.state === "staged") {
     if (!["codex-chatgpt", "codex-chat", "n8n-openai-oauth"].includes(definition.target)) throw new TypeError();

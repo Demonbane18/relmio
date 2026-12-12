@@ -2,7 +2,6 @@
 // dashboard inventory for connection facts without live account reads, runs read-only
 // Docker checks, and reads installed Compose versions from managed folders. It takes no
 // lock and contacts no provider.
-import { constants as fileConstants } from "node:fs";
 import * as defaultFileSystem from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +10,7 @@ import { buildDoctorReport, installedRelmioVersion, unexpectedPublications } fro
 import { runLocalProcess } from "../infrastructure/local-process.js";
 import { getLocalDashboardStatus } from "./local-dashboard.js";
 import { assertDirectoryMetadata, getLocalDockerStatus, resolveLocalInstallRoot } from "./local-installer.js";
+import { readBoundedRegularFile, sameFileIdentity } from "./bounded-managed-file.js";
 import { getLocalN8nStackStatus } from "./local-n8n-stack-installer.js";
 import { resolveLocalN8nSuperGrokInstallRoot } from "./local-n8n-supergrok-installer.js";
 
@@ -41,35 +41,33 @@ async function readPublications({ runProcess, dockerHost, cwd }) {
   }
 }
 
+async function checkedDirectory(fileSystem, directory) {
+  const metadata = await fileSystem.lstat(directory, { bigint: true });
+  assertDirectoryMetadata(metadata);
+  return metadata;
+}
+
+// Check each managed ancestor again after opening and before reading. This
+// rejects persistent swaps, not an attacker swapping and restoring paths
+// between checks. Windows open limitations are in bounded-managed-file.js.
 async function readInstalledVersion({ target, env, homeDirectory, fileSystem, platform }) {
-  let handle;
   try {
     const root = await VERSIONED_INSTALLS[target]({ target, env, homeDirectory, fileSystem, platform });
     const relmioHome = resolve(root, "..", "..");
-    for (const directory of [relmioHome, join(relmioHome, "local"), root]) {
-      assertDirectoryMetadata(await fileSystem.lstat(directory));
-    }
-    const path = join(root, "docker-compose.yml");
-    const listed = await fileSystem.lstat(path);
-    if (!listed.isFile() || listed.isSymbolicLink() || listed.size > MAX_COMPOSE_BYTES) return null;
-    // ponytail: Windows has no O_NOFOLLOW, so a symlink swapped in after lstat can still be opened there.
-    const flags = fileConstants.O_RDONLY | (fileConstants.O_NOFOLLOW ?? 0);
-    handle = await fileSystem.open(path, flags);
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.isSymbolicLink?.() || opened.size > MAX_COMPOSE_BYTES) return null;
-    if ((listed.dev !== undefined && opened.dev !== listed.dev) ||
-        (listed.ino !== undefined && opened.ino !== listed.ino)) return null;
-    const length = Math.min(opened.size + 1, MAX_COMPOSE_BYTES + 1);
-    const buffer = Buffer.alloc(length);
-    const { bytesRead } = await handle.read(buffer, 0, length, 0);
-    const after = await handle.stat();
-    if (!Number.isInteger(bytesRead) || bytesRead !== opened.size || bytesRead > MAX_COMPOSE_BYTES) return null;
-    if (after.size !== opened.size || after.dev !== opened.dev || after.ino !== opened.ino) return null;
-    return installedRelmioVersion(buffer.subarray(0, bytesRead).toString("utf8"));
+    const ancestors = [relmioHome, join(relmioHome, "local"), root];
+    const before = [];
+    for (const directory of ancestors) before.push(await checkedDirectory(fileSystem, directory));
+    const text = await readBoundedRegularFile(fileSystem, join(root, "docker-compose.yml"), MAX_COMPOSE_BYTES, {
+      afterOpen: async () => {
+        for (let index = 0; index < ancestors.length; index += 1) {
+          const again = await checkedDirectory(fileSystem, ancestors[index]);
+          if (!sameFileIdentity(before[index], again)) throw new Error("The managed directory changed.");
+        }
+      },
+    });
+    return installedRelmioVersion(text);
   } catch {
     return null;
-  } finally {
-    await handle?.close?.();
   }
 }
 
@@ -106,8 +104,9 @@ export async function runDoctor({
     ? await readPublications({ runProcess, dockerHost: docker.dockerHost, cwd: homeDirectory })
     : [];
   const installedVersions = {};
-  for (const { target, state } of services) {
-    if (state === "absent" || state === "unavailable" || !Object.hasOwn(VERSIONED_INSTALLS, target)) continue;
+  for (const { target, state, ownedMismatch } of services) {
+    if (state === "absent" || !Object.hasOwn(VERSIONED_INSTALLS, target)) continue;
+    if (state === "unavailable" && ownedMismatch !== true) continue;
     const version = await readInstalledVersion({ target, env, homeDirectory, fileSystem, platform });
     if (version) installedVersions[target] = version;
   }

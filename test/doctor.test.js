@@ -2,7 +2,7 @@ import { constants as fileConstants } from "node:fs";
 import assert from "node:assert/strict";
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 
 import { cliMode, runCli } from "../src/cli.js";
@@ -10,8 +10,8 @@ import { createCodexComposeFile } from "../src/domain/local-endpoints.js";
 import { buildDoctorReport, formatDoctorReport, unexpectedPublications } from "../src/domain/doctor.js";
 import { runDoctor } from "../src/services/doctor.js";
 
-const HOME = "/fixture/home";
-const RELMIO_HOME = `${HOME}/.relmio`;
+const HOME = resolve("/fixture/home");
+const RELMIO_HOME = join(HOME, ".relmio");
 const SECRET = `sk-proj-${"Z".repeat(40)}`;
 const DOCKER = { dockerAvailable: true, dockerVersion: "29.0.0", composeVersion: "2.40.0", dockerHost: "unix:///var/run/docker.sock" };
 // The dashboard inventory's service list, every connection absent unless a state is given.
@@ -27,38 +27,54 @@ function missing() {
   return Object.assign(new Error("missing"), { code: "ENOENT" });
 }
 
+function samePath(left, right) {
+  return relative(resolve(left), resolve(right)) === "";
+}
+
+function contained(root, candidate) {
+  const fromRoot = relative(resolve(root), resolve(candidate));
+  return fromRoot === "" || (fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot));
+}
+
+function pathKey(value) {
+  const resolved = resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 // Docker and files are fakes. Only reads exist on them: any write or other command fails the test.
 async function doctor({ docker = DOCKER, states = {}, ports = "", files = {}, nodePatched = true } = {}) {
   const commands = [];
+  const openedPaths = [];
   const runProcess = async (spec) => {
     commands.push(spec.args);
     assert.equal(spec.file, "docker");
     assert.equal(spec.args[0], "ps", "the doctor ran a Docker command that is not a read");
     return { code: 0, stdout: spec.args.includes("label=io.relmio.managed=true") ? ports : "", stderr: "" };
   };
-  // The doctor joins paths with the host's separator; the fixture keys use forward slashes.
-  const key = (path) => path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
+  const stored = new Map(Object.entries(files).map(([name, text]) => [pathKey(name), text]));
   const fileSystem = {
-    async realpath(path) { return path; },
+    async realpath(path) { return resolve(path); },
     async lstat(path) {
-      const normalized = key(path);
-      if (Object.hasOwn(files, normalized)) {
+      const text = stored.get(pathKey(path));
+      if (text !== undefined) {
         return {
           isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false,
-          size: Buffer.byteLength(files[normalized]), dev: 1, ino: 1,
+          size: Buffer.byteLength(text), dev: 1, ino: 1,
         };
       }
-      if (Object.keys(files).some((name) => name.startsWith(`${normalized}/`))) {
+      if ([...stored.keys()].some((name) => contained(path, name))) {
         return { isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false, size: 0, dev: 1, ino: 2 };
       }
       throw missing();
     },
     async readFile(path) {
-      if (!Object.hasOwn(files, key(path))) throw missing();
-      return files[key(path)];
+      const text = stored.get(pathKey(path));
+      if (text === undefined) throw missing();
+      return text;
     },
     async open(path) {
-      const text = files[key(path)];
+      openedPaths.push(path);
+      const text = stored.get(pathKey(path));
       if (text === undefined) throw missing();
       const stat = {
         isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false,
@@ -89,7 +105,7 @@ async function doctor({ docker = DOCKER, states = {}, ports = "", files = {}, no
       return { schemaVersion: 1, docker: {}, services, providers: [] };
     },
   });
-  return { report, commands };
+  return { report, commands, openedPaths };
 }
 
 const codes = ({ findings }) => findings.map(({ code }) => code);
@@ -231,9 +247,9 @@ test("published ports that cannot be read make the check report itself as not do
 
 const FOREIGN = "0.1.0-sk-leaked";
 
-function fileStat(size, { symlink = false, ino = 1 } = {}) {
+function fileStat(size, { symlink = false, regular = true, ino = 1 } = {}) {
   return {
-    isFile: () => !symlink, isDirectory: () => false, isSymbolicLink: () => symlink,
+    isFile: () => regular && !symlink, isDirectory: () => false, isSymbolicLink: () => symlink,
     size, dev: 1, ino,
   };
 }
@@ -245,57 +261,68 @@ function directoryStat({ symlink = false, ino = 2 } = {}) {
   };
 }
 
-function composeHandle(text, stat, { grow = false } = {}) {
-  let checks = 0;
-  const bytes = Buffer.from(text);
-  return {
-    async stat() {
-      checks += 1;
-      return grow && checks > 1 ? fileStat(bytes.length, { ino: 9 }) : stat;
-    },
-    async read(buffer, offset, length) {
-      const count = Math.min(length, bytes.length);
-      bytes.copy(buffer, offset, 0, count);
-      return { bytesRead: grow ? bytes.length : count };
-    },
-    async close() {},
-  };
-}
-
-// Inventory is still a fake. The filesystem is the boundary under test.
-async function versionRefusal({ kind, raced = false }) {
+// Inventory is a fake; the filesystem models each change at its read boundary.
+async function versionRefusal({ kind, raced = false, ancestor = 2, fallback = false }) {
   const target = "codex-chat";
-  const root = `${RELMIO_HOME}/local/${target}`;
-  const composePath = `${root}/docker-compose.yml`;
+  const root = join(RELMIO_HOME, "local", target);
+  const composePath = join(root, "docker-compose.yml");
+  const ancestors = [RELMIO_HOME, join(RELMIO_HOME, "local"), root];
   const foreign = `${compose("RELMIO_PACKAGE_VERSION", FOREIGN)}${"x".repeat(kind === "large" ? 70_000 : 0)}`;
+  const bytes = Buffer.from(foreign);
   const reads = [];
+  const lstats = [];
+  const opens = [];
+  let ancestorLooks = 0;
+  let stats = 0;
+  let closed = 0;
+  let wouldBlock = false;
   const fileSystem = {
-    async realpath(path) { return path; },
+    async realpath(path) { return resolve(path); },
     async lstat(path) {
-      const normalized = path.replaceAll("\\", "/");
-      if (kind === "folder" && normalized === root) return directoryStat({ symlink: true, ino: 3 });
-      if (normalized === composePath) {
-        if (kind === "file" && !raced) return fileStat(foreign.length, { symlink: true, ino: 4 });
-        if (kind === "large" && !raced) return fileStat(foreign.length, { ino: 4 });
-        return fileStat(32, { ino: 1 });
+      lstats.push(path);
+      if (samePath(path, ancestors[ancestor])) {
+        ancestorLooks += 1;
+        if (kind === "folder" || (kind === "ancestor" && ancestorLooks > 1)) return directoryStat({ symlink: true, ino: 9 });
+        if (kind === "directory-swap" && ancestorLooks > 1) return directoryStat({ ino: 9 });
+        return directoryStat();
       }
-      if ([RELMIO_HOME, `${RELMIO_HOME}/local`, root].includes(normalized)) return directoryStat();
+      if (samePath(path, composePath)) {
+        if (kind === "file" && !raced) return fileStat(bytes.length, { symlink: true });
+        if (kind === "fifo" && !raced) return fileStat(0, { regular: false });
+        return fileStat(kind === "large" && raced ? 32 : bytes.length);
+      }
+      if (ancestors.some((directory) => samePath(path, directory))) return directoryStat();
       throw missing();
     },
     async readFile(path) {
-      reads.push(path);
+      reads.push({ path, unbounded: true });
       return foreign;
     },
     async open(path, flags) {
-      reads.push(`open:${path}`);
-      const nofollow = typeof flags === "number" && fileConstants.O_NOFOLLOW && (flags & fileConstants.O_NOFOLLOW) !== 0;
-      if (kind === "file" && raced) {
-        if (!nofollow) return composeHandle(foreign, fileStat(foreign.length, { ino: 9 }));
-        throw Object.assign(new Error("symlink"), { code: "ELOOP" });
+      opens.push({ path, flags });
+      const nofollow = !fallback && fileConstants.O_NOFOLLOW && (flags & fileConstants.O_NOFOLLOW) !== 0;
+      if (kind === "file" && raced && nofollow) throw Object.assign(new Error("symlink"), { code: "ELOOP" });
+      if (kind === "fifo" && raced && fileConstants.O_NONBLOCK && !(flags & fileConstants.O_NONBLOCK)) {
+        wouldBlock = true;
+        throw new Error("A blocking open would wait for a FIFO writer.");
       }
-      if (kind === "large" && raced) return composeHandle(foreign, fileStat(foreign.length, { ino: 9 }));
-      if (kind === "swap") return composeHandle(foreign, fileStat(32, { ino: 1 }), { grow: true });
-      return composeHandle(foreign, fileStat(foreign.length, { symlink: kind === "file", ino: 4 }));
+      return {
+        async stat() {
+          stats += 1;
+          if (kind === "fifo") return fileStat(0, { regular: false });
+          if (kind === "file" && raced) return fileStat(bytes.length, { ino: 9 });
+          if (kind === "grow" && stats > 1) return fileStat(bytes.length + 1);
+          if (kind === "shrink" && stats > 1) return fileStat(bytes.length - 1);
+          return fileStat(bytes.length);
+        },
+        async read(buffer, offset, length, position) {
+          reads.push({ path, length, position, allocated: buffer.length });
+          const count = Math.min(length, bytes.length - position, kind === "short" ? 7 : Infinity);
+          bytes.copy(buffer, offset, position, position + count);
+          return { bytesRead: count };
+        },
+        async close() { closed += 1; },
+      };
     },
   };
   const services = DEFINITIONS.map(([serviceTarget, label]) => ({
@@ -309,7 +336,7 @@ async function versionRefusal({ kind, raced = false }) {
     getDockerStatus: async () => DOCKER,
     getDashboardStatus: async () => ({ schemaVersion: 1, docker: {}, services, providers: [] }),
   });
-  return { report, reads };
+  return { report, reads, lstats, opens, ancestorLooks, root, composePath, stats, closed, wouldBlock };
 }
 
 function foreignUnused(report) {
@@ -320,40 +347,62 @@ function foreignUnused(report) {
   assert.equal(report.findings.some(({ code }) => code.startsWith("install_")), false);
 }
 
-test("a symlinked connection folder is unreadable and its contents are not used", async () => {
-  const { report, reads } = await versionRefusal({ kind: "folder" });
-  foreignUnused(report);
-  assert.equal(reads.length, 0);
+test("a symlinked connection folder is rejected before opening its compose file", async () => {
+  const result = await versionRefusal({ kind: "folder" });
+  foreignUnused(result.report);
+  assert.equal(result.lstats.some((path) => samePath(path, result.root)), true);
+  assert.equal(result.opens.length, 0);
+  assert.equal(result.reads.length, 0);
 });
 
-test("a symlinked compose file is unreadable and its contents are not used", async () => {
-  for (const raced of [false, true]) {
-    const { report, reads } = await versionRefusal({ kind: "file", raced });
-    foreignUnused(report);
-    assert.equal(reads.some((path) => String(path).includes("docker-compose.yml") && !String(path).startsWith("open:")), false, String(raced));
+test("symlinked compose files are rejected, including the Windows no-follow fallback", async () => {
+  for (const options of [{ raced: false }, { raced: true }, { raced: true, fallback: true }]) {
+    const result = await versionRefusal({ kind: "file", ...options });
+    foreignUnused(result.report);
+    assert.equal(result.lstats.some((path) => samePath(path, result.composePath)), true);
+    assert.equal(result.opens.length, options.raced ? 1 : 0);
+    if (options.fallback) {
+      assert.equal(result.stats, 1, "the followed leaf reached descriptor identity validation");
+      assert.equal(result.closed, 1);
+    }
+    assert.equal(result.reads.length, 0);
   }
 });
 
-test("a compose file over the byte limit is unreadable and its contents are not used", async () => {
+test("oversized compose files are rejected both before and after opening", async () => {
   for (const raced of [false, true]) {
-    const { report } = await versionRefusal({ kind: "large", raced });
-    foreignUnused(report);
+    const result = await versionRefusal({ kind: "large", raced });
+    foreignUnused(result.report);
+    assert.equal(result.lstats.some((path) => samePath(path, result.composePath)), true);
+    assert.equal(result.opens.length, raced ? 1 : 0);
+    assert.equal(result.stats, raced ? 1 : 0);
+    assert.equal(result.closed, raced ? 1 : 0);
+    assert.equal(result.reads.length, 0);
   }
 });
 
-test("a compose file swapped for a larger one after the check is unreadable", async () => {
-  const { report } = await versionRefusal({ kind: "swap" });
-  foreignUnused(report);
+test("a compose file growing or shrinking during the capped read is rejected", async () => {
+  for (const kind of ["grow", "shrink"]) {
+    const result = await versionRefusal({ kind });
+    foreignUnused(result.report);
+    assert.equal(result.opens.length, 1);
+    assert.equal(result.reads.length, 1);
+    assert.equal(result.stats, 2);
+    assert.equal(result.closed, 1);
+    assert.ok(result.reads[0].allocated <= 64 * 1024);
+    assert.ok(result.reads[0].length <= 64 * 1024);
+  }
 });
 
 test("an unavailable connection is not opened for a version read", async () => {
-  const { report, commands } = await doctor({
+  const { report, commands, openedPaths } = await doctor({
     states: { "codex-chat": "unavailable" },
     files: { [`${RELMIO_HOME}/local/codex-chat/docker-compose.yml`]: compose("RELMIO_PACKAGE_VERSION", "0.24.0") },
   });
   assert.equal(report.findings.some(({ code }) => code.startsWith("install_")), false);
   assert.equal(JSON.stringify(report).includes("0.24.0"), false);
   assert.equal(commands.some((args) => args.includes("exec")), false);
+  assert.deepEqual(openedPaths, []);
 });
 
 const MUTATING = new Set([
@@ -392,7 +441,7 @@ test("doctor inventory creates nothing and runs nothing inside a container", asy
   const paths = [];
   const seen = (path) => {
     paths.push(path);
-    assert.equal(path === homeDirectory || path.startsWith(`${homeDirectory}/`), true, path);
+    assert.equal(contained(homeDirectory, path), true, path);
   };
   const refuseWrite = async (path) => {
     writes.push(path);
@@ -454,10 +503,46 @@ test("doctor inventory creates nothing and runs nothing inside a container", asy
     env: { RELMIO_HOME: relmioHome }, homeDirectory, platform: "linux", fileSystem, runProcess,
   });
   assert.equal(writes.length, 0);
-  assert.equal(paths.some((path) => path === homedir() || path.startsWith(`${homedir()}/`)), false);
+  assert.equal(paths.some((path) => contained(homedir(), path) && !contained(homeDirectory, path)), false);
+  assert.equal(paths.some((path) => contained(installRoot, path)), true);
   assert.equal(commands.some((args) => args.includes("exec")), false);
   assert.ok(commands.some((args) => args.includes("codex") && args.includes("ps")), commands.map((args) => args.join(" ")).join("\n"));
   assert.equal(JSON.stringify(report).includes(registrationId), false);
   assert.equal(JSON.stringify(report).includes("client_fixture"), false);
   assert.equal(report.findings.some(({ target }) => target === "codex-chatgpt"), true);
+});
+
+test("ancestor symlinks and directory replacements after the first check are rejected before reading", async () => {
+  for (const kind of ["ancestor", "directory-swap"]) {
+    for (const ancestor of [0, 1, 2]) {
+      const result = await versionRefusal({ kind, ancestor });
+      foreignUnused(result.report);
+      assert.equal(result.opens.length, 1);
+      assert.equal(result.stats, 1, "the opened leaf has the same identity as its lstat");
+      assert.equal(result.ancestorLooks, 2, "the changed ancestor reached the second traversal");
+      assert.equal(result.reads.length, 0);
+      assert.equal(result.closed, 1);
+    }
+  }
+});
+
+test("a FIFO is rejected before reading and a swapped FIFO cannot wait for a writer where nonblocking open exists", async () => {
+  for (const raced of [false, true]) {
+    const result = await versionRefusal({ kind: "fifo", raced });
+    foreignUnused(result.report);
+    assert.equal(result.lstats.some((path) => samePath(path, result.composePath)), true);
+    assert.equal(result.wouldBlock, false);
+    assert.equal(result.opens.length, raced ? 1 : 0);
+    assert.equal(result.stats, raced ? 1 : 0);
+    assert.equal(result.closed, raced ? 1 : 0);
+    assert.equal(result.reads.length, 0);
+  }
+});
+
+test("short regular-file reads still recover the complete installed version", async () => {
+  const result = await versionRefusal({ kind: "short" });
+  assert.equal(finding(result.report, "install_older_version")?.installedVersion, FOREIGN);
+  assert.ok(result.reads.length > 1);
+  assert.equal(result.closed, 1);
+  assert.ok(result.reads.every(({ length, allocated }) => length <= 64 * 1024 && allocated <= 64 * 1024));
 });
