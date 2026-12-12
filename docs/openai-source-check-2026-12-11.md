@@ -770,3 +770,26 @@ Applied on the same day on `feat/wizard-guided-setup`, after the snapshot this a
 6. The #143 corrections reached this branch by merging the updated `feat/agentic-n8n`.
 
 Not changed: the optional wording at `src/domain/n8n-connect-instructions.js:33` and the Assistant page's model-credential prerequisite. The open provider questions stay open.
+
+## Follow-up, 2026-12-12: instruction messages
+
+Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration and grants](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). The preview still
+requires developer messages or `instructions` instead of explicit system items.
+
+This narrows the behavior described in section (a). The Responses handler
+checks the original system item before role conversion or reference expansion.
+It accepts text and the `input_text` lists n8n clients use, with no additional
+fields. Chat Completions accepts plain system text. Unsupported system shapes
+fail locally before a credential lease or upstream request. Supported text
+reaches OpenAI as developer instructions with the existing model and tool
+context. The same sidecar returns output to n8n.
+
+No change to scopes, registration storage, recipients, replay memory or
+usage logs described above. Identity, permission to use a plan and successful
+inference remain separate. No live provider acceptance, TTS entitlement or
+resolution of the VM storage and intermediary questions is claimed.

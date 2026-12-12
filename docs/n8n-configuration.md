@@ -198,8 +198,13 @@ The Chat Completions route rejects a named `tool_choice`, tool namespaces, and
 custom tools in streamed requests. Both routes send system messages upstream
 as developer messages: Sign in with ChatGPT accepts `instructions` or
 developer messages and rejects explicit system-role message items, and
-OpenAI documents both roles as developer-provided instructions. Responses
-requests can use namespaces and `additional_tools` items directly. On the Chat
+OpenAI documents both roles as developer-provided instructions. On Responses,
+a `system` message accepts `role`, `content` and optionally `type: "message"`.
+Use a text string or a nonempty list of `{"type":"input_text","text":"..."}`.
+The sidecar rejects extra fields such as `name` or `tool_calls` before
+sending anything to OpenAI. Chat Completions requires a string here.
+
+Responses requests can use namespaces and `additional_tools` items directly. On the Chat
 Completions route, reasoning items and `commentary` text are skipped; clients
 receive only message text with phase `final_answer` or no phase.
 

@@ -439,10 +439,10 @@ function tools into a Responses request. Function tools go upstream in one
 32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
 in total. It sends system messages upstream as developer messages and rejects
 a named `tool_choice`, tool namespaces, custom tools in streamed requests,
-and inputs it cannot preserve. The Responses route also sends system message
-items upstream as developer messages. Chat clients receive only final-answer text;
-reasoning items and intermediate
-commentary are not passed on. The Responses route passes OpenAI's events
+and inputs it cannot preserve. On the Responses route, a system message can
+contain text or a nonempty list of `input_text` parts. Extra fields are
+refused before the sidecar sends the message as a developer instruction.
+Chat clients receive only final-answer text. The Responses route passes OpenAI's events
 through unchanged, except failure events, which it rewrites with a safe
 error. On 2026-10-05 a two-turn LangChain tool test passed through the real
 gateway on one ChatGPT account, streaming over both routes. That is not a

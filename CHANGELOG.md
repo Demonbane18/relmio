@@ -10,7 +10,9 @@ checks the registry separately after publication.
 ### Fixed
 
 - The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
-  developer messages on `/v1/chat/completions` and `/v1/responses`. Sign in
+  developer messages on `/v1/chat/completions` and `/v1/responses`. Both
+  accept text. Responses also accepts a nonempty list of `input_text`
+  parts. Both reject unexpected system message fields locally. Sign in
   with ChatGPT accepts `instructions` or developer messages and rejects
   explicit system-role message items. LangChain sends a system prompt with
   role `system` to model IDs that do not start with `gpt-5` or `o` and a
