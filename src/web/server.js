@@ -51,6 +51,7 @@ import {
 } from "../domain/assistant.js";
 import { ASSISTANT_COMPANION_IMAGES } from "../domain/assistant-templates.js";
 import {
+  copySecurityRebuild,
   createLocalDeploymentPlan,
   validateLocalTarget,
 } from "../domain/local-endpoints.js";
@@ -2059,6 +2060,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
         ...(snapshot.migrationState ? { migrationState: snapshot.migrationState,
           legacyResourcesPreserved: true } : {}) } : {}),
       canRotateCredential: snapshot.canRotateCredential,
+      ...copySecurityRebuild(snapshot.securityRebuild),
     };
   }
   if (target === "n8n-openai-oauth") {
@@ -2092,6 +2094,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       ...(snapshot.migrationState ? { migrationState: snapshot.migrationState,
         legacyResourcesPreserved: true } : {}),
       canRefreshCredential: false, canRemove: snapshot.canRemove,
+      ...copySecurityRebuild(snapshot.securityRebuild),
       ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
     };
   }
@@ -2132,6 +2135,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       endpoint: LOCAL_N8N_SUPERGROK_ENDPOINT,
       auth: { configured: true, disclosure: "one-time" },
       canRemove: true,
+      ...copySecurityRebuild(snapshot.securityRebuild),
     };
   }
   if (target === "n8n-local-model") {
