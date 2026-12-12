@@ -214,7 +214,7 @@ function fakeDocker(destinationRoot, {
   rejectAccept = false, networkDrift = false, contextHost = DOCKER_HOST,
   catalogFailed = false, failStart = false, publishedHostPort = false,
   projectInstallId = installId, selectedRegistrationId = registrationId,
-  containerId = SIDECAR_ID, loseAcceptAck = false,
+  containerId = SIDECAR_ID, loseAcceptAck = false, imageMissing = false, tagMissing = false,
 } = {}) {
   const calls = [];
   let imageBuilt = false;
@@ -222,6 +222,8 @@ function fakeDocker(destinationRoot, {
   let volumeName = "siwc-store";
   let installed = false;
   let running = false;
+  let maintenanceFault = null;
+  let buildFallbacks = 0;
   const projectName = `relmio-n8n-openai-oauth-${projectInstallId}`;
   const labels = {
     "com.docker.compose.project": projectName,
@@ -256,8 +258,8 @@ function fakeDocker(destinationRoot, {
     let stdout = "";
     await runSiwcHandoffCli({
       command, storageRoot: destinationRoot, runtimeId: projectInstallId,
-      registrationId: command === "accept" || command === "receipt"
-        ? spec.args.find(arg => arg.startsWith("RELMIO_REGISTRATION_ID="))?.split("=")[1] : selectedRegistrationId,
+      registrationId: spec.args.includes("exec") ? selectedRegistrationId :
+        spec.args.find(arg => arg.startsWith("RELMIO_REGISTRATION_ID="))?.split("=")[1],
       input: Readable.from(spec.input ? [spec.input] : []),
       output: { write(value) { stdout += value; } },
       sessionDeps: { fetchImpl: fakeRevocationProvider },
@@ -269,11 +271,40 @@ function fakeDocker(destinationRoot, {
     const args = spec.args;
     const joined = args.join(" ");
     const ok = stdout => ({ code: 0, stdout, stderr: "" });
+    if (maintenanceFault && args.includes("run") && !args.includes("credential-seed")) {
+      const path = args[args.indexOf("--file") + 1];
+      const model = path === "docker-compose.yml"
+        ? { services: { "openai-oauth": { build: {} } } } : JSON.parse(await readFile(path, "utf8"));
+      const service = model.services["openai-oauth"];
+      if (service.build || service.pull_policy !== "never") {
+        buildFallbacks++;
+        return { code: 1, stdout: "", stderr: "unsafe implicit build or pull" };
+      }
+      assert.equal(service.image, `sha256:${"7".repeat(64)}`);
+      assert.equal(service.user, "node");
+      assert.equal(service.read_only, true);
+      assert.equal(service.mem_limit, "512m");
+      assert.equal(service.cpus, 1);
+      assert.deepEqual(service.cap_drop, ["ALL"]);
+      assert.deepEqual(service.volumes, [{ type: "volume", source: "siwc-store", target: "/home/node/.relmio-siwc" }]);
+      assert.equal(model.volumes["siwc-store"].name, `${projectName}_siwc-store`);
+      assert.deepEqual(model.networks["n8n-shared"], { external: true, name: "relmio-test-assistant-shared" });
+      assert.deepEqual(Object.keys(model.services), ["openai-oauth"]);
+      assert.deepEqual(service.environment, {
+        N8N_OPENAI_OAUTH_HOME: "/home/node/.relmio-siwc", RELMIO_RUNTIME_ID: projectInstallId,
+      });
+      assert.doesNotMatch(JSON.stringify(model), /private-sentinel|fake-local-refresh|registration_local_n8n/u);
+      if (maintenanceFault === "image-vanished") return { code: 1, stdout: "" };
+    }
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return ok(`${JSON.stringify(contextHost)}\n`);
     if (joined === "context show") return ok("desktop-linux\n");
     if (args[0] === "container" && args[1] === "inspect") {
       if (args.at(-1) === N8N_ID && n8n.Id !== N8N_ID) return { code: 1, stdout: "", stderr: "old n8n container is gone" };
-      return ok(JSON.stringify(args.at(-1) === n8n.Id ? n8n : sidecar()));
+      const inspected = args.at(-1) === n8n.Id ? n8n : sidecar();
+      if (args.at(-1) === `${projectName}-openai-oauth-1` && maintenanceFault === "foreign-reference") {
+        inspected.Config.Image = "foreign:local";
+      }
+      return ok(JSON.stringify(inspected));
     }
     if (args[0] === "network" && args[1] === "inspect") {
       return ok(JSON.stringify({ Id: networkDrift ? "9".repeat(64) : NETWORK_ID,
@@ -293,9 +324,17 @@ function fakeDocker(destinationRoot, {
         Mountpoint: `/var/lib/docker/volumes/${projectName}_${volumeName}/_data`, Options: null, Labels: labels,
       }));
     if (args[0] === "image" && args[1] === "ls") {
-      return ok(imageBuilt ? `${JSON.stringify({ Repository: projectName, Tag: "local" })}\n` : "");
+      return ok(imageBuilt && !imageMissing && !tagMissing ? `${JSON.stringify({ Repository: projectName, Tag: "local" })}\n` : "");
     }
-    if (args[0] === "image" && args[1] === "inspect") return ok(JSON.stringify(labels));
+    if (args[0] === "image" && args[1] === "inspect") {
+      if (imageMissing || (tagMissing && args.at(-1) !== `sha256:${"7".repeat(64)}`)) return { code: 1, stdout: "" };
+      if (args.includes("{{.Id}}")) return ok(`sha256:${"7".repeat(64)}`);
+      if (args.at(-1).startsWith("sha256:")) return ok(JSON.stringify({
+        Id: maintenanceFault === "foreign-digest" ? `sha256:${"8".repeat(64)}` : args.at(-1),
+        Labels: maintenanceFault === "foreign-image" ? { ...labels, "io.relmio.install": "e".repeat(32) } : labels,
+      }));
+      return ok(JSON.stringify(labels));
+    }
     if (joined.includes("ps --all -q openai-oauth") || joined.includes("ps -q openai-oauth")) {
       return ok(installed ? `${containerId}\n` : "");
     }
@@ -307,10 +346,21 @@ function fakeDocker(destinationRoot, {
           PublishedPort: publishedHostPort ? 10531 : 0 }] }));
     }
     if (joined.includes("config --format json")) return ok(JSON.stringify({
-      services: { "openai-oauth": { image: `${projectName}:local`, volumes: [
+      services: { "openai-oauth": { image: `${projectName}:local`,
+        build: { context: ".", dockerfile: "Dockerfile" }, user: "node",
+        networks: { "n8n-shared": null }, read_only: true, init: true,
+        cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"],
+        tmpfs: ["/tmp:size=16m,mode=1777", "/home/node/.local:uid=1000,gid=1000,mode=0700"],
+        pids_limit: 128, mem_limit: "512m", cpus: 1, volumes: [
         { type: "volume", source: volumeName, target: "/home/node/.relmio-siwc" },
-      ] }, "credential-seed": {} },
+      ], environment: { UNRELATED: "private-sentinel" } },
+      ...(args[args.indexOf("--profile") + 1] === "relmio-credential-seed" ? {
+        "credential-seed": { image: `${projectName}:local`, profiles: ["relmio-credential-seed"],
+          volumes: [{ type: "volume", source: maintenanceFault === "foreign-seed" ? "unowned" : volumeName,
+            target: "/run/relmio-auth" }] },
+      } : {}) },
       volumes: { [volumeName]: { name: `${projectName}_${volumeName}` } },
+      networks: { "n8n-shared": { external: true, name: "relmio-test-assistant-shared" } },
     }));
     if (args.includes("/app/services/siwc-handoff.mjs")) {
       const command = args.at(-1);
@@ -321,6 +371,13 @@ function fakeDocker(destinationRoot, {
       return result;
     }
     if (args.includes("-e") && args.includes("run")) {
+      const contents = await readFile(args[args.indexOf("--file") + 1], "utf8");
+      assert.equal(contents.includes(spec.input), false);
+      const model = JSON.parse(contents);
+      assert.equal(model.volumes, undefined);
+      assert.equal(model.services["openai-oauth"].volumes, undefined);
+      assert.equal(model.services["openai-oauth"].environment, undefined);
+      assert.deepEqual(model.networks["n8n-shared"], { name: "relmio-test-assistant-shared", external: true });
       const compose = await readFile(join(spec.cwd, "docker-compose.yml"), "utf8");
       const hash = compose.match(/RELMIO_GATEWAY_TOKEN_SHA256: "([a-f0-9]{64})"/u)?.[1];
       assert.equal(createHash("sha256").update(spec.input).digest("hex"), hash);
@@ -343,6 +400,10 @@ function fakeDocker(destinationRoot, {
   runner.setFailStart = value => { failStart = value; };
   runner.setRegistrationId = value => { selectedRegistrationId = value; };
   runner.setRejectAccept = value => { rejectAccept = value; };
+  runner.setImageMissing = value => { imageMissing = value; };
+  runner.setTagMissing = value => { tagMissing = value; };
+  runner.setMaintenanceFault = value => { maintenanceFault = value; };
+  runner.buildFallbacks = () => buildFallbacks;
   runner.recreateN8n = () => { n8n.Id = "9".repeat(64); n8n.Name = "/recreated-n8n"; };
   return runner;
 }
@@ -900,15 +961,126 @@ async function bridgeFromRelease(t, release) {
     return runner(spec);
   }, () => cliLine({ state: "off", revocation: "unconfirmed" }), runner.calls);
   return {
-    installRoot,
+    installRoot, runner, homeDirectory, registration,
+    reviewReplacement: () => reviewLocalN8nSiwcReplacement({ plan }, deps(homeDirectory, runner)),
     status: () => getLocalN8nSidecarStatus(deps(homeDirectory, runner)),
     manage: (action, expectedGeneration) => manageLocalN8nSiwcInstallation({
-      registrationId, action, expectedGeneration, confirmed: true,
+      registrationId, action, expectedGeneration, confirmed: true, backgroundConsent: true,
     }, deps(homeDirectory, runner)),
     inspectStopped: () => inspectStoppedLocalN8nSiwcInstallation({ registrationId, confirmed: true }, deps(homeDirectory, runner)),
     remove: () => removeLocalN8nSidecar({ confirmed: true }, deps(homeDirectory, removing)),
   };
 }
+
+test("sidecar freshness warns about old Node and ws and refuses resume before Docker changes", async t => {
+  const { installRoot, runner, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
+  const current = await status();
+  assert.equal(current.snapshot.securityRebuild, undefined);
+  const dockerfile = await readFile(join(installRoot, "Dockerfile"), "utf8");
+  const lock = JSON.parse(await readFile(join(installRoot, "package-lock.json"), "utf8"));
+  await writeFile(join(installRoot, "Dockerfile"), dockerfile.replace(/^FROM .+$/mu, "FROM node:24-bookworm-slim"));
+  lock.packages["node_modules/ws"].version = "8.22.0";
+  await writeFile(join(installRoot, "package-lock.json"), JSON.stringify(lock));
+  const old = await status();
+  assert.equal(old.state, "healthy");
+  assert.deepEqual(old.snapshot.securityRebuild, ["node-base", "codex-ws"]);
+  const paused = await manage("disable-plan", old.snapshot.auth.account.generation);
+  const before = runner.calls.length;
+  await assert.rejects(() => manage("enable-plan", paused.account.generation), { code: "local_security_rebuild_required" });
+  assert.equal(runner.calls.length, before);
+  assert.equal((await manage("sign-out", paused.account.generation)).account.session, "signed-out");
+  assert.equal((await remove()).removed, true);
+});
+
+test("sidecar reconciliation never builds after a platform mismatch or tag disappearance", async t => {
+  for (const fault of ["platform-mismatch", "tag-vanished"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+    const runner = fakeDocker(destinationRoot, { rejectAccept: true });
+    await assert.rejects(() => installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true },
+      deps(homeDirectory, runner)));
+    runner.setMaintenanceFault(fault);
+    assert.equal((await reconcileLocalN8nSiwcHandoff({ registration, confirmed: true },
+      deps(homeDirectory, runner))).outcome, "not-accepted");
+    assert.equal(runner.buildFallbacks(), 0);
+  }
+});
+
+test("sidecar reconciliation refuses a truly missing image without thawing the source", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker(destinationRoot, { rejectAccept: true });
+  await assert.rejects(() => installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true },
+    deps(homeDirectory, runner)));
+  runner.setImageMissing(true);
+  const before = runner.calls.length;
+  await assert.rejects(() => reconcileLocalN8nSiwcHandoff({ registration, confirmed: true },
+    deps(homeDirectory, runner)), { code: "local_image_missing" });
+  assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("run") || args.includes("build") || args.includes("up")), false);
+  assert.equal((await listRegistrations({ storageRoot: registration.storageRoot }))[0].ownership, "handoff-pending");
+});
+
+test("sidecar removal uses image-only account and stopped image-signout helpers", async t => {
+  const { runner, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
+  const current = await status();
+  await manage("sign-out", current.snapshot.auth.account.generation);
+  runner.setMaintenanceFault("platform-mismatch");
+  const before = runner.calls.length;
+  assert.equal((await remove()).removed, true);
+  assert.equal(runner.buildFallbacks(), 0);
+  const oneoffs = runner.calls.slice(before).filter(({ args }) => args.includes("run"));
+  assert.ok(oneoffs.some(({ args }) => args.at(-1) === "account"));
+  assert.ok(oneoffs.some(({ args }) => args.includes(IMAGES_CLI)));
+  assert.equal(oneoffs.every(({ args }) => args[args.indexOf("--file") + 1] !== "docker-compose.yml"), true);
+});
+
+test("sidecar removal with no retained image keeps its protected volumes and files", async t => {
+  const { installRoot, runner, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
+  await manage("sign-out", (await status()).snapshot.auth.account.generation);
+  runner.setImageMissing(true);
+  const before = runner.calls.length;
+  await assert.rejects(remove, { code: "local_image_missing" });
+  assert.equal(runner.calls.slice(before).some(({ args }) =>
+    args.includes("run") || args.includes("build") || args.includes("down") || args.includes("rm")), false);
+  assert.equal((await lstat(join(installRoot, ".managed-by-relmio.json"))).isFile(), true);
+});
+
+test("sidecar removal refuses a foreign retained image before mounting or deleting credentials", async t => {
+  const { runner, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
+  await manage("sign-out", (await status()).snapshot.auth.account.generation);
+  runner.setTagMissing(true);
+  for (const fault of ["foreign-reference", "foreign-image", "foreign-digest"]) {
+    runner.setMaintenanceFault(fault);
+    const before = runner.calls.length;
+    await assert.rejects(remove, { code: "local_image_missing" });
+    assert.equal(runner.calls.slice(before).some(({ args }) =>
+      args.includes("run") || args.includes("down") || args.includes("rm")), false);
+  }
+});
+
+test("sidecar resume never builds or pulls and missing-tag recovery still permits sign-out", async t => {
+  const { runner, status, manage, inspectStopped } = await bridgeFromRelease(t, "0.22.2");
+  const initial = await status();
+  const paused = await manage("disable-plan", initial.snapshot.auth.account.generation);
+  runner.setMaintenanceFault("tag-vanished");
+  const before = runner.calls.length;
+  const resumed = await manage("enable-plan", paused.account.generation);
+  assert.equal(resumed.account.planEnabled, true);
+  assert.equal(runner.buildFallbacks(), 0);
+  const starts = runner.calls.slice(before).filter(({ args }) => args.includes("up"));
+  assert.equal(starts.length, 1);
+  assert.ok(starts[0].args.includes("--no-build"));
+  assert.equal(starts[0].args[starts[0].args.indexOf("--pull") + 1], "never");
+  runner.setTagMissing(true);
+  const stopped = await manage("disable-plan", resumed.account.generation);
+  assert.equal((await inspectStopped()).account.generation, stopped.account.generation);
+  const beforeResume = runner.calls.length;
+  await assert.rejects(() => manage("enable-plan", stopped.account.generation), { code: "local_image_missing" });
+  assert.equal(runner.calls.slice(beforeResume).some(({ args }) =>
+    ["run", "build", "pull", "stop", "up"].some(command => args.includes(command))), false);
+  const unchanged = (await inspectStopped()).account;
+  assert.equal(unchanged.generation, stopped.account.generation);
+  assert.equal(unchanged.planEnabled, false);
+  assert.equal((await manage("sign-out", stopped.account.generation)).account.session, "signed-out");
+});
 
 test("ChatGPT bridges from earlier releases keep status, sign-out and removal after an upgrade", async t => {
   const releases = Object.keys(RELEASE_SHA256);
@@ -922,7 +1094,7 @@ test("ChatGPT bridges from earlier releases keep status, sign-out and removal af
 });
 
 test("ChatGPT bridge status, account actions and removal still refuse an edited Compose file or marker", async t => {
-  const { installRoot, status, manage, inspectStopped, remove } = await bridgeFromRelease(t, "0.22.2");
+  const { installRoot, status, manage, inspectStopped, reviewReplacement, remove } = await bridgeFromRelease(t, "0.22.2");
   const generation = (await status()).snapshot.auth.account.generation;
   const edit = async (name, change) => {
     const path = join(installRoot, name);
@@ -930,6 +1102,7 @@ test("ChatGPT bridge status, account actions and removal still refuse an edited 
     assert.notEqual(change(original), original, name);
     await writeFile(path, change(original));
     assert.equal((await status()).state, "unavailable", name);
+    await assert.rejects(reviewReplacement);
     await assert.rejects(() => manage("disable-plan", generation), /changed|invalid/u, name);
     await assert.rejects(inspectStopped, /changed|invalid/u, name);
     await assert.rejects(remove, /changed|invalid/u, name);
@@ -1019,6 +1192,16 @@ test("local n8n consent binds the reviewed local notice before any Docker operat
     }, confirmed: true,
   }, deps(homeDirectory, runner)));
   assert.equal(runner.calls.length, 0);
+});
+
+test("n8n SIWC replacement reviews the inactive seed profile and rejects a different seed volume", async t => {
+  const { runner, reviewReplacement } = await bridgeFromRelease(t, "0.22.2");
+  const before = runner.calls.length;
+  assert.equal((await reviewReplacement()).volumeName, `${projectName}_siwc-store`);
+  runner.setMaintenanceFault("foreign-seed");
+  await assert.rejects(reviewReplacement);
+  assert.equal(runner.calls.slice(before).some(({ args }) =>
+    ["run", "build", "stop", "up"].some(command => args.includes(command))), false);
 });
 
 test("reviewed n8n account replacement keeps old signed-out volume offline", async t => {
