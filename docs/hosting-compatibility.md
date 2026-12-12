@@ -26,6 +26,24 @@ experimental; the provider documentation review is not a live deployment test.
 
 Provider selection in **Hosting options** is distinct from **Local model · your VPS**: the former compares component capabilities, manual plans and endpoint handoffs; the latter uses the existing managed SSH flow for an actual eligible Docker VM. The managed catalog has 15 Linux VM presets (generic, Hostinger KVM, Hetzner, Contabo, AWS EC2, Lightsail VM, DigitalOcean Droplet, OCI Compute, GCE, Azure VM, Linode, Vultr, OVHcloud, Scaleway and UpCloud) plus local Docker. These labels give source-linked login guidance only; they do not attest SSH reachability, image defaults on a customized host, Docker readiness, root access or provider-account permissions.
 
+### What the server check tells apart
+
+The read-only server check names the common reasons a VPS cannot take a
+managed companion, each with a code and a Help entry: no `/docker` folder
+(`vps_prereq_docker_dir_missing`, apart from an unsafe one), Docker installed
+as a snap (`vps_prereq_docker_snap`), Podman (`vps_prereq_podman`),
+Kubernetes (`vps_prereq_kubernetes`), rootless Docker
+(`vps_prereq_rootless`), n8n running without Docker (`n8n_native`), a
+`sudo -n` account that asks for a password (`vps_prereq_sudo`) and a check
+that takes longer than 30 seconds (`vps_prereq_timeout`). These run only when
+an earlier check already failed. Discovery then recognises hosting panels and
+templates (Hostinger, n8n's own Compose setup, DigitalOcean, Coolify,
+Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) as guidance only:
+a panel adds a warning, never a refusal or a bypass. On a panel network
+shared by every service, `n8n_network_shared_overlay` warns that each of
+them could reach the companion. Kubernetes and native n8n stay outside the
+managed path; use the Hosting options bundles or move n8n to Docker.
+
 ### Claude companion
 
 Claude is available through the managed VM wizard at `/claude-vps` and the

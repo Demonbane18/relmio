@@ -1,7 +1,8 @@
 // Error help for the setup guide. Facts come from docs/troubleshooting.md, docs/vps-and-n8n.md,
-// docs/hosting-compatibility.md, docs/maintenance.md, docs/local-models.md and
-// docs/local-n8n-stack.md. The engine checks boolean flags, then
-// codes[code | errorCode | stoppedReason], then recovery, then status, then fallback.
+// docs/hosting-compatibility.md, docs/maintenance.md, docs/local-models.md,
+// docs/local-n8n-stack.md and docs/claude-native-prompt.md. The engine checks boolean flags, then
+// codes[code | errorCode | stoppedReason], then recovery, then status, then fallback. Connection
+// and discovery entries take their titles from src/domain/connect-codes.js.
 // Each code gets one entry: a title, one sentence and at most three steps.
 
 const onServerPages = (selector) => Object.fromEntries(
@@ -17,6 +18,9 @@ const FINGERPRINT = {
 const USAGE = { vps: "#global-error-recovery", local: "#global-error-recovery" };
 const SIGN_IN = onServerPages("#username");
 const NETWORK = { ...onServerPages("#network"), vps: "#network-select", assistant: "#network-select" };
+const CONTAINER = { ...onServerPages("#container"), vps: "#container-select", assistant: "#container-select" };
+const HOST = onServerPages("#host");
+const PORT = onServerPages("#port");
 
 // Which setups need root, and the rule about the server's SSH policy.
 const ROOT_ONLY = "The ChatGPT, Assistant, SuperGrok and Claude setups need a direct root sign-in. Only the Local model setup also accepts another account, with passwordless sudo -n.";
@@ -254,12 +258,20 @@ export const GUIDE_ERRORS = {
         AGAIN,
       ],
     },
-    vps_prereq_docker_dir: {
+    vps_prereq_docker_dir_missing: {
       title: "The server needs a /docker folder",
       say: "Relmio keeps its files under /docker on the server and does not create that folder itself.",
       steps: [
         "Sign in to your own server and run: sudo install -d -o root -g root -m 0755 /docker",
-        "If /docker is already there, it must be a real folder owned by root that only root can write to.",
+        AGAIN,
+      ],
+    },
+    vps_prereq_docker_dir: {
+      title: "The /docker folder is not safe to use",
+      say: "The /docker folder on this server is a link, is not owned by root, or other users can write to it.",
+      steps: [
+        "On the server, run ls -ld /docker to see what it is.",
+        "It must be a real folder that root owns and only root can write to. Check before you replace a link or change permissions.",
         AGAIN,
       ],
     },
@@ -333,6 +345,350 @@ export const GUIDE_ERRORS = {
         "On the server, check that docker info and docker compose version both work.",
         AGAIN,
       ],
+    },
+    ssh_host_not_found: {
+      title: "Server address not found",
+      say: "This computer could not find a server with that address.",
+      steps: [
+        "Check Server address for a typing mistake. Use the address your provider shows, without ssh or root@.",
+        "If you use a name, check that it points at your server.",
+        "Then check this server again.",
+      ],
+      targets: HOST,
+    },
+    ssh_port_refused: {
+      title: "Nothing answers on that port",
+      say: "The server answered, but nothing accepts SSH on that port.",
+      steps: [
+        "Check Connection port. Most servers use 22 unless someone changed it.",
+        "Allow SSH on that port in your provider's firewall.",
+        "Then check this server again.",
+      ],
+      targets: PORT,
+    },
+    ssh_unreachable: {
+      title: "The server did not answer",
+      say: "The server did not answer on that port in time.",
+      steps: [
+        "Check that the server is running and that Server address is right.",
+        "If the firewall allows SSH only from some IP addresses, allow this computer's address too.",
+        "A server with only an IPv6 address needs IPv6 on this computer as well.",
+      ],
+      targets: HOST,
+    },
+    ssh_scan_failed: {
+      title: "No server identity received",
+      say: "The server did not show an SSH identity.",
+      steps: [
+        "Check Server address and Connection port.",
+        "Use the address of a server that runs SSH, not a website or a panel login page.",
+        "Then check this server again.",
+      ],
+      targets: FINGERPRINT,
+    },
+    ssh_host_key_changed: {
+      title: "The server identity changed",
+      say: "The server showed a different identity from the one you confirmed.",
+      steps: [
+        "Do not sign in yet.",
+        "Check this server again and compare the new fingerprint with your provider's console or another trusted copy.",
+        "If it does not match, stop and contact your provider before you sign in.",
+      ],
+      targets: FINGERPRINT,
+    },
+    ssh_connect_failed: {
+      title: "SSH connection failed",
+      say: "The SSH connection failed after the identity check.",
+      steps: [
+        "Check this server again, compare the fingerprint, then sign in.",
+        "If it keeps failing, check that the server accepts the sign-in method you chose.",
+      ],
+      targets: FINGERPRINT,
+    },
+    ssh_agent_unavailable: {
+      title: "No SSH agent",
+      say: "No local SSH agent with a loaded key is available to Relmio.",
+      steps: [
+        "Start your SSH agent and load your key with ssh-add.",
+        "Start Relmio again from that same terminal, so it can find the agent.",
+        "Or choose Password in SSH authentication if the server already accepts one.",
+      ],
+      targets: onServerPages("#ssh-authentication"),
+    },
+    vps_prereq_sudo: {
+      title: "Passwordless sudo is not available",
+      say: "This account cannot run sudo without a password.",
+      steps: [
+        "Only the Local model setup uses passwordless sudo. Ask the server's administrator whether this account may use it.",
+        "Relmio never asks for a sudo password and never changes sudo or SSH settings.",
+        "You can also set up on this computer instead.",
+      ],
+      targets: { "local-model-vps": "#ssh-privilege" },
+    },
+    vps_prereq_timeout: {
+      title: "The server check timed out",
+      say: "The server took longer than 30 seconds to answer the read-only checks.",
+      steps: [
+        "A busy or very small server can be slow, so wait a moment.",
+        "Connect again. Nothing was written to the server.",
+      ],
+    },
+    vps_prereq_docker_snap: {
+      title: "Docker is installed as a snap",
+      say: "Docker on this server is the snap package, which Relmio cannot use.",
+      steps: [
+        "Back up your n8n data first. Changing how Docker is installed affects the containers that run under it.",
+        "Install Docker Engine with its Compose plugin from Docker's own packages.",
+        AGAIN,
+      ],
+    },
+    vps_prereq_podman: {
+      title: "Podman is not supported",
+      say: "This server runs Podman, not Docker Engine.",
+      steps: [
+        "Relmio adds companions only under the standard Docker Engine that runs as root.",
+        "Use a server with Docker Engine, or set up on this computer instead.",
+      ],
+    },
+    vps_prereq_kubernetes: {
+      title: "n8n runs in Kubernetes",
+      say: "This server runs Kubernetes and has no Docker Engine for Relmio to manage.",
+      steps: [
+        "Open Hosting options to prepare files for your cluster.",
+        "Relmio does not change a cluster over SSH.",
+      ],
+    },
+    n8n_native: {
+      title: "n8n runs without Docker",
+      say: "n8n runs on this server without Docker, so it cannot reach a private Relmio container.",
+      steps: [
+        "Back up your workflows and credentials.",
+        "Move n8n to Docker with n8n's own Docker Compose guide. n8n 3 no longer supports npm installs.",
+        "Then check this server again.",
+      ],
+    },
+    vps_docker_read_failed: {
+      title: "Docker did not answer",
+      say: "Relmio could not read Docker's container list on this server.",
+      steps: [
+        "On the server, run docker ps. It must answer without an error.",
+        "Start Docker Engine if it is stopped.",
+        "Then retry discovery.",
+      ],
+    },
+    n8n_not_found: {
+      title: "No n8n found",
+      say: "No n8n container was found in Docker on this server.",
+      steps: [
+        "Start n8n in Docker from the official n8n image, then check again.",
+        "If n8n runs on another server, use that server's address.",
+      ],
+      targets: CONTAINER,
+    },
+    n8n_stopped: {
+      title: "n8n is stopped",
+      say: "An n8n container exists on this server but is stopped.",
+      steps: [
+        "Start it the way you normally do, for example from your panel or with docker start and its name.",
+        "Relmio never starts, stops or restarts n8n itself.",
+        "Then check again.",
+      ],
+      targets: CONTAINER,
+    },
+    n8n_derived_image: {
+      title: "n8n uses a custom image",
+      say: "A container here looks like n8n but does not use the official n8n image.",
+      steps: [
+        "Relmio lists containers from the official n8n image, n8nio/n8n, only.",
+        "If that container is your n8n, Relmio cannot set it up yet.",
+      ],
+      targets: CONTAINER,
+    },
+    n8n_other_runtime: {
+      title: "n8n may run outside Docker Engine",
+      say: "Docker here has no n8n, but this server also runs another container system.",
+      steps: [
+        "If n8n runs in Kubernetes, open Hosting options.",
+        "If it runs under Podman or rootless Docker, Relmio cannot manage it. Use the standard Docker Engine or set up on this computer.",
+      ],
+    },
+    vps_selection_stale: {
+      title: "Check the server again",
+      say: "The n8n container or network you chose is no longer the one Relmio found.",
+      steps: [
+        "Look for n8n on the server again, for example by connecting again.",
+        "Choose the n8n container and network again.",
+        "Then review again.",
+      ],
+      targets: CONTAINER,
+    },
+    n8n_main_auto_selected: {
+      title: "Why this n8n was picked",
+      say: "Relmio picked the main n8n container because the others are queue workers.",
+      steps: [
+        "Queue workers run workflows for the main n8n, so the Relmio container joins the main one's network.",
+        "You can still choose another container in the list.",
+      ],
+      targets: CONTAINER,
+    },
+    n8n_selected_is_worker: {
+      title: "Choose the main n8n",
+      say: "The selected container is a queue worker, not the main n8n.",
+      steps: ["Choose the main n8n container in the list. Its name usually does not say worker."],
+      targets: CONTAINER,
+    },
+    n8n_panel_managed: {
+      title: "n8n is managed by a panel",
+      say: "This n8n is managed by a hosting panel, and Relmio is untested there.",
+      steps: [
+        "The Relmio container stays outside the panel.",
+        "A redeploy in the panel may move n8n to another network, so check again after one.",
+      ],
+    },
+    n8n_network_auto_selected: {
+      title: "Why this network was picked",
+      say: "Relmio picked this network because every n8n container here shares it and it reaches the internet.",
+      steps: ["You can still choose another network in the list."],
+      targets: NETWORK,
+    },
+    n8n_network_default_bridge: {
+      title: "n8n is on the default bridge",
+      say: "n8n is only on Docker's default bridge, where containers cannot find each other by name.",
+      steps: [
+        "On your server, run docker network create relmio-n8n, then docker network connect relmio-n8n followed by the n8n container's name.",
+        "Add that network to your Compose file or panel too, so a redeploy keeps it.",
+        "Then check again. Relmio does not change n8n's networks.",
+      ],
+      targets: NETWORK,
+    },
+    n8n_network_host: {
+      title: "n8n uses the host network",
+      say: "n8n uses the host network, which has no container names.",
+      steps: [
+        "Move n8n to a user-defined Docker network in your own deployment.",
+        "Relmio does not publish a port on the server instead.",
+        "Then check again.",
+      ],
+      targets: NETWORK,
+    },
+    n8n_network_internal_only: {
+      title: "n8n is on an internal network",
+      say: "n8n is only on an internal network, so a Relmio container there could not reach the internet.",
+      steps: ["Attach n8n to a network with outbound access in your own deployment.", "Then check again."],
+      targets: NETWORK,
+    },
+    n8n_network_swarm_only: {
+      title: "The Swarm network is not attachable",
+      say: "n8n is only on a Swarm network that a standalone container cannot join.",
+      steps: ["Ask the administrator for an attachable network that n8n already uses.", "Then check again."],
+      targets: NETWORK,
+    },
+    n8n_no_usable_network: {
+      title: "No usable Docker network",
+      say: "None of this n8n's Docker networks can carry a Relmio container.",
+      steps: ["Attach n8n to a user-defined Docker network in your own deployment.", "Then check again. Relmio does not change n8n."],
+      targets: NETWORK,
+    },
+    n8n_network_not_local_bridge: {
+      title: "This network type is not supported",
+      say: "This network is not a local bridge network, which the local setup needs.",
+      steps: ["Choose another network in the list.", "Overlay and other network drivers do not work for a companion on this computer."],
+      targets: { local: "#n8n-network" },
+    },
+    n8n_network_shared_overlay: {
+      title: "A shared panel network",
+      say: "This network is shared by every service of the hosting panel, so each of them could reach the Relmio container.",
+      steps: ["Use this network only if you trust every service on it.", "Otherwise ask for a network that only n8n uses."],
+      targets: NETWORK,
+    },
+    n8n_queue_worker_off_network: {
+      title: "Workers are on another network",
+      say: "Some n8n workers are not on the selected network, so workflows that run on them cannot reach Relmio.",
+      steps: [
+        "Choose a network that every worker shares, if the list has one.",
+        "Otherwise attach the workers to the selected network in your own deployment, then check again.",
+      ],
+      targets: NETWORK,
+    },
+    n8n_queue_workers_elsewhere: {
+      title: "Workers run on another server",
+      say: "n8n runs in queue mode but no worker runs on this server.",
+      steps: [
+        "In queue mode, workers run the workflows, and workers on other servers cannot reach a private Relmio container here.",
+        "Run the workers on this server if they should use Relmio.",
+      ],
+    },
+    n8n_queue_unverified: {
+      title: "Queue workers could not be checked",
+      say: "n8n runs in queue mode and Relmio could not tell which containers are workers.",
+      steps: ["Check that every n8n worker is on the network you choose.", "A worker on another network cannot reach Relmio."],
+    },
+    n8n_ssrf_blocks_relmio: {
+      title: "n8n blocks private addresses",
+      say: "This n8n blocks private addresses and the Relmio hostname is not on its allow list.",
+      steps: [
+        "In your own n8n deployment, add the Relmio hostname to N8N_SSRF_ALLOWED_HOSTNAMES, for example n8n-openai-oauth.",
+        "Redeploy n8n yourself. Relmio does not change n8n.",
+        "Then check again.",
+      ],
+    },
+    n8n_ssrf_unverified: {
+      title: "Check n8n's address allow list",
+      say: "This n8n blocks private addresses and Relmio could not read its allow list.",
+      steps: [
+        "Check that N8N_SSRF_ALLOWED_HOSTNAMES in your n8n deployment lists the Relmio hostname.",
+        "Relmio does not check wildcards, IP ranges or settings read from files.",
+      ],
+    },
+    n8n_version_untested: {
+      title: "An untested n8n version",
+      say: "Relmio is tested with n8n 2.36 to 2.42, and this n8n reports another version.",
+      steps: ["Setup may still work.", "After setup, send a test request from n8n before you rely on it."],
+    },
+    n8n_version_unknown: {
+      title: "n8n version unknown",
+      say: "Relmio could not read this n8n's version.",
+      steps: ["The connection steps show both ways to set up n8n.", "Use the one whose nodes your n8n offers."],
+    },
+    n8n_agent_reroute: {
+      title: "AI Agent may switch API format",
+      say: "On this n8n version, AI Agent nodes older than version 3 send Chat Completions to custom addresses even with Use Responses API on.",
+      steps: ["If an AI Agent request fails, compare the node with Configure n8n nodes in the Relmio docs."],
+    },
+    n8n_assistant_module_disabled: {
+      title: "The Assistant module is off",
+      say: "The n8n Assistant module is turned off by N8N_DISABLED_MODULES in this n8n.",
+      steps: [
+        "Remove instance-ai from N8N_DISABLED_MODULES in your own n8n deployment.",
+        "Do not also add it to N8N_ENABLED_MODULES, because n8n does not start with a module in both lists.",
+        "Redeploy n8n yourself, then check again.",
+      ],
+    },
+    n8n_assistant_module_unverified: {
+      title: "The Assistant module is unconfirmed",
+      say: "Relmio could not confirm the n8n Assistant module on this n8n.",
+      steps: [
+        "n8n loads the module by default from version 2.35, so check the n8n version.",
+        "Relmio does not read module settings from files, such as N8N_ENABLED_MODULES_FILE.",
+      ],
+    },
+    n8n_agents_module_off: {
+      title: "The agents module is off",
+      say: "The agents module, which the n8n Assistant needs, is turned off.",
+      steps: ["Remove agents from N8N_DISABLED_MODULES in your own n8n deployment.", "Redeploy n8n yourself, then check again."],
+    },
+    local_docker_env_override: {
+      title: "A Docker setting overrides the context",
+      say: "A Docker environment setting on this computer points Relmio away from the selected Docker.",
+      steps: [
+        "Unset DOCKER_HOST, DOCKER_CONTEXT, DOCKER_CONFIG, DOCKER_CERT_PATH, DOCKER_TLS_VERIFY and BUILDKIT_HOST where you start Relmio.",
+        "Then restart Relmio.",
+      ],
+    },
+    local_docker_context_unsupported: {
+      title: "Docker context not supported",
+      say: "The selected Docker context is not a local Docker engine.",
+      steps: ["Switch to the local Docker context. On Windows, select desktop-linux in Docker Desktop.", "Then open the wizard again."],
     },
     vps_operation_lock: {
       title: "An earlier action left a lock",
@@ -527,6 +883,348 @@ export const GUIDE_ERRORS = {
     "inference-failed": modelRetry("Model test answer failed", "The model downloaded but did not pass its short test answer."),
     "inference-timeout": modelRetry("Model test took too long", "The model took too long to answer its test. Models on a CPU can be slow, most of all on the first load."),
     "context-budget-exceeded": modelRetry("Model used too much context", "The running model used more context than the reviewed plan allows."),
+    // Codes that already reached the wizard without their own entry.
+    access_denied: {
+      title: "The request was declined",
+      say: "The ChatGPT page reported that you declined, so no token was requested.",
+      steps: [
+        "Start sign-in or Allow ChatGPT plan use again if you want to grant it.",
+        "A declined plan request leaves your existing sign-in as it was.",
+      ],
+    },
+    siwc_lock_deadline: {
+      title: "The account step ran out of time",
+      say: "A step that held this account's session ran past its deadline, so Relmio stopped it.",
+      steps: ["Wait a moment, then try again with the same account.", "Do not delete lock files by hand."],
+    },
+    owner_status_unavailable: {
+      title: "Installed account status unavailable",
+      say: "Relmio could not read the installed sidecar's account status just then.",
+      steps: ["Try again in a few minutes with the same account.", "Do not switch accounts or delete anything to get around it."],
+    },
+    model_check_failed: {
+      title: "The model check failed",
+      say: "The installed sidecar could not finish its model check, and n8n was not changed.",
+      steps: ["Follow the recovery the page shows, which is often to try again later.", "Do not switch accounts or sign in again unless the page asks for it."],
+    },
+    subscription_sharing_usage_unavailable: {
+      title: "Plan usage could not be checked",
+      say: "OpenAI could not check this account's plan usage just then.",
+      steps: ["Try again later with the same account.", "Relmio does not switch accounts or billing."],
+    },
+    subscription_sharing_user_unavailable: {
+      title: "The account could not be checked",
+      say: "OpenAI could not check this account for plan use just then.",
+      steps: ["Try again later with the same account.", "Relmio does not switch accounts or billing."],
+    },
+    invalid_command: {
+      title: "Update the sidecar first",
+      say: "The installed sidecar does not support this model command.",
+      steps: ["Press Check installed account, then Review sidecar update.", "Confirm the update, then try again."],
+    },
+    invalid_configuration: {
+      title: "The sidecar's settings are invalid",
+      say: "The installed sidecar's configuration did not pass its own check.",
+      steps: ["Press Check installed account, then Review sidecar update."],
+    },
+    store_unsafe: {
+      title: "The model check record is unsafe",
+      say: "The sidecar's model check record failed its safety check, so Relmio does not overwrite it.",
+      steps: ["An administrator must inspect the record on the server.", "Turning model checks off replaces a record that only fails to parse."],
+    },
+    store_busy: {
+      title: "The model check record is busy",
+      say: "Another check holds the sidecar's model check record.",
+      steps: ["Try again in a minute."],
+    },
+    discovery_failed: {
+      title: "Model discovery failed",
+      say: "The sidecar could not finish listing models.",
+      steps: ["Try again.", "If it keeps failing, keep the error text and report it."],
+    },
+    images_off: {
+      title: "Image generation is off",
+      say: "This sidecar has no image sign-in yet.",
+      steps: ["Choose Sign in for images, then try again."],
+    },
+    images_reauthorize: {
+      title: "Sign in for images again",
+      say: "The Codex image sign-in expired, so image requests stopped.",
+      steps: ["Choose Sign in for images again.", "Relmio never retries an old refresh token."],
+    },
+    images_unavailable: {
+      title: "Image sign-in unavailable",
+      say: "The Codex image sign-in could not be read or refreshed just then.",
+      steps: ["Try again later.", "If it keeps happening, check the image sign-in status."],
+    },
+    images_login_failed: {
+      title: "Image sign-in failed",
+      say: "The Codex sign-in request for images failed.",
+      steps: ["Try again.", "If it keeps failing, check that device code sign-in is on in ChatGPT security settings."],
+    },
+    images_device_login_disabled: {
+      title: "Device code sign-in is off",
+      say: "Codex device code sign-in is off for this account, so image sign-in cannot start.",
+      steps: ["Turn it on in ChatGPT security settings, or ask your workspace admin.", "Then choose Sign in for images again."],
+    },
+    images_failed: {
+      title: "The image step failed",
+      say: "The Codex image sign-in step did not finish.",
+      steps: ["Check the image sign-in status, then try again."],
+    },
+    vps_sidecar_unknown: {
+      title: "The installed sidecar needs recovery",
+      say: "Relmio could not tell what state the installed sidecar is in, so it allows no other install here.",
+      steps: [
+        "Sign out the installed sidecar, or have an administrator recover it as Maintenance in the Relmio docs describes.",
+        "Then review the plan again.",
+      ],
+    },
+    LOCAL_N8N_LIFECYCLE_LOCK_RELEASE: {
+      title: "Restart Relmio before the next step",
+      say: "The local n8n action finished, but Relmio could not release its lock.",
+      steps: [
+        "Close and restart Relmio before another local n8n stack action.",
+        "Then reopen the wizard and check the owned stack.",
+        "Do not delete lock files or Docker resources by hand.",
+      ],
+    },
+    LOCAL_N8N_STACK_RETRYABLE_STARTUP: {
+      title: "The new n8n stack did not start",
+      say: "The new local n8n stack did not pass its startup checks, and Relmio removed what it had created.",
+      steps: [
+        "Check that Docker has enough free memory and disk.",
+        "On Windows, if Docker Desktop shows a WSL error, close memory-heavy apps, run wsl --shutdown and start Docker Desktop again.",
+        "Then install again.",
+      ],
+    },
+    invalid_client: {
+      title: "The sign-in app was not accepted",
+      say: "OpenAI did not accept this sign-in's client, so the token request failed.",
+      steps: ["Follow the repair the message names.", "Then start one fresh sign-in."],
+    },
+    invalid_grant: {
+      title: "Sign in again",
+      say: "OpenAI no longer accepts this sign-in, so Relmio cleared it.",
+      steps: ["Complete a fresh sign-in for the same account.", "Relmio does not switch accounts or fall back to API billing."],
+    },
+    // Answers from the Codex Chat Adapter, SuperGrok and Claude endpoints. The
+    // same code can come from more than one of them, so each entry fits all.
+    unauthorized: {
+      title: "The key was not accepted",
+      say: "The endpoint did not accept the key it was sent, or the provider rejected the account's sign-in.",
+      steps: [
+        "Use the current key Relmio showed for this companion, not a provider API key.",
+        "If the message names the sign-in, sign in again with the same account.",
+      ],
+    },
+    forbidden: {
+      title: "Request from the wrong place",
+      say: "The companion accepts requests only for its own name and never from a browser page.",
+      steps: ["Call it from n8n with the Base URL Relmio showed, without an Origin header."],
+    },
+    host_rejected: {
+      title: "Wrong host name",
+      say: "The endpoint refused a request sent to another host name.",
+      steps: ["Use the exact Base URL Relmio showed for this endpoint."],
+    },
+    origin_rejected: {
+      title: "Browser requests are refused",
+      say: "The endpoint refuses requests that come from a web page.",
+      steps: ["Call it from n8n or another local program, not from a browser."],
+    },
+    busy: {
+      title: "The companion is busy",
+      say: "The companion handles one request at a time, and another one is still running.",
+      steps: ["Wait for the other request to finish, then try again.", "This is not a usage limit."],
+    },
+    not_found: {
+      title: "No such endpoint route",
+      say: "The endpoint has no route for this request.",
+      steps: [
+        "For SuperGrok, Claude and the local model, turn Use Responses API off in the OpenAI Chat Model node.",
+        "Check that the Base URL ends with /v1.",
+      ],
+    },
+    body_too_large: {
+      title: "The request is too large",
+      say: "The request body is larger than the endpoint accepts.",
+      steps: ["Send a shorter prompt or fewer messages."],
+    },
+    body_limit: {
+      title: "Too much data for the companion",
+      say: "The request or the answer was larger than the companion allows.",
+      steps: ["Send a shorter prompt, or ask for a shorter answer."],
+    },
+    content_type_required: {
+      title: "Send a JSON request",
+      say: "The endpoint needs a JSON request body.",
+      steps: ["Set the Content-Type header to application/json."],
+    },
+    content_type: {
+      title: "Send a JSON request",
+      say: "The companion needs a JSON request body.",
+      steps: ["Set the Content-Type header to application/json."],
+    },
+    stream_required: {
+      title: "This route needs a stream",
+      say: "This route answers only streaming requests with a JSON body.",
+      steps: ["Use the Chat Completions route at the Base URL Relmio showed."],
+    },
+    invalid_json: {
+      title: "The request is not valid JSON",
+      say: "The endpoint could not read the request body as JSON.",
+      steps: ["Check the request body, then send it again."],
+    },
+    invalid_request: {
+      title: "The request was not accepted",
+      say: "The endpoint did not accept a field, the model or the conversation in this request.",
+      steps: ["Correct the request using Configure n8n nodes in the Relmio docs.", "Do not send the same request again unchanged."],
+    },
+    invalid_tool_history: {
+      title: "Tool steps do not match",
+      say: "A tool result in the conversation does not match an earlier tool call.",
+      steps: ["Start a new conversation, or send each tool result once for its call."],
+    },
+    unknown_model: {
+      title: "Model not available",
+      say: "The model in the request is not in this account's model list.",
+      steps: ["Pick a model from the list n8n shows for this credential."],
+    },
+    model_not_found: {
+      title: "Model not approved",
+      say: "The model in the request is not one of the models approved for this companion.",
+      steps: ["Pick a model from the list n8n shows for this credential."],
+    },
+    model_unavailable: {
+      title: "Model not available to this account",
+      say: "The provider says this account cannot use the requested model.",
+      steps: ["Check the account's plan or billing before another prompt.", "Then pick another approved model."],
+    },
+    unsupported_parameter: {
+      title: "A setting is not supported",
+      say: "The endpoint does not support a setting in this request.",
+      steps: ["Remove that setting, then send the request again.", "Compare the node with Configure n8n nodes in the Relmio docs."],
+    },
+    bad_request: {
+      title: "The provider refused the request",
+      say: "The provider said the request was not valid.",
+      steps: ["Correct the request, then send it again."],
+    },
+    stopping: {
+      title: "The endpoint is stopping",
+      say: "The endpoint is shutting down and accepts no new requests.",
+      steps: ["Wait until it runs again, then try again."],
+    },
+    timeout: {
+      title: "The request took too long",
+      say: "The request ran past its time limit, so it stopped.",
+      steps: ["Try a shorter prompt or a lighter model.", "Partial text is not a finished answer."],
+    },
+    request_timeout: {
+      title: "The request was too slow",
+      say: "The request body did not arrive in time.",
+      steps: ["Send the request again."],
+    },
+    stream_interrupted: {
+      title: "The answer stopped partway",
+      say: "The answer stream was cut off, so any text so far is partial.",
+      steps: ["Follow the recovery shown before you start another request.", "The failed request is not replayed on its own."],
+    },
+    turn_interrupted: {
+      title: "The answer was interrupted",
+      say: "The answer stopped before it finished.",
+      steps: ["Start the request again when you are ready."],
+    },
+    upstream_failed: {
+      title: "The provider did not finish",
+      say: "The request to the provider did not complete, so any text so far is partial.",
+      steps: ["Try again later.", "Relmio does not switch to another provider or account."],
+    },
+    invalid_upstream: {
+      title: "Unexpected reply from the provider",
+      say: "The provider's reply did not match what the companion expects, so it stopped.",
+      steps: ["Try again later.", "If it keeps happening, keep the error code and report it."],
+    },
+    provider_error: {
+      title: "The provider reported an error",
+      say: "The provider answered with an error.",
+      steps: ["Try again later."],
+    },
+    provider_quota: {
+      title: "Provider limit reached",
+      say: "The provider refused the request because of a rate or quota limit.",
+      steps: ["Wait for the limit to reset.", "Relmio does not switch accounts or retry on its own."],
+    },
+    login_required: {
+      title: "Provider sign-in needed",
+      say: "The companion has no working provider sign-in.",
+      steps: ["Run the companion's sign-in command in your own terminal again.", "Then check the sign-in in the wizard."],
+    },
+    billing_required: {
+      title: "Provider billing needed",
+      say: "The provider asked for billing or extra usage before it would answer.",
+      steps: ["Review the account's billing or entitlement before another prompt."],
+    },
+    runtime_mismatch: {
+      title: "The companion runtime changed",
+      say: "The provider's runtime did not behave the way Relmio reviewed, so the companion stopped.",
+      steps: ["Review the companion's approval before another prompt."],
+    },
+    unexpected_tools: {
+      title: "The model tried to use tools",
+      say: "The model tried to use tools, which this text-only companion refuses.",
+      steps: ["Send a plain text prompt without tools."],
+    },
+    cleanup_failed: {
+      title: "The companion did not clean up",
+      say: "The companion could not confirm that its last request stopped, so it accepts no new ones.",
+      steps: ["Check that the last request's process has stopped.", "Then restart the companion. Do not delete its lock or login files by hand."],
+    },
+    launch_config_invalid: {
+      title: "Companion settings are invalid",
+      say: "The Claude launcher refused its saved settings.",
+      steps: ["Review the companion again in the wizard, then try again."],
+    },
+    runtime_unqualified: {
+      title: "Claude approval is missing or expired",
+      say: "The launcher has no current approval for this Claude Code version.",
+      steps: ["Choose Renew approval and answer the review questions again."],
+    },
+    unsafe_runtime_path: {
+      title: "Unsafe Claude Code path",
+      say: "The launcher found Claude Code at a path it does not trust.",
+      steps: ["Replace the companion from the wizard. Do not change the path by hand."],
+    },
+    binary_pin_mismatch: {
+      title: "Claude Code checksum did not match",
+      say: "The Claude Code program does not match the checksum pinned for this server's architecture.",
+      steps: ["Review a fresh plan and replace the companion.", "Do not edit the expected checksum."],
+    },
+    account_locked: {
+      title: "The Claude account is locked",
+      say: "Another launcher holds this Claude account, or an earlier one did not stop cleanly.",
+      steps: [
+        "Check that every process and container using this account has stopped.",
+        "Then follow the account-lock recovery in the Claude guide.",
+        "Do not delete the lock while anything may still use it.",
+      ],
+    },
+    runtime_changed: {
+      title: "Claude Code changed",
+      say: "Claude Code changed after it was approved, so the launcher refused to start it.",
+      steps: ["Review the companion again and renew its approval."],
+    },
+    launch_cancelled: {
+      title: "Claude start was cancelled",
+      say: "The Claude start was cancelled before it finished.",
+      steps: ["Start the request again."],
+    },
+    launch_failed: {
+      title: "Claude did not start",
+      say: "The launcher could not start Claude Code.",
+      steps: ["Check the companion's status, then try again.", "If it keeps failing, replace the companion from the wizard."],
+    },
   },
   status: {
     400: {

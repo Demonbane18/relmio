@@ -2,6 +2,8 @@
 // discovery) into short rows for the VPS pages. Nothing here contacts the
 // server. A pass row repeats what Docker reported and proves nothing about a
 // later build; a fail row marks a flow that certainly cannot work.
+import { PROXY_KINDS, RELMIO_HOSTNAMES, bounded } from "./n8n-probe.js";
+
 export const VPS_FLOWS = Object.freeze(["chatgpt", "assistant", "supergrok", "claude", "local-model"]);
 
 const ROOT_ONLY_FLOWS = ["chatgpt", "assistant", "supergrok", "claude"];
@@ -16,7 +18,19 @@ const TESTED_DOCKER_MAJOR = 28;
 const TESTED_COMPOSE = [2, 38];
 const SMALL_MEMORY_BYTES = 2 * 1024 ** 3;
 
-const row = (id, level, text, flows = []) => ({ id, level, text, flows });
+// A warn or fail row may carry the code of its finding, so the page can show
+// that code's next step.
+const row = (id, level, text, flows = [], code = null) => ({ id, level, text, flows, ...(code ? { code } : {}) });
+const plainImage = image => (typeof image === "string" && /^[\x21-\x7e]{1,80}$/u.test(image) ? ` (${image})` : "");
+const PLATFORM_NAMES = new Map([
+  ["hostinger-n8n-template", "the Hostinger n8n template"], ["n8n-official-compose", "n8n's own Docker Compose setup"],
+  ["digitalocean-1click", "the DigitalOcean n8n 1-Click app"], ["coolify", "Coolify"], ["dokploy", "Dokploy"],
+  ["easypanel", "EasyPanel"], ["caprover", "CapRover"], ["portainer", "a Portainer stack"], ["casaos", "CasaOS"],
+  ["umbrel", "Umbrel"], ["plain-docker-run", "a container started with docker run"],
+  ["compose-other", "a Docker Compose project"], ["swarm-other", "a Docker Swarm service"],
+  ["rootless-docker", "rootless Docker"], ["podman", "Podman"], ["kubernetes", "Kubernetes"], ["native-n8n", "n8n outside Docker"],
+]);
+const SEMVER = /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?$/u;
 const numbers = version => version.split(".").map(part => Number.parseInt(part, 10));
 const olderThan = (version, [major, minor]) => {
   const [first, second = 0] = numbers(version);
@@ -96,6 +110,16 @@ function n8nRows(discovery, containerName) {
   if (!Array.isArray(discovery?.containers)) return [];
   const { containers } = discovery;
   if (containers.length === 0) {
+    // A stopped or custom-image n8n explains the empty list better than the general sentence.
+    const candidate = Array.isArray(discovery.candidates) ? discovery.candidates[0] : undefined;
+    if (candidate?.reason === "stopped" && typeof candidate.name === "string") {
+      return [row("n8n", "warn", bounded("n8n_stopped",
+        `The n8n container ${candidate.name}${plainImage(candidate.image)} is stopped. Start it, then check again.`), [], "n8n_stopped")];
+    }
+    if (candidate?.reason === "derived-image" && typeof candidate.name === "string") {
+      return [row("n8n", "warn", bounded("n8n_derived_image",
+        `${candidate.name}${plainImage(candidate.image)} looks like n8n but does not use the official n8n image.`), [], "n8n_derived_image")];
+    }
     return [row("n8n", "warn", typeof discovery.noneFoundMessage === "string" && discovery.noneFoundMessage.length <= 240
       ? discovery.noneFoundMessage : "No running n8n container was found on this server.")];
   }
@@ -103,8 +127,70 @@ function n8nRows(discovery, containerName) {
     (containers.length === 1 ? containers[0] : null);
   if (!shown) return [row("n8n", "pass", `Found ${containers.length} running n8n containers.`)];
   // The image name is Docker's own text: show it only when it is short and plain.
-  const image = typeof shown.image === "string" && /^[\x21-\x7e]{1,80}$/u.test(shown.image) ? ` (${shown.image})` : "";
-  return [row("n8n", "pass", `Found n8n container ${shown.name}${image}.`)];
+  return [row("n8n", "pass", `Found n8n container ${shown.name}${plainImage(shown.image)}.`)];
+}
+
+// Guidance only: the hosting shape and a reverse proxy never refuse anything.
+function hostingRows(discovery) {
+  const rows = [];
+  const platform = discovery?.platform?.id;
+  if (PLATFORM_NAMES.has(platform)) rows.push(row("platform", "pass", `n8n here looks like ${PLATFORM_NAMES.get(platform)}.`));
+  const kinds = Array.isArray(discovery?.reverseProxy?.kinds) ? discovery.reverseProxy.kinds.filter(kind => PROXY_KINDS.includes(kind)) : [];
+  if (kinds.length > 0) rows.push(row("proxy", "pass", `A reverse proxy runs on this server: ${kinds.join(", ")}.`));
+  return rows;
+}
+
+const hasFinding = (networks, code) => Array.isArray(networks?.findings) && networks.findings.some(item => item?.code === code);
+
+// Facts the instance probe read from Docker for the selected n8n. Unknown
+// facts give no row, or a warning that names what could not be read.
+function probeRows(networks, networkName) {
+  const probe = networks?.probe;
+  if (probe?.schema !== 1) return [];
+  const rows = [];
+  const version = probe.n8n?.version;
+  if (typeof version !== "string" || !SEMVER.test(version)) {
+    rows.push(row("n8n-version", "warn", "Relmio could not read this n8n's version.", [], "n8n_version_unknown"));
+  } else if (hasFinding(networks, "n8n_version_untested")) {
+    rows.push(row("n8n-version", "warn", `n8n reports version ${version}. Relmio is tested with n8n 2.36 to 2.42.`, [], "n8n_version_untested"));
+  } else rows.push(row("n8n-version", "pass", `n8n reports version ${version}.`));
+
+  const topology = probe.topology;
+  const found = Number.isSafeInteger(topology?.workers?.found) ? topology.workers.found : 0;
+  const shared = Array.isArray(topology?.sharedNetworks) ? topology.sharedNetworks : [];
+  if (hasFinding(networks, "n8n_queue_unverified")) {
+    rows.push(row("queue", "warn", "n8n runs in queue mode and Relmio could not tell which containers are workers.", [], "n8n_queue_unverified"));
+  } else if (topology?.mode === "queue" && found > 0 && networkName !== null && !shared.includes(networkName)) {
+    rows.push(row("queue", "warn", `Some n8n workers are not on ${networkName}, so workflows that run on them cannot reach Relmio.`, [], "n8n_queue_worker_off_network"));
+  } else if (topology?.mode === "queue" && found > 0) {
+    rows.push(row("queue", "pass", `n8n runs in queue mode with ${found} ${found === 1 ? "worker" : "workers"} on this server${networkName === null ? "" : ", all on the selected network"}.`));
+  } else if (hasFinding(networks, "n8n_queue_workers_elsewhere")) {
+    rows.push(row("queue", "warn", "n8n runs in queue mode but no worker runs on this server. Workers elsewhere cannot reach Relmio.", [], "n8n_queue_workers_elsewhere"));
+  }
+
+  const ssrf = probe.ssrf;
+  const allowed = ssrf?.relmioHostsAllowed;
+  const blocked = allowed && typeof allowed === "object"
+    ? Object.entries(RELMIO_HOSTNAMES).filter(([, name]) => allowed[name] === false) : [];
+  if (hasFinding(networks, "n8n_ssrf_unverified")) {
+    rows.push(row("ssrf", "warn", "This n8n may block private addresses, and Relmio could not read its allow list.", Object.keys(RELMIO_HOSTNAMES), "n8n_ssrf_unverified"));
+  } else if (ssrf?.protection === "on" && blocked.length > 0) {
+    rows.push(row("ssrf", "warn", `This n8n blocks private addresses, and its allow list lacks ${blocked.map(([, name]) => name).join(", ")}.`,
+      blocked.map(([flow]) => flow), "n8n_ssrf_blocks_relmio"));
+  } else if (ssrf?.protection === "on") {
+    rows.push(row("ssrf", "pass", "This n8n blocks private addresses, and its allow list includes the Relmio hostnames."));
+  } else if (ssrf?.protection === "off") rows.push(row("ssrf", "pass", "This n8n does not block private addresses."));
+
+  const modules = probe.modules ?? {};
+  const states = [["MCP server", modules.mcp], ["Chat Hub", modules["chat-hub"]]]
+    .filter(([, state]) => state === "on" || state === "off").map(([name, state]) => `${name} ${state}`);
+  const packages = probe.communityPackages?.unverifiedAllowed;
+  if (packages === true || packages === false) states.push(`unverified community packages ${packages ? "allowed" : "blocked"}`);
+  if (states.length > 0) rows.push(row("modules", "pass", `n8n settings: ${states.join(", ")}.`));
+  if (modules.agents === "off") {
+    rows.push(row("agents", "warn", "The agents module is turned off. The n8n Assistant needs it.", ["assistant"], "n8n_agents_module_off"));
+  }
+  return rows;
 }
 
 function networkRows(networks, networkName) {
@@ -131,7 +217,9 @@ export function buildVpsHostReport({ identity, host = null, discovery = null, ne
       loginRow(identity),
       ...(host === null ? [] : [osRow(host), ...cpuRows(host), ...versionRows(host), ...resourceRows(host), ...securityRows(host)]),
       ...n8nRows(discovery, containerName),
+      ...hostingRows(discovery),
       ...networkRows(networks, networkName),
+      ...probeRows(networks, networkName),
     ],
   };
 }

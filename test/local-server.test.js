@@ -2329,6 +2329,99 @@ test("local n8n sidecar discovery and planning bind exact private Docker resourc
   });
 });
 
+// A local n8n as the discovery service reports it, and the answer the page
+// reads today when the service adds nothing new.
+const LOCAL_N8N = { containerId: "a".repeat(64), containerName: "n8n", image: "docker.n8n.io/n8nio/n8n:2.50.9",
+  networks: [{ dockerNetworkId: "b".repeat(64), networkName: "n8n_default", disposable: false }] };
+const localDiscoveryToday = { dockerAvailable: true, dockerVersion: "28.3.2", composeVersion: "2.38.2",
+  containers: [{ ...LOCAL_N8N, managedStack: false }] };
+
+test("local discovery passes network rejections, the n8n version and candidates through in their checked shapes", async (t) => {
+  let discovery;
+  let calls = 0;
+  const wizard = await startLocalWizard(t, {
+    async discoverLocalN8nSidecarTargets() {
+      calls += 1;
+      return structuredClone(discovery);
+    },
+  });
+  const path = "/api/local/n8n/discover";
+  const facts = { dockerAvailable: true, dockerVersion: "28.3.2", composeVersion: "2.38.2", dockerHost: "unix:///Users/fixture/.docker/run/docker.sock" };
+  discovery = {
+    ...facts,
+    containers: [{ ...LOCAL_N8N, n8nVersion: "2.50.9", rejectedNetworks: [
+      { name: "bridge", reason: "default-bridge", subnet: "172.17.0.0/16" }, { name: "backend", reason: "internal" },
+      { name: "swarm_net", reason: "not-local-bridge" },
+    ] }],
+    candidates: [
+      { name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped", mounts: ["/Users/fixture/.n8n"] },
+      { name: "n8n-ffmpeg", image: "ghcr.io/acme/n8n-ffmpeg:1", state: "running", reason: "derived-image" },
+    ],
+  };
+  // The route keeps its token and origin rules; a refused request never reaches discovery.
+  assert.equal((await fetch(`${wizard.origin}${path}`)).status, 401);
+  assert.equal((await api(wizard, path, { headers: { "X-Setup-Token": "wrong-token" } })).status, 401);
+  assert.equal((await api(wizard, path, { method: "POST", headers: { Origin: "https://attacker.example" } })).status, 403);
+  assert.equal(calls, 0);
+
+  const response = await api(wizard, path);
+  assert.equal(response.status, 200);
+  const text = await response.text();
+  assert.doesNotMatch(text, /\/Users\/|172\.17|dockerHost|subnet|mounts/u);
+  assert.deepEqual(JSON.parse(text), {
+    ...localDiscoveryToday,
+    containers: [{ ...localDiscoveryToday.containers[0], n8nVersion: "2.50.9", rejectedNetworks: [
+      { name: "bridge", reason: "default-bridge" }, { name: "backend", reason: "internal" }, { name: "swarm_net", reason: "not-local-bridge" },
+    ] }],
+    candidates: [
+      { name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped" },
+      { name: "n8n-ffmpeg", image: "ghcr.io/acme/n8n-ffmpeg:1", state: "running", reason: "derived-image" },
+    ],
+  });
+
+  // A container without a version label says so, and a service without the new facts gives today's answer.
+  discovery.containers[0].n8nVersion = null;
+  assert.equal((await (await api(wizard, path)).json()).containers[0].n8nVersion, null);
+  discovery = { ...facts, containers: [LOCAL_N8N] };
+  assert.deepEqual(await (await api(wizard, path)).json(), localDiscoveryToday);
+});
+
+test("malformed local discovery facts are dropped or refused, and never echoed", async (t) => {
+  let discovery;
+  const wizard = await startLocalWizard(t, { async discoverLocalN8nSidecarTargets() { return discovery; } });
+  const candidate = { name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped" };
+  const read = async (change) => {
+    discovery = { dockerAvailable: true, dockerVersion: "28.3.2", composeVersion: "2.38.2", dockerHost: "unix:///var/run/docker.sock",
+      containers: [structuredClone(LOCAL_N8N)] };
+    change(discovery, discovery.containers[0]);
+    const response = await api(wizard, "/api/local/n8n/discover");
+    return { status: response.status, text: await response.text() };
+  };
+  // A list that is not a list is left out, so the answer is today's.
+  for (const change of [(_, n8n) => { n8n.rejectedNetworks = "marker-bridge"; }, (found) => { found.candidates = { name: "marker-old" }; }]) {
+    const { status, text } = await read(change);
+    assert.equal(status, 200, text);
+    assert.deepEqual(JSON.parse(text), localDiscoveryToday);
+  }
+  // Anything else outside its checked shape refuses the whole answer.
+  for (const [label, change] of [
+    ["a version that is not text", (_, n8n) => { n8n.n8nVersion = 2.5; }],
+    ["a rejection that is not an entry", (_, n8n) => { n8n.rejectedNetworks = ["marker-net"]; }],
+    ["an unknown rejection reason", (_, n8n) => { n8n.rejectedNetworks = [{ name: "lan", reason: "marker-reason" }]; }],
+    ["a network name Docker refuses", (_, n8n) => { n8n.rejectedNetworks = [{ name: "marker net;id", reason: "internal" }]; }],
+    ["a candidate name Docker refuses", (found) => { found.candidates = [{ ...candidate, name: "--marker" }]; }],
+    ["a candidate image that is not text", (found) => { found.candidates = [{ ...candidate, image: ["marker-image"] }]; }],
+    ["an unknown candidate reason", (found) => { found.candidates = [{ ...candidate, reason: "marker-reason" }]; }],
+    ["an unknown container state", (found) => { found.candidates = [{ ...candidate, state: "marker-state" }]; }],
+    ["more candidates than discovery explains",
+      (found) => { found.candidates = Array.from({ length: 6 }, (_, index) => ({ ...candidate, name: `marker-${index}` })); }],
+  ]) {
+    const { status, text } = await read(change);
+    assert.equal(status, 502, label);
+    assert.doesNotMatch(text, /marker/u, label);
+  }
+});
+
 test("local n8n sidecar install is single-use, uses the server-side OAuth path, and returns only safe fields", async (t) => {
   const installCalls = [];
   const authStatus = { ...siwcAccount, exists: true };

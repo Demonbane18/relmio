@@ -19,6 +19,8 @@ import {
 } from "../domain/safety.js";
 import { validateDockerName } from "../domain/validation.js";
 import { readCodexImagesCliResult } from "../domain/codex-images.js";
+import { connectError } from "../domain/connect-codes.js";
+import { firstDockerName, isN8nLookalike } from "../domain/n8n-probe.js";
 import {
   runLocalProcess,
   lockDownLocalPath,
@@ -51,6 +53,9 @@ const MAX_DOCKER_METADATA_BYTES = 1024 * 1024;
 const DOCKER_IMAGE_DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/u;
 const CONTAINER_ID_PATTERN = /^[a-f0-9]{12,64}$/u;
 const LISTED_IMAGE_ID_PATTERN = /^(?:sha256:)?[a-f0-9]{12,64}$/u;
+const IMAGE_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$/u;
+const STOPPED_STATES = new Set(["created", "restarting", "removing", "paused", "exited", "dead"]);
+export const MAX_EXPLAINED_CONTAINERS = 5;
 const LEGACY_ARCHIVE_REMOVAL_BLOCK = { canRemove: false, removalBlockedReason: "legacy-archive" };
 const DOCKER_SELECTION_VARIABLES = new Set([
   "BUILDKIT_HOST",
@@ -105,9 +110,7 @@ function rejectDockerEnvironmentOverrides(env) {
       typeof value === "string" &&
       value !== ""
     ) {
-      throw new Error(
-        "Relmio local sidecars require the selected Docker context without a Docker environment override.",
-      );
+      throw connectError("local_docker_env_override");
     }
   }
 }
@@ -533,18 +536,18 @@ async function resolveLocalDockerHost({ runProcess, cwd, env, platform }) {
   try {
     candidate = JSON.parse(context.stdout.trim());
   } catch {
-    throw new Error("The selected Docker context is not a local Docker daemon.");
+    throw connectError("local_docker_context_unsupported");
   }
   let dockerHost;
   try {
     dockerHost = validateLocalDockerHost(candidate, { platform });
   } catch {
-    throw new Error("The selected Docker context is not a local Docker daemon.");
+    throw connectError("local_docker_context_unsupported");
   }
   if (platform === "win32" && dockerHost.startsWith("npipe:")) {
     const selectedContext = await runProcess({ file: "docker", args: ["context", "show"], cwd });
     if (selectedContext.code !== 0 || selectedContext.stdout.trim() !== "desktop-linux") {
-      throw new Error("Docker Desktop's local Linux engine must be selected.");
+      throw Object.assign(new Error("Docker Desktop's local Linux engine must be selected."), { code: "local_docker_context_unsupported" });
     }
   }
   return dockerHost;
@@ -679,6 +682,7 @@ function validateSelectedNetwork(inspected, { n8nContainerId, expectedName }) {
         "The selected n8n Docker network has no outbound Internet access. Choose a non-internal Docker network and review a fresh plan.",
       );
     }
+    if (inspected?.Driver !== "bridge" || inspected?.Scope !== "local") throw connectError("n8n_network_not_local_bridge");
     throw new Error("The selected n8n Docker network is invalid.");
   }
   const labels = inspected.Labels;
@@ -690,6 +694,28 @@ function validateSelectedNetwork(inspected, { n8nContainerId, expectedName }) {
       typeof labels === "object" &&
       labels["com.relmio.disposable"] === "true",
   };
+}
+
+// Why discovery leaves a network out, in the server's words where they match.
+// Docker's predefined networks are named without an inspect.
+const PREDEFINED_NETWORKS = new Map([["bridge", "default-bridge"], ["host", "host"], ["none", "none"]]);
+function localNetworkRejection(inspected) {
+  if (inspected?.Options?.["com.docker.network.bridge.default_bridge"] === "true") return "default-bridge";
+  if (inspected?.Internal === true) return "internal";
+  if (inspected?.Driver !== "bridge" || inspected?.Scope !== "local") return "not-local-bridge";
+  return "unverified";
+}
+
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[a-z\d-]+(?:\.[a-z\d-]+)*)?(?:\+[a-z\d-]+(?:\.[a-z\d-]+)*)?$/iu;
+const MAX_VERSION_LENGTH = 64;
+// ponytail: the container's merged labels, which a Compose label could
+// override; it only picks which connection steps to show. Inspect the image by
+// digest, as the VPS probe does, if it ever gates anything.
+// A label longer than any real version is ignored, as on a server: the version
+// is optional, so it must never cost the person their list of containers.
+function labelledN8nVersion(inspected) {
+  const version = inspected?.Config?.Labels?.["org.opencontainers.image.version"];
+  return typeof version === "string" && version.length <= MAX_VERSION_LENGTH && SEMVER.test(version) ? version : null;
 }
 
 export async function discoverLocalN8nSidecarTargets({
@@ -734,9 +760,10 @@ export async function discoverLocalN8nSidecarTargets({
     },
     "n8n container discovery",
   );
+  const entries = parseJsonLines(listed.stdout, "n8n container discovery");
   const candidates = [];
   const unresolved = [];
-  for (const entry of parseJsonLines(listed.stdout, "n8n container discovery")) {
+  for (const entry of entries) {
     if (typeof entry?.ID !== "string" || !CONTAINER_ID_PATTERN.test(entry.ID)) continue;
     if (isOfficialN8nImage(entry.Image)) {
       candidates.push(entry);
@@ -773,6 +800,7 @@ export async function discoverLocalN8nSidecarTargets({
       throw new Error("Docker container inspection returned a different container.");
     }
     const networks = [];
+    const rejectedNetworks = [];
     for (const networkName of Object.keys(inspected.NetworkSettings.Networks)) {
       let safeNetworkName;
       try {
@@ -780,7 +808,8 @@ export async function discoverLocalN8nSidecarTargets({
       } catch {
         continue;
       }
-      if (["bridge", "host", "none"].includes(safeNetworkName)) {
+      if (PREDEFINED_NETWORKS.has(safeNetworkName)) {
+        rejectedNetworks.push({ name: safeNetworkName, reason: PREDEFINED_NETWORKS.get(safeNetworkName) });
         continue;
       }
       const network = await inspectNetwork({
@@ -797,18 +826,43 @@ export async function discoverLocalN8nSidecarTargets({
           }),
         );
       } catch {
-        // Discovery omits networks that cannot safely host the private sidecar.
+        // The private sidecar cannot use this network; say why instead of hiding it.
+        rejectedNetworks.push({ name: safeNetworkName, reason: localNetworkRejection(network) });
       }
     }
-    containers.push({ ...container, networks });
+    containers.push({ ...container, networks, rejectedNetworks, n8nVersion: labelledN8nVersion(inspected) });
   }
+  // Containers that explain an empty list but are never selectable: running
+  // lookalikes from this listing, and stopped official n8n when nothing runs.
+  const lookalikes = entries.flatMap((entry) => {
+    const name = firstDockerName(entry?.Names);
+    return name !== null && typeof entry.Image === "string" && IMAGE_REFERENCE_PATTERN.test(entry.Image) &&
+      !LISTED_IMAGE_ID_PATTERN.test(entry.Image) && isN8nLookalike({ image: entry.Image, name }, isOfficialN8nImage)
+      ? [{ name, image: entry.Image, state: "running", reason: "derived-image" }] : [];
+  });
+  const stopped = containers.length === 0 ? await stoppedN8nContainers({ runProcess, cwd, dockerHost }) : [];
   return {
     dockerAvailable: true,
     dockerVersion: validateVersion(docker.stdout, "Docker"),
     composeVersion: validateVersion(compose.stdout, "Docker Compose"),
     dockerHost,
     containers,
+    candidates: [...stopped, ...lookalikes].slice(0, MAX_EXPLAINED_CONTAINERS),
   };
+}
+
+// One extra listing, only when no n8n runs. It is optional: a failure leaves
+// the explanation out.
+async function stoppedN8nContainers({ runProcess, cwd, dockerHost }) {
+  const result = await runProcess({ file: "docker", args: ["ps", "--all", "--format", "{{json .}}"], cwd, dockerHost }).catch(() => null);
+  if (result?.code !== 0) return [];
+  let entries;
+  try { entries = parseJsonLines(result.stdout, "n8n container discovery"); } catch { return []; }
+  return entries.flatMap((entry) => {
+    const name = firstDockerName(entry?.Names);
+    return name !== null && STOPPED_STATES.has(entry?.State) && isOfficialN8nImage(entry.Image)
+      ? [{ name, image: entry.Image, state: entry.State, reason: "stopped" }] : [];
+  });
 }
 
 async function lstatIfExists(fileSystem, path) {
