@@ -227,6 +227,7 @@ test("a Hostinger SSH question gets short, relevant bundled guidance without com
   assert.equal(result.status, 200);
   const { prompt, removed } = result.json;
   assert.ok(prompt.includes(GUIDE_ERRORS.codes.ssh_auth_refused.title));
+  assert.ok(prompt.includes(GUIDE_ERRORS.codes.ssh_auth_refused.say));
   assert.match(prompt, /Hostinger KVM/u);
   assert.match(prompt, /SSH (?:username|agent|key)/iu);
   assert.doesNotMatch(prompt, /srv842113|PRIVATE_FIELD|#username|```|`(?:ssh |docker |sudo |npx )/u);

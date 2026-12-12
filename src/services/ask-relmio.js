@@ -46,7 +46,7 @@ function parseInput(body) {
     ? [error.code, error.errorCode, error.stoppedReason].find((key) =>
       typeof key === "string" && Object.hasOwn(GUIDE_ERRORS.codes, key) && GUIDE_ERRORS.codes[key] === help)
     : null;
-  return { question, guide, chapter, helpTitle: help?.title, code };
+  return { question, guide, chapter, help, code };
 }
 
 const strings = (values) => values.filter((value) => typeof value === "string");
@@ -110,16 +110,16 @@ export function createAskRelmioService({
   }
 
   async function prepare(body, facts = {}) {
-    const { question: raw, guide, chapter, helpTitle, code } = parseInput(body);
+    const { question: raw, guide, chapter, help, code } = parseInput(body);
     const question = redactQuestion(raw, knownValues(facts, notes));
     const context = buildAskContext({
       version, page: guide.page, pageTitle: guide.title, step: chapter, preview: facts.preview,
       vps: facts.vps, local: notes, platform,
     });
     const excerpts = searchGuides(await guideIndex(), {
-      question: question.text, stepLabel: chapter?.label, helpTitle, code, page: guide.page,
+      question: question.text, stepLabel: chapter?.label, helpTitle: help?.title, code, page: guide.page,
     });
-    return buildAskPrompt({ context, question, helpTitle, excerpts });
+    return buildAskPrompt({ context, question, helpTitle: help?.title, helpSummary: help?.say, excerpts });
   }
 
   // The last safe views from the local Docker status and n8n discovery routes.

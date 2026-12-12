@@ -802,7 +802,10 @@ export function searchGuides(chunks, { question = "", stepLabel = "", helpTitle 
   const errorTerm = code?.toLowerCase();
   if (errorTerm) wanted.add(errorTerm);
   if (wanted.size === 0 || !Array.isArray(chunks) || chunks.length === 0) return [];
-  const indexed = chunks.map((chunk) => ({ chunk, text: words(chunk.text), heading: words(chunk.section) }));
+  // A long table row can mention a completely different issue past the copy limit.
+  const indexed = chunks.map((chunk) => ({
+    chunk, text: words(chunk.text.slice(0, ASK_LIMITS.chunkChars)), heading: words(chunk.section),
+  }));
   const weights = new Map();
   for (const term of wanted) {
     const frequency = indexed.filter((entry) => entry.text.has(term) || entry.heading.has(term)).length;
@@ -877,7 +880,7 @@ function excerptText(text, limit) {
   return `${boundary > 0 ? start.slice(0, boundary) : start}...`;
 }
 
-export function buildAskPrompt({ context, question, helpTitle, excerpts = [] }) {
+export function buildAskPrompt({ context, question, helpTitle, helpSummary, excerpts = [] }) {
   if (typeof question?.text !== "string" || !question.text || question.text.length > ASK_LIMITS.question) {
     throw new TypeError("The setup question is invalid.");
   }
@@ -886,6 +889,8 @@ export function buildAskPrompt({ context, question, helpTitle, excerpts = [] }) 
     `Relmio ${context.relmio}: ${context.pageTitle}`,
     context.step && `Step: ${context.step.label}`,
     helpTitle && `Guide help: ${helpTitle}`,
+    // A relevant troubleshooting row may be excluded because it contains a command.
+    helpSummary && !unsafeGuideText(helpSummary) && excerptText(helpSummary, ASK_LIMITS.chunkChars),
     context.preview && "Preview with sample data. No live setup facts are included.",
     context.server && serverLine(context.server),
     context.discovery && n8nLine(context.discovery),
