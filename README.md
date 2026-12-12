@@ -113,6 +113,11 @@ off choice, in `ui-preferences.json` in its
 ChatGPT sign-in folder (`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when
 set). Read marks stay in the current tab. See [Use the setup guide](docs/getting-started.md#use-the-setup-guide).
 
+Stuck? In **Help**, choose **Prepare a question for Codex**. Review the
+question, setup facts and guide excerpts for private details before copying.
+Relmio doesn't contact OpenAI. Paste into your own Codex chat, not a shell.
+Sending it there uses your Codex account and its limits.
+
 No Node.js yet, or an older one? The hosted guide has native curl, Homebrew,
 PowerShell, and Command Prompt options. The curl, PowerShell, and Command
 Prompt launchers reuse an installed Node.js only at the versions above and only

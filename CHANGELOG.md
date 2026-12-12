@@ -9,6 +9,9 @@ checks the registry separately after publication.
 
 ### Added
 
+- Help can prepare a setup question for your own Codex chat. Review the
+  question, setup facts and guide excerpts for private details before
+  copying. Relmio does not send the prompt or run the answer.
 - Five shared figures in `src/ui/figures` explain setup with pictures: how the
   pieces connect, this computer and your server, the Docker network, a key
   shown once, and a fingerprint match. Each has a wide and a narrow drawing,

@@ -13,6 +13,7 @@ import {
   stageNpmPackage,
 } from "../scripts/build-npm-package.js";
 import { FIGURE_NAMES } from "../src/ui/figures.js";
+import { ASK_GUIDES } from "../src/domain/ask-relmio.js";
 
 const execFileAsync = promisify(execFile);
 // The complete set of published binary files. Screenshots and source art stay in the repository only.
@@ -195,6 +196,10 @@ test("npm package contains only allowed files and every advertised local script"
   }
   // The packaged local endpoint, VPS and security guides link to this record.
   assert.ok(packedPaths.includes("docs/xai-source-check-2026-12-11.md"), "missing xAI source check");
+  // Ask Relmio reads these guides from the installed package; none may be dropped from the tarball.
+  for (const file of ASK_GUIDES) {
+    assert.ok(packedPaths.includes(`docs/${file}`), `missing Ask Relmio guide: ${file}`);
+  }
 
   const manifest = JSON.parse(await readFile(join(stagingDirectory, "package.json"), "utf8"));
   for (const entry of Object.values(manifest.bin)) {

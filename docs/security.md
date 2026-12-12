@@ -179,7 +179,17 @@ conversational contract for a trusted local backend.
   other access, and otherwise skips the write; Windows skips that check. The
   tab keeps the same choice in session storage for reloads. The guide's tips,
   examples and error help are static files shipped with Relmio and shown as
-  text. The guide never fills in a field and sends nothing else.
+  text. The guide never fills in a setup field.
+- **Prepare a question for Codex** sends the question and step and error
+  identifiers to the wizard on `127.0.0.1` only when you click **Review
+  prompt**. It uses cached setup facts and packaged guides. It does not
+  acquire a token, read Codex credentials, log or save questions, contact a
+  provider or run a command. Redaction can miss private details. Check the
+  whole prompt before copying. Closing the dialog forgets the draft and
+  preview but does not clear the system clipboard, its history or synced
+  copies. If you submit the prompt in Codex, OpenAI processes it under that
+  client's account and data settings. Codex may also have access to project
+  files and tools according to your permissions.
 - The top bar's GitHub chip shows the running Relmio version and the
   repository's star count. For the count, the wizard server sends one `GET`
   to `https://api.github.com/repos/Demonbane18/relmio` and keeps the answer for
