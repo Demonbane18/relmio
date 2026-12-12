@@ -1,5 +1,41 @@
 # OpenAI source check, 2026-12-11: Ask Relmio
 
+## Decision update, 2026-12-12: copy only
+
+The owner chose a clipboard handoff instead of the direct-send design
+reviewed below. The proposed plan-token requests, catalog lookup, pending
+reviews and second sign-in are **not part of this feature**. The historical
+assessment below does not approve them.
+
+**Confirmed.** [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+and [plan sharing](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+distinguish identity and plan permission. Neither proves a model will answer.
+[Codex authentication](https://developers.openai.com/codex/auth.md) and
+[interactive use](https://developers.openai.com/codex/cli.md) describe the
+client's own sign-in, permissions and API-key billing. The [Codex plan
+article](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
+describes availability and account limits. The [SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+are effective November 4. The [Privacy Policy](https://openai.com/policies/privacy-policy/)
+was updated December 10. All were read on December 12, 2026.
+
+**Handoff boundary.** The browser submits a question and guide context to
+the loopback wizard. Relmio prepares a redacted prompt using cached facts,
+local help and packaged guide excerpts. It keeps no question history or log
+and requests no OAuth scopes. Existing setup uses `openid profile email
+offline_access resource.invoke chatgpt.tokens.use.direct` separately. No
+model, TTS, permission or sign-in check is needed for this handoff.
+
+The person reviews the text before the browser writes it to the OS
+clipboard. Redaction is fallible. Clipboard history, sync and other apps can
+retain it outside Relmio. Only a separate submission in the user's Codex
+client sends the prompt to OpenAI. That client can also share project context
+and tool results under its own permissions. Plan, API or workspace controls
+apply there. Relmio neither receives nor executes an answer. No live model
+request, entitlement, provider retention or compliance claim follows from
+this check.
+
+## Historical design reviewed on 2026-12-11
+
 Check date: 2026-12-11. Scope: the proposed Ask Relmio helper in the read-only design note `ask-relmio-design.md` (2026-12-11, 763 lines), compared with Relmio 0.25.1 at `origin/main` 28c0f28. Ask Relmio is not built. "Design line N" points at that note. Code references point at the 28c0f28 checkout.
 
 **Confirmed** means supported by current official OpenAI documentation. **Observed** means present in the inspected source or the design note. **Provisional** means the available evidence supports a narrower claim than the proposed wording. **Open** means not established by this check. [INFERENCE] marks reasoning that no source states.

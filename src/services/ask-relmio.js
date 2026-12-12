@@ -1,15 +1,8 @@
-// Ask Relmio review service. It builds the exact request a later send would
-// post and shows it for review. This build has no send path: the service takes
-// no fetch, no token lease and no catalog read. Memory only; nothing is written
-// to disk and questions are not logged.
-import { randomBytes as cryptoRandomBytes } from "node:crypto";
+// Only the bundled guide index and bounded wizard observations survive a call.
 import { readFile } from "node:fs/promises";
 
-import {
-  ASK_ERROR_FLAGS, ASK_GUIDES, ASK_LIMITS, ASK_NOTICE_VERSION, ASK_PAGES, buildAskContext, buildAskRequest, chunkGuide,
-  redactQuestion, searchGuides,
-} from "../domain/ask-relmio.js";
-import { lookupError } from "../ui/guide.js";
+import { ASK_GUIDES, buildAskContext, buildAskPrompt, chunkGuide, redactQuestion, searchGuides } from "../domain/ask-relmio.js";
+import { ERROR_FLAGS, errorInfo, lookupError } from "../ui/guide.js";
 import { GUIDE as assistantGuide } from "../ui/guide/content-assistant.js";
 import { GUIDE as claudeVpsGuide } from "../ui/guide/content-claude-vps.js";
 import { GUIDE as hostingGuide } from "../ui/guide/content-hosting.js";
@@ -18,69 +11,49 @@ import { GUIDE as localGuide } from "../ui/guide/content-local.js";
 import { GUIDE as supergrokVpsGuide } from "../ui/guide/content-supergrok-vps.js";
 import { GUIDE as vpsGuide } from "../ui/guide/content-vps.js";
 import { GUIDE_ERRORS } from "../ui/guide/errors.js";
-import { accountUiState } from "../ui/siwc-controls.js";
-
-// Status reports this stable reason until a later slice adds sending.
-const SEND_UNAVAILABLE = "not-in-this-build";
 
 const GUIDES = Object.freeze({
   vps: vpsGuide, local: localGuide, assistant: assistantGuide, "supergrok-vps": supergrokVpsGuide,
   "claude-vps": claudeVpsGuide, "local-model-vps": localModelVpsGuide, hosting: hostingGuide,
 });
-const BODY_KEYS = "error,model,page,question,step";
-const ERROR_KEYS = new Set(["code", "errorCode", "stoppedReason", "recovery", "param", "status", "marked", ...ASK_ERROR_FLAGS]);
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u;
-const STEP = /^[a-z0-9-]{1,48}$/u;
-// accountUiState names mapped to the reasons Ask reports.
-const ACCOUNT_REASONS = Object.freeze({
-  new: "no-account", "host-unavailable": "no-account", "signed-out": "reauthorize", reauthorize: "reauthorize",
-  "handoff-pending": "transfer-pending", transferred: "transferred", "identity-only": "identity-only",
-  "plan-paused": "plan-paused", "plan-active": "ready",
-});
-const UNAVAILABLE_RECOVERY = Object.freeze({
-  "identity-only": "enable-plan", "plan-paused": "enable-plan", reauthorize: "reauthorize", transferred: "review-again",
-});
+const BODY_KEYS = ["question", "page", "step", "error"];
 
 function invalidRequest() {
-  return Object.assign(new Error("The Ask Relmio request is invalid."), { statusCode: 400 });
+  return Object.assign(new Error("The setup question is invalid."), { statusCode: 400 });
 }
 
 function parseError(error) {
   if (error === null) return null;
   if (!error || typeof error !== "object" || Array.isArray(error)) throw invalidRequest();
-  const parsed = {};
-  for (const [key, value] of Object.entries(error)) {
-    const valid = !ERROR_KEYS.has(key) ? false
-      : key === "status" ? Number.isInteger(value)
-        : key === "marked" || ASK_ERROR_FLAGS.includes(key) ? typeof value === "boolean"
-          : typeof value === "string" && value.length <= 128;
-    if (!valid) throw invalidRequest();
-    parsed[key] = value;
-  }
-  return parsed;
+  const info = errorInfo(error);
+  if (error.marked === true) info.marked = true;
+  if (Object.keys(error).some((key) => !Object.hasOwn(info, key))) throw invalidRequest();
+  return info;
 }
 
-// Exact keys and types. The question's length rules live in redactQuestion.
 function parseInput(body) {
-  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).sort().join() !== BODY_KEYS) {
-    throw invalidRequest();
-  }
-  const { question, page, step, error, model } = body;
-  if (typeof question !== "string" || !ASK_PAGES.includes(page) || (step !== null && (typeof step !== "string" ||
-      !STEP.test(step))) || typeof model !== "string" || !MODEL.test(model)) throw invalidRequest();
-  return { question, page, step, error: parseError(error), model };
-}
-
-function accountReason(account) {
-  const reason = ACCOUNT_REASONS[accountUiState(account)] ?? "no-account";
-  return reason === "ready" && account.needsPlanWelcome === true ? "notice-pending" : reason;
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== BODY_KEYS.length ||
+      !BODY_KEYS.every((key) => Object.hasOwn(body, key))) throw invalidRequest();
+  const { question, page, step } = body;
+  if (typeof question !== "string" || typeof page !== "string" || !Object.hasOwn(GUIDES, page)) throw invalidRequest();
+  const guide = GUIDES[page];
+  const chapter = step === null ? null : guide.chapters.find((entry) => entry.id === step);
+  if (chapter === undefined) throw invalidRequest();
+  const error = parseError(body.error);
+  const help = lookupError(GUIDE_ERRORS, error);
+  // A more specific flag wins even if the error also contains a known code.
+  const code = error && !ERROR_FLAGS.some((flag) => error[flag] === true)
+    ? [error.code, error.errorCode, error.stoppedReason].find((key) =>
+      typeof key === "string" && Object.hasOwn(GUIDE_ERRORS.codes, key) && GUIDE_ERRORS.codes[key] === help)
+    : null;
+  return { question, guide, chapter, helpTitle: help?.title, code };
 }
 
 const strings = (values) => values.filter((value) => typeof value === "string");
 const list = (value) => (Array.isArray(value) ? value : []);
 
 // Values Relmio holds that must not leave in the typed question.
-function knownValues({ account, registrations, vps, home, paths }, notes) {
+function knownValues({ vps, storageRoot }, notes) {
   const identity = vps?.identity;
   const scanned = vps?.scannedHost;
   const containers = list(vps?.discovery?.containers);
@@ -95,17 +68,13 @@ function knownValues({ account, registrations, vps, home, paths }, notes) {
     projects: strings(containers.map((item) => item?.composeProject)),
     networks: strings([...networkRecords.flatMap((record) => list(record?.networks)),
       ...localContainers.flatMap((item) => item.networks.map((network) => network.networkName))]),
-    ids: strings(list(registrations).flatMap((item) => [item?.registrationId, item?.generation])),
-    emails: strings([account?.email]),
-    labels: strings([account?.label]),
-    home: typeof home === "string" ? home : null,
-    paths: strings(list(paths)),
+    paths: strings([storageRoot]),
   };
 }
 
 // Only the fields the context and the redactor read are kept from local views.
 function localNote(view, kind) {
-  if (!view || typeof view !== "object" || view.previewMode === true) return null;
+  if (typeof view?.dockerAvailable !== "boolean" || view.previewMode === true) return null;
   const text = (value) => (typeof value === "string" && value.length <= 128 ? value : undefined);
   if (kind === "docker") {
     return { dockerAvailable: view.dockerAvailable === true, dockerContextUnsupported: view.dockerContextUnsupported === true,
@@ -124,18 +93,14 @@ function localNote(view, kind) {
 
 export function createAskRelmioService({
   version,
-  guidesRoot = new URL("../../docs/", import.meta.url),
-  now = Date.now,
-  randomBytes = cryptoRandomBytes,
+  readGuide = (file) => readFile(new URL(`../../docs/${file}`, import.meta.url), "utf8"),
   platform = process.platform,
 } = {}) {
-  const reviews = new Map();
   const notes = { docker: null, discovery: null };
   let index = null;
 
-  // Read once, on the first review, and kept for the life of the process.
   function guideIndex() {
-    index ??= Promise.all(ASK_GUIDES.map(async (file) => chunkGuide(file, await readFile(new URL(file, guidesRoot), "utf8"))))
+    index ??= Promise.all(ASK_GUIDES.map(async (file) => chunkGuide(file, await readGuide(file))))
       .then((chunks) => chunks.flat())
       .catch(() => {
         index = null;
@@ -144,62 +109,17 @@ export function createAskRelmioService({
     return index;
   }
 
-  function purge() {
-    const time = now();
-    for (const [id, review] of reviews) if (review.expiresAtMs <= time) reviews.delete(id);
-  }
-
-  // facts: { account, preview, busy } from the wizard. No email, label or ID is returned.
-  function status({ account = null, preview = false, busy = false } = {}) {
-    const reason = busy ? "busy" : preview ? "preview" : accountReason(account);
-    return {
-      reason, canReview: reason === "ready" || reason === "preview", canSend: false, sendReason: SEND_UNAVAILABLE,
-      enabled: false, noticeVersion: ASK_NOTICE_VERSION, used: 0, cap: ASK_LIMITS.cap, inFlight: false,
-    };
-  }
-
-  // Bounded local work: validate, redact, build the context, pick excerpts and
-  // keep the exact request under a single-use review ID for five minutes.
   async function prepare(body, facts = {}) {
-    const input = parseInput(body);
-    const view = status(facts);
-    if (!view.canReview) {
-      throw Object.assign(new Error("Ask Relmio cannot review a question for this account now."),
-        { statusCode: 409, code: "ask_unavailable", recovery: UNAVAILABLE_RECOVERY[view.reason] ?? "none" });
-    }
-    const question = redactQuestion(input.question, knownValues(facts, notes));
-    const guide = GUIDES[input.page];
-    const chapter = input.step === null ? null : guide.chapters.find((entry) => entry.id === input.step) ?? null;
-    const help = input.error ? lookupError(GUIDE_ERRORS, input.error) : null;
+    const { question: raw, guide, chapter, helpTitle, code } = parseInput(body);
+    const question = redactQuestion(raw, knownValues(facts, notes));
     const context = buildAskContext({
-      version, page: input.page, pageTitle: guide.title, step: chapter && { id: chapter.id, label: chapter.label },
-      error: input.error, account: accountReason(facts.account ?? null), vps: facts.vps ?? null, local: notes, platform,
+      version, page: guide.page, pageTitle: guide.title, step: chapter, preview: facts.preview,
+      vps: facts.vps, local: notes, platform,
     });
     const excerpts = searchGuides(await guideIndex(), {
-      question: question.text, stepLabel: chapter?.label ?? "", helpTitle: help?.title ?? "",
-      code: context.error?.code ?? null, page: input.page,
+      question: question.text, stepLabel: chapter?.label, helpTitle, code, page: guide.page,
     });
-    const model = facts.preview === true ? "preview" : input.model;
-    const built = buildAskRequest({ model, context, help, tips: chapter?.tips ?? [], excerpts, question: question.text });
-
-    purge();
-    while (reviews.size >= ASK_LIMITS.pending) reviews.delete(reviews.keys().next().value);
-    const bytes = Buffer.from(randomBytes(16));
-    if (bytes.length !== 16) throw new Error("The review could not be prepared.");
-    const askId = bytes.toString("base64url");
-    const expiresAtMs = now() + ASK_LIMITS.reviewMs;
-    reviews.set(askId, { expiresAtMs, request: built.request, sources: built.sources,
-      registrationId: typeof facts.account?.registrationId === "string" ? facts.account.registrationId : null });
-    return {
-      askId, expiresAt: new Date(expiresAtMs).toISOString(), model, question: question.text, removed: question.removed,
-      summary: built.summary, sources: built.sources, request: built.request, requestBytes: Buffer.byteLength(built.request),
-    };
-  }
-
-  // Forgets pending reviews. Nothing is in flight and no consent exists in this build.
-  function reset() {
-    reviews.clear();
-    return { forgotten: true };
+    return buildAskPrompt({ context, question, helpTitle, excerpts });
   }
 
   // The last safe views from the local Docker status and n8n discovery routes.
@@ -208,11 +128,5 @@ export function createAskRelmioService({
     if (discovery !== undefined) notes.discovery = localNote(discovery, "discovery") ?? notes.discovery;
   }
 
-  // Reviews still waiting for a send; the later send slice consumes them.
-  function pending() {
-    purge();
-    return reviews.size;
-  }
-
-  return { status, prepare, reset, noteLocal, pending };
+  return { prepare, noteLocal };
 }

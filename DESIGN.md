@@ -391,7 +391,14 @@ fallback. Show me highlights and focuses without clicking, selecting or
 confirming. Missing or hidden targets explain the gap and omit Show me.
 Escape and Hide clear highlights and return focus; Help reopens without
 changing the saved walkthrough choice. This is bundled help, with no model
-request, retrieval service or saved question history.
+request, remote retrieval service or saved question history.
+
+**Prepare a question for Codex** opens a native dialog from Help or Error
+help. Review runs on this computer and shows the exact prompt as selectable,
+read-only text. Only **Copy for Codex** writes to the clipboard. A refused
+copy selects the text for manual copying. Editing returns to the draft and
+requires a new review. Close or Escape discards both views and returns focus
+to Help. Do not submit to a model or ask for a sign-in in this dialog.
 
 Placement:
 

@@ -216,6 +216,39 @@
   pointer-events: none;
 }
 
+.rm-guide-question {
+  width: min(36rem, 100% - 2 * var(--rm-gutter));
+  max-height: calc(100dvh - 2 * var(--rm-gutter));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--rm-space-5);
+  border: 1px solid var(--rm-line-strong);
+  border-radius: var(--rm-radius-lg);
+  box-shadow: var(--rm-shadow-lg);
+  color: var(--rm-ink);
+  background: var(--rm-surface);
+}
+
+.rm-guide-question[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rm-space-3);
+}
+
+@media (max-width: 30rem) {
+  .rm-guide-question .rm-textarea {
+    max-height: 28dvh;
+  }
+}
+
+.rm-guide-question::backdrop {
+  background: var(--rm-overlay);
+}
+
+.rm-guide-question [role="status"]:empty {
+  display: none;
+}
+
 /* Mascot chip ------------------------------------------------------------- */
 
 /* While the walkthrough is on, the chip is the folded guide and carries the

@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import childProcess from "node:child_process";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { PREVIEW_FIXTURES, createPreviewServices } from "../scripts/preview.js";
-import { ASK_GUIDES, ASK_LIMITS, ASK_NOTICE_VERSION, ASK_PAGES } from "../src/domain/ask-relmio.js";
+import { ASK_GUIDES } from "../src/domain/ask-relmio.js";
 import { createAskRelmioService } from "../src/services/ask-relmio.js";
-import { lookupError } from "../src/ui/guide.js";
+import { ERROR_FLAGS, GUIDE_PAGES, lookupError } from "../src/ui/guide.js";
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
 import { startWizardServer } from "../src/web/server.js";
 import { siwcAccount, startIsolatedWizard } from "./helpers/siwc-wizard.js";
@@ -21,11 +21,12 @@ const SENSITIVE = Object.freeze({
   network: "acme_backend_net", project: "acmestack", password: "Sunny-2026!",
   fingerprint: "SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ABCDEFG",
 });
-const READY_BODY = Object.freeze({ question: "Why does my network fail?", page: "vps", step: "n8n", error: null, model: "listed-model" });
+const storageRoot = fileURLToPath(new URL("./private-wizard-store", import.meta.url));
+const READY_BODY = Object.freeze({ question: "Why does my network fail?", page: "vps", step: "n8n", error: null });
 const prepareBody = (overrides = {}) => ({ ...READY_BODY, ...overrides });
 
-async function start(t, { services, ...options } = {}) {
-  const wizard = await startIsolatedWizard({ sessionToken, ...options, services });
+async function start(t, options = {}) {
+  const wizard = await startIsolatedWizard({ sessionToken, storageRoot, uiFiles: {}, ...options });
   t.after(() => wizard.close());
   return wizard;
 }
@@ -36,164 +37,121 @@ async function call(wizard, path, { method = "GET", body, token = sessionToken, 
     headers: {
       "Content-Type": "application/json",
       ...(token === null ? {} : { "X-Setup-Token": token }),
-      ...(method === "GET" ? {} : { Origin: origin }),
+      ...(method === "GET" || origin === null ? {} : { Origin: origin }),
     },
     ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
   });
   const text = await response.text();
-  return { status: response.status, text, json: text ? JSON.parse(text) : null };
+  return { status: response.status, cache: response.headers.get("cache-control"), text, json: text ? JSON.parse(text) : null };
 }
 
-const account = (overrides = {}) => ({ ...siwcAccount, ...overrides });
-function withAccount(overrides, { hostReady = true } = {}) {
-  const record = account(overrides);
-  return {
-    async listAuthRegistrations() { return [record]; },
-    async getAuthStatus() { return { ...record, exists: hostReady }; },
-  };
-}
+const prepare = (wizard, overrides) => call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody(overrides) });
 
-// The same selected registration in every state Ask Relmio tells apart.
-const ACCOUNT_CASES = Object.freeze([
-  ["ready", {}, {}, "ready", "none"],
-  ["no-account", null, {}, "no-account", "none"],
-  ["host not ready", {}, { hostReady: false }, "no-account", "none"],
-  ["identity-only", { planPermission: "not-granted", planEnabled: false }, {}, "identity-only", "enable-plan"],
-  ["plan-paused", { planEnabled: false }, {}, "plan-paused", "enable-plan"],
-  ["notice-pending", { needsPlanWelcome: true }, {}, "notice-pending", "none"],
-  ["reauthorize", { session: "reauthorize" }, {}, "reauthorize", "reauthorize"],
-  ["signed-out", { session: "signed-out" }, {}, "reauthorize", "reauthorize"],
-  ["transferred", { ownership: "transferred" }, {}, "transferred", "review-again"],
-  ["transfer-pending", { ownership: "handoff-pending" }, {}, "transfer-pending", "none"],
-]);
-
-function accountServices(overrides, options) {
-  return overrides === null
-    ? { async listAuthRegistrations() { return []; }, async getAuthStatus() { return { exists: false }; } }
-    : withAccount(overrides, options);
-}
-
-test("every Ask Relmio route needs the session token and, for POST, the wizard's origin", async (t) => {
+test("the loopback POST requires the setup token and the wizard's exact origin", async (t) => {
   const wizard = await start(t);
+  assert.equal(new URL(wizard.origin).hostname, "127.0.0.1");
   for (const [method, path] of [["GET", "/api/ask/status"], ["POST", "/api/ask/prepare"], ["POST", "/api/ask/reset"], ["POST", "/api/ask/send"]]) {
-    const body = method === "POST" ? {} : undefined;
-    assert.equal((await call(wizard, path, { method, body, token: null })).status, 401, `${method} ${path} without a token`);
-    assert.equal((await call(wizard, path, { method, body, token: "wrong-token".repeat(5) })).status, 401, `${method} ${path} with a wrong token`);
+    const body = method === "POST" ? READY_BODY : undefined;
+    for (const token of [null, "wrong-token".repeat(5)]) {
+      assert.equal((await call(wizard, path, { method, body, token })).status, 401, `${method} ${path}`);
+    }
   }
-  for (const path of ["/api/ask/prepare", "/api/ask/reset"]) {
-    const result = await call(wizard, path, { method: "POST", body: path.endsWith("reset") ? {} : prepareBody(), origin: "http://evil.example" });
-    assert.equal(result.status, 403, `${path} from another origin`);
-    assert.equal(wizard.origin === "http://evil.example", false);
+  for (const origin of [null, "null", "http://evil.example", "http://127.0.0.1", wizard.origin.replace("127.0.0.1", "localhost")]) {
+    assert.equal((await call(wizard, "/api/ask/prepare", { method: "POST", body: READY_BODY, origin })).status, 403, String(origin));
+  }
+  const result = await prepare(wizard);
+  assert.equal(result.status, 200);
+  assert.equal(result.cache, "no-store");
+});
+
+test("prepare is POST-only and there are no status, reset, consent or send routes", async (t) => {
+  const wizard = await start(t);
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    assert.equal((await call(wizard, "/api/ask/prepare", { method })).status, 405);
+  }
+  for (const route of ["status", "reset", "send", "consent", "history", "prepare/", ""]) {
+    for (const method of ["GET", "POST"]) {
+      const result = await call(wizard, `/api/ask/${route}`, { method, body: method === "POST" ? READY_BODY : undefined });
+      assert.equal(result.status, 404, `${method} ${route}`);
+    }
   }
 });
 
-test("Ask Relmio routes accept only their method, and no send route exists", async (t) => {
+test("prepare rejects malformed JSON, oversized bodies, missing or extra fields, invalid steps and non-guide errors", async (t) => {
   const wizard = await start(t);
-  assert.equal((await call(wizard, "/api/ask/status", { method: "POST", body: {} })).status, 405);
-  assert.equal((await call(wizard, "/api/ask/prepare")).status, 405);
-  assert.equal((await call(wizard, "/api/ask/reset")).status, 405);
-  assert.equal((await call(wizard, "/api/ask/prepare", { method: "PUT", body: prepareBody() })).status, 405);
-  for (const [method, path] of [["POST", "/api/ask/send"], ["GET", "/api/ask/send"], ["POST", "/api/ask/consent"], ["GET", "/api/ask/"]]) {
-    const result = await call(wizard, path, { method, body: method === "POST" ? { askId: "A".repeat(22) } : undefined });
-    assert.equal(result.status, 404, `${method} ${path}`);
-  }
-});
-
-test("prepare and reset refuse oversized bodies, bad JSON and keys the route does not define", async (t) => {
-  const wizard = await start(t);
-  const big = JSON.stringify(prepareBody({ question: "x".repeat(40_000) }));
-  assert.equal((await call(wizard, "/api/ask/prepare", { method: "POST", body: big })).status, 413);
-  assert.equal((await call(wizard, "/api/ask/reset", { method: "POST", body: JSON.stringify({ pad: "x".repeat(40_000) }) })).status, 413);
-  assert.equal((await call(wizard, "/api/ask/prepare", { method: "POST", body: "{not json" })).status, 400);
+  const post = (body) => call(wizard, "/api/ask/prepare", { method: "POST", body });
+  assert.equal((await post(prepareBody({ question: "x".repeat(40_000) }))).status, 413);
+  assert.equal((await post("{not json")).status, 400);
   const refused = [
-    { ...READY_BODY, extra: true }, { ...READY_BODY, error: { code: "x_code", unknown: 1 } }, { ...READY_BODY, error: [] },
-    { ...READY_BODY, error: { code: 12 } }, { ...READY_BODY, error: { retryBlocked: "yes" } }, { ...READY_BODY, error: { status: "400" } },
-    { ...READY_BODY, page: "admin" }, { ...READY_BODY, page: undefined }, { ...READY_BODY, step: "Bad Step" }, { ...READY_BODY, step: 3 },
-    { ...READY_BODY, model: "bad model!" }, { ...READY_BODY, model: "" }, { ...READY_BODY, question: 5 }, null, [], "text",
+    {}, null, [], "text", ...Object.keys(READY_BODY).map((key) => prepareBody({ [key]: undefined })),
+    ...["extra", "model", "history", "account", "prompt", "askId", "__proto__"].map((key) => prepareBody({ [key]: "test" })),
+    { "error,page": null, question: "Why?", step: null },
+    ...["admin", "constructor", "__proto__", ["vps"], null].map((page) => prepareBody({ page })),
+    ...["Bad Step", "no-such-step", "choose", "", 3, ["n8n"]].map((step) => prepareBody({ step })),
+    prepareBody({ question: 5 }),
+    ...[[], 3, "failure", { code: "x_code", unknown: 1 }, { message: "private" }, { code: 12 }, { marked: false },
+      { marked: 1 }, { retryBlocked: "yes" }, { retryBlocked: false }, { status: "400" }, { status: 599.5 },
+      { ["__proto__"]: true }, { constructor: true }, { code: "x".repeat(129) }, { param: "x".repeat(129) },
+      { errorCode: [] }, { recovery: null }, { stoppedReason: {} }].map((error) => prepareBody({ error })),
   ];
-  const { model, ...withoutModel } = READY_BODY;
-  refused.push(withoutModel);
   for (const body of refused) {
-    const result = await call(wizard, "/api/ask/prepare", { method: "POST", body: JSON.stringify(body) });
+    const result = await post(JSON.stringify(body));
     assert.equal(result.status, 400, JSON.stringify(body));
-  }
-  for (const body of [{ extra: 1 }, { askId: "x" }, [], null]) {
-    assert.equal((await call(wizard, "/api/ask/reset", { method: "POST", body: JSON.stringify(body) })).status, 400, JSON.stringify(body));
+    assert.ok(!result.text.includes("Why does my network fail?") && !result.text.includes("no-such-step"));
   }
 });
 
-for (const [name, overrides, options, reason, recovery] of ACCOUNT_CASES) {
-  test(`status and prepare for a ${name} account`, async (t) => {
-    const wizard = await start(t, { services: accountServices(overrides, options) });
-    const status = await call(wizard, "/api/ask/status");
-    assert.equal(status.status, 200);
-    assert.equal(status.json.reason, reason);
-    assert.equal(status.json.canReview, reason === "ready");
+for (const [name, overrides] of [
+  ["connected", {}], ["no account", null], ["host not ready", { exists: false }],
+  ["identity only", { planPermission: "not-granted", planEnabled: false }], ["plan paused", { planEnabled: false }],
+  ["notice pending", { needsPlanWelcome: true }], ["reauthorize", { session: "reauthorize" }],
+  ["signed out", { session: "signed-out" }], ["transferred", { ownership: "transferred" }],
+  ["transfer pending", { ownership: "handoff-pending" }],
+]) {
+  test(`a local prompt works with ${name} and contains no account information`, async (t) => {
+    const account = overrides === null ? null : { ...siwcAccount, exists: true, ...overrides };
+    const wizard = await start(t, { services: {
+      async listAuthRegistrations() { return account ? [account] : []; },
+      async getSelectedRegistration() { return account?.registrationId ?? null; },
+      async getAuthStatus() { return account ?? { exists: false }; },
+    } });
+    const { status, json, text } = await prepare(wizard);
+    assert.equal(status, 200);
+    assert.deepEqual(Object.keys(json).sort(), ["prompt", "removed"]);
+    assert.ok(json.prompt.includes(READY_BODY.question));
+    assert.deepEqual(json.removed, []);
     for (const secret of [siwcAccount.email, siwcAccount.label, siwcAccount.registrationId, siwcAccount.generation, siwcAccount.ownerHostId]) {
-      assert.equal(status.text.includes(secret), false, `status leaked ${secret}`);
+      assert.equal(text.includes(secret), false, name);
     }
-    const prepared = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody() });
-    if (reason === "ready") {
-      assert.equal(prepared.status, 200);
-    } else {
-      assert.equal(prepared.status, 409);
-      assert.equal(prepared.json.code, "ask_unavailable");
-      assert.equal(prepared.json.recovery, recovery);
-      assert.equal(Object.hasOwn(prepared.json, "askId"), false);
-    }
+    assert.doesNotMatch(json.prompt, /Your ChatGPT sign-in:|plan use paused|notice pending|transfer pending|signed out/iu);
   });
 }
 
-test("status reports a stable not-available answer for sending and nothing about the account", async (t) => {
-  const wizard = await start(t);
-  const { status, json } = await call(wizard, "/api/ask/status");
-  assert.equal(status, 200);
-  assert.deepEqual(Object.keys(json).sort(), ["canReview", "canSend", "cap", "enabled", "inFlight", "noticeVersion", "reason", "sendReason", "used"]);
-  assert.deepEqual(json, {
-    reason: "ready", canReview: true, canSend: false, sendReason: "not-in-this-build", enabled: false,
-    noticeVersion: ASK_NOTICE_VERSION, used: 0, cap: ASK_LIMITS.cap, inFlight: false,
-  });
-});
-
-test("sanitized preview reviews a question with the model preview and still cannot send", async (t) => {
-  const wizard = await start(t, { previewMode: true });
-  const status = await call(wizard, "/api/ask/status");
-  assert.deepEqual([status.json.reason, status.json.canReview, status.json.canSend], ["preview", true, false]);
-  const prepared = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody() });
-  assert.equal(prepared.status, 200);
-  assert.equal(prepared.json.model, "preview");
-  assert.equal(JSON.parse(prepared.json.request).model, "preview");
-});
-
-// What `npm run preview` serves: the launcher's own fixtures and services.
 for (const fixture of PREVIEW_FIXTURES) {
-  test(`the preview launcher's ${fixture} fixture builds a review and sends nothing`, async (t) => {
-    const storageRoot = await mkdtemp(join(tmpdir(), "ask-preview-"));
-    t.after(() => rm(storageRoot, { recursive: true, force: true }));
-    const wizard = await startWizardServer({ sessionToken, storageRoot, services: createPreviewServices(fixture),
+  test(`the preview launcher's ${fixture} fixture offers help without claiming sample observations`, async (t) => {
+    const wizard = await startWizardServer({ sessionToken, storageRoot, uiFiles: {}, services: createPreviewServices(fixture),
       previewMode: true, previewFixture: fixture });
     t.after(() => wizard.close());
-    const status = await call(wizard, "/api/ask/status");
-    assert.deepEqual([status.json.reason, status.json.canReview, status.json.canSend, status.json.enabled], ["preview", true, false, false]);
-    const prepared = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody({ question: "Why does my network fail?" }) });
-    assert.equal(prepared.status, 200);
-    assert.equal(prepared.json.model, "preview");
-    assert.equal(JSON.parse(prepared.json.request).model, "preview");
-    for (const value of ["preview@example.test", "Preview account", "preview_registration_1"]) {
-      assert.equal(prepared.text.includes(value) || status.text.includes(value), false, value);
-    }
+    const result = await prepare(wizard);
+    assert.equal(result.status, 200);
+    assert.match(result.json.prompt, /preview/iu);
+    assert.ok(result.json.prompt.includes(READY_BODY.question));
+    assert.doesNotMatch(result.text, /preview@example\.test|Preview account|preview_registration_1|SSH connected/u);
   });
 }
 
-test("a sign-in in progress pauses review and prepare", async (t) => {
-  const services = { async startOAuthLogin() { return { launchMode: "system-browser", completion: new Promise(() => {}), cancel() {} }; } };
-  const wizard = await start(t, { services });
-  assert.equal((await call(wizard, "/api/ask/status")).json.reason, "ready");
-  assert.equal((await call(wizard, "/api/oauth/login", { method: "POST", body: { purpose: "sign-in" } })).status, 200);
-  const status = await call(wizard, "/api/ask/status");
-  assert.deepEqual([status.json.reason, status.json.canReview], ["busy", false]);
-  const prepared = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody() });
-  assert.deepEqual([prepared.status, prepared.json.code, prepared.json.recovery], [409, "ask_unavailable", "none"]);
+test("the wizard's normal sign-in can remain pending while a question is prepared", async (t) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const wizard = await start(t, { services: {
+    async startOAuthLogin() { return { launchMode: "system-browser", completion: promise, cancel: resolve }; },
+  } });
+  const before = await prepare(wizard);
+  const started = await call(wizard, "/api/oauth/login", { method: "POST", body: { purpose: "sign-in" } });
+  assert.equal(started.status, 200);
+  assert.equal(started.json.launchMode, "system-browser");
+  const during = await prepare(wizard);
+  assert.equal(during.status, 200);
+  assert.deepEqual(during.json, before.json);
 });
 
 function vpsServices() {
@@ -235,86 +193,98 @@ async function connectVps(wizard) {
   assert.equal((await call(wizard, "/api/networks", { method: "POST", body: { containerName: SENSITIVE.container } })).status, 200);
 }
 
-function embeddedContext(request) {
-  const instructions = JSON.parse(request).instructions;
-  const json = instructions.split("Setup facts from Relmio (JSON):\n")[1].split("\n\nHelp shown for the last error:")[0];
-  return JSON.parse(json);
-}
-
-test("prepare redacts what the wizard knows and sends only coarse facts", async (t) => {
-  const storageRoot = await mkdtemp(join(tmpdir(), "ask-storage-"));
-  t.after(() => rm(storageRoot, { recursive: true, force: true }));
-  const other = { registrationId: "other_registration_2", generation: "other-generation-0002", identity: "unverified" };
-  const services = {
-    ...vpsServices(),
-    async listAuthRegistrations() { return [siwcAccount, other]; },
-    listSiwcModels() { throw new Error("prepare must not read the model catalog"); },
-  };
-  const wizard = await start(t, { services, storageRoot });
+test("prepare uses cached VPS observations and removes private values without a registration lookup", async (t) => {
+  const wizard = await start(t, { services: vpsServices() });
   await connectVps(wizard);
+  const other = { registrationId: "other_registration_2", generation: "other-generation-0002" };
   const question = `My VPS ${SENSITIVE.host} (${SENSITIVE.ip}) refuses SSH as ${SENSITIVE.username}. Container ${SENSITIVE.container} on ` +
     `${SENSITIVE.network}, project ${SENSITIVE.project}. Fingerprint ${SENSITIVE.fingerprint}. My password is ${SENSITIVE.password} ` +
     `Account ${siwcAccount.email} (${siwcAccount.label}), registrations ${siwcAccount.registrationId} and ${other.registrationId} ` +
-    `(${other.generation}) in ${homedir()}/.n8n-openai-oauth and ${storageRoot}/registrations.`;
-  const prepared = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody({
-    question, error: { code: "vps_network_unsupported", recovery: "fix-request", status: 400 },
-  }) });
-  assert.equal(prepared.status, 200);
-  const { json } = prepared;
-  const leaked = [...Object.values(SENSITIVE), siwcAccount.email, siwcAccount.label, siwcAccount.registrationId, siwcAccount.generation,
-    other.registrationId, other.generation, homedir(), storageRoot].filter((value) => prepared.text.includes(value));
-  assert.deepEqual(leaked, []);
-  assert.deepEqual(json.removed.map((entry) => entry.kind), ["server-address", "ip-address", "username", "secret", "fingerprint",
+    `(${other.generation}) in /Users/jane/.n8n-openai-oauth and ${storageRoot}/registrations.`;
+  const result = await prepare(wizard, { question, error: { code: "vps_network_unsupported", recovery: "fix-request", status: 400 } });
+  assert.equal(result.status, 200);
+  const { prompt, removed } = result.json;
+  for (const value of [...Object.values(SENSITIVE), siwcAccount.email, siwcAccount.label, siwcAccount.registrationId, siwcAccount.generation,
+    other.registrationId, other.generation, "/Users/jane", storageRoot]) {
+    assert.equal(prompt.includes(value), false, value);
+  }
+  assert.deepEqual(removed.map((entry) => entry.kind), ["server-address", "ip-address", "username", "secret", "fingerprint",
     "path", "container", "network", "project", "email", "account", "id"]);
-  assert.deepEqual(json.removed.filter((entry) => ["path", "id"].includes(entry.kind)), [{ kind: "path", count: 2 }, { kind: "id", count: 3 }]);
-  assert.match(json.askId, /^[A-Za-z0-9_-]{22}$/u);
-  assert.ok(Math.abs(Date.parse(json.expiresAt) - Date.now() - ASK_LIMITS.reviewMs) < 10_000);
-  assert.equal(json.model, "listed-model");
-  assert.equal(json.requestBytes, Buffer.byteLength(json.request));
-  const body = JSON.parse(json.request);
-  assert.deepEqual([body.store, body.stream, Object.keys(body)], [false, true, ["model", "instructions", "input", "store", "stream"]]);
-  assert.equal(body.input[0].content[0].text, json.question);
-  assert.ok(json.sources.length > 0 && json.sources.every((source, index) => source.n === index + 1 && source.doc && source.section));
-  const context = embeddedContext(json.request);
-  assert.deepEqual([context.page, context.step, context.account], ["vps", { id: "n8n", label: "Choose your n8n" }, "ready"]);
-  assert.deepEqual(context.error, { code: "vps_network_unsupported", recovery: "fix-request", status: 400, flags: [] });
-  assert.deepEqual([context.server.connected, context.server.rootLogin, context.server.authMethod, context.server.defaultPort],
-    [true, true, "password", false]);
-  assert.deepEqual(context.discovery, { n8nRunning: 1, n8n: [{ version: "1.123.4", instanceAi: "missing", networks: [
-    { kind: "usable", recommended: true }, { kind: "default-bridge", recommended: false }] }] });
-  assert.ok(body.instructions.includes("This Docker network cannot be used"), "Help for the last error is included");
+  assert.deepEqual(removed.filter((entry) => ["path", "id"].includes(entry.kind)), [{ kind: "path", count: 2 }, { kind: "id", count: 3 }]);
+  assert.match(prompt, /SSH connected.*root.*password.*Ubuntu 24\.04.*Docker 28\.3\.1/u);
+  assert.match(prompt, /1\.123\.4.*default bridge/u);
+  assert.doesNotMatch(prompt, /usable network|recommended network|network is ready/iu);
+  assert.ok(prompt.includes(GUIDE_ERRORS.codes.vps_network_unsupported.title));
+  assert.match(prompt, /vps_network_unsupported/u);
 });
 
-test("prepare looks up the step and the Help entry from the bundled guide, and ignores what it does not know", async (t) => {
+test("a Hostinger SSH question gets short, relevant bundled guidance without commands or raw error fields", async (t) => {
   const wizard = await start(t);
-  const ask = async (overrides) => (await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody(overrides) })).json;
-  const instructionsOf = (review) => JSON.parse(review.request).instructions;
-  const known = await ask({ step: "n8n", error: { retryBlocked: true } });
-  const knownContext = embeddedContext(known.request);
-  assert.deepEqual([knownContext.step, knownContext.error.flags], [{ id: "n8n", label: "Choose your n8n" }, ["retryBlocked"]]);
-  const flagHelp = lookupError(GUIDE_ERRORS, { retryBlocked: true });
-  assert.ok(instructionsOf(known).includes(`Help shown for the last error:\n${flagHelp.title}\n${flagHelp.say}\n1. ${flagHelp.steps[0]}`));
-  const { GUIDE } = await import("../src/ui/guide/content-vps.js");
-  const [firstTip] = GUIDE.chapters.find((chapter) => chapter.id === "n8n").tips;
-  assert.ok(instructionsOf(known).includes(`This step's tips:\n- ${firstTip.title}: ${firstTip.say}`));
-  assert.equal(instructionsOf(known).includes(firstTip.target), false, "selectors stay out");
-  const unknown = await ask({ step: "no-such-step", error: { code: "not_a_real_code", recovery: "none", status: 500 } });
-  assert.equal(embeddedContext(unknown.request).step, null);
-  assert.ok(instructionsOf(unknown).includes("This step's tips:\nNone."));
-  const statusHelp = lookupError(GUIDE_ERRORS, { code: "not_a_real_code", recovery: "none", status: 500 });
-  assert.ok(instructionsOf(unknown).includes(statusHelp.title), "the status entry applies when no code matches");
-  const bare = await ask({ step: null, error: null });
-  assert.ok(instructionsOf(bare).includes("Help shown for the last error:\nNone."));
-  assert.equal(embeddedContext(bare.request).error, null);
+  const result = await prepare(wizard, {
+    step: "server", question: "How can I connect to my Hostinger VPS by SSH? It refused srv842113.hstgr.cloud.",
+    error: { code: "ssh_auth_refused", param: "PRIVATE_FIELD", status: 403 },
+  });
+  assert.equal(result.status, 200);
+  const { prompt, removed } = result.json;
+  assert.ok(prompt.includes(GUIDE_ERRORS.codes.ssh_auth_refused.title));
+  assert.match(prompt, /Hostinger KVM/u);
+  assert.match(prompt, /SSH (?:username|agent|key)/iu);
+  assert.doesNotMatch(prompt, /srv842113|PRIVATE_FIELD|#username|```|`(?:ssh |docker |sudo |npx )/u);
+  assert.deepEqual(removed, [{ kind: "server-address", count: 1 }]);
 });
 
-test("prepare uses each page's own guide", async (t) => {
+test("guide error precedence controls the selected title and code boost; unrecognised fields never reach the prompt", async () => {
+  const service = createAskRelmioService({ version: "0.25.1", readGuide: async (file) =>
+    file === "faq.md" ? "# Help\n\n## First\nvps_network_unsupported\n\n## Second\nssh_auth_refused\n\n## Third\nprivate_canary" : "" });
+  const ask = async (error) => (await service.prepare(prepareBody({ question: "Why?", step: null, error }))).prompt;
+  const none = await ask(null);
+  assert.ok(!none.includes(GUIDE_ERRORS.fallback.title));
+  const fallback = await ask({});
+  assert.ok(fallback.includes(GUIDE_ERRORS.fallback.title));
+  for (const code of ["private_canary", "ssh:failed", "srv842113.hstgr.cloud", "Mixed_case", "[x]", "a", "A".repeat(128),
+    "constructor", "toString", "__proto__"]) {
+    assert.equal(await ask({ code, errorCode: "private_canary", stoppedReason: "private_canary", recovery: "private_canary" }), fallback);
+  }
+  for (const error of [
+    { code: "unknown", recovery: "none", status: 500 }, { status: 399 }, { status: 600 }, { status: 400 },
+    { marked: true, status: 400 }, { status: 400, param: "private_canary" },
+    { recovery: "fix-request" }, { recovery: "fix-request", marked: true }, { recovery: "retry-later", status: 500 },
+  ]) {
+    const prompt = await ask(error);
+    assert.ok(prompt.includes(lookupError(GUIDE_ERRORS, error).title), JSON.stringify(error));
+    assert.ok(!prompt.includes("private_canary"));
+  }
+  for (const flag of ERROR_FLAGS) {
+    const error = { [flag]: true, code: "vps_network_unsupported", recovery: "fix-request", marked: true, status: 500 };
+    const prompt = await ask(error);
+    assert.ok(prompt.includes(GUIDE_ERRORS.codes[flag].title), flag);
+    assert.ok(!prompt.includes("vps_network_unsupported"), flag);
+  }
+  for (const error of [
+    { code: "ssh_auth_refused", errorCode: "vps_network_unsupported" },
+    { code: "unknown", errorCode: "ssh_auth_refused", stoppedReason: "vps_network_unsupported" },
+    { code: "private_canary", errorCode: "toString", stoppedReason: "ssh_auth_refused" },
+  ]) {
+    const prompt = await ask(error);
+    assert.ok(prompt.includes(GUIDE_ERRORS.codes.ssh_auth_refused.title));
+    assert.ok(prompt.includes("ssh_auth_refused"));
+    assert.doesNotMatch(prompt, /private_canary|vps_network_unsupported/u);
+  }
+});
+
+test("prepare uses each page's packaged title and chapter label without copying selectors or hidden tips", async (t) => {
   const wizard = await start(t);
-  for (const page of ASK_PAGES) {
+  for (const page of GUIDE_PAGES) {
     const { GUIDE } = await import(`../src/ui/guide/content-${page}.js`);
-    const prepared = (await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody({ page, step: GUIDE.chapters[0].id }) })).json;
-    const context = embeddedContext(prepared.request);
-    assert.deepEqual([context.page, context.pageTitle, context.step.label], [page, GUIDE.title, GUIDE.chapters[0].label], page);
+    const chapter = GUIDE.chapters[0];
+    const result = await prepare(wizard, { page, step: chapter.id });
+    assert.equal(result.status, 200, page);
+    assert.ok(result.json.prompt.includes(GUIDE.title) && result.json.prompt.includes(chapter.label), page);
+    assert.ok(!result.json.prompt.includes(chapter.panel), page);
+    assert.ok(!result.json.prompt.includes(chapter.tips[0].target), page);
+    const bare = await prepare(wizard, { page, step: null });
+    assert.equal(bare.status, 200, page);
+    assert.ok(!bare.json.prompt.includes(`Step: ${chapter.label}`));
   }
 });
 
@@ -326,7 +296,7 @@ test("prepare refuses a question that is empty, too long or too long after redac
   }
 });
 
-test("local Docker and n8n views noted by their routes reach the review", async (t) => {
+test("only cached local Docker and n8n observations reach the prompt, with no claim of network eligibility", async (t) => {
   const services = {
     async getLocalDockerStatus() { return { dockerAvailable: true, dockerVersion: "28.3.1", composeVersion: "2.39.1" }; },
     async getLocalN8nStackStatus() { return { managed: true, state: "healthy" }; },
@@ -338,151 +308,104 @@ test("local Docker and n8n views noted by their routes reach the review", async 
     },
   };
   const wizard = await start(t, { services });
-  const before = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody({ page: "local", step: "choose", question: "acme-local-n8n fails" }) });
-  assert.deepEqual(embeddedContext(before.json.request).local, {
-    platform: embeddedContext(before.json.request).local.platform, docker: null, dockerVersion: null, composeVersion: null,
-    managedStack: null, n8nRunning: null, eligibleNetworks: null,
-  });
+  const local = { page: "local", step: "choose", question: "acme-local-n8n on acme_local_net fails" };
+  const before = await prepare(wizard, local);
+  assert.equal(before.status, 200);
+  assert.doesNotMatch(before.json.prompt, /28\.3\.1|2\.39\.1|networks seen/u);
   assert.equal((await call(wizard, "/api/local/docker/status")).status, 200);
   assert.equal((await call(wizard, "/api/local/n8n/discover")).status, 200);
-  const after = await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody({
-    page: "local", step: "choose", question: "acme-local-n8n on acme_local_net fails",
-  }) });
-  const context = embeddedContext(after.json.request);
-  assert.deepEqual({ ...context.local, platform: undefined }, {
-    platform: undefined, docker: "available", dockerVersion: "28.3.1", composeVersion: "2.39.1", managedStack: "healthy",
-    n8nRunning: 1, eligibleNetworks: 1,
-  });
-  assert.equal(after.json.question, "[container] on [network] fails");
-  assert.equal(after.text.includes("acme-local-n8n") || after.text.includes("acme_local_net"), false);
+  const after = await prepare(wizard, local);
+  assert.equal(after.status, 200);
+  assert.match(after.json.prompt, /Docker 28\.3\.1.*Compose 2\.39\.1.*healthy.*containers: 1.*networks seen: 1/u);
+  assert.match(after.json.prompt, /\[container\] on \[network\] fails/u);
+  assert.doesNotMatch(after.text, /acme-local-n8n|acme_local_net|docker\.sock|network[s]? n8n can share/u);
+  assert.deepEqual(after.json.removed, [{ kind: "container", count: 1 }, { kind: "network", count: 1 }]);
+  assert.doesNotMatch((await prepare(wizard)).json.prompt, /Docker 28\.3\.1/u);
 });
 
-test("reset forgets the pending reviews and answers forgotten", async (t) => {
-  const service = createAskRelmioService({ version: "0.25.1" });
-  const wizard = await start(t, { services: { askRelmio: service } });
-  for (let index = 0; index < 3; index += 1) await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody() });
-  assert.equal(service.pending(), 3);
-  assert.deepEqual(await call(wizard, "/api/ask/reset", { method: "POST", body: {} }).then((result) => [result.status, result.json]),
-    [200, { forgotten: true }]);
-  assert.equal(service.pending(), 0);
-  const status = (await call(wizard, "/api/ask/status")).json;
-  assert.deepEqual([status.used, status.enabled, status.inFlight], [0, false, false]);
-});
-
-test("review, status and reset open no connection beyond the wizard's own and take no token lease", async (t) => {
-  const connects = [];
+test("prepare reads only guide files, never accounts, usage, providers, processes or question history", async (t) => {
+  const forbidden = [];
+  const trap = (name) => () => { forbidden.push(name); throw new Error(`Unexpected ${name}`); };
+  const services = Object.fromEntries([
+    "listAuthRegistrations", "getSelectedRegistration", "readRegistration", "selectRegistration", "getAuthStatus", "startOAuthLogin",
+    "listSiwcModels", "getVpsModelDiscovery", "getVpsUsageStatus", "getLocalN8nSidecarUsage", "getLocalDashboardStatus",
+    "getLocalDockerStatus", "discoverLocalN8nSidecarTargets", "scanHostFingerprint", "connectVerified", "discoverN8n", "discoverNetworks",
+  ].map((name) => [name, trap(name)]));
+  const wizard = await start(t, { services });
+  const target = new URL(wizard.origin);
   const connect = net.Socket.prototype.connect;
   t.mock.method(net.Socket.prototype, "connect", function guardedConnect(...args) {
-    // A connect call carries its options as an object or inside a normalized argument array.
     const options = Array.isArray(args[0]) ? args[0][0] : args[0];
-    connects.push(typeof options === "object" && options !== null
-      ? `${options.host ?? options.path}:${options.port}` : `${args[1] ?? "localhost"}:${options}`);
+    if (options?.host !== target.hostname || String(options.port) !== target.port) return trap("outbound connection")();
     return connect.apply(this, args);
   });
-  const leases = [];
-  const services = {
-    ...vpsServices(),
-    async listSiwcModels() { leases.push("catalog"); throw new Error("a review must not read the model catalog"); },
-    async startOAuthLogin() { leases.push("sign-in"); throw new Error("a review must not start a sign-in"); },
-  };
-  const service = createAskRelmioService({ version: "0.25.1" });
-  const wizard = await start(t, { services: { ...services, askRelmio: service } });
-  const outbound = [];
   const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+  t.mock.method(globalThis, "fetch", (input, init) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
-    if (url.origin !== wizard.origin) { outbound.push(url.href); throw new Error("outbound fetch"); }
+    if (url.origin !== wizard.origin) return trap("outbound fetch")();
     return realFetch(input, init);
   });
-  await connectVps(wizard);
-  for (const question of ["Why does my network fail?", `connect to ${SENSITIVE.host} with sk-proj-AbCdEf0123456789xyzXYZ`]) {
-    assert.equal((await call(wizard, "/api/ask/prepare", { method: "POST", body: prepareBody({ question }) })).status, 200);
+  const allowed = new Set(ASK_GUIDES.map((file) => new URL(`../docs/${file}`, import.meta.url).href));
+  const read = fs.readFile;
+  t.mock.method(fs, "readFile", (file, ...args) => {
+    if (!allowed.has(file.href)) return trap("non-guide file")();
+    return read(file, ...args);
+  });
+  for (const name of ["writeFile", "appendFile", "mkdir"]) t.mock.method(fs, name, trap(name));
+  for (const name of ["spawn", "exec", "execFile", "fork", "spawnSync", "execSync", "execFileSync"]) {
+    t.mock.method(childProcess, name, trap(name));
   }
-  await service.prepare(prepareBody(), { account: account(), preview: false, busy: false });
-  service.noteLocal({ docker: { dockerAvailable: true }, discovery: { dockerAvailable: true, containers: [] } });
-  assert.equal((await call(wizard, "/api/ask/status")).status, 200);
-  assert.equal((await call(wizard, "/api/ask/reset", { method: "POST", body: {} })).status, 200);
-  assert.equal((await call(wizard, "/api/ask/send", { method: "POST", body: { askId: "A".repeat(22) } })).status, 404);
-  assert.deepEqual(outbound, []);
-  assert.deepEqual(leases, []);
-  assert.ok(connects.length > 0 && connects.every((target) => target === `127.0.0.1:${new URL(wizard.origin).port}`), connects.join(", "));
+  for (const name of ["log", "info", "warn", "error"]) t.mock.method(console, name, trap(name));
+  syncBuiltinESMExports();
+  try {
+    const first = await prepare(wizard, { question: "first-question-canary: password=Sunny2026" });
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.json.removed, [{ kind: "secret", count: 1 }]);
+    const second = await prepare(wizard);
+    assert.equal(second.status, 200);
+    assert.doesNotMatch(second.text, /first-question-canary|Sunny2026/u);
+    assert.deepEqual(second.json.removed, []);
+    assert.equal((await call(wizard, "/api/ask/send", { method: "POST", body: first.json })).status, 404);
+    assert.deepEqual(forbidden, []);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
-// Service level: guide loading, expiry and the review bound.
-async function guideFolder(t, { skip = [] } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "ask-guides-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  for (const file of ASK_GUIDES) {
-    if (!skip.includes(file)) await writeFile(join(directory, file), `# ${file}\n\n## Network help\n\nThe docker network must be shared with n8n.\n`);
-  }
-  return { directory, root: pathToFileURL(`${directory}/`) };
-}
-
-const facts = (overrides = {}) => ({ account: account(), preview: false, busy: false, ...overrides });
-
-test("the guides are read once, on the first review, and read again after a failed load", async (t) => {
-  const { directory, root } = await guideFolder(t, { skip: ["faq.md"] });
-  const service = createAskRelmioService({ version: "0.25.1", guidesRoot: root });
-  await assert.rejects(service.prepare(prepareBody(), facts()), { statusCode: 500 });
-  await writeFile(join(directory, "faq.md"), "# FAQ\n\n## Network help\n\nA docker network question.\n");
-  const first = await service.prepare(prepareBody({ question: "docker network help" }), facts());
-  assert.ok(first.sources.length > 0);
-  await rm(directory, { recursive: true, force: true });
-  const second = await service.prepare(prepareBody({ question: "docker network help" }), facts());
-  assert.deepEqual(second.sources, first.sources, "the index stays in memory");
+test("only the offline guide index is reused, including after an initial read failure", async () => {
+  let unavailable = true;
+  let reads = 0;
+  const service = createAskRelmioService({ version: "0.25.1", readGuide: async (file) => {
+    reads++;
+    if (file !== "faq.md") return "";
+    if (unavailable) throw new Error("private read failure");
+    return "# FAQ\n\n## Network help\n\nThe private Docker network must be shared with n8n.";
+  } });
+  assert.equal(reads, 0);
+  await assert.rejects(service.prepare(prepareBody()), (error) => error.statusCode === 500 && !error.message.includes("private read failure"));
+  unavailable = false;
+  const first = await service.prepare(prepareBody({ question: "Why did the Docker network fail?" }));
+  assert.match(first.prompt, /must be shared with n8n/u);
+  const loaded = reads;
+  unavailable = true;
+  const second = await service.prepare(prepareBody({ question: "Which network?" }));
+  assert.match(second.prompt, /must be shared with n8n/u);
+  assert.doesNotMatch(second.prompt, /Why did the Docker network fail/u);
+  assert.equal(reads, loaded);
 });
 
-test("a review lasts five minutes, at most four wait, and each ID is single and random", async (t) => {
-  const { root } = await guideFolder(t);
-  let time = 1_700_000_000_000;
-  let counter = 0;
-  const service = createAskRelmioService({ version: "0.25.1", guidesRoot: root, now: () => time,
-    randomBytes: (size) => Buffer.alloc(size, ++counter) });
-  const reviews = [];
-  for (let index = 0; index < 6; index += 1) {
-    const review = await service.prepare(prepareBody(), facts());
-    reviews.push(review);
-    assert.equal(review.expiresAt, new Date(time + ASK_LIMITS.reviewMs).toISOString());
-    time += 1_000;
-  }
-  assert.equal(new Set(reviews.map((review) => review.askId)).size, 6);
-  assert.equal(service.pending(), ASK_LIMITS.pending);
-  const expiry = reviews.map((review) => Date.parse(review.expiresAt));
-  time = expiry[4] - 1;
-  assert.equal(service.pending(), 2, "only the two newest reviews are still inside five minutes");
-  time = expiry[5];
-  assert.equal(service.pending(), 0);
-  const short = createAskRelmioService({ version: "0.25.1", guidesRoot: root, randomBytes: () => Buffer.alloc(8) });
-  await assert.rejects(short.prepare(prepareBody(), facts()), /could not be prepared/u);
-});
-
-test("status maps preview and busy before the account, and never reports a send as possible", () => {
-  const service = createAskRelmioService({ version: "0.25.1" });
-  assert.equal(service.status({ account: account(), busy: true }).reason, "busy");
-  assert.equal(service.status({ account: null, preview: true }).reason, "preview");
-  assert.equal(service.status({ account: account({ needsPlanWelcome: true }) }).reason, "notice-pending");
-  assert.equal(service.status().reason, "no-account");
-  for (const view of [service.status(), service.status({ account: account() }), service.status({ preview: true })]) {
-    assert.deepEqual([view.canSend, view.sendReason, view.enabled], [false, "not-in-this-build", false]);
-  }
-  assert.equal(Object.hasOwn(service, "send"), false);
-});
-
-test("noteLocal keeps only bounded safe fields and ignores previews and junk", async (t) => {
-  const { root } = await guideFolder(t);
-  const service = createAskRelmioService({ version: "0.25.1", guidesRoot: root, platform: "win32" });
-  const localContext = async () => {
-    const review = await service.prepare(prepareBody({ page: "local", step: null }), facts());
-    return embeddedContext(review.request).local;
-  };
-  service.noteLocal({ docker: { dockerAvailable: true, dockerVersion: "28.3.1", composeVersion: "2.39.1", localN8nStackState: "partial", secret: "x" } });
-  assert.deepEqual(await localContext(), { platform: "windows", docker: "available", dockerVersion: "28.3.1", composeVersion: "2.39.1",
-    managedStack: "partial", n8nRunning: null, eligibleNetworks: null });
+test("noteLocal keeps bounded fields and ignores preview and malformed views", async () => {
+  const service = createAskRelmioService({ version: "0.25.1", readGuide: async () => "", platform: "win32" });
+  const local = async () => (await service.prepare(prepareBody({ page: "local", step: null }))).prompt;
+  service.noteLocal({ docker: { dockerAvailable: true, dockerVersion: "28.3.1", composeVersion: "2.39.1", localN8nStackState: "partial", secret: "canary" } });
+  const original = await local();
+  assert.match(original, /Windows.*Docker 28\.3\.1.*Compose 2\.39\.1.*partial/u);
+  assert.doesNotMatch(original, /canary|networks seen/u);
   service.noteLocal({ docker: { dockerAvailable: false, previewMode: true }, discovery: "junk" });
   service.noteLocal({ docker: null, discovery: null });
   service.noteLocal();
-  assert.equal((await localContext()).docker, "available", "a preview view or junk does not replace real notes");
-  service.noteLocal({ docker: { dockerAvailable: true, dockerVersion: `28.3.1${"x".repeat(200)}`, localN8nStackState: "unknown" } });
-  const bounded = await localContext();
-  assert.deepEqual([bounded.dockerVersion, bounded.managedStack], [null, null]);
+  assert.equal(await local(), original);
+  service.noteLocal({ docker: { dockerAvailable: true, dockerVersion: `28.3.1${"x".repeat(200)}`, localN8nStackState: "unknown-canary" } });
+  assert.doesNotMatch(await local(), /28\.3\.1|unknown-canary/u);
 });

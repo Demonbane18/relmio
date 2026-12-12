@@ -6,7 +6,6 @@ import {
 } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import packageManifest from "../../package.json" with { type: "json" };
 import { isOpenAiAuthorizationUrl } from "../browser.js";
@@ -3719,58 +3718,20 @@ async function hostReadyAccount(state, item) {
   return { ...account, hostReady };
 }
 
-const ASK_ROUTES = Object.freeze({ "/api/ask/status": "GET", "/api/ask/prepare": "POST", "/api/ask/reset": "POST" });
-
-// Sign-in, install, credential rotation and VPS change: the operations Ask Relmio pauses for.
-function askBusy(state) {
-  return oauthCredentialOperationInFlight(state) || state.localInstallInFlight || state.localCredentialRotationInFlight ||
-    state.vpsMutationInFlight || state.vpsCredentialOperation !== null || state.vpsConnectionOperation !== null;
-}
-
-// What a review needs from the wizard's memory and its registration files. No network and no token.
-async function askFacts(state) {
-  const selected = await state.services.getSelectedRegistration({ storageRoot: state.storageRoot });
-  const registrations = await state.services.listAuthRegistrations({ storageRoot: state.storageRoot });
-  const item = registrations.find((entry) => entry.registrationId === selected && entry.identity === "verified");
-  return {
-    registrations, account: item ? await hostReadyAccount(state, item) : null,
-    preview: state.previewMode, busy: askBusy(state),
-    vps: { identity: state.connectionIdentity, host: state.connection?.host ?? null, scannedHost: state.scannedHost,
-      discovery: state.discovery, networks: state.networksByContainer },
-    home: homedir(), paths: [state.storageRoot],
-  };
-}
-
-// /api/ask/*: handleApi has already checked the session token and the origin.
-async function handleAskApi(request, response, path, state) {
-  if (!Object.hasOwn(ASK_ROUTES, path)) {
-    sendJson(response, 404, { error: "Not found." });
-    return;
-  }
-  if (request.method !== ASK_ROUTES[path]) {
-    sendJson(response, 405, { error: "Method not allowed." });
-    return;
-  }
-  if (request.method === "GET") {
-    sendJson(response, 200, state.askRelmio.status(await askFacts(state)));
-    return;
-  }
-  const body = await readJsonBody(request);
-  if (path === "/api/ask/reset") {
-    if (!exactObjectKeys(body, [])) throw Object.assign(new Error("The Ask Relmio request is invalid."), { statusCode: 400 });
-    sendJson(response, 200, state.askRelmio.reset());
-    return;
-  }
-  sendJson(response, 200, await state.askRelmio.prepare(body, await askFacts(state)));
-}
-
 async function handleApi(request, response, path, state) {
   requireApiToken(request, state);
   requireSameOrigin(request, state);
 
   if (path.startsWith("/api/ask/")) {
-    await handleAskApi(request, response, path, state);
-    return;
+    if (path !== "/api/ask/prepare") return sendJson(response, 404, { error: "Not found." });
+    if (request.method !== "POST") return sendJson(response, 405, { error: "Method not allowed." });
+    const body = await readJsonBody(request);
+    const result = await state.askRelmio.prepare(body, {
+      preview: state.previewMode, storageRoot: state.storageRoot,
+      vps: { identity: state.connectionIdentity, host: state.connection?.host, scannedHost: state.scannedHost,
+        discovery: state.discovery, networks: state.networksByContainer },
+    });
+    return sendJson(response, 200, result);
   }
 
   if (path === "/api/ui/preferences" && request.method === "GET") {
