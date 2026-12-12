@@ -1,9 +1,11 @@
 import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateAssistantSearxngSelection } from "./assistant.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
+import { getProviderTargetBinding } from "./provider-lifecycle.js";
 import { validateDockerName } from "./validation.js";
 
 export const LOCAL_N8N_ASSISTANT_TARGET = "n8n-ai-assistant";
+const BINDING = getProviderTargetBinding(LOCAL_N8N_ASSISTANT_TARGET);
 
 export function createLocalN8nAssistantPlan({
   dockerHost,
@@ -16,8 +18,9 @@ export function createLocalN8nAssistantPlan({
   return {
     kind: "n8n-assistant",
     target: LOCAL_N8N_ASSISTANT_TARGET,
+    // Installs record their plan, so this older label stays as it is.
     label: "n8n AI Assistant tools",
-    protocol: "n8n-instance-ai-companion",
+    protocol: BINDING.protocol,
     dockerHost: validateLocalDockerHost(dockerHost),
     n8nContainerId: validateDockerObjectId(
       n8nContainerId,

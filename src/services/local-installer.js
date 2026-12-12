@@ -34,6 +34,10 @@ import {
 } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { runCodexSiwcCommand } from "./codex-login.js";
+import {
+  MAX_INSTALL_MARKER_BYTES, MAX_MIGRATION_JOURNAL_BYTES, MAX_ROOT_MARKER_BYTES,
+  isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile,
+} from "./bounded-managed-file.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
   finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
@@ -177,7 +181,7 @@ async function lstatIfExists(fileSystem, path) {
   }
 }
 
-function assertDirectoryMetadata(metadata) {
+export function assertDirectoryMetadata(metadata) {
   if (metadata.isSymbolicLink()) {
     throw new Error("Relmio refuses to use a symbolic link in its managed path.");
   }
@@ -214,7 +218,7 @@ async function inspectManagedRoot({ fileSystem, relmioHome, installRoot, target,
     "The Relmio local storage directory already exists without a valid managed-root marker. Nothing was changed.",
   );
   try {
-    rootMarkerContents = await fileSystem.readFile(rootMarkerPath, "utf8");
+    rootMarkerContents = await readBoundedRegularFile(fileSystem, rootMarkerPath, MAX_ROOT_MARKER_BYTES);
   } catch {
     throw new Error(
       "The Relmio local storage directory already exists without a valid managed-root marker. Nothing was changed.",
@@ -262,7 +266,7 @@ async function inspectManagedRoot({ fileSystem, relmioHome, installRoot, target,
     "The local endpoint directory already exists without a Relmio managed marker. Nothing was overwritten.",
   );
   try {
-    markerContents = await fileSystem.readFile(markerPath, "utf8");
+    markerContents = await readBoundedRegularFile(fileSystem, markerPath, MAX_INSTALL_MARKER_BYTES);
   } catch (error) {
     if (isMissing(error)) {
       throw new Error(
@@ -1573,11 +1577,11 @@ async function readLegacyMigrationState(fileSystem, installRoot, installId) {
   const journalPath = join(archive, "migration.json");
   const journal = await lstatIfExists(fileSystem, journalPath);
   if (!journal) return "incomplete";
-  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > 4096) {
+  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > MAX_MIGRATION_JOURNAL_BYTES) {
     throw new Error("The legacy migration journal is unsafe.");
   }
   let record;
-  try { record = JSON.parse(await fileSystem.readFile(journalPath, "utf8")); }
+  try { record = JSON.parse(await readBoundedRegularFile(fileSystem, journalPath, MAX_MIGRATION_JOURNAL_BYTES)); }
   catch { throw new Error("The legacy migration journal is invalid."); }
   if (record?.schemaVersion !== 1 ||
       record?.reviewedLegacy?.installId !== installId ||
@@ -1592,15 +1596,9 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
     throw new Error("The native Codex login installation requires fresh SIWC sign-in and reviewed migration.");
   }
   const composePath = join(installRoot, COMPOSE_FILENAME);
-  await assertRegularManagedMarker(
-    fileSystem, composePath, "The installed Codex Compose file is unsafe.",
-  );
-  const contents = await fileSystem.readFile(composePath, "utf8");
-  if (contents.length > 512 * 1024) {
-    throw new Error("The installed Codex Compose file is invalid.");
-  }
+  const contents = await readBoundedRegularFile(fileSystem, composePath);
   const values = [...contents.matchAll(/^[ \t]*RELMIO_GATEWAY_TOKEN_SHA256:[ \t]*([a-f0-9]{64})[ \t]*$/gmu)];
-  if (values.length !== 1) throw new Error("The installed Codex capability verifier is invalid.");
+  if (values.length !== 1) throw ownedFileMismatch("The installed Codex capability verifier is invalid.");
   const options = {
     port: marker.port, tokenSha256: values[0][1],
     installId: marker.installId, registrationId: marker.registrationId,
@@ -1608,7 +1606,7 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
   const expected = marker.target === "codex-chat"
     ? createCodexChatComposeFile(options)
     : createCodexComposeFile(options);
-  if (contents !== expected) throw new Error("The installed Codex Compose file changed.");
+  if (contents !== expected) throw ownedFileMismatch("The installed Codex Compose file changed.");
 }
 
 async function verifyWindowsManagedLocalEndpointPathSecurity({
@@ -1642,6 +1640,27 @@ async function verifyWindowsManagedLocalEndpointPathSecurity({
   }
 }
 
+// Keep the bundled SIWC helpers unchanged. Only inventory substitutes capped
+// reads for the UTF-8 checkpoint and the original bytes of each staged file.
+export async function getLocalSiwcStagingStatus({ fileSystem, ...options }) {
+  const lstat = (path) => fileSystem.lstat(path);
+  const staged = await readLocalSiwcStaging({
+    ...options,
+    fileSystem: { lstat, readFile: (path) => readBoundedRegularFile(fileSystem, path, 32 * 1024) },
+  });
+  if (!staged || staged.checkpoint.stage === "completed") return null;
+  await fingerprintLocalSiwcFiles({
+    ...options,
+    fileSystem: {
+      lstat,
+      readdir: (path) => fileSystem.readdir(path),
+      readFile: (path) => readBoundedRegularFile(fileSystem, path, 2 * 1024 * 1024, { encoding: null }),
+    },
+  });
+  const { installId, registrationId, stage } = staged.checkpoint;
+  return { installId, registrationId, stage };
+}
+
 export async function getManagedLocalEndpointStatus(
   { target },
   {
@@ -1651,6 +1670,7 @@ export async function getManagedLocalEndpointStatus(
     env = process.env,
     homeDirectory = homedir(),
     lockDownPath = lockDownLocalPath,
+    readLiveAccounts = true,
   } = {},
 ) {
   const safeTarget = validateLocalTarget(target);
@@ -1667,13 +1687,8 @@ export async function getManagedLocalEndpointStatus(
     });
     const relmioHome = resolve(installRoot, "..", "..");
     if (safeTarget !== "xai-grok-build") {
-      const staged = await readLocalSiwcStaging({ fileSystem, installRoot, platform, lockDownPath });
-      if (staged && staged.checkpoint.stage !== "completed") {
-        await fingerprintLocalSiwcFiles({ fileSystem, installRoot, platform, lockDownPath });
-        const { installId, registrationId, stage } = staged.checkpoint;
-        return { target: safeTarget, managed: true, state: "staged",
-          staging: { installId, registrationId, stage } };
-      }
+      const staging = await getLocalSiwcStagingStatus({ fileSystem, installRoot, platform, lockDownPath });
+      if (staging) return { target: safeTarget, managed: true, state: "staged", staging };
     }
     if (await lstatIfExists(fileSystem, installRoot)) {
       await verifyWindowsManagedLocalEndpointPathSecurity({
@@ -1804,7 +1819,7 @@ export async function getManagedLocalEndpointStatus(
     });
     const records = parseComposeStatusRecords(result.stdout);
     let account = null;
-    if (safeTarget !== "xai-grok-build" &&
+    if (readLiveAccounts !== false && safeTarget !== "xai-grok-build" &&
         records.length === 1 && records[0]?.State === "running") {
       try {
         account = (await runCodexSiwcCommand({
@@ -1861,8 +1876,8 @@ export async function getManagedLocalEndpointStatus(
       return { target: safeTarget, managed: true, state: "stopped", snapshot };
     }
     return { target: safeTarget, managed: true, state: "partial" };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    return isOwnedFileMismatch(error) ? { ...unavailable, ownedMismatch: true } : unavailable;
   }
 }
 

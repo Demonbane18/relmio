@@ -154,6 +154,15 @@ n8n, ngrok, model endpoints, bridges, Assistant companions, or unrelated
 containers. Hosted launchers remain a foreground, one-shot process when they
 use a verified temporary runtime.
 
+`relmio doctor` checks Node.js, Docker and the Relmio connections on this
+computer, and changes nothing. It reports a companion that publishes a host
+port it should not and an install made by another Relmio version, with one next
+step for each finding. `relmio doctor --json` prints the same report as a
+versioned JSON object for scripts. Both exit with 0 whenever the check ran, even
+if it found problems. With NPX, run
+`npx --yes --ignore-scripts relmio@latest doctor`. The finding codes are in
+[Troubleshooting](https://relmio.jpfusin.tech/docs/troubleshooting).
+
 ## Install and update
 
 ### Existing ChatGPT and sidecar installations
@@ -658,6 +667,8 @@ bundles must not hold the local bearer or call it directly.
 - **Authentication fails.** Close old sign-in tabs and run `relmio open` to
   open the active private dashboard page.
 - **Local image build failed.** Check Docker, disk space, and registry access.
+- **Not sure what is wrong.** Run `relmio doctor`. It checks Node.js, Docker and
+  your connections without changing anything.
 - **Git Bash says stdin or stdout is not a TTY.** Use the hosted curl launcher,
   which applies the bundled `winpty` bridge. For direct NPX on Git Bash 2.38.1,
   prefix that process with `MSYS=enable_pcon`. Do not add a global Git setting.

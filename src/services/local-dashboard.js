@@ -408,7 +408,10 @@ function sanitizeService(definition, result) {
       : unavailableService(definition);
   }
   if (result.state === "unavailable" || result.managed !== true) {
-    return unavailableService(definition);
+    return {
+      ...unavailableService(definition),
+      ...(result.ownedMismatch === true ? { ownedMismatch: true } : {}),
+    };
   }
   if (result.state === "staged") {
     if (!["codex-chatgpt", "codex-chat", "n8n-openai-oauth"].includes(definition.target)) throw new TypeError();
@@ -490,23 +493,24 @@ function dashboardModelStatus(result) {
   };
 }
 
-async function inspectService(definition, inspectors) {
+async function inspectService(definition, inspectors, boundaries) {
   try {
     let result;
+    const asked = { ...boundaries, readLiveAccounts: boundaries.readLiveAccounts !== false };
     if (definition.kind === "endpoint") {
-      result = await inspectors.inspectLocalEndpoint({ target: definition.target });
+      result = await inspectors.inspectLocalEndpoint({ target: definition.target }, asked);
     } else if (definition.kind === "n8n-stack") {
-      result = await inspectors.inspectLocalN8nStack();
+      result = await inspectors.inspectLocalN8nStack(boundaries);
     } else if (definition.kind === "n8n-oauth-bridge") {
-      result = await inspectors.inspectLocalN8nSidecar();
+      result = await inspectors.inspectLocalN8nSidecar(asked);
     } else if (definition.kind === "n8n-supergrok") {
-      result = await inspectors.inspectLocalN8nSuperGrok();
+      result = await inspectors.inspectLocalN8nSuperGrok(boundaries);
     } else if (definition.kind === "n8n-claude") {
-      result = await inspectors.inspectLocalN8nClaude();
+      result = await inspectors.inspectLocalN8nClaude(boundaries);
     } else if (definition.kind === "n8n-local-model") {
-      result = dashboardModelStatus(await inspectors.inspectLocalN8nModel());
+      result = dashboardModelStatus(await inspectors.inspectLocalN8nModel(boundaries));
     } else {
-      result = await inspectors.inspectLocalN8nAssistant();
+      result = await inspectors.inspectLocalN8nAssistant(boundaries);
     }
     return sanitizeService(definition, result);
   } catch {
@@ -526,6 +530,12 @@ export async function getLocalDashboardStatus({
   inspectLocalN8nSuperGrok = getLocalN8nSuperGrokStatus,
   inspectLocalN8nClaude = getLocalN8nClaudeStatus,
   inspectLocalN8nModel = getLocalN8nModelStatus,
+  env,
+  homeDirectory,
+  platform,
+  fileSystem,
+  runProcess,
+  readLiveAccounts = true,
 } = {}) {
   let generatedAt;
   try {
@@ -539,6 +549,12 @@ export async function getLocalDashboardStatus({
   } catch {
     docker = { available: false, version: null, composeVersion: null };
   }
+  const boundaries = { readLiveAccounts };
+  if (env !== undefined) boundaries.env = env;
+  if (homeDirectory !== undefined) boundaries.homeDirectory = homeDirectory;
+  if (platform !== undefined) boundaries.platform = platform;
+  if (fileSystem !== undefined) boundaries.fileSystem = fileSystem;
+  if (runProcess !== undefined) boundaries.runProcess = runProcess;
   const inspectors = {
     inspectLocalEndpoint,
     inspectLocalN8nStack,
@@ -550,7 +566,7 @@ export async function getLocalDashboardStatus({
   };
   const [services, providers] = await Promise.all([
     Promise.all(
-      SERVICE_DEFINITIONS.map((definition) => inspectService(definition, inspectors)),
+      SERVICE_DEFINITIONS.map((definition) => inspectService(definition, inspectors, boundaries)),
     ),
     getProviderReadiness(),
   ]);

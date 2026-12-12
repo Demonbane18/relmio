@@ -46,7 +46,7 @@ export const RULES = [
 
   // Entry points and shared validation reach every feature.
   [/^src\/(cli\.js|web\/server\.js)$/u, ["root"]],
-  [/^src\/domain\/(safety|validation|provider-lifecycle)\.js$/u, ["root"]],
+  [/^src\/domain\/(safety|validation|provider-lifecycle|n8n-connect-instructions)\.js$/u, ["root"]],
   [/^src\/legacy-vps-cli\.js$/u, ["vps"]],
   [/^src\/(browser\.js|services\/browser-handoff\.js)$/u, ["installers"]],
   [/^src\/infrastructure\/(local-process|process-identity)\.js$/u, ["local-docker", "installers"]],
@@ -63,6 +63,7 @@ export const RULES = [
   [/^src\/services\/(siwc-|oauth\.js|codex-login\.js|local-chat-test\.js)/u, ["siwc-auth"]],
   [/^src\/domain\/local-endpoints\.js$/u, ["siwc-auth"]],
   [/^src\/services\/local-installer\.js$/u, ["local-docker", "siwc-auth", "supergrok"]],
+  [/^src\/services\/bounded-managed-file\.js$/u, ["local-docker", "sidecar", "siwc-auth", "supergrok"]],
 
   // Local model.
   [/^src\/(domain\/local-n8n-model|domain\/local-model-network|services\/local-n8n-model-installer)\.js$/u, ["local-model", "local-docker"]],
@@ -84,6 +85,8 @@ export const RULES = [
   [/^src\/templates\/local-n8n-stack\/index\.js$/u, ["local-docker", "sidecar"]],
   [/^src\/templates\/local-n8n-stack\//u, ["local-docker"]],
   [/^src\/services\/(local-dashboard|local-dashboard-control|local-integration-lifecycle-lock)\.js$/u, ["local-docker"]],
+  // `relmio doctor` reads the dashboard inventory and local Docker.
+  [/^src\/(domain|services)\/doctor\.js$/u, ["local-docker"]],
 
   // Hosting profiles and VPS access.
   [/^src\/domain\/hosting-/u, ["hosting"]],

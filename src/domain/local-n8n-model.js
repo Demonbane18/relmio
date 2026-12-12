@@ -3,14 +3,15 @@ import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateDockerName } from "./validation.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
 import { NODE_24_IMAGE, validateInstallId } from "./local-endpoints.js";
-import { getProviderTargetBinding } from "./provider-lifecycle.js";
+import { getProviderTargetBinding, privateBaseUrl } from "./provider-lifecycle.js";
 import { getLocalModelDefinition, LOCAL_MODEL_CATALOG_REVISION } from "../local-model/catalog.mjs";
 
 export { getLocalModelDefinition, LOCAL_MODEL_CATALOG } from "../local-model/catalog.mjs";
 export const LOCAL_N8N_MODEL_TARGET = "n8n-local-model";
-export const LOCAL_N8N_MODEL_HOSTNAME = "n8n-local-model";
-export const LOCAL_N8N_MODEL_PORT = 11434;
-export const LOCAL_N8N_MODEL_ENDPOINT = "http://n8n-local-model:11434/v1";
+const BINDING = getProviderTargetBinding(LOCAL_N8N_MODEL_TARGET);
+export const LOCAL_N8N_MODEL_HOSTNAME = BINDING.address.host;
+export const LOCAL_N8N_MODEL_PORT = BINDING.address.port;
+export const LOCAL_N8N_MODEL_ENDPOINT = privateBaseUrl(LOCAL_N8N_MODEL_TARGET);
 export const LOCAL_MODEL_RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
 export const LOCAL_MODEL_HELPER_IMAGE = NODE_24_IMAGE;
 const GIB = 1024 ** 3;
@@ -55,11 +56,10 @@ function resourceBudget(modelId, value) {
 }
 
 export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName, modelId, hostResources }) {
-  const binding = getProviderTargetBinding(LOCAL_N8N_MODEL_TARGET);
   return {
     kind: LOCAL_N8N_MODEL_TARGET, target: LOCAL_N8N_MODEL_TARGET,
-    label: binding.label, endpoint: LOCAL_N8N_MODEL_ENDPOINT, baseUrl: LOCAL_N8N_MODEL_ENDPOINT,
-    protocol: binding.protocol, upstreamAuth: binding.upstreamAuth,
+    label: BINDING.label, endpoint: LOCAL_N8N_MODEL_ENDPOINT, baseUrl: LOCAL_N8N_MODEL_ENDPOINT,
+    protocol: BINDING.protocol, upstreamAuth: BINDING.upstreamAuth,
     dockerHost: validateLocalDockerHost(dockerHost),
     n8nContainerId: validateDockerObjectId(n8nContainerId, "n8n container"),
     n8nContainerName: validateDockerName(n8nContainerName),
@@ -69,7 +69,7 @@ export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContain
     modelId: getLocalModelDefinition(modelId).id, catalogRevision: LOCAL_MODEL_CATALOG_REVISION,
     approvedModelDigest: getLocalModelDefinition(modelId).manifestDigest,
     runtimeImage: LOCAL_MODEL_RUNTIME_IMAGE, ...resourceBudget(modelId, hostResources),
-    authentication: "none", apiKeyPlaceholder: "local-only", responsesApi: false,
+    authentication: "none", apiKeyPlaceholder: BINDING.apiKeyPlaceholder, responsesApi: false,
     cloudEnabled: false, experimental: true,
   };
 }
