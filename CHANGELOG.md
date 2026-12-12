@@ -64,6 +64,9 @@ checks the registry separately after publication.
   An unverified ChatGPT install gets no success mark. Pausing or signing out
   clears old usage results and hides the workflow steps without hiding the
   one-time key.
+- If copying a test workflow is blocked, you can download the same JSON
+  under **Workflow steps**. An empty model list no longer offers a copy
+  button for a missing model.
 - Step headings, matched setups and fingerprint results now ease into view.
   A verified server install gets one success mark and mascot hop. Copy buttons
   keep their short settle, and reduced motion makes these changes instant.

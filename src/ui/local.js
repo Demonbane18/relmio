@@ -3214,7 +3214,7 @@ function renderReadyRecipe(companion) {
     keyButton: claude ? element("claude-copy-key") : undefined,
     model: element(claude ? "claude-recipe-model" : localModel ? "local-model-installed-id" : "recipe-model"),
     url: localModel ? element("local-model-url") : undefined,
-    announce: setMessage, showError,
+    announce: setMessage,
   });
 }
 

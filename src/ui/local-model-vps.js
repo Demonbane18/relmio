@@ -16,7 +16,7 @@ function renderReadyRecipe() {
   renderConnectRecipe(el("n8n-settings"), { companion: "local-model",
     model: el("selected-model"), url: el("base-url"),
     copyIds: { url: "copy-url", model: "copy-model", apiKey: "copy-key" },
-    announce: message, showError: error });
+    announce: message });
 }
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust", onChange: invalidate, allowSudo: true });
 function selectedHosting() {

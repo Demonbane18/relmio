@@ -524,8 +524,10 @@ async function readyRecipeDom(page, companion) {
   assert.ok(start >= 0 && end > start, `${page} has no Ready recipe wrapper`);
   const render = runInNewContext(`${source.slice(start, end)}\nrenderReadyRecipe;`, {
     element: dom.element, el: dom.element, renderConnectRecipe,
-    setMessage() {}, message() {}, showError(error) { throw error; }, error(failure) { throw failure; },
+    setMessage() {}, message() {},
   });
+  // The VPS model page renders a recipe only after the model answered its check.
+  if (page === "local-model-vps") dom.element("selected-model").textContent = "qwen3.5:2b";
   render(companion);
   dom.capture();
   return dom;

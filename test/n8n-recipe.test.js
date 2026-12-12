@@ -109,8 +109,8 @@ test("copy reads the single key element; workflow copies the matching bundled fi
     return { ok: true, text: () => readFile(new URL(`..${path}`, import.meta.url), "utf8") };
   });
   for (const companion of companions) {
-    const p = page(); const notices = []; const errors = [];
-    renderConnectRecipe(p.root, { ...p, companion, announce: text => notices.push(text), showError: error => errors.push(error.message) });
+    const p = page(); const notices = [];
+    renderConnectRecipe(p.root, { ...p, companion, announce: text => notices.push(text) });
     if (companion !== "local-model") {
       p.key.textContent = "changed-in-own-element";
       const button = find(p.nodes, "Copy Relmio key");
@@ -122,18 +122,40 @@ test("copy reads the single key element; workflow copies the matching bundled fi
     expectedPath = `/examples/n8n/${files[companion]}`;
     await p.nodes.find(node => node.dataset.n8nWorkflow === companion).onclick();
     assert.equal(copied.at(-1), await readFile(new URL(`..${expectedPath}`, import.meta.url), "utf8"));
+    const download = p.nodes.find(node => node.tagName === "a" && node.download);
+    assert.equal(download.download, files[companion]);
+    assert.equal(download.href, expectedPath);
+    assert.ok(Buffer.byteLength(copied.at(-1)) < 2000);
     assert.ok(!copied.at(-1).includes(p.key.textContent));
     assert.equal(JSON.parse(copied.at(-1)).nodes.length, 3);
-    assert.deepEqual(errors, []);
+    assert.equal(notices.at(-1), "Test workflow copied.");
   }
-  const p = page(); const errors = [];
-  renderConnectRecipe(p.root, { ...p, companion: "chatgpt", showError: error => errors.push(error.message) });
-  navigator.clipboard.writeText = async () => { throw new Error("Denied with private content"); };
-  await find(p.nodes, "Copy Relmio key").onclick();
-  assert.deepEqual(errors, ["Copy failed. Select the Relmio key manually."]);
+  const p = page(); const notices = [];
+  renderConnectRecipe(p.root, { ...p, companion: "chatgpt", announce: text => notices.push(text) });
   expectedPath = "/examples/n8n/chatgpt-plan.json";
-  await p.nodes.find(node => node.dataset.n8nWorkflow === "chatgpt").onclick();
-  assert.equal(errors.at(-1), "Copy failed. Select the test workflow manually.");
+  const workflow = p.nodes.find(node => node.dataset.n8nWorkflow === "chatgpt");
+  await workflow.onclick();
+  assert.equal(workflow.attributes.has("data-copied"), true);
+  navigator.clipboard.writeText = async () => { throw new Error("Denied with private content"); };
+  await workflow.onclick();
+  assert.equal(workflow.attributes.has("data-copied"), false);
+  assert.equal(notices.at(-1), "Copy failed. Open Workflow steps to download the JSON.");
+  await find(p.nodes, "Copy Relmio key").onclick();
+  assert.equal(notices.at(-1), "Copy failed. Select the Relmio key manually.");
+  const fallback = p.nodes.find(node => node.download === "chatgpt-plan.json");
+  assert.ok(fallback.closest("details").textContent.includes("Workflow steps"));
+  assert.equal(fallback.href, expectedPath);
+});
+
+test("an empty catalog still offers key copy but no model copy on either recipe", () => {
+  const p = page();
+  p.model.textContent = "";
+  renderConnectRecipe(p.root, { ...p, companion: "chatgpt" });
+  assert.ok(find(p.nodes, "Copy Relmio key"));
+  assert.equal(find(p.nodes, "Copy Model"), undefined);
+  p.model.textContent = "available-model";
+  renderConnectRecipe(p.root, { ...p, companion: "chatgpt" });
+  assert.ok(find(p.nodes, "Copy Model"));
 });
 
 test("changing a model keeps focus on the page's original picker", () => {

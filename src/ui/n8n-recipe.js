@@ -15,7 +15,7 @@ const RUN_EFFECT = Object.freeze({
 
 // Keys stay in the page's one value element. Alternative recipes refer to it;
 // neither a second form nor a workflow ever receives a copy of the secret.
-export function renderN8nRecipe(root, instructions, { key, model, url, keyButton, modelPicker, copyIds = {}, companion, announce, showError } = {}) {
+export function renderN8nRecipe(root, instructions, { key, model, url, keyButton, modelPicker, copyIds = {}, companion, announce } = {}) {
   if (instructions.primary.evidence !== "tested") throw new TypeError("An untested recipe cannot be the main setup.");
   const doc = root.ownerDocument;
   const focused = doc.activeElement === modelPicker ? modelPicker : doc.activeElement === keyButton ? keyButton : null;
@@ -25,7 +25,7 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
     if (className) node.className = className;
     return node;
   };
-  const copy = (button, value, label) => {
+  const copy = (button, value, label, recovery = `Select the ${label} manually.`) => {
     button.type = "button";
     button.onclick = async () => {
       try {
@@ -35,7 +35,8 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
         flashCopied(button);
         announce?.(`${label} copied.`);
       } catch {
-        showError?.(new Error(`Copy failed. Select the ${label} manually.`));
+        button.removeAttribute("data-copied");
+        announce?.(`Copy failed. ${recovery}`);
       }
     };
     return button;
@@ -80,7 +81,8 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
           source.hidden = true;
           value.append(modelPicker);
         }
-        const canCopy = field.copy || ref === "model" || ["maxRetries", "timeout", "batchSize"].includes(field.id);
+        const canCopy = ref === "model" ? Boolean(model?.textContent)
+          : field.copy || ["maxRetries", "timeout", "batchSize"].includes(field.id);
         if (canCopy) {
           const button = copyButton(
             () => ref === "key" ? key?.textContent : ref === "model" ? model?.textContent : source.textContent,
@@ -145,13 +147,17 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
   const actions = make("div", undefined, "rm-cluster");
   const workflow = make("button", "Copy test workflow", "rm-button rm-button--sm");
   workflow.dataset.n8nWorkflow = companion;
+  const file = WORKFLOWS[companion];
+  if (typeof file !== "string") throw new TypeError("No workflow for this companion.");
+  const path = `/examples/n8n/${file}`;
   copy(workflow, async () => {
-    const file = WORKFLOWS[companion];
-    if (!file) throw new Error("No workflow for this companion.");
-    const response = await fetch(`/examples/n8n/${file}`, { credentials: "omit", mode: "same-origin", redirect: "error" });
+    const response = await fetch(path, { credentials: "omit", mode: "same-origin", redirect: "error" });
     if (!response.ok) throw new Error("The bundled workflow is unavailable.");
     return response.text();
-  }, "test workflow");
+  }, "Test workflow", "Open Workflow steps to download the JSON.");
+  const download = make("a", "Download test workflow (JSON, under 2 KB)", "rm-link rm-link--standalone");
+  download.href = path;
+  download.download = file;
   const guide = make("a", "Configure n8n", "rm-link rm-link--standalone");
   guide.href = "https://relmio.jpfusin.tech/docs/n8n-configuration";
   guide.target = "_blank";
@@ -159,7 +165,7 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
   guide.append(make("span", " (opens in a new tab)", "rm-visually-hidden"));
   const steps = make("details", undefined, "rm-disclosure rm-disclosure--compact");
   const stepsBody = make("div", undefined, "rm-disclosure__body");
-  stepsBody.append(make("p", "Paste it onto the n8n canvas, check your Relmio credential and model, then run it once.", "rm-small"), guide);
+  stepsBody.append(make("p", "Paste onto the n8n canvas or import the file. Check your Relmio credential and model, then run it once.", "rm-small"), download, guide);
   steps.append(make("summary", "Workflow steps"), stepsBody);
   actions.append(workflow, steps);
   const footer = make("div", undefined, "n8n-recipe__footer");

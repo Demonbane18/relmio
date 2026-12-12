@@ -21,7 +21,7 @@ const state = {
 function renderReadyRecipe() {
   renderConnectRecipe(element("n8n-settings"), { companion: "supergrok",
     key: element("client-key"), keyButton: element("copy-key"), model: element("recipe-model"),
-    announce: setMessage, showError });
+    announce: setMessage });
 }
 function showClientKey(value) {
   element("client-key").textContent = value;

@@ -71,8 +71,10 @@ installation. The alternative refers to the same Relmio key without
 displaying it again.
 
 **Copy test workflow** copies bundled JSON from this wizard, with no key,
-saved sign-in or chosen model added to it. Paste it onto the n8n canvas,
-select your Relmio credential and model, then run it once. The copy action
+saved sign-in or chosen model added to it. Paste it onto the n8n canvas.
+If copying is blocked, open **Workflow steps**, download the JSON and
+import it into n8n. Select your Relmio credential and model, then run the
+workflow once. Copying or downloading
 does not contact n8n or run the workflow. For the ChatGPT connection, running
 it sends the prompt through your sidecar to OpenAI and uses your ChatGPT plan;
 your plan limits and any credits you allowed apply. Keep a key held for an

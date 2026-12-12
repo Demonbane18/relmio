@@ -419,8 +419,10 @@ own origin. Never insert a key, saved sign-in or chosen model into that file.
 The person pastes it onto the n8n canvas, chooses a credential and model, then
 runs it themselves. Copying a workflow is not an installation or a successful
 model check. Keep the run-effect sentence beside Copy test workflow. The paste
-and run instructions and configuration guide may sit in a closed Workflow steps
-disclosure. In local Ready views, installation facts sit in Installation
+and run instructions, a download of the same JSON for blocked clipboards and
+the configuration guide sit in Workflow steps. Do not offer to copy an absent
+model or show setup directions for a held key.
+In local Ready views, installation facts sit in Installation
 details. Keep held-key warnings outside it. Claude's sign-in check sits with
 its sign-in controls; the current sign-in and runtime status stay visible.
 

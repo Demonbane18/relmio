@@ -55,7 +55,7 @@ function renderReadyRecipe() {
   renderConnectRecipe(element("credential-title"), {
     companion: "chatgpt", key: element("result-key"), model: element("result-model"),
     url: element("result-url"), keyButton: element("copy-settings"), modelPicker: element("result-model-picker"),
-    announce: setMessage, showError,
+    announce: setMessage,
   });
 }
 renderReadyRecipe();

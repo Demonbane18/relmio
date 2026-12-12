@@ -10,7 +10,7 @@ const state = { busy: false, fingerprint: null, status: null, plan: null, action
 function renderReadyRecipe() {
   renderConnectRecipe(element("n8n-settings"), { companion: "claude",
     key: element("client-key"), keyButton: element("copy-key"), model: element("recipe-model"),
-    announce: setMessage, showError });
+    announce: setMessage });
 }
 const actionLabels = {
   install: "Install Claude companion", replace: "Replace Claude companion and key",
