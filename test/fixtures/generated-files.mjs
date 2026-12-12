@@ -149,7 +149,7 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "n8n-claude-oauth/.env": "b0ca719201bcfbad31c1feda15a31b0bfc223f5fc44ba46a95df2c6900c96937",
   "n8n-claude-oauth/launch.json": "607ae9c9f14258bccea2bb260d55c0f20e9d166b1c2427ffab937982c96853c7",
   // Changed on purpose in this release: system messages are sent upstream as developer messages.
-  "source/gateway/openai-oauth-sidecar.mjs": "97bd91e0a267b82b7d78b280a2d950c98af5f0005503e58344ce0a1e1c4cc575",
+  "source/gateway/openai-oauth-sidecar.mjs": "11c57e205c70225108e677003e1c494a15d3228eadf18669842245ad5f91f700",
   "source/gateway/codex-app-server.mjs": "e6fea758bc0013b2b1e0f48727accfc69251a6552323e46e5ee5a9bc24b2fc92",
   "source/gateway/codex-chat.js": "b4a98a9c44b60391e6b17d522e097d18ed3d5582f94717666f72b8fa625d6bb1",
   "source/services/siwc-session.mjs": "3c822a29dd86e3cf33275950b5531483cfaa0d181c014fec31362060e1a54467",
