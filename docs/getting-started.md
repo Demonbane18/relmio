@@ -47,8 +47,21 @@ npx --yes --ignore-scripts relmio@latest
 The foreground wizard opens on `127.0.0.1` without creating persistent Relmio
 state. On a first-run machine with no `.relmio` directory or local n8n stack,
 it still opens and presents missing prerequisites in the browser.
-On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
-a VPS or **Set up on this computer** for local setup.
+On **Choose your setup**, answer **Where does your n8n run?** and **Which AI do
+you want to use?** The wizard shows matching setups. **All setups**, or
+**Other setups** after you answer, keeps the remaining choices available.
+For Claude, **Claude with your own API key** comes first and opens the guide;
+the experimental companion stays a separate choice. The Gemini link explains
+how to connect n8n with your own Gemini API key, without a Relmio companion.
+
+**Set up on this computer** opens the local chooser directly if a fresh check
+finds no earlier Relmio installation. When the setup your answers pointed to
+is available, it starts selected so you can read its notices before pressing
+**Continue**. Otherwise choose a connection yourself; **Continue** stays
+unavailable until you choose. The shortcut is used once, so refreshing or
+returning does not reopen the chooser. If Docker is
+unavailable, use **Install Docker**, then **Refresh status** after installing
+or starting it.
 Run `relmio local` to open local setup directly. If you use NPX, run
 `npx --yes --ignore-scripts relmio@latest local` instead.
 
@@ -78,12 +91,33 @@ credits; they stay on ChatGPT's Usage page. See
 [the local dashboard](local-dashboard.md#plan-and-usage).
 
 The VPS wizard has five visible steps: **Choose setup**, **Check server**,
-**Choose n8n**, **Review**, and **Ready**. It confirms the SSH fingerprint
-before authentication. Review shows the verified server identity and exact
-write plan; the final remote-write confirmation is separate. For transfer,
-Relmio initializes a distinct destination host ID, freezes the source session,
-and makes the destination the sole refresh owner after it verifies a receipt.
-An unknown transfer outcome stays frozen for inspection.
+**Choose n8n**, **Review**, and **Ready**. On **Check your server**, choose the
+**Hosting product** beside the title and read **What this server needs**.
+The checklist is guidance, not a successful server check. If your hosting is
+not a Linux server you can sign in to over SSH, choose **Not a Linux server**.
+The page links to **Hosting options** and setup on this computer instead of
+checking a server.
+
+Enter the server address and port, then press **Check this server**.
+**Where do I find it?** beside the fingerprint explains how to read the
+server's host-key fingerprints in your host's web console. You can copy the
+command and optionally paste its output to compare it in the browser.
+The helper never confirms for you. Check the trusted fingerprint yourself
+and tick the confirmation before signing in.
+
+**Choose n8n** lists running containers from the official n8n image and their
+eligible private networks. A reason line explains an automatic choice.
+Findings say what to do next: start a stopped n8n yourself and check again,
+or use the official image when only a custom-image candidate was found.
+If the server check finds n8n running without Docker, it points to n8n's
+Docker setup guide. Relmio does not move or restart n8n for you. On this
+computer, the discovery detail also explains why a network was left out.
+
+Review shows the verified server identity and exact write plan; the final
+remote-write confirmation is separate. For transfer, Relmio initializes a
+distinct destination host ID, freezes the source session, and makes the
+destination the sole refresh owner after it verifies a receipt. An unknown
+transfer outcome stays frozen for inspection.
 
 Local endpoints use `127.0.0.1`; n8n sidecars join a selected private Docker
 network and publish no host port. Installing for n8n needs separate background
@@ -191,8 +225,8 @@ Relmio doesn't launch Codex, send the prompt or run the answer.
 
 ## Existing cloud n8n and SSH access
 
-For a provider-free model on an existing Linux VM, choose **Local model · your
-VPS**. Hosting guidance covers Hetzner, Contabo, AWS EC2/Lightsail, DigitalOcean
+For a provider-free model on an existing Linux VM, choose **Self-hosted model
+on my server**. Hosting guidance covers Hetzner, Contabo, AWS EC2/Lightsail, DigitalOcean
 Droplets and OCI Compute. Enter the actual image/administrator username, use a
 key already loaded into a local SSH agent or an approved password, verify the
 host fingerprint, and review the final plan. Relmio does not collect private

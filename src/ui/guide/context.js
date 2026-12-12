@@ -41,7 +41,7 @@ export const HELP_FAQ = Object.freeze([
   entry("usage", "What does usage mean?", "Plan and usage counts requests through the Relmio sidecar. It does not show your plan percent, credits or reset time; use Manage usage for ChatGPT's own usage page.", null),
   entry("models", "Does a listed model work?", "A model listing does not prove admission or a completed response. Check the installed account and use only the available checks; account limits still apply.", null),
   entry("transfer", "Who manages a transferred sign-in?", "The reviewed installation owns refresh after transfer. Use its installed account controls; another installation needs its own registration and approval.", null),
-  entry("server", "Why check the server identity?", "Compare the SSH fingerprint with a trusted record before connecting. The guide cannot verify it for you or approve the server.", null),
+  entry("server", "Why check the server identity?", "Compare the SSH fingerprint with the one your host's web console shows before connecting. Where do I find it? gives the command and compares a pasted copy on this computer. The guide cannot verify it for you or approve the server.", null),
   entry("install", "Will Show me install anything?", "Show me only highlights a control and moves focus. You still review the destination, background activity and final installation confirmation yourself.", null),
   entry("features", "Where is help for this feature?", "Current step lists this view's controls, including optional features once you open them. Select a tip for its instructions, then choose Show me.", null),
 ]);

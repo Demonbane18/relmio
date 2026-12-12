@@ -41,9 +41,16 @@
     grid-area: 1 / 2 / 3 / 3;
   }
 
+  /* A long error with its next step scrolls inside these notes, so the step
+     panel and its actions stay put. The padding keeps the focused error's
+     outline inside the scroll box. */
   .route-rail-foot {
+    position: relative;
     grid-area: 2 / 1;
-    align-self: start;
+    min-height: 0;
+    margin: -0.25rem;
+    padding: 0.25rem;
+    overflow-y: auto;
   }
 }
 
@@ -108,9 +115,23 @@
   min-width: 0;
 }
 
-@container (min-width: 36rem) {
+/* The notes column stays narrow, so the fingerprint keeps one line beside them. */
+@container (min-width: 52rem) {
   .route-columns--form {
-    grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.5fr);
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.45fr);
+  }
+}
+
+/* Under the form, the short notes share rows. An opened one takes a row. */
+@container (max-width: 51.99rem) {
+  .route-columns--form > .route-aside {
+    flex-flow: row wrap;
+    align-items: center;
+    column-gap: var(--rm-space-4);
+  }
+
+  .route-columns--form > .route-aside > details[open] {
+    flex-basis: 100%;
   }
 }
 
@@ -126,10 +147,11 @@
   container-type: inline-size;
 }
 
-/* Server address, port and the identity check share one row when there is room. */
+/* Server address, port and the identity check share one row when there is
+   room. The port column fits its label on one line. */
 .route-target {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.5rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
   align-items: end;
   gap: var(--rm-space-3);
 }
@@ -141,7 +163,7 @@
 
 @container (min-width: 30rem) {
   .route-target {
-    grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+    grid-template-columns: minmax(0, 1fr) 7.5rem auto;
   }
 
   .route-target__scan {
@@ -150,9 +172,23 @@
   }
 }
 
-/* The hosting product gates the whole form, so it sits beside the step title. */
+/* Keep the full server product name visible beside the step title. */
 .route-hosting {
-  flex: 0 1 16rem;
+  display: flex;
+  flex: 0 1 20.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  min-width: 0;
+}
+
+.route-hosting__field,
+.route-hosting > details[open] {
+  flex-basis: 100%;
+}
+
+.route-hosting__field {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Two sign-in fields per row keep the permission choices readable. */
@@ -164,6 +200,54 @@
 
 .route-fingerprint {
   font-size: var(--rm-text-sm);
+}
+
+/* The fingerprint, its helper and the confirmation stay together. The value
+   and "Where do I find it?" share a line when there is room; the opened help
+   and the confirmation take full lines. */
+.route-fingerprint-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-4);
+}
+
+.route-fingerprint-box > .rm-check,
+.route-fingerprint-box > details[open] {
+  flex-basis: 100%;
+}
+
+/* A product without server SSH locks every field below, so the step shows
+   only where to go instead. */
+.route-main:has(> #hosting-alternative:not([hidden])) > :not(#hosting-alternative) {
+  display: none;
+}
+
+.route-fingerprint-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+}
+
+.route-fingerprint-value,
+.route-connect-reason,
+.route-next > p {
+  margin: 0;
+}
+
+/* What to do next, under the n8n choice, the owned-model check or the error.
+   The command and the links share a line when there is room. */
+.route-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.route-next > p:first-child {
+  flex-basis: 100%;
 }
 
 /* The session line carries the SSH fingerprint, which has no spaces. */
@@ -180,6 +264,14 @@
 @container (min-width: 48rem) {
   .route-n8n-fields {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+}
+
+/* In two columns the container and the model stack beside the network and
+   its long hint. */
+@container (min-width: 27rem) and (max-width: 47.99rem) {
+  .route-n8n-fields > :nth-child(2) {
+    grid-row: span 2;
   }
 }
 
@@ -244,19 +336,4 @@
 /* An error replaces the stale rail status. */
 .local-model-vps:has(.route-error:not([hidden])) .route-status {
   display: none;
-}
-
-/* Connect n8n */
-.route-settings dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--rm-space-1) var(--rm-space-3);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.route-settings dd > .rm-small {
-  flex-basis: 100%;
-  font-weight: 400;
 }

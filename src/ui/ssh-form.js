@@ -1,4 +1,7 @@
-import { wizardApiError } from "./session.js";
+import { CONNECT_CODES, NEXT_KINDS } from "../domain/connect-codes.js";
+import { HOSTING_PROVIDERS, connectReadiness } from "../domain/hosting-providers.js";
+import { bindFigureDisclosures } from "./figures.js";
+import { bindWizardNavigation, flashCopied, publishConnectFacts, wizardApiError } from "./session.js";
 
 const element = (id) => document.getElementById(id);
 
@@ -11,7 +14,11 @@ async function sshRead(token, path) {
 
 const HOST_REPORT_NOTE = "A pass only repeats what Docker reported. It does not prove that a later build will work.";
 // Short names for the checks that can fail, shown in the closed row.
-const HOST_REPORT_CHECKS = { login: "Sign-in", cpu: "CPU", network: "Network" };
+const HOST_REPORT_CHECKS = { login: "Sign-in", cpu: "CPU", network: "Network", n8n: "n8n",
+  "n8n-version": "n8n version", queue: "Queue workers", ssrf: "Address filter" };
+// Facts about n8n and its host that the probe read. They show only in the
+// opened row, so the closed row stays one line.
+const HOST_REPORT_NOTES = ["platform", "proxy", "n8n-version", "queue", "ssrf", "modules"];
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // The host report as plain text for one flow: a one-line label that counts the
@@ -34,10 +41,15 @@ export function describeHostReport(report, flow) {
   const warnings = rows.filter(({ level }) => level === "warn").length;
   const counts = [failed.length && `${failed.join(" and ")} ${failed.length === 1 ? "problem" : "problems"}`,
     warnings && plural(warnings, "warning")].filter(Boolean).join(", ");
+  const notes = report.rows.filter((row) => row?.level === "pass" && HOST_REPORT_NOTES.includes(row.id) &&
+    typeof row.text === "string" && row.text && row.text.length <= 240).map(({ text }) => text);
+  // The top problem with a code also says what to do next.
+  const next = rows[0] && connectStep(rows[0].code)?.next;
   return {
     label: `Server check: ${counts || "no warnings"}`,
     facts: `${facts.length ? facts.join(", ") : "Server facts are unavailable"}.`,
-    issues: rows.map(({ level, text }) => ({ level, text })),
+    notes,
+    issues: rows.map(({ level, text }, index) => ({ level, text: index === 0 && next ? `${text} ${next}` : text })),
   };
 }
 
@@ -83,7 +95,7 @@ export function renderHostReport(report, flow) {
     region.setAttribute("role", "region");
     region.setAttribute("aria-label", "Server check details");
     region.setAttribute("tabindex", "0");
-    region.append(make("p", "", view.facts));
+    region.append(make("p", "", view.facts), ...view.notes.map((note) => make("p", "", note)));
     if (view.issues.length) {
       const list = make("ul", "rm-disclosure__list");
       list.append(...view.issues.map(({ level, text }) => make("li", "", `${level === "fail" ? "Problem" : "Warning"}: ${text}`)));
@@ -263,6 +275,11 @@ export function bindSshAuthentication({ token, trustId, onChange, allowSudo = fa
     element("username").disabled = locked;
     if (allowSudo) element("ssh-privilege").disabled = locked;
     if (useAgent()) element("password").value = "";
+    // The same on every server page: the agent note shows only for agent
+    // sign-in, and it takes the password field's place.
+    element("ssh-agent-status").hidden = !useAgent();
+    const passwordField = element("password").closest?.(".rm-field");
+    if (passwordField) passwordField.hidden = useAgent();
   }
   for (const id of ["ssh-authentication", ...(allowSudo ? ["ssh-privilege"] : [])]) {
     element(id).addEventListener("change", () => { element("password").value = ""; onChange(); sync(); });
@@ -309,4 +326,329 @@ export function bindSshAuthentication({ token, trustId, onChange, allowSudo = fa
       return request;
     },
   };
+}
+
+function icon(name, size = "sm") {
+  const node = make("span", `rm-icon rm-icon--${name} rm-icon--${size}`);
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+// A small copy button. It copies the exact value and announces it through the
+// page's polite status line, so focus stays on the button.
+function copyButton(what, value, announce) {
+  const button = make("button", "rm-icon-button rm-icon-button--sm");
+  button.type = "button";
+  button.setAttribute("aria-label", `Copy ${what.toLowerCase()}`);
+  button.setAttribute("title", `Copy ${what.toLowerCase()}`);
+  button.append(icon("copy"));
+  button.addEventListener("click", () => copyExact(button, value(), announce, what));
+  return button;
+}
+
+function copyExact(button, value, announce, what) {
+  if (!value) return;
+  Promise.resolve().then(() => navigator.clipboard.writeText(value)).then(() => {
+    flashCopied(button);
+    announce(`${what} copied.`);
+  }, () => announce(`Copy failed. Select the ${what.toLowerCase()} and copy it.`));
+}
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const shortText = (value) => (typeof value === "string" && value.trim() && value.length <= 240 ? value : null);
+// Wizard routes a next step may open, with the words for the link.
+const ROUTE_LINKS = Object.freeze({
+  "/local": "Set up on this computer",
+  "/local-model-vps": "Open the Local model setup",
+  "/hosting": "Open Hosting options",
+});
+// Outside guides a next step may link to. Only the code table sets these.
+const OUTSIDE_LINKS = Object.freeze({
+  "https://docs.docker.com/engine/install/": "Docker's install guide",
+  "https://docs.n8n.io/deploy/host-n8n/install-options/install-using-docker-compose.md": "n8n's Docker Compose guide",
+});
+
+// A finding from the server, or a known code alone, as plain values for a page:
+// the sentence, the next step, and an optional command, wizard route or link.
+// Text that is not a short string falls back to the code table. Outside links
+// come from the table only, and routes only from the wizard's own list.
+export function connectStep(item) {
+  const code = typeof item === "string" ? item : item?.code;
+  if (typeof code !== "string" || !Object.hasOwn(CONNECT_CODES, code)) return null;
+  const entry = CONNECT_CODES[code];
+  const next = item && typeof item === "object" && item.next && typeof item.next === "object" ? item.next : {};
+  return {
+    code, level: entry.level, title: entry.help,
+    kind: NEXT_KINDS.includes(next.kind) ? next.kind : entry.next.kind,
+    text: shortText(item?.text) ?? entry.say,
+    next: shortText(next.text) ?? entry.next.text,
+    command: shortText(next.command) ?? entry.next.command ?? null,
+    href: [next.href, entry.next.href].find((value) => typeof value === "string" && Object.hasOwn(ROUTE_LINKS, value)) ?? null,
+    link: entry.next.link ?? null,
+  };
+}
+
+function findingsFor(findings, flow) {
+  return list(findings).filter((item) => typeof item?.code === "string" && Object.hasOwn(CONNECT_CODES, item.code) &&
+    (!Array.isArray(item.flows) || item.flows.length === 0 || item.flows.includes(flow)));
+}
+const levelOf = (item) => CONNECT_CODES[item.code].level;
+const automatic = (item) => item.next?.kind === "auto";
+
+// The finding a page leads with for one flow: the first failure, else the first warning.
+export function topFinding(findings, flow) {
+  const mine = findingsFor(findings, flow);
+  return mine.find((item) => levelOf(item) === "fail") ?? mine.find((item) => levelOf(item) === "warn") ?? null;
+}
+
+// The n8n step for one flow: the failure that stops this setup, the warning to
+// show with its next step, and why Relmio picked a container or network.
+export function connectView(findings, flow) {
+  const mine = findingsFor(findings, flow);
+  const picked = mine.filter(automatic);
+  return {
+    fail: mine.find((item) => levelOf(item) === "fail") ?? null,
+    warn: mine.find((item) => levelOf(item) === "warn" && !automatic(item)) ?? null,
+    auto: picked[0] ?? null,
+    reasons: picked.map((item) => connectStep(item).text),
+  };
+}
+
+// A finding that stops the setup, as an error for the page's error box and
+// Help: the finding's sentence and code, with the finding kept for its next step.
+export function findingError(item) {
+  const step = connectStep(item);
+  return Object.assign(new Error(step.text), { code: step.code, finding: item });
+}
+
+// The n8n container Relmio recommends, else the first one listed.
+export function recommendedContainer(containers) {
+  return (list(containers).find((item) => item?.recommended === true) ?? list(containers)[0])?.name;
+}
+
+// Fills a [data-connect-next] slot: what to do next, a command with a copy
+// button, and a wizard route, an outside guide or Help. Under a page error the
+// error already says what happened, so `withText` leaves the sentence out. An
+// empty item hides the slot. All text goes in with textContent.
+export function renderNextStep(slot, item, { token = null, announce = () => {}, withText = true, help = false } = {}) {
+  if (!slot) return;
+  const step = item ? connectStep(item) : null;
+  slot.replaceChildren();
+  slot.hidden = !step;
+  if (!step) return;
+  slot.append(make("p", "", withText ? `${step.text} ${step.next}` : step.next));
+  if (step.command) {
+    const row = make("p", "rm-cluster");
+    row.append(make("code", "", step.command), copyButton("Command", () => step.command, announce));
+    slot.append(row);
+  }
+  const actions = [];
+  if (step.href) {
+    const link = make("a", "rm-link rm-link--standalone", ROUTE_LINKS[step.href]);
+    bindWizardNavigation(link, step.href, token);
+    actions.push(link);
+  }
+  if (step.link) {
+    const link = make("a", "rm-link rm-link--standalone", OUTSIDE_LINKS[step.link] ?? "Read the guide");
+    Object.assign(link, { href: step.link, target: "_blank", rel: "noopener noreferrer" });
+    link.append(icon("external", "xs"), make("span", "rm-visually-hidden", " (opens in a new tab)"));
+    actions.push(link);
+  }
+  if (help) {
+    const button = make("button", "rm-button rm-button--sm rm-button--ghost", "Help with this");
+    button.type = "button";
+    button.addEventListener("click", () => globalThis.relmioGuide?.help?.());
+    actions.push(button);
+  }
+  if (actions.length) {
+    const row = make("p", "rm-cluster");
+    row.append(...actions);
+    slot.append(row);
+  }
+}
+
+function queueFact(topology, findings, network) {
+  if (!topology || typeof topology !== "object") return null;
+  if (topology.mode === "regular") return "single";
+  if (topology.mode !== "queue" || list(findings).some((item) => item?.code === "n8n_queue_unverified")) return "queue-unknown";
+  if (topology.workers?.found === 0) return "queue-remote";
+  return network && !list(topology.sharedNetworks).includes(network) ? "queue-split" : "queue-ok";
+}
+
+// The n8n step after discovery and the network probe: the reason line for an
+// automatic pick, the top warning with its next step, and the guide's facts.
+// It returns the failure that stops this setup, for the page's error box.
+export function showConnectFindings({ discovery = null, networks = null, network = null, flow, token = null, announce,
+  reasonId = "connect-reason", nextId = "connect-next" }) {
+  const view = connectView([...list(discovery?.findings), ...list(networks?.findings)], flow);
+  const reason = element(reasonId);
+  if (reason) {
+    reason.textContent = view.reasons.join(" ");
+    reason.hidden = view.reasons.length === 0;
+  }
+  renderNextStep(element(nextId), view.warn, { token, announce, help: true });
+  const probe = networks?.probe?.schema === 1 ? networks.probe : null;
+  publishConnectFacts({
+    connect: (view.warn ?? view.auto)?.code ?? null,
+    platform: discovery?.platform?.id ?? null,
+    n8nLine: probe?.n8n?.line ?? null,
+    queue: probe ? queueFact(probe.topology, networks.findings, network) : null,
+  });
+  return view.fail;
+}
+
+// Clears the n8n step's findings and facts when its selection goes away.
+export function clearConnectFindings({ reasonId = "connect-reason", nextId = "connect-next" } = {}) {
+  const reason = element(reasonId);
+  if (reason) reason.hidden = true;
+  renderNextStep(element(nextId), null);
+  publishConnectFacts({ connect: null, platform: null, n8nLine: null, queue: null });
+}
+
+const SHA256_VALUE = /^SHA256:([A-Za-z0-9+/]{43})$/u;
+
+const MAX_FINGERPRINT_PASTE = 2048;
+
+// Compares what someone pasted from their host with the fingerprint Relmio
+// read, on this computer only. It finds every SHA256 value in a multi-line
+// paste, and a lone value with or without spaces in it. Results: match,
+// mismatch, md5 (an older format), unreadable (no SHA256 value), toolong or
+// empty. Longer text is refused whole: clipping it could cut a longer token
+// down to one that matches.
+export function compareFingerprint(pasted, scanned) {
+  const text = typeof pasted === "string" ? pasted : "";
+  if (text.length > MAX_FINGERPRINT_PASTE) return "toolong";
+  if (!text.trim()) return "empty";
+  const values = [...text.matchAll(/SHA256:([A-Za-z0-9+/]{43})(?![A-Za-z0-9+/])/gu)].map(([, value]) => value);
+  const lone = /^(?:SHA256:)?([A-Za-z0-9+/]{43})=?$/u.exec(text.replace(/\s+/gu, ""))?.[1];
+  if (lone) values.push(lone);
+  if (values.length) return values.includes(SHA256_VALUE.exec(scanned ?? "")?.[1]) ? "match" : "mismatch";
+  // ssh-keygen -E md5 prints the older format after "MD5:".
+  return /(?:^|[^0-9a-f:]|MD5:)(?:[0-9a-f]{2}:){15}[0-9a-f]{2}(?![0-9a-f:])/iu.test(text) ? "md5" : "unreadable";
+}
+
+// The fingerprint in groups of four after SHA256:, for comparing by eye. The
+// groups joined together are the exact value.
+export function groupFingerprint(value) {
+  const match = SHA256_VALUE.exec(value ?? "");
+  return match ? ["SHA256:", ...match[1].match(/.{1,4}/gu)] : [value ?? ""];
+}
+
+const FINGERPRINT_RESULTS = {
+  match: ["success", "This matches the server Relmio reached. Tick the box to confirm."],
+  mismatch: ["danger", "No match. A server has one fingerprint per key type, so paste every line your provider shows. If none matches, stop."],
+  md5: ["warning", "This is an older MD5 fingerprint. Relmio shows SHA256."],
+  unreadable: ["warning", "This text has no SHA256 fingerprint. Paste the lines that start with SHA256."],
+  toolong: ["warning", "Paste at most 2,048 characters: only the lines that start with SHA256."],
+};
+
+// The fingerprint step's helper. Pages keep writing the value Relmio read as
+// plain text into valueId; the helper shows it in groups, copies it and the
+// console command exactly, compares a pasted value from the host on this
+// computer, and draws the fingerprint figure the first time "Where do I find
+// it?" opens. It never reads or changes the confirmation checkbox, and each
+// new value clears the paste.
+export function bindFingerprintHelper({ valueId = "fingerprint-value", inputId = "fingerprint-trusted",
+  statusId = "fingerprint-compare-status", copyId = "fingerprint-copy",
+  commandId = "fingerprint-command", commandCopyId = "fingerprint-command-copy", announce = () => {} } = {}) {
+  const value = element(valueId);
+  const input = element(inputId);
+  const status = element(statusId);
+  let shown = null;
+  function compare() {
+    const [tone, text] = FINGERPRINT_RESULTS[compareFingerprint(input.value, shown)] ?? [];
+    status.replaceChildren();
+    status.hidden = !text;
+    if (!text) return;
+    status.dataset.tone = tone;
+    const dot = make("span", "rm-status__dot rm-fade-in-fast");
+    dot.setAttribute("aria-hidden", "true");
+    status.append(dot, make("span", "rm-fade-in-fast", text));
+  }
+  // Every write by the page is a new scan, even of the same server, so the
+  // paste and its result start over. The groups are this helper's own change,
+  // so their mutation records are dropped.
+  function refresh() {
+    shown = value.textContent;
+    input.value = "";
+    compare();
+    const groups = groupFingerprint(shown);
+    if (groups.length < 2) return;
+    value.replaceChildren(...groups.map((group) => make("span", "", group)));
+    observer.takeRecords();
+  }
+  input.addEventListener("input", compare);
+  element(copyId)?.addEventListener("click", (event) => copyExact(event.currentTarget, shown, announce, "Fingerprint"));
+  element(commandCopyId)?.addEventListener("click", (event) =>
+    copyExact(event.currentTarget, element(commandId)?.textContent, announce, "Command"));
+  bindFigureDisclosures();
+  const observer = new MutationObserver(refresh);
+  observer.observe(value, { childList: true, characterData: true, subtree: true });
+  refresh();
+}
+
+const READINESS_WORDS = { ok: "Usually ready", check: "Check", todo: "To do", blocker: "Blocked" };
+
+export function supportsServerHosting() {
+  return HOSTING_PROVIDERS.some(({ id, kind }) => id === element("hosting-provider")?.value && kind === "managed-vm");
+}
+
+// The hosting product select and what this setup needs from that host, before
+// the password: a one-line summary under the select and a checklist in a
+// closed disclosure. Choosing a product changes only this guidance; it never
+// fills or changes the sign-in name, method or permissions.
+export function bindHostingReadiness({ selectId = "hosting-provider", summaryId = "hosting-summary",
+  cardId = "hosting-readiness", flow, token = null, announce = () => {}, onChange = () => {} }) {
+  const select = element(selectId);
+  const choices = [...HOSTING_PROVIDERS.filter(({ kind }) => kind === "managed-vm"), { id: "other", label: "Not a Linux server" }];
+  select.replaceChildren(...choices.map(({ id, label }) => {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = label;
+    return option;
+  }));
+  // Hostinger KVM VPS is the tested VPS route, so it starts selected.
+  select.value = "hostinger";
+  bindWizardNavigation(element("hosting-guide-link"), "/hosting", token);
+  if (flow === "chatgpt") bindWizardNavigation(element("hosting-local-link"), "/local", token);
+  function render() {
+    let view = null;
+    try { view = connectReadiness(select.value, flow); } catch { /* An unknown product gets no checklist. */ }
+    element("hosting-alternative").hidden = supportsServerHosting();
+    publishConnectFacts({ hosting: view ? select.value : null });
+    const summary = element(summaryId);
+    if (summary) summary.textContent = select.value === "other" ? "Choose another setup below." : view?.summary ?? "Unknown hosting product.";
+    const card = element(cardId);
+    const body = card?.querySelector?.(".rm-disclosure__body");
+    if (!body) return;
+    if (view?.items.some(({ state }) => state === "blocker")) card.dataset.level = "fail";
+    else delete card.dataset.level;
+    card.hidden = !view;
+    const region = make("div", "rm-disclosure__region");
+    region.setAttribute("role", "region");
+    region.setAttribute("aria-label", "What this server needs");
+    region.setAttribute("tabindex", "0");
+    const items = make("ul", "rm-disclosure__list");
+    for (const item of view?.items ?? []) {
+      const row = make("li", "", ` ${item.text}`);
+      row.prepend(make("strong", "", `${READINESS_WORDS[item.state]}:`));
+      if (item.command) {
+        const command = make("span", "rm-cluster");
+        command.append(make("code", "", item.command), copyButton("Command", () => item.command, announce));
+        row.append(command);
+      }
+      items.append(row);
+    }
+    if (items.children.length) region.append(items);
+    if (view?.alternative) {
+      const line = make("p", "", `${view.alternative.text} `);
+      const link = make("a", "rm-link", ROUTE_LINKS[view.alternative.href] ?? view.alternative.text);
+      bindWizardNavigation(link, view.alternative.href, token);
+      line.append(link);
+      region.append(line);
+    }
+    body.replaceChildren(region);
+  }
+  select.addEventListener("change", () => { render(); onChange(); });
+  render();
 }

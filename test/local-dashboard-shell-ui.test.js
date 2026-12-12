@@ -360,7 +360,7 @@ test("navigation clears one-time local values", async () => {
   };
   const clear = runInNewContext(`${source}; clearOneTimeSetupValues;`, { element, state: {}, clearChatTesterState() {} });
   clear();
-  for (const id of ["result-credential", "n8n-elsewhere-key", "result-sandbox-key", "result-n8n-settings"]) assert.equal(element(id).textContent, "");
+  for (const id of ["result-credential", "claude-client-key", "result-sandbox-key", "result-n8n-settings"]) assert.equal(element(id).textContent, "");
 });
 
 test("local OAuth endpoint planning emits only target and port", async () => {
@@ -477,7 +477,7 @@ test("guidance and management views clear completion chrome and ordinary setup r
       textContent: "",
     };
   };
-  for (const id of ["setup-progress", "done-step-caption", "success-mark", "done-title", "done-detail", "page-title"]) {
+  for (const id of ["setup-progress", "done-step-caption", "success-mark", "done-title", "done-detail", "page-title", "installed-siwc-plan-badge"]) {
     nodes.set(id, makeNode());
   }
   const panels = [1, 2, 3, 4].map((step) => makeNode({ step: String(step) }));

@@ -1,11 +1,12 @@
-import { bindWizardNavigation, readWizardSession, wizardApiError } from "./session.js";
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField } from "./ssh-form.js";
+import { bindWizardNavigation, readWizardSession, showInstallSuccess, wizardApiError } from "./session.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
 
 const token = readWizardSession();
 
 const state = {
   fingerprint: null,
+  discovery: null,
   network: null,
   reviewedIncludeSearxng: null,
   installAttempted: false,
@@ -53,15 +54,22 @@ function setMessage(value) {
 function clearError() {
   errorBox.hidden = true;
   errorMessage.textContent = "";
+  showErrorNext(null);
   globalThis.relmioGuide?.clearError?.();
 }
 
 function showError(error) {
   const text = markRejectedField(error?.message ?? "The request could not be completed.", element, "global-error-text");
   errorMessage.textContent = text;
+  showErrorNext(error);
   errorBox.hidden = false;
   errorBox.focus();
   globalThis.relmioGuide?.error?.(error);
+}
+
+// What to do next for a coded server check or discovery error, under the error.
+function showErrorNext(error) {
+  renderNextStep(element("global-error-next"), error ? error.finding ?? error.code : null, { token, announce: setMessage, withText: false });
 }
 
 function validatePlanId(value) {
@@ -452,6 +460,7 @@ for (const eventName of OPERATION_BLOCKED_EVENTS) {
 }
 function showStep(step) {
   document.body.dataset.currentStep = String(step);
+  if (step !== 4) element("install-success").classList.toggle("rm-install-success", false);
   let activePanel = null;
   for (const panel of document.querySelectorAll("[data-step]")) {
     const active = Number(panel.dataset.step) === step;
@@ -476,6 +485,8 @@ function resetFingerprint() {
   invalidateReviewedPlan();
   state.fingerprint = null;
   element("fingerprint-box").hidden = true;
+  // A new or abandoned scan also clears the helper's paste and result.
+  element("fingerprint-value").textContent = "";
   element("fingerprint-confirm").checked = false;
   element("password").value = "";
   element("password").disabled = true;
@@ -483,7 +494,9 @@ function resetFingerprint() {
 }
 
 function updateConnectState() {
+  element("fingerprint-button").disabled = !supportsServerHosting();
   element("connect-button").disabled = !(
+    supportsServerHosting() &&
     state.fingerprint &&
     element("fingerprint-confirm").checked &&
     element("privileged-confirm").checked
@@ -553,6 +566,9 @@ async function loadNetworks(
   });
 }
 
+// Fills the network choice. It returns a finding that stops this setup, for
+// the page error once the step is on screen; why Relmio picked the container
+// or network and the top warning show under the choices.
 function renderNetworks(result) {
   state.network = result;
   const instanceAiStatus = element("instance-ai-status");
@@ -569,19 +585,30 @@ function renderNetworks(result) {
     result.recommended,
   );
   sshSession.refreshHostReport();
+  return showNetworkFindings();
+}
+
+function showNetworkFindings() {
+  return showConnectFindings({ discovery: state.discovery, networks: state.network, network: element("network-select").value,
+    flow: "assistant", token, announce: setMessage });
 }
 
 async function discover() {
+  clearConnectFindings();
   const discovery = await api("/api/discover", { method: "POST", body: {} });
   if (
     !Array.isArray(discovery.containers) ||
     discovery.containers.length === 0
   ) {
-    // The server says what it looked for when it has that sentence.
+    // A finding names a stopped n8n, a custom image or what runs instead, with its next step.
+    const finding = topFinding(discovery.findings, "assistant");
+    if (finding) throw findingError(finding);
+    // An older server says what it looked for when it has that sentence.
     throw new Error(typeof discovery.noneFoundMessage === "string" && discovery.noneFoundMessage.length <= 240
       ? discovery.noneFoundMessage : "No running official n8n container was found.");
   }
-  const networks = await loadNetworks(discovery.containers[0].name);
+  state.discovery = discovery;
+  const networks = await loadNetworks(recommendedContainer(discovery.containers));
   return { discovery, networks };
 }
 
@@ -592,16 +619,18 @@ function renderDiscovery({ discovery, networks }) {
       value: container.name,
       label: `${container.name} - ${container.image}`,
     })),
-    discovery.containers[0].name,
+    recommendedContainer(discovery.containers),
   );
-  renderNetworks(networks);
+  const failure = renderNetworks(networks);
   showStep(2);
+  if (failure) showError(findingError(failure));
 }
 
 element("fingerprint-button").addEventListener("click", async (event) => {
+  if (!supportsServerHosting()) return;
   const button = event.currentTarget;
   clearError();
-  invalidateReviewedPlan();
+  resetFingerprint();
   for (const id of ["host", "port"]) {
     if (!element(id).checkValidity()) {
       showError(new Error(id === "host" ? "Hostname is invalid." : "Port is invalid."));
@@ -652,6 +681,7 @@ element("vps-form").addEventListener("invalid", (event) => {
 
 element("vps-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!supportsServerHosting()) return;
   const button = element("connect-button");
   clearError();
   invalidateReviewedPlan();
@@ -695,8 +725,9 @@ element("container-select").addEventListener("change", async (event) => {
       () => loadNetworks(containerName),
     );
     if (!networks) return;
-    renderNetworks(networks);
+    const failure = renderNetworks(networks);
     setMessage("Docker networks refreshed for the selected n8n container.");
+    if (failure) showError(findingError(failure));
   } catch (error) {
     showError(error);
   }
@@ -704,8 +735,11 @@ element("container-select").addEventListener("change", async (event) => {
 
 element("network-select").addEventListener("change", () => {
   invalidateReviewedPlan();
+  clearError();
   sshSession.refreshHostReport();
   setMessage("Network changed. Review a fresh plan before installing.");
+  const failure = state.network && showNetworkFindings();
+  if (failure) showError(findingError(failure));
 });
 
 element("review-button").addEventListener("click", async (event) => {
@@ -807,6 +841,7 @@ element("install-button").addEventListener("click", async (event) => {
       element("searxng-note").textContent = "Web search is off, so no SearXNG service or settings file was installed. Its retained secret stays private.";
     }
     showStep(4);
+    showInstallSuccess(element("install-success"));
     setMessage("Companion verified. Enter these values in n8n’s AI Assistant settings.");
   } catch (error) {
     invalidateReviewedPlan();
@@ -830,3 +865,5 @@ initWizardTopbar({
   isBusy: () => state.operationBusy,
   loadProjectMeta: () => api("/api/local/project-meta"),
 });
+bindHostingReadiness({ flow: "assistant", token, announce: setMessage, onChange: updateConnectState });
+bindFingerprintHelper({ announce: setMessage });

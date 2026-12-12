@@ -793,3 +793,37 @@ No change to scopes, registration storage, recipients, replay memory or
 usage logs described above. Identity, permission to use a plan and successful
 inference remain separate. No live provider acceptance, TTS entitlement or
 resolution of the VM storage and intermediary questions is claimed.
+
+## Follow-up, 2026-12-12: wizard results and account actions
+
+Rechecked the sources above, [plan sharing](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites),
+[Codex pricing](https://developers.openai.com/codex/pricing.md),
+[image generation](https://developers.openai.com/api/docs/guides/image-generation.md)
+and [speech](https://developers.openai.com/api/docs/guides/text-to-speech.md).
+The SIWC Terms are effective November 4. The Privacy Policy was updated
+December 10. OpenAI describes account, content, technical and usage data.
+`store:false` does not mean no logging or retention.
+
+The wizard shows the account's model-list limitation or error even when
+details are closed. On this computer an unverified ChatGPT installation
+gets no success mark. Pause and sign-out invalidate prior usage reads,
+hide workflow instructions and retain the one-time key and safety note.
+Resuming background use needs separate confirmation. The pricing comparison
+for built-in Codex images does not establish add-on access or cost.
+
+The sign-in scopes remain `openid profile email offline_access resource.invoke
+chatgpt.tokens.use.direct` for `https://api.openai.com/v1`. OpenAI receives
+authentication and consent requests. The registration owner retains identity,
+tokens, expiry and grants. The browser receives account summaries. n8n uses
+the companion key, not an OAuth token. When a workflow runs through the
+ChatGPT sidecar, it sends instructions, input, tool data and the model choice
+to OpenAI. Output returns to n8n and its configured destinations. The sidecar
+keeps bounded replay items in memory and daily usage counts on disk. Docker
+administrators and backups can access installed state.
+
+Copying a test workflow runs nothing. The
+[Codex question handoff](openai-source-check-2026-12-11-ask-relmio.md)
+is also copy only. Images and motion introduce no new provider or telemetry.
+Identity, plan permission and completed inference are separate checks.
+The UI changes establish no model, image or speech entitlement. The open
+issues above, including persistent VM storage and intermediary use, remain.

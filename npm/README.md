@@ -392,9 +392,22 @@ Responses API switch is specific to each integration:
 
 | Connection | Base URL | n8n API-key field | Use Responses API |
 | --- | --- | --- | --- |
-| OpenAI plan use | `http://n8n-openai-oauth:10531/v1` | One-time local Relmio bearer | **On** in OpenAI Chat Model node version 1.3 |
-| SuperGrok OAuth | `http://n8n-supergrok:14502/v1` | One-time local Relmio bearer | **Off** for workflow model nodes and Chat Hub |
+| OpenAI plan use | `http://n8n-openai-oauth:10531/v1` | One-time Relmio key | **On** in OpenAI Chat Model node version 1.3 |
+| SuperGrok OAuth | `http://n8n-supergrok:14502/v1` | One-time Relmio key | **Off** for workflow model nodes and Chat Hub |
+| Claude (experimental) | `http://relmio-claude:14502/v1` | One-time Relmio key | **Off**; text-only Basic LLM Chain |
 | Local Ollama model for n8n | `http://n8n-local-model:11434/v1` | `local-only` ignored placeholder | **Off** for Chat Completions |
+
+The Ready screen's **In n8n** block shows the credential and node fields to
+copy. A newer Custom Endpoint recipe stays in a closed disclosure with its
+untested note; it refers to the same Relmio key without displaying it again.
+The key goes into n8n's API Key field but unlocks your companion only; it is
+not an OpenAI Platform API key or a provider sign-in token.
+**Copy test workflow** copies a bundled example with no key or saved sign-in,
+and copying runs nothing. Paste it into n8n or download the JSON under
+**Workflow steps** and import it. Choose your credential and model, then run
+it yourself. For the ChatGPT connection, running it sends the prompt
+through your sidecar to OpenAI and uses your ChatGPT plan.
+See [Configure n8n](https://relmio.jpfusin.tech/docs/n8n-configuration#follow-the-ready-screen).
 
 First use does not require an existing `.relmio` directory. Open the dashboard
 with `npx --yes --ignore-scripts relmio@latest local`; it initializes dashboard
@@ -479,11 +492,11 @@ If ownership moved but a later finishing step failed, the result still shows
 the one-time key once, with a warning not to use it until the reported issue
 is resolved.
 
-The local or VPS sidecar joins the selected private Docker network and publishes no host port. OpenAI tokens stay in the sidecar. For local n8n created by Relmio, installation tries to save the Relmio bearer and private base URL as **Relmio ChatGPT plan** in n8n. Select that credential in your OpenAI nodes. For other n8n installations, or if automatic setup cannot be confirmed, check n8n and enter these settings manually:
+The local or VPS sidecar joins the selected private Docker network and publishes no host port. OpenAI tokens stay in the sidecar. For local n8n created by Relmio, installation tries to save the Relmio key and private base URL as **Relmio ChatGPT plan** in n8n. Select that credential in your OpenAI nodes. For other n8n installations, or if automatic setup cannot be confirmed, check n8n and enter these settings manually:
 
 ```text
 Base URL: http://n8n-openai-oauth:10531/v1
-API key: <one-time Relmio bearer shown by the wizard>
+API key: <one-time Relmio key shown by the wizard>
 Use Responses API: On
 ```
 

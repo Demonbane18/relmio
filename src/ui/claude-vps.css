@@ -40,9 +40,16 @@
     grid-area: 1 / 2 / 3 / 3;
   }
 
+  /* A long error with its next step scrolls inside these notes, so the step
+     panel and its actions stay put. The padding keeps the focused error's
+     outline inside the scroll box. */
   .route-rail-foot {
+    position: relative;
     grid-area: 2 / 1;
-    align-self: start;
+    min-height: 0;
+    margin: -0.25rem;
+    padding: 0.25rem;
+    overflow-y: auto;
   }
 }
 
@@ -125,9 +132,10 @@
   }
 }
 
+/* The notes column stays narrow, so the fingerprint keeps one line beside them. */
 @container (min-width: 52rem) {
   .route-columns--form {
-    grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.6fr);
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.45fr);
   }
 }
 
@@ -143,10 +151,11 @@
   container-type: inline-size;
 }
 
-/* Server address, port and the identity check share one row when there is room. */
+/* Server address, port and the identity check share one row when there is
+   room. The port column fits its label on one line. */
 .route-target {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.5rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
   align-items: end;
   gap: var(--rm-space-3);
 }
@@ -158,7 +167,7 @@
 
 @container (min-width: 30rem) {
   .route-target {
-    grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+    grid-template-columns: minmax(0, 1fr) 7.5rem auto;
   }
 
   .route-target__scan {
@@ -173,6 +182,67 @@
 
 .route-fingerprint {
   font-size: var(--rm-text-sm);
+}
+
+/* Keep the full server product name visible beside the step title. */
+.route-hosting {
+  display: flex;
+  flex: 0 1 20.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  min-width: 0;
+}
+
+.route-hosting__field,
+.route-hosting > details[open] {
+  flex-basis: 100%;
+}
+
+.route-hosting__field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The fingerprint, its helper and the confirmation stay together. The value
+   and "Where do I find it?" share a line when there is room; the opened help
+   and the confirmation take full lines. */
+.route-fingerprint-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-4);
+}
+
+.route-fingerprint-box > .rm-check,
+.route-fingerprint-box > details[open] {
+  flex-basis: 100%;
+}
+
+.route-fingerprint-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+}
+
+.route-fingerprint-value,
+.route-connect-reason,
+.route-next > p {
+  margin: 0;
+}
+
+/* What to do next, under the n8n choice or the error. The command and the
+   links share a line when there is room. */
+.route-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.route-next > p:first-child {
+  flex-basis: 100%;
 }
 
 /* The session line carries the SSH fingerprint, which has no spaces. */
@@ -204,7 +274,6 @@
 .route-receipt__title { font-weight: 600; }
 .route-receipt .rm-small { overflow-wrap: anywhere; }
 .claude-review-checks { display: grid; gap: var(--rm-space-3); }
-.claude-status-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--rm-space-2); }
 .claude-vps .rm-terminal__body { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The sign-in command keeps its full height; the panel body gives way instead. */
 .claude-vps #settings-panel .rm-terminal { flex: none; }
@@ -216,3 +285,9 @@
 @media (min-width: 64rem) {
   .claude-vps .rm-panel__body { gap: var(--rm-space-3); }
 }
+
+.route-main:has(> #hosting-alternative:not([hidden])) > :not(#hosting-alternative) {
+  display: none;
+}
+.claude-vps #settings-panel .rm-panel__body { gap: var(--rm-space-2); }
+.route-secret > code { min-width: 0; overflow-wrap: anywhere; flex: 1; }

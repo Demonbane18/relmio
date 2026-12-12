@@ -8,6 +8,7 @@
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
     <link rel="stylesheet" href="/local-model-vps.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
@@ -95,7 +96,11 @@
                 <span class="rm-eyebrow">Step 1 of 4</span>
                 <h2 id="connection-title" class="rm-h1" tabindex="-1">Check your server</h2>
               </div>
-              <label class="rm-field route-hosting"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select"></select></label>
+              <div class="route-hosting">
+                <label class="rm-field route-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
+                <span id="hosting-summary" class="rm-field__hint"></span>
+                <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+              </div>
             </header>
             <form id="ssh-form" class="route-form">
               <div class="rm-panel__body">
@@ -104,8 +109,8 @@
                     <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
                       <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
                       <div class="rm-callout__content">
-                        <strong class="rm-callout__title">This product does not use managed server SSH.</strong>
-                        <p class="rm-callout__body">Do not enter platform or SDK credentials here. <a id="hosting-guide-link">Explore hosting options</a></p>
+                        <strong class="rm-callout__title">This setup needs a Linux server you can sign in to over SSH.</strong>
+                        <p class="rm-callout__body">Do not enter platform or SDK credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
                       </div>
                     </div>
                     <div class="route-target">
@@ -113,7 +118,23 @@
                       <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" min="1" max="65535" value="22" required /></label>
                       <button id="scan" class="rm-button route-target__scan" type="button"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Check this server</button>
                     </div>
-                    <label id="fingerprint-box" class="rm-check rm-check--boxed" hidden><input id="trust" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span class="rm-check__hint">SSH fingerprint <code id="fingerprint" class="route-fingerprint"></code></span><span id="fingerprint-hint" class="rm-check__hint">Compare this fingerprint with a trusted record for your server, such as your provider's console, before you approve it.</span></span></label>
+                    <div id="fingerprint-box" class="route-fingerprint-box" hidden>
+                      <p class="route-fingerprint-value"><span class="rm-small rm-muted">SSH fingerprint</span> <code id="fingerprint" class="route-fingerprint rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                      <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                        <summary>Where do I find it?</summary>
+                        <div class="rm-disclosure__body">
+                          <ol class="rm-disclosure__list">
+                            <li>Open this server's web console or browser terminal at your host.</li>
+                            <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                            <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
+                          </ol>
+                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                          <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                          <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                        </div>
+                      </details>
+                      <label class="rm-check rm-check--boxed"><input id="trust" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span></span></label>
+                    </div>
                     <div class="rm-form-grid route-signin">
                       <label class="rm-field"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required /></label>
                       <label class="rm-field"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>
@@ -122,7 +143,6 @@
                     </div>
                   </div>
                   <div class="route-aside">
-                    <p class="rm-small rm-muted">Tested on Hostinger KVM VPS. Other Linux VPS hosts are experimental.</p>
                     <p class="rm-small rm-muted">Passwordless sudo covers this model only. The other setups need a root account.</p>
                     <p id="ssh-agent-status" class="rm-small rm-muted" role="status">Checking local SSH agent configuration…</p>
                     <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report>
@@ -161,6 +181,7 @@
                 <label class="rm-field"><span class="rm-field__label">Original Docker network name</span><input id="manual-network" class="rm-input" autocomplete="off" maxlength="128" /></label>
               </div>
               <p class="rm-small rm-muted">This path cannot install. Removal needs its own confirmation after Relmio re-checks its files, runtime and cache.</p>
+              <div id="manual-next" class="route-next" data-connect-next hidden></div>
             </div>
             <footer class="rm-panel__footer">
               <button id="inspect-owned" class="rm-button rm-button--primary rm-push" type="button">Inspect owned model</button>
@@ -177,9 +198,11 @@
             <div class="rm-panel__body">
               <div class="rm-form-grid route-n8n-fields">
                 <label class="rm-field"><span class="rm-field__label">n8n container</span><select id="container" class="rm-select"></select></label>
-                <label class="rm-field"><span class="rm-field__label">Shared Docker network</span><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">Other containers on this network can reach Ollama's management API, which has no sign-in. Choose a trusted network.</span></label>
+                <div class="rm-field"><label class="rm-field__label" for="network">Shared Docker network</label><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">Other containers on this network can reach Ollama's management API, which has no sign-in. Choose a trusted network.</span><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details></div>
                 <label class="rm-field"><span class="rm-field__label">Allowlisted model</span><select id="model" class="rm-select"><option value="qwen3:0.6b">Qwen3 0.6B · 0.523 GB download</option><option value="qwen3:1.7b">Qwen3 1.7B · 1.359 GB download</option><option value="qwen3.5:2b">Qwen3.5 2B · 2.741 GB download</option><option value="qwen3.5:4b">Qwen3.5 4B · 3.390 GB download</option><option value="qwen3.5:9b">Qwen3.5 9B · 6.594 GB download</option></select></label>
               </div>
+              <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
+              <div id="connect-next" class="route-next" data-connect-next hidden></div>
               <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
               <p id="installation-state" class="rm-callout rm-callout--neutral route-state" role="status" aria-live="polite"></p>
             </div>
@@ -215,7 +238,7 @@
                 <p class="rm-small rm-muted">Downloads contact image and model registries. Prompts stay on the selected runtime, subject to n8n workflows and logs.</p>
                 <details class="rm-disclosure">
                   <summary>Technical details</summary>
-                  <div class="rm-disclosure__body"><p id="review-details" class="route-review-details"></p></div>
+                  <div class="rm-disclosure__body"><p id="review-details" class="route-review-details"></p><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><p class="rm-small">This drawing shows a plan-based companion. This setup runs a local model on your server instead, without an AI plan or a Relmio key.</p><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This local model setup needs neither the plan nor the key." data-figure="connect"></div></figure></div></details></div>
                 </details>
               </div>
               <div class="route-approvals">
@@ -231,24 +254,16 @@
           <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
             <header class="rm-panel__header">
               <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 4 of 4</span>
+                <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
                 <h2 id="settings-title" class="rm-h1" tabindex="-1">Connect n8n</h2>
                 <p id="readiness" class="rm-muted"></p>
               </div>
             </header>
             <div class="rm-panel__body">
-              <dl class="rm-dl route-settings">
-                <div><dt>Private base URL</dt><dd><code id="base-url">http://n8n-local-model:11434/v1</code><button id="copy-url" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy base URL" title="Copy base URL"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></dd></div>
-                <div><dt>Model</dt><dd><code id="selected-model"></code><button id="copy-model" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy model" title="Copy model"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></dd></div>
-                <div><dt>API key</dt><dd><code id="placeholder-key">local-only</code><button id="copy-key" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy ignored placeholder" title="Copy ignored placeholder"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button><span class="rm-small rm-muted">An ignored placeholder. It does not authenticate the runtime.</span></dd></div>
-              </dl>
-              <div class="rm-callout rm-callout--warning">
-                <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
-                <div class="rm-callout__content">
-                  <strong class="rm-callout__title">Use Responses API: Off</strong>
-                  <p class="rm-callout__body">This recipe uses Chat Completions. Set it in the OpenAI Chat Model node.</p>
-                </div>
-              </div>
+              <section id="n8n-settings" data-n8n-recipe>
+                <code id="base-url"></code>
+                <code id="selected-model"></code>
+              </section>
               <p class="rm-small rm-muted">Start with a short fixed prompt. Inference readiness does not set up the Assistant sandbox or tool use.</p>
             </div>
             <footer class="rm-panel__footer">
@@ -258,6 +273,7 @@
         </div>
         <div class="route-rail-foot">
           <p id="error" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
+          <div id="error-next" class="route-next" data-connect-next hidden></div>
           <ul class="route-safety" aria-label="Safety">
             <li class="rm-status"><span class="rm-status__dot" aria-hidden="true"></span>No ChatGPT sign-in</li>
             <li class="rm-status" data-tone="success"><span class="rm-status__dot" aria-hidden="true"></span>Existing n8n stays untouched</li>

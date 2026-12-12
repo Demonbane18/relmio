@@ -54,7 +54,7 @@ export function n8nLine(version) {
 
 function keyField(binding) {
   return binding.clientKey === "relmio-one-time"
-    ? { id: "apiKey", label: "API Key", value: { ref: "key" }, copy: true }
+    ? { id: "apiKey", label: "API Key", value: { ref: "key" }, copy: true, note: "Relmio key. It unlocks this companion only. It is not an OpenAI Platform API key or a provider sign-in token. Keep it in n8n's credential store, not in workflow JSON." }
     : { id: "apiKey", label: "API Key", value: binding.apiKeyPlaceholder, copy: true, note: "n8n needs a value here. The model ignores it." };
 }
 

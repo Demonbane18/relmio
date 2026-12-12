@@ -7,6 +7,7 @@ import {
   bindWizardNavigation,
   flashCopied,
   readWizardSession,
+  takeWizardIntent,
   whenVisible,
   wizardApiError,
 } from "../src/ui/session.js";
@@ -299,7 +300,7 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
       state, element, sameSshIdentity, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
       sshSession: { adoptedIdentity: () => rootIdentity },
       isAssistantIntegration: () => false, clearError() {}, invalidateReviewedPlan() {}, showError() {}, showStep() {},
-      renderVpsInstallImages() {},
+      renderVpsInstallImages() {}, renderReadyRecipe() {},
       setMessage: (message) => messages.push(message), fillSelect() {}, renderHttpRequestBody() {},
       runOperation: async (_button, _label, work) => work(),
       api: async (_path, options) => {
@@ -331,8 +332,6 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
   assert.equal(unknown.element("copy-http-recipe").disabled, true);
   assert.equal(unknown.element("credential-title").textContent, held.element("credential-title").textContent);
   assert.notEqual(held.element("done-detail").textContent, ready.element("done-detail").textContent);
-  assert.notEqual(held.element("credential-title").textContent, ready.element("credential-title").textContent,
-    "a held key is saved, not added to n8n");
   assert.notEqual(held.messages.at(-1), ready.messages.at(-1));
   assert.notEqual(held.element("result-readiness").className, ready.element("result-readiness").className,
     "the readiness line is styled as a warning only when the key is held");
@@ -524,6 +523,7 @@ test("VPS integration review keeps summary fields and shows the stored sign-in w
   const elements = new Map();
   const fakeElement = () => ({
     children: [], dataset: {}, textContent: "",
+    classList: { toggle() {} },
     replaceChildren(...children) { this.children = children; },
   });
   // Keep the real markup's parent links and boolean attributes in the injected DOM.
@@ -714,6 +714,7 @@ test("earlier-step navigation clears plan approval and focuses visible destinati
       textContent: "", hidden: false, checked: false, disabled: false,
       focus() { focused.push(id); }, scrollIntoView() {},
       setAttribute() {}, removeAttribute() {},
+      classList: { toggle() {} },
     });
     return elements.get(id);
   };
@@ -859,6 +860,7 @@ test("fingerprint check validates address and port before unlocking authenticati
   const state = { fingerprint: null, operationBusy: false, operationOwner: 0 };
   const context = {
     document, element, state, clearError() {}, invalidateReviewedPlan() {}, clearFieldError,
+    supportsServerHosting: () => true,
     runOperation: async (button, _label, work) => {
       state.operationOwner++;
       document.activeElement = element("operation-progress");
@@ -931,7 +933,7 @@ test("wizard errors and completed cancellation move focus to visible recovery co
     ${script.slice(errorStart, errorEnd)}
     ${script.slice(stopStart, stopEnd)}
     ({ showError, setOAuthStopControlVisible, finishOAuthCancellation });`, {
-    element, state, document, markRejectedField,
+    element, state, document, markRejectedField, showErrorNext() {},
     errorMessage: element("global-error-text"), errorBox: element("global-error"),
     setMessage: text => { element("global-message-text").textContent = text; },
   });
@@ -980,7 +982,7 @@ test("server-rejected connection fields are marked invalid until the person edit
     ${script.slice(errorStart, errorEnd)}
     ${script.slice(inputStart, inputEnd)}
     ({ showError });`, {
-    element, markRejectedField, clearFieldError,
+    element, markRejectedField, clearFieldError, showErrorNext() {},
     errorMessage: element("global-error-text"), errorBox: element("global-error"),
   });
   const described = id => element(id).getAttribute("aria-describedby");
@@ -1236,6 +1238,42 @@ test("wizard session rejects malformed query capabilities and sanitizes history 
   browserWindow.history.state = { relmioWizardSession: 42 };
   assert.equal(readWizardSession(browserWindow), null);
   assert.equal(browserWindow.history.state, null);
+});
+
+test("a wizard link can ask the next page for one view, once, and only by a short name", () => {
+  const sessionToken = "I".repeat(43);
+  const pushes = [];
+  const browserWindow = {
+    history: {
+      state: null,
+      pushState(state, _title, path) { this.state = state; pushes.push([state, path]); },
+      replaceState(state) { this.state = state; },
+    },
+    location: { pathname: "/local", hash: "", reload() {} },
+  };
+  let click;
+  const link = { dataset: { wizardIntent: "local-n8n-stack" }, setAttribute() {}, addEventListener(_name, handler) { click = handler; } };
+  bindWizardNavigation(link, "/local", sessionToken, browserWindow);
+  click({ button: 0, preventDefault() {} });
+  assert.deepEqual(pushes.at(-1), [{ relmioWizardSession: sessionToken, relmioWizardIntent: "local-n8n-stack" }, "/local"]);
+  // The next page reads it once; its history entry keeps only the session, so a reload repeats nothing.
+  assert.equal(readWizardSession(browserWindow), sessionToken);
+  assert.deepEqual(browserWindow.history.state, { relmioWizardSession: sessionToken });
+  assert.equal(takeWizardIntent(), "local-n8n-stack");
+  assert.equal(takeWizardIntent(), null);
+  readWizardSession(browserWindow);
+  assert.equal(takeWizardIntent(), null);
+  // Anything but a short name never travels, and never arrives.
+  link.dataset.wizardIntent = "../hosting?debug=1";
+  click({ button: 0, preventDefault() {} });
+  assert.deepEqual(pushes.at(-1)[0], { relmioWizardSession: sessionToken });
+  browserWindow.history.state = { relmioWizardSession: sessionToken, relmioWizardIntent: "<b>choose</b>" };
+  readWizardSession(browserWindow);
+  assert.equal(takeWizardIntent(), null);
+  // Without a session there is no intent either.
+  browserWindow.history.state = { relmioWizardIntent: "choose" };
+  assert.equal(readWizardSession(browserWindow), null);
+  assert.equal(takeWizardIntent(), null);
 });
 
 test("fragment navigation preserves the session across reload and back-forward entries", () => {
@@ -1580,6 +1618,87 @@ test("VPS reload rehydrates and completes the server-owned pending OAuth attempt
   );
 });
 
+test("the route finder shows the setup for each pair of answers and keeps every setup one press away", async () => {
+  const html = await readFile("src/ui/index.html", "utf8");
+  const script = await readFile("src/ui/app.js", "utf8");
+  const start = script.indexOf("const FINDER_SERVER_ROUTES");
+  const end = script.indexOf("\nfunction focusVisible(", start);
+  assert.ok(start >= 0 && end > start);
+  const cards = [...html.slice(html.indexOf('id="setup-other-routes"'), html.indexOf('id="hosting-options-link"'))
+    .matchAll(/<div class="setup-route">\s*<(?:a|button) id="([^"]+)"/gu)].map(([, id]) => id);
+  assert.deepEqual(cards, ["openai-vps-route", "vps-supergrok-start", "claude-key-route", "vps-claude-start",
+    "vps-local-model-start", "local-endpoint-link"]);
+  // The Claude companion's notice lives in its route block, which moves as one piece.
+  const claudeBlock = html.slice(html.indexOf('id="vps-claude-start"'), html.indexOf('<div class="setup-route">', html.indexOf('id="vps-claude-start"')));
+  assert.match(claudeBlock, /Not affiliated with or endorsed by Anthropic/u);
+
+  const list = id => ({ id, children: [], cloneNode: () => list(id), replaceWith(node) { nodes.set(id, node); }, append(...items) {
+    for (const item of items) {
+      item.parent?.children.splice(item.parent.children.indexOf(item), 1);
+      item.parent = this;
+      this.children.push(item);
+    }
+  } });
+  const other = list("setup-other-routes");
+  const match = list("setup-match-routes");
+  const blocks = cards.map(card => ({ card, parent: null }));
+  other.append(...blocks);
+  const nodes = new Map([["setup-other-routes", other], ["setup-match-routes", match], ["setup-match", { hidden: true }],
+    ["setup-other-summary", { textContent: "All setups" }],
+    ...blocks.map(block => [block.card, { closest: selector => (selector === ".setup-route" ? block : null) }])]);
+  const answers = {};
+  const messages = [];
+  const localEndpointLink = { dataset: { wizardIntent: "choose" } };
+  const render = vm.runInNewContext(`${script.slice(start, end)}; renderRouteFinder;`, {
+    element: id => nodes.get(id),
+    localEndpointLink,
+    setMessage: text => messages.push(text),
+    document: {
+      querySelector(selector) {
+        const name = /name="(finder-[a-z0-9]+)"/u.exec(selector)?.[1];
+        return answers[name] ? { value: answers[name] } : null;
+      },
+      querySelectorAll: () => [],
+    },
+  });
+  const shown = () => nodes.get("setup-match-routes").children.map(block => block.card);
+  const expected = {
+    server: { chatgpt: ["openai-vps-route"], claude: ["claude-key-route", "vps-claude-start"],
+      supergrok: ["vps-supergrok-start"], "local-model": ["vps-local-model-start"] },
+    computer: { chatgpt: ["local-endpoint-link"], claude: ["claude-key-route", "local-endpoint-link"],
+      supergrok: ["local-endpoint-link"], "local-model": ["local-endpoint-link"] },
+  };
+  expected.none = expected.computer;
+  // The This computer card asks the local page for its chooser, on the setup the answers point at.
+  const intents = {
+    server: { chatgpt: "choose", claude: "choose", supergrok: "choose", "local-model": "choose" },
+    computer: { chatgpt: "n8n-openai-oauth", claude: "n8n-claude-oauth", supergrok: "n8n-supergrok-oauth", "local-model": "n8n-local-model" },
+    none: { chatgpt: "local-n8n-stack", claude: "local-n8n-stack", supergrok: "local-n8n-stack", "local-model": "local-n8n-stack" },
+  };
+  assert.match(html, /<a id="local-endpoint-link"[^>]*data-wizard-intent="choose"/u, "before any answer, the card opens the chooser");
+  for (const [where, byAi] of Object.entries(expected)) {
+    for (const [ai, ids] of Object.entries(byAi)) {
+      Object.assign(answers, { "finder-n8n": where, "finder-ai": ai });
+      render();
+      assert.deepEqual(shown(), ids, `${where} + ${ai}`);
+      assert.equal(nodes.get("setup-match").hidden, false);
+      assert.equal(nodes.get("setup-other-summary").textContent, "Other setups");
+      assert.equal(localEndpointLink.dataset.wizardIntent, intents[where][ai], `${where} + ${ai}`);
+      // Every setup stays reachable exactly once: the match first, the rest under Other setups.
+      assert.deepEqual([...shown(), ...other.children.map(block => block.card)].sort(), [...cards].sort(), `${where} + ${ai}`);
+      assert.deepEqual(other.children.map(block => block.card), cards.filter(card => !ids.includes(card)), "Other setups keeps its order");
+    }
+  }
+  // One answer is not enough to pick a setup, so every card goes back under All setups.
+  delete answers["finder-ai"];
+  render();
+  assert.deepEqual(shown(), []);
+  assert.deepEqual(other.children.map(block => block.card), cards);
+  assert.equal(nodes.get("setup-match").hidden, true);
+  assert.equal(nodes.get("setup-other-summary").textContent, "All setups");
+  assert.ok(messages.includes("Matches your answers: Claude with your own API key or Claude on my server."), messages.join("\n"));
+});
+
 test("ordinary OAuth startup failure leaves route choices available", async () => {
   const script = await readFile("src/ui/app.js", "utf8");
   const start = script.indexOf("async function recoverPendingOAuthAttempt()");
@@ -1878,6 +1997,7 @@ async function connectedDiscoveryHarness(t, failurePhase) {
   ];
   const controls = vm.runInNewContext(`${sections.join("\n")}\n({api, handleVpsDestinationInput, handleVpsConnectionInput});`, {
     state, element, token: sessionToken, sshSession: guard, siwcErrorFromResponse, fetch: transport,
+    supportsServerHosting: () => true,
     clearError() { element("error").textContent = ""; },
     invalidateReviewedPlan() {}, clearFieldError,
     setMessage() {}, showError(error) { errors.push(error); element("error").textContent = error.message; },

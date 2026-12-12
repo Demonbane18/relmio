@@ -16,7 +16,7 @@ export const GUIDE = {
   metadata: HELP_METADATA,
   page: "assistant",
   title: "Add AI Assistant tools to n8n on your VPS",
-  intro: "This guide adds n8n's private Code Sandbox, and web search if you want it, beside n8n on your server. You can hide it or skip it at any time.",
+  intro: "Set up n8n's private Code Sandbox, with optional web search, beside n8n on your server.",
   chapters: [
     {
       id: "server",
@@ -25,6 +25,14 @@ export const GUIDE = {
       badge: "Server checked",
       tips: [
         wait("server-wait"),
+        {
+          id: "hosting-product",
+          target: "#hosting-provider",
+          action: "choose",
+          title: "Pick your hosting product",
+          say: "Pick your server product, then open What this server needs before signing in.",
+          done: "manual",
+        },
         {
           id: "host",
           target: "#host",
@@ -57,8 +65,8 @@ export const GUIDE = {
           target: "#fingerprint-confirm",
           action: "check",
           title: "Compare the fingerprint",
-          say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console.",
+          say: "Tick the box only if this server's fingerprint matches a trusted copy; otherwise stop.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer.",
           done: "checked",
         },
         {
@@ -106,6 +114,14 @@ export const GUIDE = {
       tips: [
         wait("n8n-wait"),
         {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Follow the next step under the choices, or press Help with this for details.",
+          done: "manual",
+        },
+        {
           id: "container",
           target: "#container-select",
           action: "choose",
@@ -119,6 +135,14 @@ export const GUIDE = {
           action: "choose",
           title: "Pick the private network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The sandbox joins this one, and n8n stays unchanged.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Read why Relmio chose this n8n or network before keeping or changing it.",
           done: "manual",
         },
         {
@@ -178,7 +202,6 @@ export const GUIDE = {
           title: "Install",
           say: "Press Install and keep this page open until it finishes.",
           done: "clicked",
-          installs: true,
         },
       ],
     },

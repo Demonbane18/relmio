@@ -16,8 +16,8 @@ const wait = (id) => ({
 export const GUIDE = {
   metadata: HELP_METADATA,
   page: "claude-vps",
-  title: "Connect n8n on your VPS to Claude",
-  intro: "This guide adds a private Claude helper beside n8n on your server and guides you through signing in yourself in your own terminal. You can hide it or skip it at any time.",
+  title: "Set up Claude for n8n",
+  intro: "Set up a private Claude helper beside n8n, then sign in from your own terminal.",
   chapters: [
     {
       id: "server",
@@ -26,6 +26,14 @@ export const GUIDE = {
       badge: "Server checked",
       tips: [
         wait("server-wait"),
+        {
+          id: "hosting-product",
+          target: "#hosting-provider",
+          action: "choose",
+          title: "Pick your hosting product",
+          say: "Pick your server product, then open What this server needs before signing in.",
+          done: "manual",
+        },
         {
           id: "host",
           target: "#host",
@@ -58,8 +66,8 @@ export const GUIDE = {
           target: "#trust-host",
           action: "check",
           title: "Compare the fingerprint",
-          say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console.",
+          say: "Tick the box only if this server's fingerprint matches a trusted copy; otherwise stop.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer.",
           done: "checked",
         },
         {
@@ -102,9 +110,17 @@ export const GUIDE = {
           id: "not-running",
           target: "#installation-state[data-guide-state=not-running]",
           action: "read",
-          title: "The companion is not running",
-          say: "Inspect the companion's logs before choosing a repair. If they say account_locked, follow the documented lock recovery after every process or container using that account has stopped. Replacement keeps the sign-in and does not clear that lock.",
+          title: "Inspect companion logs",
+          say: "For account_locked, recover only after every process or container using that account has stopped; replacement keeps the sign-in and lock.",
           find: "The account-lock recovery guide is linked in the notes beside the steps. If you cannot confirm cleanup, leave the companion stopped and its lock intact.",
+          done: "manual",
+        },
+        {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Follow the next step under the choices, or press Help with this for details.",
           done: "manual",
         },
         {
@@ -122,6 +138,14 @@ export const GUIDE = {
           action: "choose",
           title: "Pick the private network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The Claude helper joins this one, and n8n does not change.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Read why Relmio chose this n8n or network before keeping or changing it.",
           done: "manual",
         },
         {
@@ -162,7 +186,7 @@ export const GUIDE = {
           target: "#candidate-sha",
           action: "read",
           title: "Check the official binary",
-          say: "Compare the version and SHA-256 with Anthropic's official release. A matching checksum alone does not establish permission.",
+          say: "Match the version and SHA-256 to Anthropic's release; a checksum does not grant permission.",
           example: "2.1.317",
           find: "Anthropic publishes a manifest with the SHA-256 for each Claude Code version. The Claude setup and review guide below links to it.",
           done: "manual",
@@ -262,8 +286,8 @@ export const GUIDE = {
           id: "key",
           target: "#copy-key[data-guide-state=fresh]",
           action: "press",
-          title: "Save the n8n key now",
-          say: "This key lets n8n reach the Claude helper and is shown only once. Press the copy button and save it in an n8n OpenAI credential. It is not a Claude login.",
+          title: "Save the Relmio key now",
+          say: "This Relmio key lets n8n reach the Claude helper and is shown only once. Copy it into an n8n OpenAI credential. It is not a Claude login.",
           done: "clicked",
         },
         {
@@ -279,8 +303,7 @@ export const GUIDE = {
           target: "#copy-login",
           action: "press",
           title: "Copy the sign-in command",
-          say: "Run this command in your own terminal and follow the official Claude sign-in there. Never paste a Claude sign-in code into this page.",
-          example: "ssh -t root@203.0.113.10 sh /docker/n8n-openai-oauth/claude/login.sh",
+          say: "Sign in from your own terminal; never paste a Claude sign-in code into this page.",
           find: "The page builds the command from the server you checked. Paste it into a terminal on your own computer.",
           done: "clicked",
         },
@@ -297,9 +320,8 @@ export const GUIDE = {
           target: "#n8n-settings",
           action: "read",
           title: "Set up the text workflow",
-          say: "In n8n, use a Basic LLM Chain with an OpenAI Chat Model. Turn Use Responses API off and set Max Retries 0, Timeout at least 135000 ms and Batch Size 1. Text only, one request at a time.",
-          example: "http://relmio-claude:14502/v1",
-          find: "Create an OpenAI credential in n8n with this Base URL and your saved key as the API key.",
+          say: "Use the settings shown here for a text-only n8n workflow, one request at a time.",
+          find: "Use a Basic LLM Chain with an OpenAI Chat Model. Turn Use Responses API off and set Max Retries 0, Timeout at least 135000 ms and Batch Size 1. Create an OpenAI credential with the shown Base URL and your saved Relmio key as the API Key.",
           done: "manual",
         },
         {
@@ -307,7 +329,7 @@ export const GUIDE = {
           target: "#models-button",
           action: "press",
           title: "Check approved models",
-          say: "Type your saved n8n key in the box, then press Check models. It lists the approved models without asking Claude anything, so it does not prove your sign-in.",
+          say: "Type your saved Relmio key in the box, then press Check models. It lists the approved models without asking Claude anything, so it does not prove your sign-in.",
           done: "clicked",
         },
         {
@@ -331,7 +353,7 @@ export const GUIDE = {
           target: "#settings-panel [data-action=replace]",
           action: "read",
           title: "Replace the companion and key",
-          say: "This rebuilds the helper and makes a new n8n key while keeping your Claude sign-in. Use it when you need a fresh companion or have lost the key. It does not clear an account lock in the saved login volume.",
+          say: "This rebuilds the helper and makes a new Relmio key while keeping your Claude sign-in. Use it when you need a fresh companion or have lost the key. It does not clear an account lock in the saved login volume.",
           done: "manual",
         },
         {

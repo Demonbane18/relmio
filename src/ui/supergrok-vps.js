@@ -1,6 +1,7 @@
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
-import { flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
+import { flashCopied, readWizardSession, showInstallSuccess, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 const element = (id) => document.getElementById(id);
@@ -14,7 +15,19 @@ const state = {
   progressTimer: null,
   progressStartedAt: 0,
   status: null,
+  discovery: null,
+  networks: null,
 };
+function renderReadyRecipe() {
+  renderConnectRecipe(element("n8n-settings"), { companion: "supergrok",
+    key: element("client-key"), keyButton: element("copy-key"), model: element("recipe-model"),
+    announce: setMessage });
+}
+function showClientKey(value) {
+  element("client-key").textContent = value;
+  element("key-receipt-value").textContent = value ? "" : state.receiptKey ?? "";
+  element("copy-receipt").hidden = Boolean(value);
+}
 let sshIdentityDecision = 0;
 const hostReport = () => ({ flow: "supergrok", container: element("container").value, network: element("network").value });
 const sshSession = createCredentialSshGuard({ token, hostReport, onIdentityDecision() { sshIdentityDecision++; }, onMismatch() {
@@ -43,6 +56,7 @@ function showError(error) {
   const text = markRejectedField(error?.message ?? "The operation could not be completed.", element, "error-message");
   element("error-message").textContent = text;
   element("error-message").hidden = false;
+  showErrorNext(error);
   element("error-message").focus();
   globalThis.relmioGuide?.error?.(error);
 }
@@ -50,7 +64,13 @@ function showError(error) {
 function clearError() {
   element("error-message").hidden = true;
   element("error-message").textContent = "";
+  showErrorNext(null);
   globalThis.relmioGuide?.clearError?.();
+}
+
+// What to do next for a coded server check or discovery error, under the error.
+function showErrorNext(error) {
+  renderNextStep(element("error-next"), error ? error.finding ?? error.code : null, { token, announce: setMessage, withText: false });
 }
 
 function setStage(stage) {
@@ -92,6 +112,7 @@ function syncView() {
   // Write only real changes: this runs from a MutationObserver on `hidden`.
   if (continueButton.hidden !== element("settings-panel").hidden) continueButton.hidden = element("settings-panel").hidden;
   if (next === currentView) return;
+  if (next !== "settings-panel") element("install-success").classList.toggle("rm-install-success", false);
   const previous = element(currentView);
   const active = document.activeElement;
   for (const id of STAGE_VIEWS[3]) element(id).toggleAttribute("data-current", id === next);
@@ -274,30 +295,34 @@ function invalidateBoundaryState() {
   invalidateReview();
   stopLoginPolling({ clearVisible: true });
   state.status = null;
-  element("client-key").value = "";
+  showClientKey("");
   element("settings-panel").hidden = true;
   element("models-result").textContent = "";
+  clearConnectFindings();
 }
 
 // The receipt keeps a just-issued bearer apart from the live controls, with the
 // server and n8n boundary it was issued for. Refreshes and a changed SSH identity
 // leave it; only a chosen boundary change, a removal or leaving the page clear it.
 function showReceipt(key, identity, { containerName, networkName }, lockRetained) {
-  element("key-receipt-value").value = key;
+  state.receiptKey = key;
+  showClientKey("");
   element("key-receipt-destination").textContent = `Issued for ${identity.username}@${identity.host}:${identity.port}, SuperGrok companion for n8n ${containerName} on network ${networkName}.`;
   element("key-receipt-lock").hidden = !lockRetained;
   element("key-receipt").hidden = false;
 }
 
 function clearReceipt() {
-  element("key-receipt-value").value = "";
+  state.receiptKey = null;
+  element("key-receipt-value").textContent = "";
   element("key-receipt").hidden = true;
 }
 
 function syncConnectionControls() {
   const trusted = Boolean(state.fingerprint && element("trust-host").checked);
   sshAuthentication.sync({ trusted });
-  element("connect-button").disabled = !trusted;
+  element("scan-button").disabled = !supportsServerHosting();
+  element("connect-button").disabled = !trusted || !supportsServerHosting();
   element("apply-button").disabled = !state.plan || !element("confirm-action").checked;
 }
 
@@ -312,7 +337,7 @@ function selectOptions(node, values) {
 
 function renderStatus(next) {
   if (state.status?.installId !== next.installId) {
-    element("client-key").value = "";
+    showClientKey("");
     element("models-result").textContent = "";
   }
   state.status = next;
@@ -329,6 +354,7 @@ function renderStatus(next) {
       ? action !== "cancel-sign-in"
       : action === "cancel-sign-in" || (action === "install" ? next.state !== "absent" : action === "remove" ? next.state === "absent" : next.state !== "healthy");
   }
+  renderReadyRecipe();
   setStage(next.state === "healthy" ? 4 : 2);
 }
 
@@ -350,22 +376,39 @@ async function loadNetworks() {
   const requestGeneration = ++state.requestGeneration;
   const result = await api("/api/networks", { containerName });
   if (requestGeneration !== state.requestGeneration || containerName !== element("container").value) return;
+  state.networks = result;
   selectOptions(element("network"), result.networks.map((name) => [name, name]));
   if (result.networks.includes(result.recommended)) element("network").value = result.recommended;
+  await refreshWithFindings();
+}
+
+// What the server check found for the chosen n8n and network: why Relmio picked
+// them and the top warning sit under the choices. A finding that stops this
+// setup becomes the page error, which also opens its Help.
+async function refreshWithFindings() {
+  const failure = state.networks && showConnectFindings({ discovery: state.discovery, networks: state.networks,
+    network: element("network").value, flow: "supergrok", token, announce: setMessage });
   await refreshStatus();
+  if (failure) showError(findingError(failure));
 }
 
 async function discover() {
   invalidateBoundaryState();
+  state.networks = null;
   const requestGeneration = ++state.requestGeneration;
   const result = await api("/api/discover");
   if (requestGeneration !== state.requestGeneration) return;
+  state.discovery = result;
   if (!Array.isArray(result.containers) || result.containers.length === 0) {
-    // The server says what it looked for when it has that sentence.
+    // A finding names a stopped n8n, a custom image or what runs instead, with its next step.
+    const finding = topFinding(result.findings, "supergrok");
+    if (finding) throw findingError(finding);
+    // An older server says what it looked for when it has that sentence.
     throw new Error(typeof result.noneFoundMessage === "string" && result.noneFoundMessage.length <= 240
       ? result.noneFoundMessage : "No running n8n container was found on this VPS.");
   }
   selectOptions(element("container"), result.containers.map((item) => [item.name, `${item.name} · ${item.image}`]));
+  element("container").value = recommendedContainer(result.containers);
   element("ssh-panel").hidden = true;
   element("selection-panel").hidden = false;
   setStage(2);
@@ -460,6 +503,7 @@ element("ssh-form").addEventListener("invalid", (event) => {
 }, true);
 
 element("scan-button").addEventListener("click", () => {
+  if (!supportsServerHosting()) return;
   clearError();
   for (const id of ["host", "port"]) {
     if (!element(id).checkValidity()) {
@@ -488,7 +532,7 @@ element("trust-host").addEventListener("change", () => {
 
 element("ssh-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!state.fingerprint || !element("trust-host").checked) return;
+  if (!supportsServerHosting() || !state.fingerprint || !element("trust-host").checked) return;
   void perform("Connecting and finding n8n…", async () => {
     await api("/api/ssh/connect", sshAuthentication.request(state.fingerprint));
     // The confirmed identity has been used. Another attempt starts with a fresh check.
@@ -499,7 +543,7 @@ element("ssh-form").addEventListener("submit", (event) => {
 });
 
 element("container").addEventListener("change", () => { clearReceipt(); void perform("Reading private networks…", loadNetworks); });
-element("network").addEventListener("change", () => { clearReceipt(); void perform("Checking companion…", refreshStatus); });
+element("network").addEventListener("change", () => { clearReceipt(); void perform("Checking companion…", refreshWithFindings); });
 element("refresh-button").addEventListener("click", () => void perform("Checking companion…", refreshStatus));
 
 for (const button of document.querySelectorAll("[data-action]")) {
@@ -526,12 +570,12 @@ element("apply-button").addEventListener("click", () => {
     if (result.clientKey) {
       showReceipt(result.clientKey, identity, reviewed, result.operationLockRetained === true);
       // The live field waits for a status that confirms this installation and server.
-      element("client-key").value = "";
+      showClientKey("");
     }
     if (result.removed) clearReceipt();
     if (result.sshIdentityUnverified) {
       setMessage(result.clientKey
-        ? "The reviewed companion action completed. Save the one-time bearer, then reconnect to verify VPS status."
+        ? "The reviewed companion action completed. Save the one-time Relmio key, then reconnect to verify VPS status."
         : "The reviewed companion action completed. Reconnect to verify VPS status.");
       return;
     }
@@ -539,7 +583,10 @@ element("apply-button").addEventListener("click", () => {
     // The live field gets the bearer only once a status confirms the same installation on the same verified server.
     if (result.clientKey && typeof result.installId === "string" && state.status?.installId === result.installId &&
       sameSshIdentity(identity, sshSession.adoptedIdentity())) {
-      element("client-key").value = result.clientKey;
+      showClientKey(result.clientKey);
+      if (reviewed.action === "install" && state.status.state === "healthy" && !result.operationLockRetained) {
+        showInstallSuccess(element("install-success"));
+      }
     }
     if (result.state === "pending") {
       stopLoginPolling();
@@ -547,16 +594,19 @@ element("apply-button").addEventListener("click", () => {
       scheduleLoginPoll(result.installId, generation, 1_500);
     }
     if (result.state === "cancelled" || result.removed) stopLoginPolling({ clearVisible: true });
-    if (result.removed) element("client-key").value = "";
+    if (result.removed) showClientKey("");
     setMessage(result.operationLockRetained === true
-      ? "SuperGrok was installed. Save the one-time bearer now and read the note under it."
+      ? "SuperGrok was installed. Save the one-time Relmio key now and read the note under it."
       : result.removed ? "The SuperGrok companion was removed. Existing n8n is unchanged." : "The reviewed companion action completed. Existing n8n is unchanged.");
   });
 });
 
 element("models-button").addEventListener("click", () => {
   void perform("Checking your account models…", async () => {
-    const result = await api("/api/vps/supergrok/models", { installId: state.status?.installId, clientKey: element("client-key").value });
+    const saved = element("saved-client-key");
+    const key = saved.value || element("client-key").textContent;
+    saved.value = "";
+    const result = await api("/api/vps/supergrok/models", { installId: state.status?.installId, clientKey: key });
     element("models-result").textContent = result.status === 200
       ? `Available models: ${result.models.join(", ")}`
       : result.code === "login_required"
@@ -566,37 +616,16 @@ element("models-button").addEventListener("click", () => {
   });
 });
 
-// Copies a bearer from its password field. Some browsers refuse the clipboard
-// API here, so a hidden text area copies it instead.
-async function copyBearer(button, input) {
-  if (state.busy || !input.value) return;
+element("copy-receipt").addEventListener("click", async () => {
+  if (state.busy || !element("key-receipt-value").textContent) return;
   try {
-    try {
-      await navigator.clipboard.writeText(input.value);
-    } catch {
-      const fallback = document.createElement("textarea");
-      fallback.value = input.value;
-      fallback.style.position = "fixed";
-      fallback.style.opacity = "0";
-      document.body.append(fallback);
-      try {
-        fallback.focus();
-        fallback.select();
-        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable.");
-      } finally {
-        fallback.remove();
-        button.focus();
-      }
-    }
-    flashCopied(button);
-    setMessage("Local bearer copied. Paste it directly into the n8n credential.");
+    await navigator.clipboard.writeText(element("key-receipt-value").textContent);
+    flashCopied(element("copy-receipt"));
+    setMessage("Relmio key copied. Paste it directly into the n8n credential.");
   } catch {
-    showError(new Error("Clipboard access was refused by the browser. Select the local bearer manually."));
+    showError(new Error("Copy failed. Select the Relmio key manually."));
   }
-}
-
-element("copy-key").addEventListener("click", (event) => copyBearer(event.currentTarget, element("client-key")));
-element("copy-receipt").addEventListener("click", (event) => copyBearer(event.currentTarget, element("key-receipt-value")));
+});
 
 element("disconnect-button").addEventListener("click", () => {
   void perform("Disconnecting…", async () => {
@@ -613,8 +642,8 @@ element("disconnect-button").addEventListener("click", () => {
 
 window.addEventListener("pagehide", () => {
   stopLoginPolling();
-  element("client-key").value = "";
   clearReceipt();
+  showClientKey("");
 });
 
 element("settings-back").addEventListener("click", () => {
@@ -624,9 +653,12 @@ element("settings-back").addEventListener("click", () => {
 element("selection-continue").addEventListener("click", () => {
   if (!state.busy && !element("settings-panel").hidden) setStage(4);
 });
+renderReadyRecipe();
 
 new MutationObserver(syncView).observe(element("main-content"), { subtree: true, attributeFilter: ["hidden"] });
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: readProjectMeta });
+bindHostingReadiness({ flow: "supergrok", token, announce: setMessage, onChange: syncConnectionControls });
+bindFingerprintHelper({ valueId: "fingerprint", announce: setMessage });
 
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust-host", onChange: invalidateBoundaryState, shouldApplyConnectionStatus: () => sshIdentityDecision === 0 });
 

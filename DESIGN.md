@@ -64,6 +64,11 @@ decision, 2026-10-03: optional explanations may stay in disclosures that
 scroll this way, so they do not have to move to separate help views. A chat
 transcript and an activity log may scroll inside their own region.
 
+Long route-page errors with next steps currently scroll inside the rail notes.
+This keeps the step panel and its actions in place. Treat this as a fallback,
+not a one-screen pass: the owner still needs to decide where these errors
+belong. Do not extend the exception to ordinary step content.
+
 The shell makes this possible: put `rm-app rm-app--fit` on `<body>`. From
 1024 x 600 the shell is exactly one window tall and `.rm-app__main` is the only
 scroll container. Views are designed to fit, so that container never scrolls
@@ -88,7 +93,7 @@ screen of every view shows its title and its primary action or first choice.
 Verify the rule by measuring, not by eye: at each target size,
 `document.documentElement.scrollHeight` must equal `innerHeight`, and no
 element with `overflow: auto` or `scroll` may have `scrollHeight` above its
-`clientHeight`, except a chat transcript or an activity log.
+`clientHeight`, apart from the exceptions and pending fallback above.
 
 ## The hosted site
 
@@ -188,6 +193,13 @@ Rules:
   `bindWizardNavigation` from `src/ui/session.js`. `src/ui/topbar.js` binds
   every `[data-wizard-route]` link and blocks navigation while an operation is
   running.
+- The start page's This computer card carries a one-time intent in the private
+  history handoff. The next page removes it from history and consumes it once.
+  Open the chooser only after a fresh inventory finds no managed installation.
+  Accept only an enabled target offered by the chooser, or `choose` for no
+  selection. A target is only preselected: the chooser stays open so its
+  notices are shown before the settings and sign-in. Refresh, reload and Back
+  must not replay it.
 - The theme switch is the same radio group in both apps: name `color-theme`,
   values `system`, `light`, `dark`, stored under `relmio-color-mode`. An explicit
   choice sets `data-theme` on `<html>`; System removes it.
@@ -301,6 +313,34 @@ Component rules:
 - Start cards say who each route is for in `rm-choice__text` and what the
   person needs in `rm-choice__meta`, in plain words. Give a duration only when
   a doc states one.
+- The start page asks two questions: where n8n runs and which AI the person
+  wants. Show matched setups together and keep every other setup in All setups
+  or Other setups. For Claude, put the API-key guide card before the companion
+  card and keep the companion's policy notice. Keep the Gemini guide pointer.
+  Opening the local chooser without a target leaves every choice unselected
+  and Continue disabled.
+- On server-check steps, the hosting product block sits beside the title.
+  Put its label above the select; keep the summary and What this server needs
+  disclosure together below it. List the managed Linux VM products and a final
+  Not a Linux server choice. That choice shows the SSH requirement and a
+  session-preserving Hosting options link; the start page also offers setup on
+  this computer. It must never enable a server check or connection. Choosing
+  hosting changes guidance, never sign-in values or server permissions.
+- Show the fingerprint with a copy button and a Where do I find it? disclosure.
+  The helper explains the host's console, offers the read-only command to copy,
+  and compares an optional paste locally. It may report a match, mismatch or
+  unreadable format, but never sends the paste, runs the command, changes the
+  confirmation checkbox or focuses it. Clear the shown fingerprint, the paste,
+  the comparison and the trust checkbox when a scan starts, an identity is
+  rejected or the connection ends. Keep them cleared if the scan fails.
+  Refuse a paste longer than 2,048 characters whole; never compare a clipped
+  part. The person must still compare a trusted source and confirm manually.
+- Findings say what was found and what to do next. Offer a copy button for a
+  supplied command, a relevant link or Help without running a repair. Keep the
+  reason for an automatic n8n or network choice beside that choice. On this
+  computer, explain rejected networks and stopped or custom-image candidates
+  as text only; candidates are not selectable. Show the server's management
+  block only after an earlier install is found.
 - Fields keep a visible label. Hints and errors connect through
   `aria-describedby`; invalid fields set `aria-invalid="true"`.
 - Status never relies on color: a status dot always sits next to text, and
@@ -310,6 +350,9 @@ Component rules:
   error in the panel header beside the step title or in the rail, so it never
   pushes the step past one screen; on narrower screens, place it next to the
   footer actions.
+  On route pages a long error and its next step stay inside the scrollable rail
+  notes, leaving the panel and footer still. This is the pending fallback
+  described under The one-screen rule, not the settled error layout.
   Passing progress messages use `role="status"`.
 - Commands use `rm-terminal`. A copy button sets `data-copied` for about two
   seconds after a copy, and the kit swaps its icon for a check in the success
@@ -342,6 +385,47 @@ Example step panel:
   </footer>
 </section>
 ```
+
+### n8n connection recipes
+
+The Ready views on `/`, `/local`, `/claude-vps`, `/supergrok-vps` and
+`/local-model-vps` use `src/ui/n8n-recipe.js`. Its In n8n block shows the
+credential fields beside the model node's settings, using kit definition
+lists and copy buttons. Keep this composition in `n8n-recipe.css`; it is not
+a second component kit.
+
+Get the instructions from `src/domain/n8n-connect-instructions.js`, using
+only the companion and the bounded n8n version line. Keep its field names,
+values and evidence notes intact. The OpenAI credential recipe stays first
+until a recorded test qualifies another recipe for that version. Show an
+available Custom Endpoint recipe in a closed disclosure labelled with the
+module's untested note. An unknown version shows the version requirements;
+it does not imply support.
+Keep the version warning visible. Its optional detail explains older AI Agent
+nodes' routing without adding another row to the Ready view. Sign-in commands,
+model checks and management actions stay in labelled disclosures; sign-in
+status stays visible.
+
+Keep the Relmio key in the page's existing value element. The alternative
+refers to that value without rendering a second copy, and the instruction
+module never receives it. Its note spans the recipe width and stays visible,
+including while the key is held. Preserve the page's held-key and one-time-key
+warnings. Each copy button copies its field only and announces the result
+without moving focus. The ChatGPT plan badge stays visible only for the current
+Ready account while plan use is enabled and its runtime is running.
+
+Copy test workflow fetches the companion's bundled JSON from the wizard's
+own origin. Never insert a key, saved sign-in or chosen model into that file.
+The person pastes it onto the n8n canvas, chooses a credential and model, then
+runs it themselves. Copying a workflow is not an installation or a successful
+model check. Keep the run-effect sentence beside Copy test workflow. The paste
+and run instructions, a download of the same JSON for blocked clipboards and
+the configuration guide sit in Workflow steps. Do not offer to copy an absent
+model or show setup directions for a held key.
+In local Ready views, installation facts sit in Installation
+details. Keep held-key warnings outside it. Claude's sign-in check sits with
+its sign-in controls; the current sign-in and runtime status stay visible.
+
 
 ## Setup guide
 
@@ -586,6 +670,24 @@ characters per line. Use sentence case for headings, buttons and labels.
   opened disclosure, notice or menu, an alert, and any block with
   `rm-fade-in`. A copy button settles from `scale(0.96)`. A progress bar and a
   finished step's connector move with `scaleX`.
+- Wizard step headings rise 8 px and fade with the body. Matched setups settle
+  from scale 0.98 whenever an answer changes. Both use `--rm-duration`
+  (180 ms) and `--rm-ease`; replacing the result wrapper keeps the cards'
+  controls and listeners intact without a script animation loop.
+- Fingerprint results fade for `--rm-duration-fast` (120 ms) when the local
+  comparison creates a result line. The confirmation box remains manual.
+- A verified server install shows the shared success mark with
+  `local-success-in` (scale 0.8 to 1) and uses the guide's existing
+  `rm-mascot-hop`. Each lasts `--rm-duration-slow` (280 ms), once. Ready
+  visibility alone is not success: reloads, revisits, status refreshes, held
+  keys and uncertain installs cannot start the moment. A local-model install
+  waits for its matching `model-ready` result on the same server.
+- Copy key and Copy test workflow use `flashCopied` and `rm-copied` (120 ms).
+  Their success colors change immediately; only the scale settles.
+- The kit's reduced-motion reset collapses these durations to 0.01 ms, leaving
+  the same text, controls and success mark. CSS timestamps determine progress,
+  not frame counts. There is no new loop or layout animation. The quest
+  mascot still changes steps immediately; a scripted marker glide is omitted.
 - A theme change may run inside `document.startViewTransition`; the kit times
   the root crossfade. The reduced-motion reset does not reach view-transition
   pseudo-elements, so the kit turns their animation off by name.
@@ -612,6 +714,10 @@ characters per line. Use sentence case for headings, buttons and labels.
 - Keep these product labels exact and distinct: n8n with ChatGPT sign-in,
   SuperGrok OAuth, n8n Code Sandbox, Codex Chat Adapter, Codex App Server, and
   Local model.
+- Call the connection credential a Relmio key in visible copy. Keep n8n's
+  actual field labels, such as API Key and Bearer Token, unchanged. A Relmio
+  key is not a provider API key or provider sign-in. The local model's
+  `local-only` value is an ignored placeholder, never a Relmio key or password.
 - Distinguish verified ChatGPT identity, permission to use its plan, and a
   completed model request. None implies the others or creates an OpenAI
   Platform API key. Describe the new local/self-hosted flow as SIWC preview;
@@ -773,8 +879,11 @@ How they work:
   role="img" aria-label="…" data-figure="connect">` inside `<figure
   class="rm-figure">`, and call `renderFigures()` from `/figures.js`. It
   fetches both drawings from the wizard's own origin and imports them with
-  `DOMParser`, so the strict policy holds. A drawing that fails to load leaves
-  the slot empty.
+  `DOMParser`, so the strict policy holds. Empty figures have no layout box;
+  a failed drawing removes its figure while the nearby explanation stays.
+  `bindFigureDisclosures()` binds the slot's nearest disclosure and makes
+  one load attempt when it first opens, including after a failed request.
+  Opening an outer disclosure does not eagerly load a nested figure.
 - Docs: show the wide file as a Markdown image,
   `![What it shows](../src/ui/figures/connect.svg)`. GitHub and the npm package
   display the file. `web/scripts/generate-docs.mjs` points the image at the
@@ -782,6 +891,21 @@ How they work:
   Other guide images must be PNG or SVG files under `docs/`; the generator
   copies them to `web/public/docs-images` and records their size, and images
   after the first section heading load lazily. Every image needs alt text.
+
+Wizard slots stay optional and closed by default:
+
+| Step | Figure and disclosure |
+| --- | --- |
+| Every server route's review | `connect`, in See how the pieces connect. On ChatGPT, Claude and Local model this sits inside the existing review-details disclosure. Assistant and Local model explicitly explain that the plan-based drawing differs from their setup. |
+| Every server route's network choice | `docker-network`, in See the Docker network beside the hint. Network warnings stay visible. |
+| Ready with a Relmio key, including local companions | `key-once`, in Shown once beside In n8n. The ignored local-model placeholder and Assistant sandbox settings do not get a Relmio-key drawing. |
+| Server-check Help | `computer-server`, in Your computer and your server inside the help dock. It appears only while the hosting choice is visible. |
+
+Every slot has `role="img"` and an `aria-label` explaining the drawing.
+The wide/narrow drawings and their real text labels follow the kit theme;
+no wizard figure animates. The key disclosure shares the recipe heading's
+row so it adds no closed-state row. Assistant Ready keeps its model-choice
+explanation in a disclosure; its key and Platform warnings remain visible.
 
 Mechanisms compared before choosing:
 

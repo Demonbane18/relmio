@@ -60,6 +60,7 @@ function claudeCard({ reply = () => ({}) } = {}) {
   const page = { hidden: false, createElement: make, querySelector: () => ({ checked: false }), querySelectorAll: () => [] };
   const context = {
     element, formatLocalDateTime, hasExactKeys, state, document: page,
+    renderConnectRecipe() {}, setMessage() {}, showError() {},
     window: { setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }, clearTimeout() {} },
     api: async (path) => { requests.push(path); return reply(path); },
     assertDashboardKeys(value, keys) { if (!hasExactKeys(value, keys)) throw new Error("contract"); },
@@ -393,6 +394,7 @@ test("the Claude removal review shows only the removal section and Manage brings
     "({ run: runDashboardAction, updateClaudeChangeApproval, updateClaudeKeepLogin });",
   ].join("\n"), {
     element, formatLocalDateTime, hasExactKeys, state,
+    renderConnectRecipe() {}, setMessage() {}, showError() {},
     document: { createElement: make, querySelector: () => ({ checked: false }), querySelectorAll: () => [] },
     assertDashboardKeys(value, keys) { if (!hasExactKeys(value, keys)) throw new Error("contract"); },
     dashboardContractError: () => new Error("contract"),

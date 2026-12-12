@@ -1,11 +1,17 @@
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
-import { flashCopied, readWizardSession, wizardApiError } from "./session.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, recommendedContainer, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
+import { flashCopied, readWizardSession, showInstallSuccess, wizardApiError } from "./session.js";
 import { formatLocalDateTime } from "./time.js";
 import { initWizardTopbar } from "./topbar.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 const element = id => document.getElementById(id);
-const state = { busy: false, fingerprint: null, status: null, plan: null, action: null, applied: false, receipt: null, generation: 0 };
+const state = { busy: false, fingerprint: null, status: null, plan: null, action: null, applied: false, receipt: null, generation: 0, discovery: null, networks: null };
+function renderReadyRecipe() {
+  renderConnectRecipe(element("n8n-settings"), { companion: "claude",
+    key: element("client-key"), keyButton: element("copy-key"), model: element("recipe-model"),
+    announce: setMessage });
+}
 const actionLabels = {
   install: "Install Claude companion", replace: "Replace Claude companion and key",
   renew: "Renew Claude approval", "sign-out": "Sign out of Claude", remove: "Remove Claude companion",
@@ -38,7 +44,9 @@ function showLoginState(text, guideState = "unchecked") {
 }
 // The n8n key field. `fresh` marks a key that was issued just now and is shown once.
 function showClientKey(value, fresh = false) {
-  element("client-key").value = value;
+  element("client-key").textContent = value;
+  element("key-receipt-value").textContent = value ? "" : state.receipt?.key ?? "";
+  element("copy-receipt").hidden = Boolean(value);
   if (fresh) element("copy-key").dataset.guideState = "fresh";
   else delete element("copy-key").dataset.guideState;
 }
@@ -47,14 +55,16 @@ function showClientKey(value, fresh = false) {
 // leave it; only a chosen boundary change, a removal or leaving the page clear it.
 function showReceipt(key, identity, network, installId, lockRetained) {
   state.receipt = { key, identity, network, installId };
-  element("key-receipt-value").value = key;
+  element("key-receipt-value").textContent = key;
+  element("client-key").textContent = "";
+  element("copy-receipt").hidden = false;
   element("key-receipt-destination").textContent = `Issued for ${identity.username}@${identity.host}:${identity.port}, companion relmio-claude on network ${network}.`;
   element("key-receipt-lock").hidden = !lockRetained;
   element("key-receipt").hidden = false;
 }
 function clearReceipt() {
   state.receipt = null;
-  element("key-receipt-value").value = "";
+  element("key-receipt-value").textContent = "";
   element("key-receipt").hidden = true;
 }
 // A date for people, with the exact instant kept in the datetime attribute.
@@ -69,18 +79,25 @@ function dateNode(value) {
 function clearError() {
   element("error-message").hidden = true;
   element("error-message").textContent = "";
+  showErrorNext(null);
   globalThis.relmioGuide?.clearError?.();
 }
 function showError(error) {
   const text = markRejectedField(error?.message ?? "The operation could not be completed.", element, "error-message");
   element("error-message").textContent = text;
   element("error-message").hidden = false;
+  showErrorNext(error);
   element("error-message").focus();
   globalThis.relmioGuide?.error?.(error);
+}
+// What to do next for a coded server check or discovery error, under the error.
+function showErrorNext(error) {
+  renderNextStep(element("error-next"), error ? error.finding ?? error.code : null, { token, announce: setMessage, withText: false });
 }
 function showView(id) {
   const previous = currentView;
   currentView = id;
+  if (id !== "settings-panel") element("install-success").classList.toggle("rm-install-success", false);
   for (const panel of panels) {
     element(panel).hidden = panel !== id;
     element(panel).toggleAttribute("data-current", panel === id);
@@ -198,11 +215,13 @@ function invalidateBoundaryState() {
   element("login-command").textContent = "";
   element("models-result").textContent = "";
   showLoginState("Sign-in has not been checked.");
+  clearConnectFindings();
 }
 function syncConnectionControls() {
   const trusted = Boolean(state.fingerprint && element("trust-host").checked);
   sshAuthentication.sync({ trusted });
-  element("connect-button").disabled = !trusted;
+  element("scan-button").disabled = !supportsServerHosting();
+  element("connect-button").disabled = !trusted || !supportsServerHosting();
   element("apply-button").disabled = !state.plan || !element("confirm-action").checked;
   element("prepare-button").disabled = selectedModels().length === 0 || !Object.values(ownerReview()).every(Boolean);
 }
@@ -227,7 +246,7 @@ function renderStatus(next) {
     ? `${trouble} Its approval also expired. Review Renew approval under Manage companion and login storage.`
     : trouble || {
       absent: "No Claude companion is installed on this VPS.",
-      manual: "A manual Claude companion was found. Replacement keeps its Claude login volume and creates a new n8n key.",
+      manual: "A manual Claude companion was found. Replacement keeps its Claude login volume and creates a new Relmio key.",
       installed: "Claude companion found. Check its approval and sign-in before using it.",
       invalid: "This installation is unrecognized. Relmio will not change it. Inspect it with your server administrator.",
     }[next.state];
@@ -244,7 +263,7 @@ function renderStatus(next) {
     const confirmed = state.receipt !== null && typeof installed.installId === "string" && state.receipt.installId === installed.installId &&
       sameSshIdentity(state.receipt.identity, sshSession.adoptedIdentity());
     const fresh = element("copy-key").dataset.guideState === "fresh";
-    if (confirmed && (fresh || !element("client-key").value)) showClientKey(state.receipt.key, true);
+    if (confirmed && (fresh || !element("client-key").textContent)) showClientKey(state.receipt.key, true);
     else if (!confirmed && fresh) showClientKey("");
     if (trouble) {
       showLoginState(`${trouble}${expired ? " Its approval also expired. Review Renew approval." : ""}`);
@@ -258,6 +277,8 @@ function renderStatus(next) {
   }
   if (installed?.approvalExpired === true) element("approval-expiry").dataset.guideState = "expired";
   else delete element("approval-expiry").dataset.guideState;
+  element("recipe-model").textContent = installed?.models?.[0] ?? "";
+  renderReadyRecipe();
   for (const link of document.querySelectorAll("[data-runtime-help]")) link.hidden = !trouble;
   element("selection-continue").hidden = !installed;
   for (const button of document.querySelectorAll("[data-action]")) {
@@ -284,29 +305,45 @@ async function loadNetworks() {
   const generation = ++state.generation;
   const result = await api("/api/networks", { containerName: element("container").value });
   if (generation !== state.generation) return;
+  state.networks = result;
   selectOptions(element("network"), result.networks.map(name => [name, name]));
   if (result.networks.includes(result.recommended)) element("network").value = result.recommended;
+  await refreshWithFindings();
+}
+// What the server check found for the chosen n8n and network: why Relmio picked
+// them and the top warning sit under the choices. A finding that stops this
+// setup becomes the page error, which also opens its Help.
+async function refreshWithFindings() {
+  const failure = state.networks && showConnectFindings({ discovery: state.discovery, networks: state.networks,
+    network: element("network").value, flow: "claude", token, announce: setMessage });
   await refreshStatus();
+  if (failure) showError(findingError(failure));
 }
 async function discover() {
   const previous = element("container").value;
   invalidateBoundaryState();
+  state.networks = null;
   const generation = ++state.generation;
   const result = await api("/api/discover");
   if (generation !== state.generation) return;
   if (!Array.isArray(result.containers)) throw new Error("The n8n container response is unreadable.");
+  state.discovery = result;
   if (result.containers.length === 0) {
     selectOptions(element("container"), []);
     selectOptions(element("network"), []);
     await refreshStatus();
+    // A finding names a stopped n8n, a custom image or what runs instead, with
+    // its next step. An installed companion stays manageable either way.
+    const finding = topFinding(result.findings, "claude");
+    if (finding) throw findingError(finding);
     const explanation = typeof result.noneFoundMessage === "string" && result.noneFoundMessage.length <= 240
       ? result.noneFoundMessage : "No running n8n container was found.";
     setMessage(`${explanation} You can still manage an installed Claude companion.`);
     return;
   }
   selectOptions(element("container"), result.containers.map(item => [item.name, `${item.name} · ${item.image}`]));
-  // A refresh keeps the chosen n8n while it is still running.
-  if (result.containers.some(item => item.name === previous)) element("container").value = previous;
+  // A refresh keeps the chosen n8n while it is still running; otherwise Relmio's pick comes first.
+  element("container").value = result.containers.some(item => item.name === previous) ? previous : recommendedContainer(result.containers);
   showView("selection-panel");
   await loadNetworks();
 }
@@ -401,6 +438,7 @@ element("ssh-form").addEventListener("invalid", event => {
   event.preventDefault(); showError(new Error(`${label} is invalid.`));
 }, true);
 element("scan-button").addEventListener("click", () => {
+  if (!supportsServerHosting()) return;
   for (const id of ["host", "port"]) if (!element(id).checkValidity()) {
     showError(new Error(id === "host" ? "Hostname is invalid." : "Port is invalid.")); return;
   }
@@ -422,7 +460,7 @@ element("trust-host").addEventListener("change", () => {
 });
 element("ssh-form").addEventListener("submit", event => {
   event.preventDefault();
-  if (!state.fingerprint || !element("trust-host").checked) return;
+  if (!supportsServerHosting() || !state.fingerprint || !element("trust-host").checked) return;
   void perform("Connecting and finding n8n…", async () => {
     await api("/api/ssh/connect", sshAuthentication.request(state.fingerprint));
     // The confirmed identity has been used. Another attempt starts with a fresh check.
@@ -431,7 +469,7 @@ element("ssh-form").addEventListener("submit", event => {
   });
 });
 element("container").addEventListener("change", () => { clearReceipt(); void perform("Reading private networks…", loadNetworks); });
-element("network").addEventListener("change", () => { clearReceipt(); invalidateBoundaryState(); void perform("Checking companion…", refreshStatus); });
+element("network").addEventListener("change", () => { clearReceipt(); invalidateBoundaryState(); void perform("Checking companion…", refreshWithFindings); });
 element("refresh-button").addEventListener("click", () => void perform("Finding n8n and checking companion…", discover));
 for (const button of document.querySelectorAll("[data-action]")) button.addEventListener("click", () => { if (!state.busy) void beginAction(button.dataset.action); });
 element("approval-panel").addEventListener("change", () => { invalidateReview(); syncConnectionControls(); });
@@ -460,6 +498,12 @@ element("apply-button").addEventListener("click", () => {
     showLoginState("Sign-in has not been checked.");
     element("models-result").textContent = "";
     if (!result.sshIdentityUnverified) await refreshStatus();
+    if (["install", "replace"].includes(reviewed.plan.action) && !result.sshIdentityUnverified &&
+      !result.operationLockRetained && typeof result.installId === "string" &&
+      state.status?.installation?.installId === result.installId && state.status.installation.container === "running" &&
+      !state.status.installation.approvalExpired && sameSshIdentity(identity, sshSession.adoptedIdentity())) {
+      showInstallSuccess(element("install-success"));
+    }
     setMessage(result.operationLockRetained === true
       ? "Claude was installed. Save the one-time key now and read the note under it."
       : result.sshIdentityUnverified
@@ -476,16 +520,19 @@ element("auth-button").addEventListener("click", () => void perform("Checking Cl
   setMessage("Sign-in check finished. Model availability is a separate check.");
 }));
 element("models-button").addEventListener("click", () => void perform("Checking approved models…", async () => {
-  if (!element("client-key").value) throw new Error("Enter your saved n8n API key to check models.");
-  const result = await api("/api/vps/claude/models", { clientKey: element("client-key").value });
+  const saved = element("saved-client-key");
+  const key = saved.value || element("client-key").textContent;
+  saved.value = "";
+  if (!key) throw new Error("Enter your saved Relmio key to check models.");
+  const result = await api("/api/vps/claude/models", { clientKey: key });
   if (!Array.isArray(result.models)) throw new Error("The model response is unreadable. Check sign-in and approval before trying again.");
   element("models-result").textContent = `Listed models: ${result.models.join(", ")}. A listed model does not prove a workflow succeeds.`;
   setMessage("Model check finished.");
 }));
-for (const [id, source, message] of [["copy-key", "client-key", "n8n API key copied. Save it directly in n8n."], ["copy-receipt", "key-receipt-value", "n8n API key copied. Save it directly in n8n."], ["copy-login", "login-command", "Command copied. Run it in your own terminal."]]) {
+for (const [id, source, message] of [["copy-receipt", "key-receipt-value", "Relmio key copied. Save it directly in n8n."], ["copy-login", "login-command", "Command copied. Run it in your own terminal."]]) {
   element(id).addEventListener("click", async () => {
     if (state.busy) return;
-    const value = ["client-key", "key-receipt-value"].includes(source) ? element(source).value : element(source).textContent;
+    const value = element(source).textContent;
     if (!value) return;
     try { await navigator.clipboard.writeText(value); flashCopied(element(id)); setMessage(message); }
     catch { showError(new Error("Clipboard access was refused. Select and copy the value manually.")); }
@@ -496,11 +543,14 @@ element("disconnect-button").addEventListener("click", () => void perform("Disco
   setMessage("Disconnected. Your installed companion remains on the VPS.");
 }));
 // A key typed in by hand is a saved key, not the one issued just now.
-element("client-key").addEventListener("input", () => { delete element("copy-key").dataset.guideState; });
+element("saved-client-key").addEventListener("input", () => { delete element("copy-key").dataset.guideState; });
 window.addEventListener("pagehide", () => { showClientKey(""); clearReceipt(); });
 element("settings-back").addEventListener("click", () => { if (!state.busy) showView("selection-panel"); });
 element("selection-continue").addEventListener("click", () => { if (!state.busy && state.status?.state === "installed") showView("settings-panel"); });
+renderReadyRecipe();
 initWizardTopbar({ session: token, isBusy: () => state.busy, loadProjectMeta: () => api("/api/local/project-meta", {}, "GET") });
+bindHostingReadiness({ flow: "claude", token, announce: setMessage, onChange: syncConnectionControls });
+bindFingerprintHelper({ valueId: "fingerprint", announce: setMessage });
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust-host", onChange: invalidateBoundaryState, shouldApplyConnectionStatus: () => sshIdentityDecision === 0 });
 if (!token) setMessage("Open this page from the Relmio wizard to establish a private session.");
 else void perform("Checking the VPS connection…", async () => {

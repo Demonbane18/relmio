@@ -1,7 +1,8 @@
-import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible, wizardApiError } from "./session.js";
+import { flashCopied, readWizardSession, showInstallSuccess, whenVisible, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
-import { bindSshAuthentication, clearFieldError, clearHostReport, markRejectedField, readSshIdentity, sameSshIdentity, setFieldError, showHostReport, validateSshIdentity } from "./ssh-form.js";
-import { HOSTING_PROVIDERS, getHostingProvider } from "../domain/hosting-providers.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, clearHostReport, findingError, markRejectedField, readSshIdentity, recommendedContainer, renderNextStep, sameSshIdentity, setFieldError, showConnectFindings, showHostReport, topFinding, validateSshIdentity } from "./ssh-form.js";
+import { getHostingProvider } from "../domain/hosting-providers.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 const el = (id) => document.getElementById(id);
@@ -9,7 +10,14 @@ const MODELS = new Set(["qwen3:0.6b", "qwen3:1.7b", "qwen3.5:2b", "qwen3.5:4b", 
 const STATES = new Set(["absent", "unavailable", "partial", "runtime-ready", "downloading", "model-ready", "model-error"]);
 const ENDPOINT = "http://n8n-local-model:11434/v1";
 const RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
-const state = { busy: false, fingerprint: null, connectedIdentity: null, generation: 0, plan: null, status: null, timer: null, manual: false };
+const state = { busy: false, fingerprint: null, connectedIdentity: null, generation: 0, plan: null, status: null, timer: null, manual: false, discovery: null, networks: null };
+let pendingInstallSuccess = null;
+function renderReadyRecipe() {
+  renderConnectRecipe(el("n8n-settings"), { companion: "local-model",
+    model: el("selected-model"), url: el("base-url"),
+    copyIds: { url: "copy-url", model: "copy-model", apiKey: "copy-key" },
+    announce: message });
+}
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust", onChange: invalidate, allowSudo: true });
 function selectedHosting() {
   try { return getHostingProvider(el("hosting-provider").value); }
@@ -21,12 +29,12 @@ function requireSupportedHosting() {
 }
 function updateHosting() {
   const provider = selectedHosting();
-  el("hosting-hint").textContent = provider?.sshHint ?? "Unknown hosting product. Managed VPS SSH is unavailable.";
+  el("hosting-hint").textContent = provider?.sshHint ?? "This setup needs a Linux server you can sign in to over SSH.";
   el("hosting-alternative").hidden = supportedHosting();
 }
-setOptions(el("hosting-provider"), HOSTING_PROVIDERS.map(({ id, label }) => [id, label]));
-// Hostinger KVM VPS is the tested VPS route, so it starts selected.
-if (HOSTING_PROVIDERS.some(({ id }) => id === "hostinger")) el("hosting-provider").value = "hostinger";
+// The shared binder lists the hosting products, starts on Hostinger KVM VPS,
+// and shows what this setup needs from the chosen host.
+bindHostingReadiness({ flow: "local-model", token, announce: message });
 updateHosting();
 el("hosting-provider").addEventListener("change", () => {
   invalidate();
@@ -35,8 +43,6 @@ el("hosting-provider").addEventListener("change", () => {
   syncTrust(); syncConfirm();
 });
 
-bindWizardNavigation(el("hosting-guide-link"), "/hosting", token);
-
 function message(text) { el("message").textContent = text; }
 // Shows a failure: an Error from a failed call or a plain sentence. Error help
 // gets the whole failure, so it can read its status and code.
@@ -44,8 +50,13 @@ function error(failure) {
   const text = typeof failure === "string" ? failure : failure?.message || "The operation failed.";
   el("error").textContent = markRejectedField(text, el, "error");
   el("error").hidden = false;
+  showErrorNext(typeof failure === "string" ? null : failure);
   el("error").focus();
   globalThis.relmioGuide?.error?.(typeof failure === "string" ? { message: failure } : failure);
+}
+// What to do next for a coded server check or discovery error, under the error.
+function showErrorNext(failure) {
+  renderNextStep(el("error-next"), failure ? failure.finding ?? failure.code : null, { token, announce: message, withText: false });
 }
 function invalidate() {
   state.generation++;
@@ -56,6 +67,12 @@ function invalidate() {
   el("apply").disabled = true;
   clearTimeout(state.timer);
   state.timer = null;
+}
+function clearFingerprintReview() {
+  state.fingerprint = null;
+  el("fingerprint").textContent = "";
+  el("fingerprint-box").hidden = true;
+  el("trust").checked = false;
 }
 function connectedIdentityMatches() {
   return state.connectedIdentity !== null &&
@@ -71,6 +88,7 @@ function requireConnectedIdentity() {
   requireSupportedHosting();
   if (connectedIdentityMatches()) return state.connectedIdentity;
   invalidate();
+  clearFingerprintReview();
   el("settings-panel").hidden = true;
   el("selection-panel").hidden = true;
   el("manual-recovery").hidden = true;
@@ -101,6 +119,7 @@ async function verifyConnectedIdentity() {
   try { authenticated = await readSshIdentity(token, { allowModelOnly: true }); }
   catch (failure) {
     invalidate();
+    clearFingerprintReview();
     el("settings-panel").hidden = true;
     el("selection-panel").hidden = true;
     el("manual-recovery").hidden = true;
@@ -108,6 +127,7 @@ async function verifyConnectedIdentity() {
   }
   if (!sameSshIdentity(authenticated, identity)) {
     invalidate();
+    clearFingerprintReview();
     el("settings-panel").hidden = true;
     el("selection-panel").hidden = true;
     el("manual-recovery").hidden = true;
@@ -239,6 +259,12 @@ function renderStatus(status) {
   if (status.state === "model-ready") {
     el("selected-model").textContent = status.modelId;
     el("readiness").textContent = "The model answered a bounded check. Test your own n8n workflow separately. This is not proof that every workflow works.";
+    renderReadyRecipe();
+    if (pendingInstallSuccess && pendingInstallSuccess.installId === status.installId &&
+      sameSshIdentity(pendingInstallSuccess.identity, state.connectedIdentity)) {
+      pendingInstallSuccess = null;
+      showInstallSuccess(el("install-success"));
+    }
   }
   if (status.state === "downloading") schedulePoll();
   else {
@@ -269,13 +295,25 @@ async function loadNetworks() {
   const generation = state.generation;
   const result = await api("/api/networks", { containerName });
   if (generation !== state.generation || containerName !== el("container").value || !Array.isArray(result.networks)) return;
+  state.networks = result;
   setOptions(el("network"), result.networks.map((name) => [name, name]));
   if (result.networks.includes(result.recommended)) el("network").value = result.recommended;
+  await refreshWithFindings();
+}
+// What the server check found for the chosen n8n and network: why Relmio picked
+// them and the top warning sit under the choices. A finding that stops this
+// setup becomes the page error, which also opens its Help.
+async function refreshWithFindings() {
+  const failure = state.networks && showConnectFindings({ discovery: state.discovery, networks: state.networks,
+    network: el("network").value, flow: "local-model", token, announce: message });
   await refreshStatus();
+  if (failure) error(findingError(failure));
 }
 async function discover() {
   await verifyConnectedIdentity();
   invalidate();
+  clearConnectFindings();
+  state.networks = null;
   el("selection-panel").hidden = true;
   el("settings-panel").hidden = true;
   el("manual-recovery").hidden = true;
@@ -283,15 +321,26 @@ async function discover() {
   const result = await api("/api/discover", {});
   if (generation !== state.generation) return;
   if (!Array.isArray(result.containers)) throw new Error("The n8n discovery response is invalid.");
+  state.discovery = result;
   if (result.containers.length === 0) {
-    const failure = new Error(typeof result.noneFoundMessage === "string" && result.noneFoundMessage.length <= 240
+    // The owned-model check by exact names stays this page's answer. A finding
+    // says what Relmio found instead, with its next step.
+    const finding = topFinding(result.findings, "local-model");
+    const failure = finding ? findingError(finding) : new Error(typeof result.noneFoundMessage === "string" && result.noneFoundMessage.length <= 240
       ? result.noneFoundMessage : "No running n8n container found.");
     failure.code = "NO_RUNNING_N8N";
     throw failure;
   }
   setOptions(el("container"), result.containers.map((container) => [container.name, container.name]));
+  el("container").value = recommendedContainer(result.containers);
   await loadNetworks();
   el("selection-panel").hidden = false;
+}
+// No running n8n: the owned-model check by exact names, with what Relmio found instead.
+function showManualRecovery(failure) {
+  el("manual-recovery").hidden = false;
+  renderNextStep(el("manual-next"), failure.finding ?? null, { token, announce: message, help: true });
+  message(`${failure.message} Inspect an existing owned model for reviewed removal using its original exact names.`);
 }
 function validPlan(plan, action) {
   if (!plan || plan.action !== action || typeof plan.planId !== "string" ||
@@ -373,6 +422,9 @@ async function applyReview() {
     await verifyConnectedIdentity();
     const result = await api("/api/vps/local-model/apply", { ...selected, planId: plan.planId, action: plan.action, confirmed: true, ...(plan.action === "remove" ? { clearModelCache: el("cache-confirm").checked } : {}) });
     invalidate();
+    if (plan.action === "install" && typeof result.installId === "string") {
+      pendingInstallSuccess = { installId: result.installId, identity: state.connectedIdentity };
+    }
     renderStatus(result);
     message("Action applied. Refresh or reopen the wizard at any time to inspect progress.");
   });
@@ -397,7 +449,10 @@ function schedulePoll() {
     if (state.busy || !current(key, generation)) return;
     if (!connectedIdentityMatches()) {
       invalidate();
+      clearFingerprintReview();
       el("settings-panel").hidden = true;
+      el("selection-panel").hidden = true;
+      el("manual-recovery").hidden = true;
       error("The trusted VPS identity changed. Disconnect and reconnect before inspecting the model.");
       return;
     }
@@ -422,6 +477,7 @@ function schedulePoll() {
 }
 
 el("scan").addEventListener("click", () => {
+  if (!supportedHosting()) return;
   for (const id of ["host", "port"]) {
     if (!el(id).checkValidity()) {
       error(id === "host" ? "Hostname is invalid." : "Port is invalid.");
@@ -431,7 +487,7 @@ el("scan").addEventListener("click", () => {
   void perform("Checking VPS host identity…", async () => {
     if (state.connectedIdentity) throw new Error("Disconnect before scanning another VPS host.");
     requireSupportedHosting();
-    invalidate(); state.fingerprint = null; el("trust").checked = false; syncTrust();
+    invalidate(); clearFingerprintReview(); syncTrust();
     const result = await api("/api/ssh/fingerprint", { host: el("host").value, port: Number(el("port").value) });
     if (typeof result.fingerprint !== "string" || !result.fingerprint) throw new Error("Host fingerprint is unavailable.");
     for (const id of ["host", "port"]) clearFieldError(el(id), "error");
@@ -450,9 +506,7 @@ for (const id of ["host", "port"]) el(id).addEventListener("input", () => {
   el("error").hidden = true;
   invalidate();
   el("settings-panel").hidden = true;
-  if (!state.connectedIdentity) {
-    state.fingerprint = null; el("fingerprint-box").hidden = true; el("trust").checked = false;
-  }
+  if (!state.connectedIdentity) clearFingerprintReview();
   syncTrust();
 });
 for (const id of ["username", "password"]) el(id).addEventListener("input", () => {
@@ -465,7 +519,7 @@ el("ssh-form").addEventListener("invalid", (event) => {
   event.preventDefault();
   error(`${label} is invalid.`);
 }, true);
-el("ssh-form").addEventListener("submit", (event) => { event.preventDefault(); if (state.connectedIdentity || !state.fingerprint || !el("trust").checked) return; void perform("Connecting to trusted VPS…", async () => {
+el("ssh-form").addEventListener("submit", (event) => { event.preventDefault(); if (!supportedHosting() || state.connectedIdentity || !state.fingerprint || !el("trust").checked) return; void perform("Connecting to trusted VPS…", async () => {
   requireSupportedHosting();
   await api("/api/ssh/connect", sshAuthentication.request(state.fingerprint));
   for (const id of ["username", "password"]) clearFieldError(el(id), "error");
@@ -475,12 +529,11 @@ el("ssh-form").addEventListener("submit", (event) => { event.preventDefault(); i
     message("Connected. Choose n8n and review the measured resources.");
   } catch (failure) {
     if (failure?.code !== "NO_RUNNING_N8N") throw failure;
-    el("manual-recovery").hidden = false;
-    message(`${failure.message} Inspect an existing owned model for reviewed removal using its original exact names.`);
+    showManualRecovery(failure);
   }
 }); });
 el("container").addEventListener("change", () => { void perform("Inspecting selected n8n…", loadNetworks); });
-el("network").addEventListener("change", () => { void perform("Inspecting selected network…", refreshStatus); });
+el("network").addEventListener("change", () => { void perform("Inspecting selected network…", refreshWithFindings); });
 el("model").addEventListener("change", invalidate);
 el("inspect-owned").addEventListener("click", () => { void perform("Inspecting only the specified owned model…", async () => {
   const name = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/u;
@@ -510,46 +563,14 @@ el("cancel-review").addEventListener("click", invalidate);
 el("apply").addEventListener("click", () => { void applyReview(); });
 el("disconnect").addEventListener("click", () => { void perform("Disconnecting…", async () => {
   invalidate(); await api("/api/disconnect", {}); el("selection-panel").hidden = true; el("settings-panel").hidden = true; el("manual-recovery").hidden = true;
-  state.connectedIdentity = null; state.fingerprint = null; el("trust").checked = false; el("fingerprint-box").hidden = true;
+  state.connectedIdentity = null; clearFingerprintReview();
   el("ssh-session").textContent = "No authenticated VPS session."; el("ssh-disconnect").hidden = true;
   clearHostReport();
+  clearConnectFindings();
   state.status = null; message("Disconnected. The owned model remains on your server.");
 }); });
-async function copyText(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const input = document.createElement("textarea");
-    input.value = text;
-    input.style.position = "fixed";
-    input.style.opacity = "0";
-    document.body.append(input);
-    try {
-      input.focus();
-      input.select();
-      if (!document.execCommand("copy")) throw new Error("Clipboard unavailable.");
-    } finally {
-      input.remove();
-      button.focus();
-    }
-  }
-}
-for (const [id, targetId] of [["copy-url", "base-url"], ["copy-model", "selected-model"], ["copy-key", "placeholder-key"]]) {
-  el(id).addEventListener("click", async (event) => {
-    if (state.busy) return;
-    const button = event.currentTarget;
-    const text = el(targetId).textContent;
-    if (!text) return;
-    try {
-      await copyText(text, button);
-      flashCopied(button);
-      message("Copied to clipboard.");
-    } catch {
-      error("Clipboard unavailable; select and copy the text manually.");
-    }
-  });
-}
 window.addEventListener("pagehide", () => { clearTimeout(state.timer); state.timer = null; });
+bindFingerprintHelper({ valueId: "fingerprint", announce: message });
 
 // One step panel shows at a time (DESIGN.md one-screen rule): the furthest open
 // step, or an earlier one the person went back to. Recovery without n8n shows
@@ -576,6 +597,7 @@ function syncView() {
   // Write only real changes: this runs from a MutationObserver on `hidden`.
   if (el("selection-continue").hidden !== el("settings-panel").hidden) el("selection-continue").hidden = el("settings-panel").hidden;
   if (shown.join() === view.shown) return;
+  if (next !== "settings-panel") el("install-success").classList.toggle("rm-install-success", false);
   const active = document.activeElement;
   const leaving = VIEWS.filter((id) => el(id).hasAttribute("data-current")).some((id) => el(id).contains(active));
   for (const id of VIEWS) el(id).toggleAttribute("data-current", shown.includes(id));
@@ -622,8 +644,7 @@ if (!token) {
       if (failure?.message === "Connect to the VPS first.") {
         message("Check the server identity to begin.");
       } else if (failure?.code === "NO_RUNNING_N8N") {
-        el("manual-recovery").hidden = false;
-        message(`${failure.message} Inspect an existing owned model for reviewed removal using its original exact names.`);
+        showManualRecovery(failure);
       } else {
         el("selection-panel").hidden = true;
         el("settings-panel").hidden = true;

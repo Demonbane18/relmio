@@ -163,6 +163,7 @@ function boot(page) {
 
   globalThis.relmioGuide = Object.freeze({
     help() { void mount().then(() => dock?.openHelp()); },
+    installed() { void mount().then(() => dock?.installed()); },
     error(error) {
       host.failureCount++;
       const info = errorInfo(error);

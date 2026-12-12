@@ -16,7 +16,7 @@ export const GUIDE = {
   metadata: HELP_METADATA,
   page: "supergrok-vps",
   title: "Connect n8n on your VPS to Grok",
-  intro: "This guide adds a private Grok helper beside n8n on your server and signs it in with your Grok account. You can hide it or skip it at any time.",
+  intro: "Set up a private Grok helper beside n8n and sign in with your Grok account.",
   chapters: [
     {
       id: "server",
@@ -25,6 +25,14 @@ export const GUIDE = {
       badge: "Server checked",
       tips: [
         wait("server-wait"),
+        {
+          id: "hosting-product",
+          target: "#hosting-provider",
+          action: "choose",
+          title: "Pick your hosting product",
+          say: "Pick your server product, then open What this server needs before signing in.",
+          done: "manual",
+        },
         {
           id: "host",
           target: "#host",
@@ -57,8 +65,8 @@ export const GUIDE = {
           target: "#trust-host",
           action: "check",
           title: "Compare the fingerprint",
-          say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console.",
+          say: "Tick the box only if this server's fingerprint matches a trusted copy; otherwise stop.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer.",
           done: "checked",
         },
         {
@@ -114,6 +122,14 @@ export const GUIDE = {
           done: "clicked",
         },
         {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Follow the next step under the choices, or press Help with this for details.",
+          done: "manual",
+        },
+        {
           id: "container",
           target: "#container",
           action: "choose",
@@ -127,6 +143,14 @@ export const GUIDE = {
           action: "choose",
           title: "Pick the private network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The Grok helper joins this one, and n8n does not change.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Read why Relmio chose this n8n or network before keeping or changing it.",
           done: "manual",
         },
         {
@@ -198,16 +222,16 @@ export const GUIDE = {
           id: "copy-key",
           target: "#copy-key",
           action: "press",
-          title: "Copy the bridge key",
-          say: "An API key is a password one app uses to talk to another. This bridge key lets n8n talk to the Grok helper and is shown only in this browser session. It is not an xAI API key.",
+          title: "Copy the Relmio key",
+          say: "This Relmio key lets n8n reach the Grok helper. It is shown only in this browser session, so save it now. It is not an xAI API key.",
           done: "clicked",
         },
         {
           id: "credential",
-          target: ".route-values",
+          target: "#n8n-settings",
           action: "read",
           title: "Fill in the n8n credential",
-          say: "In n8n, create an OpenAI credential. Use this Base URL and paste the bridge key as the API key.",
+          say: "Follow In n8n for the credential and node fields. In the OpenAI credential, paste the Base URL and use the Relmio key as the API Key.",
           example: "http://n8n-supergrok:14502/v1",
           done: "manual",
         },
@@ -221,7 +245,7 @@ export const GUIDE = {
         },
         {
           id: "responses-off",
-          target: "#settings-panel .route-aside",
+          target: "#n8n-settings",
           action: "read",
           title: "Turn Use Responses API off",
           say: "Grok uses Chat Completions. In the OpenAI Chat Model node, turn Use Responses API off, or n8n gets 404 not_found.",
@@ -244,7 +268,7 @@ export const GUIDE = {
     title: "Setup complete",
     say: "The Grok helper is running beside n8n on your server. n8n itself was not changed.",
     next: [
-      "Paste the Base URL and bridge key into an n8n OpenAI credential",
+      "Paste the Base URL and Relmio key into an n8n OpenAI credential",
       "Turn Use Responses API off in the OpenAI Chat Model node",
       "Ask a test workflow for 317 times 29 and check for 9193",
     ],

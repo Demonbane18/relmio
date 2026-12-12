@@ -87,31 +87,57 @@ signs in, then sets up the companion next to n8n on your server.
 
 ![This computer runs the Relmio wizard. It reaches your server over an SSH connection whose fingerprint is checked first. On the server, n8n and the Relmio companion run side by side.](../src/ui/figures/computer-server.svg)
 
-1. Choose the ChatGPT route and complete SIWC sign-in on this computer before
-   choosing the server. An identity-only registration stays connected but
-   cannot use models until you separately allow plan use in ChatGPT. SuperGrok
-   uses its own device sign-in; Claude signs in in your own terminal and needs
-   no ChatGPT sign-in; **Local model · your VPS** needs no provider sign-in.
-2. Enter the server address and port, then independently compare and confirm
-   the SSH host fingerprint. Only after that, enter the actual SSH username
-   and choose **Local SSH agent** or approved password authentication. Never
-   upload a private key or enable root/password SSH just for this wizard.
+1. Answer where n8n runs and which AI you want. Open a matching setup, or use
+   **Other setups** to see the rest. Claude answers put the API-key guide
+   first; the experimental companion is a separate choice. The Gemini link
+   opens n8n API-key instructions without a Relmio companion. For the ChatGPT
+   route, complete SIWC sign-in on this computer before choosing the server.
+   An identity-only registration stays connected but cannot use models until
+   you separately allow plan use in ChatGPT. SuperGrok uses its own device
+   sign-in; Claude signs in in your own terminal and needs no ChatGPT sign-in;
+   **Self-hosted model on my server** needs no provider sign-in.
+2. Choose **Hosting product** beside the step title. Hostinger KVM VPS starts
+   selected. **What this server needs** explains the account, SSH and Docker
+   requirements, including a missing `/docker` folder. This guidance does not
+   check the server or change your sign-in fields. If your hosting is not a
+   Linux server, choose **Not a Linux server** and follow **Hosting options**;
+   the start page also offers setup on this computer.
+
+   Enter the server address and port, then press **Check this server**.
+   Open **Where do I find it?** beside the fingerprint for the command to run
+   in your host's web console or browser terminal. Copy it there yourself;
+   Relmio does not run it. You may paste the output into the optional field
+   for a browser-only SHA256 comparison. A match does not tick the checkbox.
+   Independently compare and confirm the fingerprint before entering your
+   actual SSH username and choosing **Local SSH agent** or an approved password.
+   A mismatch is a stop. Never upload a private key or enable root/password
+   SSH just for this wizard.
 3. Connect and check the verified administrative identity. The ChatGPT
    sidecar, SuperGrok, Claude and Assistant VPS operations require the approved
    direct-root connection; agent authentication does not change that privilege
    boundary. **Passwordless sudo -n (model only)** is limited to local-model
    management and common read-only discovery.
 4. Select a running official n8n container and one eligible existing Docker
-   network. Rootful Docker Engine and Compose v2 must use the same local daemon
-   in the selected administrative context. Buildx is expected; without it the
-   review warns and does not refuse. If SSH connected but
-   this read-only check fails, fix the problem on the server and choose
-   **Retry discovery**. The wizard keeps the verified connection and does not
-   ask for the password again. Changing the server details requires a fresh
-   identity check. Relmio then checks the installed sidecar on that n8n. The
-   check does not change the sidecar, but a running sidecar may renew its
-   ChatGPT sign-in and ask OpenAI for the account's model list. The main
-   button then says what comes next:
+   network. When Relmio picks the main n8n or a shared network, a reason line
+   explains the choice; you can change it before review. Findings show the
+   next step, with a copy button for a supplied command or a link to help.
+   If n8n is stopped, start it yourself and check again. A custom-image
+   candidate is explained but is not selectable. When n8n runs without
+   Docker, the finding links to n8n's Docker setup guide. If another container
+   system was detected, the finding says this setup needs standard Docker
+   Engine. Relmio does not convert or restart n8n.
+
+   Rootful Docker Engine and Compose v2 must use the same local daemon in
+   the selected administrative context. Buildx is expected; without it the
+   review warns and does not refuse. If SSH connected but this read-only
+   check fails, fix the problem on the server and choose **Retry discovery**.
+   The ChatGPT wizard keeps the verified connection and does not ask for the
+   password again. Changing the server details requires a fresh identity
+   check. Relmio then checks the installed sidecar on that n8n. Management
+   controls appear only after an earlier install is found. The check does not
+   change the sidecar, but a running sidecar may renew its ChatGPT sign-in
+   and ask OpenAI for the account's model list. The main button then says
+   what comes next:
    **Review the exact plan** for a new install, **Review sidecar update** when
    Relmio's sidecar already runs there, **Refresh ChatGPT sign-in** when that
    sidecar's sign-in needs a fresh sign-in, **Finish sidecar update** after an
@@ -153,9 +179,9 @@ OpenAI. The connection keeps bounded host facts: operating system, kernel,
 architecture, Docker Engine, Compose and Buildx versions, memory, CPU count,
 and short Docker security-option names. Unknown facts stay empty. The report
 starts closed, with one summary line that counts warnings and names a failed
-check, if any. Opening it shows the facts line and only warnings and problems,
-not a row for every pass. These facts do not prove a later build, network
-connectivity, model access, or provider
+check, if any. Opening it shows the host facts, n8n and hosting findings,
+warnings and problems, with a next step for the top coded problem. These
+facts do not prove a later build, network connectivity, model access, or provider
 approval. After authentication, Relmio removes the password property from its
 SSH config objects. That is not secure erasure of the password from memory.
 

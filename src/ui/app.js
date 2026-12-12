@@ -1,7 +1,8 @@
 import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
-import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible } from "./session.js";
-import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "./ssh-form.js";
+import { bindWizardNavigation, flashCopied, readWizardSession, showInstallSuccess, whenVisible } from "./session.js";
+import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
+import { renderConnectRecipe } from "./n8n-recipe.js";
 
 const token = readWizardSession();
 
@@ -50,6 +51,14 @@ const state = {
 };
 
 const element = (id) => document.getElementById(id);
+function renderReadyRecipe() {
+  renderConnectRecipe(element("credential-title"), {
+    companion: "chatgpt", key: element("result-key"), model: element("result-model"),
+    url: element("result-url"), keyButton: element("copy-settings"), modelPicker: element("result-model-picker"),
+    announce: setMessage,
+  });
+}
+renderReadyRecipe();
 const localEndpointLink = element("local-endpoint-link");
 bindWizardNavigation(localEndpointLink, "/local", token);
 bindWizardNavigation(element("vps-supergrok-start"), "/supergrok-vps", token);
@@ -58,6 +67,7 @@ bindWizardNavigation(element("vps-claude-start"), "/claude-vps", token);
 bindWizardNavigation(element("vps-claude-manage"), "/claude-vps", token);
 bindWizardNavigation(element("vps-local-model-start"), "/local-model-vps", token);
 bindWizardNavigation(element("vps-local-model-manage"), "/local-model-vps", token);
+bindWizardNavigation(element("vps-assistant-manage"), "/assistant", token);
 bindWizardNavigation(element("hosting-options-link"), "/hosting", token);
 const messageToast = element("global-message");
 const message = element("global-message-text");
@@ -80,6 +90,48 @@ initWizardTopbar({
   isBusy: () => state.operationBusy,
   loadProjectMeta: () => api("/api/local/project-meta"),
 });
+bindHostingReadiness({ flow: "chatgpt", token, announce: setMessage, onChange: syncVpsConnectAction });
+bindFingerprintHelper({ valueId: "fingerprint-value", announce: setMessage });
+
+// Step 1 asks where n8n runs and which AI to use, then moves the matching
+// setup above Other setups. Cards keep their ids and handlers; only their
+// place changes, so every setup stays one press away.
+const FINDER_SERVER_ROUTES = Object.freeze({
+  chatgpt: "openai-vps-route", claude: "vps-claude-start", supergrok: "vps-supergrok-start", "local-model": "vps-local-model-start",
+});
+const FINDER_NAMES = Object.freeze({
+  "openai-vps-route": "n8n with ChatGPT sign-in", "vps-claude-start": "Claude on my server",
+  "claude-key-route": "Claude with your own API key", "vps-supergrok-start": "Grok on my server",
+  "vps-local-model-start": "Self-hosted model on my server", "local-endpoint-link": "Set up on this computer",
+});
+// On This computer, the local page opens its chooser at once when nothing is
+// installed there, on the setup these answers point at.
+const FINDER_LOCAL_TARGETS = Object.freeze({
+  chatgpt: "n8n-openai-oauth", claude: "n8n-claude-oauth", supergrok: "n8n-supergrok-oauth", "local-model": "n8n-local-model",
+});
+const finderCards = [...element("setup-other-routes").children];
+
+function renderRouteFinder() {
+  const where = document.querySelector('input[name="finder-n8n"]:checked')?.value;
+  const ai = document.querySelector('input[name="finder-ai"]:checked')?.value;
+  // The guides recommend your own API key for Claude, so it comes first.
+  const matches = !where || !ai ? []
+    : [...(ai === "claude" ? ["claude-key-route"] : []), where === "server" ? FINDER_SERVER_ROUTES[ai] : "local-endpoint-link"];
+  element("setup-other-routes").append(...finderCards);
+  const previous = element("setup-match-routes");
+  const matched = previous.cloneNode(false);
+  matched.append(...matches.map((id) => element(id).closest(".setup-route")));
+  previous.replaceWith(matched);
+  element("setup-match").hidden = matches.length === 0;
+  element("setup-other-summary").textContent = matches.length ? "Other setups" : "All setups";
+  localEndpointLink.dataset.wizardIntent = where === "none" ? "local-n8n-stack"
+    : where === "computer" && Object.hasOwn(FINDER_LOCAL_TARGETS, ai ?? "") ? FINDER_LOCAL_TARGETS[ai] : "choose";
+  if (matches.length) setMessage(`Matches your answers: ${matches.map((id) => FINDER_NAMES[id]).join(" or ")}.`);
+}
+
+for (const input of document.querySelectorAll('input[name="finder-n8n"], input[name="finder-ai"]')) {
+  input.addEventListener("change", renderRouteFinder);
+}
 
 function focusVisible(target) {
   target.focus({ preventScroll: true });
@@ -133,6 +185,8 @@ function clearVpsFingerprintReview() {
   state.vpsReconnectRequired = true;
   state.fingerprint = null;
   element("fingerprint-box").hidden = true;
+  // A new or abandoned scan also clears the helper's paste and result.
+  element("fingerprint-value").textContent = "";
   element("fingerprint-confirm").checked = false;
   element("password").value = "";
   element("password").disabled = true;
@@ -165,8 +219,9 @@ function syncVpsConnectAction() {
   const retry = identity && !state.vpsReconnectRequired && vpsConnectionMatchesForm(identity);
   const button = element("connect-button");
   button.textContent = retry ? "Retry discovery" : "Connect";
-  button.disabled = !retry && !(state.fingerprint && element("fingerprint-confirm").checked);
-  if (retry) {
+  element("fingerprint-button").disabled = !supportsServerHosting();
+  button.disabled = !supportsServerHosting() || (!retry && !(state.fingerprint && element("fingerprint-confirm").checked));
+  if (retry && supportsServerHosting()) {
     element("password").value = "";
     element("password").disabled = true;
     element("password").required = false;
@@ -183,6 +238,7 @@ function showError(error, { focus = true } = {}) {
   const text = markRejectedField(error.message ?? "Something went wrong.", element, "global-error-text");
   errorMessage.textContent = error.recovery && error.recovery !== "none" ? siwcErrorText(error) : text;
   element("global-error-recovery").hidden = error.recovery !== "manage-usage";
+  showErrorNext(error);
   errorBox.hidden = false;
   if (focus) focusVisible(errorBox);
   globalThis.relmioGuide?.error?.(error);
@@ -192,7 +248,14 @@ function clearError() {
   errorBox.hidden = true;
   errorMessage.textContent = "";
   element("global-error-recovery").hidden = true;
+  showErrorNext(null);
   globalThis.relmioGuide?.clearError?.();
+}
+
+// What to do next for a coded server-check or discovery error, under the error itself.
+function showErrorNext(error) {
+  renderNextStep(element("global-error-next"), error ? error.finding ?? error.code : null,
+    { token, announce: setMessage, withText: false });
 }
 
 function validatePlanId(value) {
@@ -262,14 +325,6 @@ function renderHttpRequestBody(model) {
     : "";
 }
 
-function copyCredentialSettings() {
-  return [
-    `Base URL: ${element("result-url").textContent}`,
-    `API Key: ${element("result-key").textContent}`,
-    "Organization ID: leave empty",
-    "Add Custom Header: off",
-  ].join("\n");
-}
 
 function copyHttpRecipe() {
   return [
@@ -278,7 +333,7 @@ function copyHttpRecipe() {
     "Authentication: Generic Credential Type",
     "Generic Auth Type: Bearer Auth",
     "Credential: Relmio sidecar",
-    `Bearer token: ${element("result-key").textContent}`,
+    "Bearer token: paste your Relmio key into the credential",
     `Authorization: ${element("result-http-auth").textContent}`,
     "Content-Type: application/json",
     "Send Headers: On",
@@ -293,9 +348,6 @@ function copyHttpRecipe() {
 function copyValueFor(button) {
   if (button.dataset.copyTarget) {
     return element(button.dataset.copyTarget).textContent;
-  }
-  if (button.dataset.copyGroup === "credential") {
-    return copyCredentialSettings();
   }
   if (button.dataset.copyGroup === "http") {
     return copyHttpRecipe();
@@ -892,6 +944,7 @@ function updateStepNavigation() {
 function showStep(step) {
   state.step = step;
   document.body.dataset.currentStep = String(step);
+  if (step !== 5) element("install-success").classList.toggle("rm-install-success", false);
   if (step === 5) dismissToast(element("global-safety"));
   let heading = null;
   for (const panel of document.querySelectorAll("[data-step]")) {
@@ -990,6 +1043,10 @@ function resetVpsOwner() {
   element("vps-owner-background-confirm").checked = false;
   renderVpsOwnerUpdate(null);
   element("vps-owner-status").textContent = "Choose the n8n container and network, then check the installed account.";
+  // The management controls wait for the next owner check to find an earlier install.
+  // A chosen Assistant companion has no owner check, so its controls stay.
+  element("detected-vps-integration-management").hidden = !isAssistantIntegration();
+  element("vps-owner-pending").hidden = true;
   renderIntegrationManagement();
 }
 
@@ -1054,6 +1111,8 @@ function renderAuthStatus(account, { fresh = false } = {}) {
                 : "Continue with ChatGPT or select a different registration above.";
   element("signin-next").hidden = false;
   element("signin-next").disabled = !ready;
+  // One primary button: Check the server leads only once it can be used.
+  element("signin-next").classList.toggle("rm-button--primary", ready);
   const helpButton = element("signin-help");
   if (helpButton) helpButton.hidden = ready && !siwc.isPreview();
 }
@@ -1344,6 +1403,9 @@ async function loadNetworks(
   });
 }
 
+// Fills the network choice and shows what the server check found for it: the
+// reason for an automatic pick, the top warning and its next step. A finding
+// that stops this setup becomes the page error, which also opens its Help.
 function renderNetworks(result) {
   state.networks = result;
   fillSelect(
@@ -1352,6 +1414,9 @@ function renderNetworks(result) {
     result.recommended,
   );
   sshSession.refreshHostReport();
+  const failure = showConnectFindings({ discovery: state.discovery, networks: result, network: element("network-select").value,
+    flow: hostReport().flow, token, announce: setMessage });
+  if (failure) showError(findingError(failure));
 }
 
 async function discover() {
@@ -1360,11 +1425,15 @@ async function discover() {
     body: {},
   });
   if (discovery.containers.length === 0) {
-    // The server says what it looked for when it has that sentence.
+    // A finding names a stopped n8n, a custom image or what runs instead, with its next step.
+    const finding = topFinding(discovery.findings, hostReport().flow);
+    if (finding) throw findingError(finding);
+    // An older server says what it looked for when it has that sentence.
     throw new Error(typeof discovery.noneFoundMessage === "string" && discovery.noneFoundMessage.length <= 240
       ? discovery.noneFoundMessage : "No running official n8n container was found.");
   }
-  const networks = await loadNetworks(discovery.containers[0].name);
+  const picked = discovery.containers.find((container) => container.recommended === true) ?? discovery.containers[0];
+  const networks = await loadNetworks(picked.name);
   return { discovery, networks };
 }
 
@@ -1376,14 +1445,14 @@ function renderDiscovery({ discovery, networks }) {
       value: container.name,
       label: `${container.name} - ${container.image}`,
     })),
-    discovery.containers[0].name,
+    (discovery.containers.find((container) => container.recommended === true) ?? discovery.containers[0]).name,
   );
-  renderNetworks(networks);
-  element("detected-vps-integration-management").hidden = false;
   renderIntegrationManagement();
   showStep(3);
+  renderNetworks(networks);
   // Read the installed owner once the caller's own operation has settled, so the main button
-  // can say what it will do. A refused read keeps the install review, which the server guards.
+  // can say what it will do and the management controls appear only for an earlier install.
+  // A refused read keeps the install review, which the server guards.
   queueMicrotask(() => { if (!isAssistantIntegration()) void checkVpsOwner(null, { quiet: true }); });
 }
 
@@ -1556,6 +1625,7 @@ element("signin-next").addEventListener("click", () => {
 });
 
 element("fingerprint-button").addEventListener("click", async (event) => {
+  if (!supportsServerHosting()) return;
   const button = event.currentTarget;
   clearError();
   resetFingerprint();
@@ -1607,7 +1677,7 @@ element("fingerprint-confirm").addEventListener("change", (event) => {
   const confirmed = event.currentTarget.checked;
   sshAuthentication.sync({ trusted: confirmed });
   setCredentialInputsEnabled(confirmed && Boolean(state.fingerprint));
-  element("connect-button").disabled = !confirmed;
+  element("connect-button").disabled = !confirmed || !supportsServerHosting();
   if (confirmed) {
     (element("ssh-authentication").value === "agent" ? element("connect-button") : element("password")).focus();
   } else {
@@ -1625,7 +1695,7 @@ element("password").addEventListener("input", invalidateReviewedPlan);
 element("vps-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = element("connect-button");
-  if (state.operationBusy) return;
+  if (state.operationBusy || !supportsServerHosting()) return;
   clearError();
   invalidateReviewedPlan();
   const identity = sshSession.adoptedIdentity();
@@ -1651,6 +1721,7 @@ element("vps-form").addEventListener("submit", async (event) => {
           state.vpsReconnectRequired = false;
           state.fingerprint = null;
           element("fingerprint-box").hidden = true;
+          element("fingerprint-value").textContent = "";
           element("fingerprint-confirm").checked = false;
           element("password").value = "";
           element("password").disabled = true;
@@ -1738,6 +1809,7 @@ element("container-select").addEventListener("change", async (event) => {
     if (!networks) return;
     renderNetworks(networks);
     setMessage("Docker networks refreshed for the selected n8n container.");
+    queueMicrotask(() => { if (!isAssistantIntegration()) void checkVpsOwner(null, { quiet: true }); });
   } catch (error) {
     setMessage(
       "The Docker network list did not refresh. Retry the container selection, or disconnect and reconnect if needed.",
@@ -1823,13 +1895,8 @@ element("vps-replacement-consent").addEventListener("change", updateInstallAppro
 function clearEndedVpsConnectionState({ preserveOwner = false } = {}) {
   state.discovery = null;
   state.networks = null;
-  state.fingerprint = null;
-  element("fingerprint-box").hidden = true;
-  element("fingerprint-confirm").checked = false;
-  element("password").value = "";
-  element("password").disabled = true;
+  clearVpsFingerprintReview();
   setCredentialInputsEnabled(false);
-  element("connect-button").disabled = true;
   element("container-select").replaceChildren();
   element("network-select").replaceChildren();
   element("detected-vps-integration-management").hidden = true;
@@ -1885,7 +1952,6 @@ element("install-button").addEventListener("click", async (event) => {
       state.vpsSignInRefresh = null;
       element("result-url").textContent = result.baseUrl;
       element("result-key").textContent = result.clientCredential;
-      element("result-http-auth").textContent = `Bearer ${result.clientCredential}`;
       element("result-account").textContent =
         `Installed account: ${installedAccount.label} · ${installedAccount.registrationId.slice(-8)}.`;
       // A finalization failure or an unverified runtime holds the key: no plan badge, the
@@ -1906,8 +1972,6 @@ element("install-button").addEventListener("click", async (event) => {
           : `The installed model check did not complete. Save the one-time key. ${failure ? siwcErrorText(failure) : "Check the installed owner before using n8n."}`;
       element("result-readiness").className = holdKey || !verifiedCatalog
         ? "rm-callout rm-callout--warning" : "rm-small";
-      element("credential-title").textContent = holdKey
-        ? "Save the Relmio client credential" : "1. Add the Relmio client credential";
       element("result-readiness-usage").hidden = failure?.recovery !== "manage-usage";
       // Image models answer only on the images route, so the chat recipe never offers them.
       const chatModels = result.models.filter((slug) => !slug.includes("image"));
@@ -1924,6 +1988,7 @@ element("install-button").addEventListener("click", async (event) => {
         `${result.baseUrl.replace(/\/$/u, "")}/chat/completions`;
       renderHttpRequestBody(selectedModel);
       renderVpsInstallImages(result);
+      renderReadyRecipe();
     }
     const assistantResult = assistant ? renderAssistantResult(result) : null;
     element("done-title").textContent = assistant
@@ -1939,11 +2004,14 @@ element("install-button").addEventListener("click", async (event) => {
       : result.finalizationFailure
         ? "Save the one-time key now. Do not configure n8n until finalization is resolved."
         : result.runtimeState !== "running"
-          ? "Save the one-time Relmio client key, but do not configure n8n until the owned runtime has been inspected."
-          : "Copy the one-time Relmio client key into n8n on this private network. The selected installation owns future token refresh and sign-out.";
+          ? "Save the Relmio key, but do not configure n8n until the owned runtime has been inspected."
+          : "Copy the Relmio key into n8n on this private network. The selected installation owns future token refresh and sign-out.";
     element("assistant-result").hidden = !assistant;
     element("sidecar-ready-content").hidden = assistant;
     showStep(5);
+    if (assistant || (verifiedCatalog && result.runtimeState === "running" && !result.finalizationFailure)) {
+      showInstallSuccess(element("install-success"));
+    }
     setMessage(assistant
       ? "Assistant companion verified. Your existing n8n was not restarted."
       : result.finalizationFailure
@@ -1951,7 +2019,7 @@ element("install-button").addEventListener("click", async (event) => {
         : result.runtimeState !== "running"
           ? "The destination owns the account, but its service status is uncertain. Save the one-time key and inspect the sidecar manually."
           : verifiedCatalog
-            ? "The selected ChatGPT registration is owned by the sidecar. Set the one-time local client key in n8n yourself."
+            ? "The selected ChatGPT registration is owned by the sidecar. Set the one-time Relmio key in n8n yourself."
             : "The sidecar is installed, but model access was not verified. Save its one-time key and check the installed owner.");
   } catch (error) {
     invalidateReviewedPlan();
@@ -2007,6 +2075,7 @@ element("result-model-picker").addEventListener("change", (event) => {
   const model = event.currentTarget.value;
   element("result-model").textContent = model;
   renderHttpRequestBody(model);
+  renderReadyRecipe();
 });
 
 // Step 3's main button follows the installed owner: a new install review, or the existing
@@ -2152,6 +2221,11 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
           : status.state === "staged" ? "An earlier install stopped partway. Open Recover a transfer or staged installation to resume it."
             : status.state === "partial" ? "An earlier migration did not finish. Open Recover a transfer or staged installation."
               : "No attested installed ChatGPT account was found on this selected network.";
+  // A first install sees one quiet line; the management controls are for an earlier install.
+  const earlier = ["owned", "stopped", "legacy", "updating", "staged", "partial"].includes(status.state);
+  element("detected-vps-integration-management").hidden = !earlier && state.integrationKind !== "assistant";
+  element("vps-owner-pending").hidden = earlier;
+  element("vps-owner-pending").textContent = earlier ? "" : "No earlier Relmio install was found on this network.";
   renderIntegrationManagement();
 }
 
@@ -2543,6 +2617,11 @@ element("vps-owner-check").addEventListener("click", (event) => {
 // back to still passes the server's owner check.
 async function checkVpsOwner(button, { quiet = false } = {}) {
   if (!quiet) clearError();
+  const pending = element("vps-owner-pending");
+  if (element("detected-vps-integration-management").hidden) {
+    pending.textContent = "Checking for an earlier Relmio install…";
+    pending.hidden = false;
+  }
   let read = false;
   try {
     const result = await runOperation(button, "Checking installed owner…", () =>
@@ -2577,6 +2656,8 @@ async function checkVpsOwner(button, { quiet = false } = {}) {
     if (models && state.vpsOwner === owner) renderVpsOwnerModels(models);
   } catch (error) {
     if (!quiet) showError(error);
+  } finally {
+    if (!read && !pending.hidden) pending.textContent = "Relmio could not check for an earlier install. Review checks it again.";
   }
   return read;
 }

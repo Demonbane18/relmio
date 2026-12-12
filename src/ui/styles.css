@@ -205,6 +205,11 @@ body[data-current-step="5"] [data-step-actions="5"] {
   }
 }
 
+/* An error replaces the stale status line, as on the route wizards. */
+.setup-panel:has(> .setup-error:not([hidden])) .setup-message {
+  display: none;
+}
+
 @media (min-width: 64rem) {
   .setup-panel {
     display: grid;
@@ -231,14 +236,19 @@ body[data-current-step="5"] [data-step-actions="5"] {
     margin: var(--rm-space-5) var(--rm-space-6) var(--rm-space-4) 0;
   }
 
+  /* The step label and hint step aside while an error shows, so the title
+     and the error keep the body's height. */
+  .setup-panel:has(> .setup-error:not([hidden])) .rm-panel__heading > :not(.rm-h1) {
+    display: none;
+  }
+
   .setup-footer {
     grid-area: 3 / 1 / 4 / 3;
   }
 }
 
 /* From 1024 to 1279px the header is narrow, so the error takes its own
-   full-width row under the step title, and the step label and hint step
-   aside while it shows. */
+   full-width row under the step title. */
 @media (min-width: 64rem) and (max-width: 79.99rem) {
   .setup-panel {
     grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -262,25 +272,22 @@ body[data-current-step="5"] [data-step-actions="5"] {
     grid-area: 4 / 1 / 5 / 3;
   }
 
-  .setup-panel:has(> .setup-error:not([hidden])) .rm-panel__heading > :not(.rm-h1) {
-    display: none;
-  }
-
   .setup-panel:has(> .setup-error:not([hidden])) .setup-step > .rm-panel__header {
     padding-bottom: 0;
   }
 
-  /* The status line takes its own row above the actions while an error shows,
-     instead of wrapping into a tall column between the buttons. */
-  .setup-panel:has(> .setup-error:not([hidden])) .setup-message {
-    order: -1;
-    flex-basis: 100%;
+  /* The error row costs height here, so the hosting summary and checklist
+     step aside too. The error's next step says what to do. */
+  .setup-panel:has(> .setup-error:not([hidden])) .setup-hosting-product > :not(.setup-hosting-product__field) {
+    display: none;
   }
 }
 
+/* A wider error is shorter, so a next step with a command fits beside the
+   title and the hosting product. */
 @media (min-width: 80rem) {
   .setup-error {
-    width: 26rem;
+    width: 32rem;
   }
 }
 
@@ -335,12 +342,63 @@ body[data-current-step="5"] [data-step-actions="5"] {
   overflow-wrap: anywhere;
 }
 
-/* Step 1: choose a route ------------------------------------------------- */
+/* Step 1: two questions, then the setup that matches -------------------- */
+
+.setup-finder {
+  gap: var(--rm-space-3);
+}
+
+.setup-question__legend {
+  font-weight: 650;
+}
+
+/* Each column takes its answer's width, so a row of short answers stays one
+   line from 1024 px; a long answer wraps inside its card before a row breaks. */
+.setup-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), auto));
+  gap: var(--rm-space-2) var(--rm-space-3);
+}
+
+/* Answers are short, so each one stays a single line. */
+.setup-answer {
+  align-items: center;
+  padding-block: var(--rm-space-2);
+}
+
+.setup-answer .rm-choice__icon {
+  grid-row: auto;
+  width: 2rem;
+  height: 2rem;
+}
+
+.setup-answer--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.setup-answer--text .rm-choice__title {
+  grid-column: 1;
+}
+
+.setup-question__note {
+  margin-top: var(--rm-space-2);
+}
 
 .setup-routes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--rm-space-3) var(--rm-space-4);
+}
+
+#setup-match-routes {
+  animation: setup-match-in var(--rm-duration) var(--rm-ease);
+}
+
+@keyframes setup-match-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 
 .setup-route {
@@ -356,27 +414,8 @@ body[data-current-step="5"] [data-step-actions="5"] {
   align-content: start;
 }
 
-/* Five routes fit two rows on laptops; descriptions use the card's full width. */
+/* On laptops a description uses the card's full width, so cards stay short. */
 @media (min-width: 64rem) {
-  #setup-choices > .rm-panel__body {
-    gap: var(--rm-space-2);
-    padding-bottom: var(--rm-space-2);
-  }
-
-  .setup-routes {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    row-gap: var(--rm-space-2);
-  }
-
-  .setup-route {
-    grid-column: span 2;
-  }
-
-  .setup-route:nth-last-child(-n + 2) {
-    grid-column: span 3;
-    grid-row: span 1;
-  }
-
   .setup-route > .rm-choice {
     padding-block: var(--rm-space-3);
   }
@@ -450,6 +489,25 @@ body[data-current-step="5"] [data-step-actions="5"] {
 
 /* Step 2: check the server ----------------------------------------------- */
 
+/* Keep the full server product name visible beside the step title. */
+.setup-hosting-product {
+  display: flex;
+  flex: 0 1 20.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  min-width: 0;
+}
+
+.setup-hosting-product__field,
+.setup-hosting-product > details[open] {
+  flex-basis: 100%;
+}
+
+.setup-hosting-product__field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .setup-server-row,
 .setup-signin-row {
   display: grid;
@@ -491,19 +549,56 @@ body[data-current-step="5"] [data-step-actions="5"] {
   }
 }
 
+/* The value and "Where do I find it?" share a line when there is room. The
+   opened help and the confirmation take full lines. */
+.setup-fingerprint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-4);
+}
+
+.setup-fingerprint > .rm-check,
+.setup-fingerprint > details[open] {
+  flex-basis: 100%;
+}
+
 .setup-fingerprint__label {
   display: block;
   font-weight: 600;
 }
 
 .setup-fingerprint__value {
-  display: block;
-  margin-top: var(--rm-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+  margin: 0;
 }
 
 .setup-fingerprint__name {
   color: var(--rm-ink-muted);
   font-size: var(--rm-text-sm);
+}
+
+/* What to do next, under the n8n choice or the error. The command and the
+   links share a line when there is room. */
+.setup-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.setup-next > p:first-child {
+  flex-basis: 100%;
+}
+
+.setup-next > p,
+.setup-connect-reason,
+.setup-owner-line {
+  margin: 0;
 }
 
 .setup-signin-notes {
@@ -713,14 +808,15 @@ body[data-current-step="5"] [data-step-actions="5"] {
   gap: var(--rm-space-4) var(--rm-space-6);
 }
 
-/* Keep the one-time key available without offering setup or test instructions. */
-#sidecar-ready-content[data-key-held] {
-  grid-template-columns: minmax(0, 1fr);
+/* The shared recipe uses the panel's full width; optional detail follows it. */
+#sidecar-ready-content { grid-template-columns: minmax(0, 1fr); }
+#sidecar-ready-content .setup-results__side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rm-space-2) var(--rm-space-4);
 }
-
-#sidecar-ready-content[data-key-held] :is(.setup-results__side, #copy-settings, .setup-values > div:not(:has(#result-key))) {
-  display: none;
-}
+#sidecar-ready-content[data-key-held] .setup-results__side { display: none; }
+#result-account:empty, #result-readiness:empty { display: none; }
 
 .setup-results__main,
 .setup-results__side,
@@ -756,25 +852,6 @@ body[data-current-step="5"] [data-step-actions="5"] {
   margin-bottom: var(--rm-space-2);
 }
 
-/* From 1024 to 1279px each result column is narrow. The base URL and key
-   take the full column under their labels, so they wrap less; the short
-   rows keep label and value side by side. The heading wraps beside Copy all
-   instead of pushing it to its own row. Together this keeps step 5 on one
-   screen when a held key adds its warning. */
-@media (min-width: 64rem) and (max-width: 79.99rem) {
-  .setup-results__main .setup-values :is(dt:has(+ dd.setup-value), dd.setup-value) {
-    grid-column: 1 / -1;
-  }
-
-  .setup-results__main .setup-values dd.setup-value {
-    margin-bottom: var(--rm-space-1);
-  }
-
-  .setup-results__head > .rm-h3 {
-    flex: 1 1 10rem;
-    min-width: 0;
-  }
-}
 
 /* The stacked values need less width than the settings block. */
 @media (min-width: 64rem) {
@@ -828,4 +905,8 @@ body[data-current-step="5"] [data-step-actions="5"] {
     background-color: CanvasText;
     forced-color-adjust: none;
   }
+}
+
+#vps-form:has(#hosting-alternative:not([hidden])) .rm-fieldset {
+  display: none;
 }

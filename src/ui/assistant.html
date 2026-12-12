@@ -124,17 +124,29 @@
               <span class="rm-eyebrow">Step 1 of 4</span>
               <h2 id="vps-title" class="rm-h1" tabindex="-1">Check your server</h2>
             </div>
+            <div class="assistant-hosting">
+              <label class="rm-field assistant-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
+              <span id="hosting-summary" class="rm-field__hint"></span>
+              <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+            </div>
           </header>
 
           <form id="vps-form" class="assistant-form">
             <div class="rm-panel__body">
+              <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
+                <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                <div class="rm-callout__content">
+                  <strong class="rm-callout__title">This setup needs a Linux server you can sign in to over SSH.</strong>
+                  <p class="rm-callout__body">Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
+                </div>
+              </div>
               <div class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Preview and privileged runner warning">
                 <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
                 <div class="rm-callout__content">
-                  <p><strong class="rm-callout__title">n8n marks AI Assistant as Preview.</strong> This privileged runner is for testing. Treat it like host root.</p>
+                  <p><strong class="rm-callout__title">n8n marks AI Assistant as Preview.</strong> This privileged runner is for testing.</p>
                   <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
                     <summary>Details</summary>
-                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p></div>
+                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker, so treat it like host root. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p></div>
                   </details>
                 </div>
               </div>
@@ -143,20 +155,34 @@
                 <div class="rm-field assistant-field--wide">
                   <label class="rm-field__label" for="host">Server address</label>
                   <input id="host" class="rm-input" name="host" inputmode="url" autocomplete="off" aria-describedby="host-hint" required />
-                  <p id="host-hint" class="rm-field__hint">Use the full IP address or hostname. Do not add <code>ssh root@</code>. Tested on Hostinger KVM VPS. Other Linux VPS hosts are experimental.</p>
+                  <p id="host-hint" class="rm-field__hint">Use the full IP address or hostname. Do not add <code>ssh root@</code>.</p>
                 </div>
                 <div class="rm-field assistant-field--port">
                   <label class="rm-field__label" for="port">Connection port</label>
                   <input id="port" class="rm-input" name="port" type="number" min="1" max="65535" value="22" aria-describedby="port-hint" required />
                   <p id="port-hint" class="rm-field__hint">Technical name: SSH port.</p>
                 </div>
+                <button id="fingerprint-button" class="rm-button assistant-check" type="button">Check this server</button>
               </div>
 
               <div id="fingerprint-box" class="assistant-fingerprint" hidden>
-                <p class="assistant-fingerprint__value"><span>SSH fingerprint</span> <code id="fingerprint-value"></code></p>
+                <p class="assistant-fingerprint__value"><span>SSH fingerprint</span> <code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                  <summary>Where do I find it?</summary>
+                  <div class="rm-disclosure__body">
+                    <ol class="rm-disclosure__list">
+                      <li>Open this server's web console or browser terminal at your host.</li>
+                      <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                      <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
+                    </ol>
+                    <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                    <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                    <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                  </div>
+                </details>
                 <label class="rm-check">
                   <input id="fingerprint-confirm" type="checkbox" aria-describedby="fingerprint-hint" />
-                  <span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare this fingerprint with a trusted record for your server before you approve it.</span></span>
+                  <span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span></span>
                 </label>
               </div>
 
@@ -164,16 +190,7 @@
                 <div class="rm-field">
                   <label class="rm-field__label" for="username">Sign-in name</label>
                   <input id="username" class="rm-input" name="username" autocomplete="username" value="root" aria-describedby="username-hint" required />
-                  <div class="assistant-field__more">
-                    <p id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</p>
-                    <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                      <summary>More details about SSH sign-in</summary>
-                      <div class="rm-disclosure__body">
-                        <p>Passwordless sudo works only on the local model page.</p>
-                        <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
-                      </div>
-                    </details>
-                  </div>
+                  <p id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</p>
                 </div>
                 <div class="rm-field">
                   <label class="rm-field__label" for="ssh-authentication">SSH authentication</label>
@@ -190,7 +207,6 @@
             </div>
 
             <footer class="rm-panel__footer">
-              <button id="fingerprint-button" class="rm-button" type="button">Check this server</button>
               <label class="rm-check assistant-consent">
                 <input id="privileged-confirm" type="checkbox" />
                 <span>I understand this runner is privileged Docker-in-Docker, like host root, and is for testing.</span>
@@ -218,8 +234,11 @@
                 <label class="rm-field__label" for="network-select">Existing shared Docker network</label>
                 <select id="network-select" class="rm-select" aria-describedby="network-hint"></select>
                 <p id="network-hint" class="rm-field__hint">The sandbox joins this network. n8n stays unchanged.</p>
+                <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details>
               </div>
             </div>
+            <p id="connect-reason" class="rm-small rm-muted assistant-connect-reason" hidden></p>
+            <div id="connect-next" class="assistant-next" data-connect-next hidden></div>
             <p id="instance-ai-status" class="assistant-note" role="status">
               Check whether the AI Assistant module is available in this n8n container.
             </p>
@@ -308,6 +327,7 @@
                 </ul>
               </section>
             </div>
+            <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><p class="rm-small">This drawing shows a plan-based companion. This setup adds Assistant tools instead; you choose its model provider separately in n8n.</p><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This Assistant setup adds tools, not a model provider." data-figure="connect"></div></figure></div></details>
           </div>
           <footer class="rm-panel__footer">
             <button class="rm-button rm-button--ghost back-button" type="button" data-back="2">Back</button>
@@ -322,7 +342,7 @@
         <section class="rm-panel assistant-step" data-step="4" aria-labelledby="ready-title" hidden>
           <header class="rm-panel__header">
             <div class="rm-panel__heading">
-              <span class="rm-eyebrow"><span class="rm-icon rm-icon--check-circle rm-icon--sm" aria-hidden="true"></span>Step 4 of 4</span>
+              <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
               <h2 id="ready-title" class="rm-h1" tabindex="-1">AI Assistant companion is ready</h2>
               <p class="rm-muted">Use these values in n8n. The sandbox key appears only in this result.</p>
             </div>
@@ -355,8 +375,8 @@
                   <div><dt>Model provider</dt><dd><code>OpenAI</code></dd></div>
                   <div><dt>Model</dt><dd><code>Keep the current supported selection</code></dd></div>
                 </dl>
-                <p>Enter your OpenAI Platform API key in n8n. Relmio does not read, receive, or store that key.</p>
-                <p>Keep your current supported n8n model, including <code>openai/gpt-5.6-sol</code>, while n8n accepts it. Change it only if n8n rejects it or you choose another supported model. A listed model is not proof that every workflow works.</p>
+                <p>Enter your OpenAI Platform API key in n8n. Relmio does not read, receive, or store that key. A ChatGPT or Codex sign-in is not a Platform API key, so Relmio does not offer it as the model provider.</p>
+                <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>About the model choice</summary><div class="rm-disclosure__body"><p>Keep your current supported n8n model, including <code>openai/gpt-5.6-sol</code>, while n8n accepts it. Change it only if n8n rejects it or you choose another supported model. A listed model is not proof that every workflow works.</p></div></details>
                 <div class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Platform account limits">
                   <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
                   <div class="rm-callout__content">
@@ -392,7 +412,7 @@
         <aside class="assistant-aside" aria-label="AI Assistant safety and status">
           <div id="global-error" class="rm-callout rm-callout--danger" role="alert" tabindex="-1" hidden>
             <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-            <div class="rm-callout__content"><span id="global-error-text"></span></div>
+            <div class="rm-callout__content"><span id="global-error-text"></span><div id="global-error-next" class="assistant-next" data-connect-next hidden></div></div>
           </div>
           <div id="global-message" class="assistant-message" role="status" aria-live="polite">
             <span id="global-message-text">Check the server identity before you connect.</span>
@@ -401,6 +421,13 @@
             <p id="ssh-session" class="assistant-session__text" role="status"></p>
             <button id="ssh-disconnect" class="rm-button rm-button--sm" type="button" hidden>Disconnect from VPS</button>
           </div>
+          <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact assistant-signin-more">
+            <summary>More details about SSH sign-in</summary>
+            <div class="rm-disclosure__body">
+              <p>Passwordless sudo works only on the local model page.</p>
+              <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
+            </div>
+          </details>
           <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
 
           <div class="assistant-safety">
@@ -408,18 +435,6 @@
               <span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>
               <span><strong>n8n stays unchanged.</strong> No Compose edit, restart, host port, or proxy route.</span>
             </p>
-            <div class="rm-callout rm-callout--warning assistant-callout">
-              <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-              <div class="rm-callout__content">
-                <p><strong class="rm-callout__title">ChatGPT sign-in is not an API key.</strong></p>
-                <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                  <summary>Details</summary>
-                  <div class="rm-disclosure__body">
-                    <p>ChatGPT/Codex subscription sign-in is not an OpenAI Platform API key. Relmio does not offer it as the model provider.</p>
-                  </div>
-                </details>
-              </div>
-            </div>
           </div>
         </aside>
       </div>

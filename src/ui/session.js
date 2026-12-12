@@ -1,6 +1,13 @@
+import { CONNECT_CODES } from "../domain/connect-codes.js";
+import { HOSTING_PROVIDERS } from "../domain/hosting-providers.js";
+
 const WIZARD_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const WIZARD_ROUTES = new Set(["/", "/assistant", "/local", "/supergrok-vps", "/claude-vps", "/local-model-vps", "/hosting"]);
+// A short name for the view a wizard link asks the next page to open first,
+// such as "choose" or a setup id. The page checks it against its own choices.
+const WIZARD_INTENT_PATTERN = /^[a-z0-9-]{1,48}$/u;
 const fragmentSessionWindows = new WeakSet();
+let wizardIntent = null;
 
 const pendingBrowserTransfer = globalThis.__relmioWizardSessionReady;
 if (pendingBrowserTransfer && typeof pendingBrowserTransfer.then === "function") {
@@ -57,6 +64,10 @@ export function readWizardSession(browserWindow = window) {
     : null;
   const session = historySession;
   const cleanLocation = cleanWizardLocation(location);
+  // The intent is read here once. The history state below keeps only the
+  // session, so a reload or Back never repeats it.
+  const intent = history.state?.relmioWizardIntent;
+  wizardIntent = session && typeof intent === "string" && WIZARD_INTENT_PATTERN.test(intent) ? intent : null;
 
   history.replaceState(
     session ? { relmioWizardSession: session } : null,
@@ -65,6 +76,13 @@ export function readWizardSession(browserWindow = window) {
   );
   preserveFragmentSession(browserWindow, session);
   return session;
+}
+
+// The view the wizard link that opened this page asked for, given once.
+export function takeWizardIntent() {
+  const intent = wizardIntent;
+  wizardIntent = null;
+  return intent;
 }
 
 export function bindWizardNavigation(
@@ -100,8 +118,10 @@ export function bindWizardNavigation(
     }
 
     event.preventDefault();
+    // A link may name the view the next page should open first.
+    const intent = link.dataset?.wizardIntent;
     browserWindow.history.pushState(
-      { relmioWizardSession: session },
+      { relmioWizardSession: session, ...(WIZARD_INTENT_PATTERN.test(intent ?? "") ? { relmioWizardIntent: intent } : {}) },
       "",
       path,
     );
@@ -129,9 +149,25 @@ const copiedTimers = new WeakMap();
 // shows a check. The accessible name never changes; the caller announces the
 // copy through its polite status line.
 export function flashCopied(button) {
+  button.toggleAttribute("data-copy-feedback", true);
   button.toggleAttribute("data-copied", true);
   clearTimeout(copiedTimers.get(button));
   copiedTimers.set(button, setTimeout(() => button.removeAttribute("data-copied"), 1_800));
+}
+
+// Called only by a verified install result, never by a Ready/status renderer.
+// CSS owns the motion; leaving early cancels it rather than replaying it later.
+export function showInstallSuccess(mark) {
+  mark.hidden = false;
+  mark.classList.add("rm-install-success");
+  const settled = () => {
+    mark.classList.remove("rm-install-success");
+    mark.removeEventListener("animationend", settled);
+    mark.removeEventListener("animationcancel", settled);
+  };
+  mark.addEventListener("animationend", settled);
+  mark.addEventListener("animationcancel", settled);
+  globalThis.relmioGuide?.installed?.();
 }
 
 // Runs a poll tick now, or once when the tab is shown again if it is hidden,
@@ -146,4 +182,28 @@ export function whenVisible(tick, page = document) {
     page.removeEventListener("visibilitychange", shown);
     tick();
   });
+}
+
+// Connect facts the setup guide and Help read from <body>, as closed lists. A
+// value outside its list, or null, removes the attribute, so no name, host,
+// version number or other free text ever reaches the guide.
+const CONNECT_FACTS = Object.freeze({
+  connect: ["guideConnect", new Set(Object.keys(CONNECT_CODES).filter((code) => /^[a-z0-9_]{1,48}$/u.test(code)))],
+  n8nLine: ["guideN8nLine", new Set(["1", "2-legacy", "2.50", "3-early", "3", "unknown"])],
+  recipe: ["guideRecipe", new Set(["openai-credential", "custom-endpoint"])],
+  platform: ["guidePlatform", new Set(["hostinger-n8n-template", "n8n-official-compose", "digitalocean-1click", "coolify",
+    "dokploy", "easypanel", "caprover", "portainer", "casaos", "umbrel", "plain-docker-run", "compose-other", "swarm-other",
+    "rootless-docker", "podman", "kubernetes", "native-n8n", "unknown"])],
+  queue: ["guideQueue", new Set(["single", "queue-ok", "queue-split", "queue-remote", "queue-unknown"])],
+  hosting: ["guideHosting", new Set(HOSTING_PROVIDERS.map(({ id }) => id))],
+});
+
+export function publishConnectFacts(facts, body = globalThis.document?.body) {
+  if (!body?.dataset || !facts || typeof facts !== "object") return;
+  for (const [key, value] of Object.entries(facts)) {
+    if (!Object.hasOwn(CONNECT_FACTS, key)) continue;
+    const [attribute, values] = CONNECT_FACTS[key];
+    if (typeof value === "string" && values.has(value)) body.dataset[attribute] = value;
+    else delete body.dataset[attribute];
+  }
 }

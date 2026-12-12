@@ -8,6 +8,7 @@
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
     <link rel="stylesheet" href="/local.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/siwc.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
@@ -229,7 +230,7 @@
                   <span class="rm-icon rm-icon--lock rm-callout__icon" aria-hidden="true"></span>
                   <div class="rm-callout__content">
                     <strong class="rm-callout__title">Saved keys stay hidden</strong>
-                    <p class="rm-callout__body">Relmio never shows stored sign-in tokens or saved keys again. A new local key is shown once, when you create or rotate it. A local key is separate from provider sign-in and is not a Platform API key.</p>
+                    <p class="rm-callout__body">Relmio never shows stored sign-in tokens or saved keys again. A new Relmio key is shown once, when you create or rotate it. A Relmio key is separate from provider sign-in and is not a Platform API key.</p>
                   </div>
                 </div>
                 <ul id="dashboard-credential-list" class="dashboard-compact-list" aria-label="Credential status"></ul>
@@ -389,20 +390,19 @@
                         <span class="rm-choice__text">For people with no n8n yet. Private to this computer by default. Existing n8n is not changed.</span>
                         <span class="rm-choice__meta">You need Docker. A public ngrok link is optional.</span>
                       </label>
-
-                      <label class="rm-choice target-card">
-                        <input class="rm-choice__input" type="radio" name="target" value="xai-grok-build" checked />
-                        <span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--laptop rm-icon--lg"></span></span>
-                        <span class="rm-choice__title">Grok on this computer <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span class="rm-choice__text">For a trusted app on this computer, using your Grok sign-in.</span>
-                        <span class="rm-choice__meta">You need Docker and a Grok account.</span>
-                      </label>
                     </div>
 
                     <details id="more-connections-and-tools" class="rm-disclosure more-connections">
                       <summary>More connections and tools</summary>
                       <div class="rm-disclosure__body">
                         <div class="rm-grid advanced-connection-choices">
+                          <label class="rm-choice target-card">
+                            <input class="rm-choice__input" type="radio" name="target" value="xai-grok-build" />
+                            <span class="rm-choice__title">Grok on this computer <span class="rm-badge rm-badge--accent">Experimental</span></span>
+                            <span class="rm-choice__text">For a trusted app on this computer, using your Grok sign-in.</span>
+                            <span class="rm-choice__meta">You need Docker and a Grok account.</span>
+                          </label>
+
                           <label class="rm-choice target-card">
                             <input class="rm-choice__input" type="radio" name="target" value="codex-chatgpt" />
                             <span class="rm-choice__title">Codex App Server <span class="rm-badge rm-badge--accent">Experimental</span></span>
@@ -517,7 +517,7 @@
                       <span class="rm-icon rm-icon--info rm-callout__icon" aria-hidden="true"></span>
                       <div class="rm-callout__content">
                         <strong id="target-guidance-title" class="rm-callout__title">Uses official sign-in</strong>
-                        <p id="target-guidance-detail" class="rm-callout__body">Provider sign-in stays in its own runtime. A local key is separate and is not a Platform API key.</p>
+                        <p id="target-guidance-detail" class="rm-callout__body">Provider sign-in stays in its own runtime. A Relmio key is separate and is not a Platform API key.</p>
                       </div>
                     </aside>
 
@@ -581,6 +581,7 @@
                           <span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Refresh n8n discovery
                         </button>
                       </div>
+                      <p id="n8n-discovery-detail" class="config-block rm-small rm-muted n8n-discovery-detail" hidden></p>
 
                       <label id="local-model-selector" class="config-block rm-field" for="local-model-id" hidden>
                         <span class="rm-field__label">Local model to download</span>
@@ -763,7 +764,7 @@
                 <button id="configure-back" class="rm-button rm-button--ghost" type="button" hidden>
                   <span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back
                 </button>
-                <button id="choose-continue" class="rm-button rm-button--primary rm-push" type="button">
+                <button id="choose-continue" class="rm-button rm-button--primary rm-push" type="button" disabled>
                   Continue<span class="rm-icon rm-icon--arrow-right rm-icon--sm" aria-hidden="true"></span>
                 </button>
                 <button id="review-button" class="rm-button rm-button--primary rm-push" type="submit" disabled hidden>
@@ -905,7 +906,7 @@
                       <ul id="review-will" class="check-list">
                         <li>Build one Docker image for this connection.</li>
                         <li>Publish the selected port on <code>127.0.0.1</code> only.</li>
-                        <li>Make a separate one-time local key.</li>
+                        <li>Make a separate one-time Relmio key.</li>
                         <li>Keep provider sign-in in a private Docker volume.</li>
                       </ul>
                     </section>
@@ -927,7 +928,7 @@
                       <p class="rm-small rm-muted">Uses a separate Codex sign-in, not the sidecar's Sign in with ChatGPT permission. OpenAI does not document this image route for other apps, so it may stop working. OpenAI recommends an API key for automation.</p>
                       <p class="rm-small rm-muted">Leave this unchecked to install without image sign-in. If selected, Relmio starts Codex sign-in after installation. You still approve it on OpenAI's page.</p>
                       <ul class="rm-small rm-muted">
-                        <li>Images use your Codex limits about 3 to 5 times faster on average than similar turns without images, then credits. Free plans cannot use them. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
+                        <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
                         <li>This computer stores a full Codex sign-in, including a refresh token, in the sidecar's Docker volume. Administrators, Docker users and backups can access it.</li>
                         <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
                         <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
@@ -973,7 +974,7 @@
                 </label>
                 <label id="local-migration-consent-row" class="rm-check check-row" hidden>
                   <input id="local-migration-consent" type="checkbox" />
-                  <span>I approve stopping only the attested old Relmio service. Keep its old credential and history volumes offline. Create a new SIWC runtime and show a new local client key; I will update my client manually.</span>
+                  <span>I approve stopping only the attested old Relmio service. Keep its old credential and history volumes offline. Create a new SIWC runtime and show a new Relmio key; I will update my client manually.</span>
                 </label>
                 <label id="local-replacement-consent-row" class="rm-check check-row" hidden>
                   <input id="local-replacement-consent" type="checkbox" />
@@ -1009,7 +1010,7 @@
               <aside id="codex-install-warning" class="rm-callout rm-callout--warning high-trust-warning" hidden>
                 <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
                 <div class="rm-callout__content">
-                  <strong id="codex-install-warning-title" class="rm-callout__title">High-trust local key</strong>
+                  <strong id="codex-install-warning-title" class="rm-callout__title">High-trust Relmio key</strong>
                   <p id="codex-install-warning-detail" class="rm-callout__body">Anyone with this key can control Codex in its container, act through your ChatGPT sign-in, and may recover that container's ChatGPT session. Treat it like your ChatGPT password. Give it only to a trusted local app.</p>
                 </div>
               </aside>
@@ -1059,7 +1060,7 @@
               </button>
               <label id="local-background-consent-row" class="rm-check check-row" hidden>
                 <input id="local-background-consent" type="checkbox" />
-                <span>I authorize this selected ChatGPT account's plan for my own background workflows on this reviewed n8n. Other people's activity must not use my plan. For n8n created by Relmio, the reviewed install may save its local key and base URL in n8n's credential store. OpenAI tokens stay in the sidecar.</span>
+                <span>I authorize this selected ChatGPT account's plan for my own background workflows on this reviewed n8n. Other people's activity must not use my plan. For n8n created by Relmio, the reviewed install may save its Relmio key and base URL in n8n's credential store. OpenAI tokens stay in the sidecar.</span>
               </label>
               <button id="install-review-again" class="rm-button rm-button--primary rm-push" type="button" hidden>
                 Review the plan again
@@ -1089,7 +1090,11 @@
                   <a id="n8n-stack-open-link" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer">Open n8n<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
                   <p class="rm-small rm-muted">Create your n8n owner account on first open.</p>
                 </div>
+                <section id="ready-n8n-recipe" data-n8n-recipe hidden><code id="recipe-model"></code></section>
+                <p id="installed-siwc-plan-badge" class="rm-status" data-tone="success" hidden>Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
 
+                <details id="ready-install-details" class="rm-disclosure rm-disclosure--compact" open>
+                  <summary>Installation details</summary>
                 <dl id="install-result-list" class="rm-dl result-list">
                   <div id="result-endpoint-row">
                     <dt id="result-endpoint-label">Endpoint</dt>
@@ -1165,30 +1170,39 @@
                     </dd>
                   </div>
                   <div id="result-credential-row">
-                    <dt id="result-credential-label">Client credential</dt>
+                    <dt id="result-credential-label">Relmio key</dt>
                     <dd class="result-value">
                       <code id="result-credential"></code>
                       <button
                         class="rm-icon-button rm-icon-button--outline rm-icon-button--sm copy-value"
                         type="button"
                         data-copy-target="result-credential"
-                        data-copy-label="client credential"
-                        aria-label="Copy client credential"
-                        title="Copy client credential"
+                        data-copy-label="Relmio key"
+                        aria-label="Copy Relmio key"
+                        title="Copy Relmio key"
                       >
                         <span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>
                       </button>
                     </dd>
                   </div>
                 </dl>
-                <p id="n8n-credential-status" class="rm-small" role="status" hidden></p>
-                <details id="n8n-key-elsewhere" class="rm-disclosure" hidden>
-                  <summary>Manual credential setup</summary>
-                  <div class="rm-disclosure__body">
-                    <p id="n8n-elsewhere-note" class="rm-small">Use this key only for this n8n. Do not share it or connect unrelated tools. Relmio shows it only now.</p>
-                    <div class="result-value"><code id="n8n-elsewhere-key"></code><button class="rm-icon-button rm-icon-button--outline rm-icon-button--sm copy-value" type="button" data-copy-target="n8n-elsewhere-key" data-copy-label="client credential" aria-label="Copy client credential" title="Copy client credential"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></div>
-                  </div>
+                <ul id="ready-install-notes" class="ready-safety__list"></ul>
                 </details>
+                <div id="installed-siwc-models" hidden>
+                  <p id="installed-siwc-model-status" class="rm-small rm-muted" role="status" aria-live="polite"></p>
+                  <details class="rm-disclosure rm-disclosure--compact">
+                    <summary>Account and model selection</summary>
+                    <div class="rm-disclosure__body">
+                      <p id="installed-siwc-account" class="rm-small"></p>
+                      <label class="rm-field" for="installed-siwc-model"><span class="rm-field__label">Account model</span>
+                        <select id="installed-siwc-model" class="rm-select" aria-describedby="installed-siwc-model-status"></select>
+                      </label>
+                      <p id="installed-siwc-model-diagnostic" class="rm-small" hidden></p>
+                      <a id="installed-siwc-usage-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
+                    </div>
+                  </details>
+                </div>
+                <p id="n8n-credential-status" class="rm-small" role="status" hidden></p>
                 <section id="n8n-stack-addons" class="rm-card rm-card--muted rm-card--compact" aria-labelledby="n8n-stack-addons-title" hidden>
                   <h3 id="n8n-stack-addons-title" class="rm-h3">Add to this n8n</h3>
                   <div class="rm-cluster stack-addon-actions">
@@ -1199,20 +1213,11 @@
                     <button class="rm-button rm-button--sm" type="button" data-stack-addon="n8n-ai-assistant">Add Assistant tools</button>
                   </div>
                 </section>
-                <section id="installed-siwc-models" class="rm-card rm-card--muted rm-card--compact" aria-label="ChatGPT model settings" hidden>
-                  <p id="installed-siwc-plan-badge" class="rm-status" data-tone="success">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
-                  <p id="installed-siwc-account" class="rm-small"></p>
-                  <label class="rm-field" for="installed-siwc-model"><span class="rm-field__label">Account model</span>
-                    <select id="installed-siwc-model" class="rm-select"></select>
-                  </label>
-                  <p id="installed-siwc-model-status" class="rm-small rm-muted" role="status" aria-live="polite">Only models listed for the selected account are shown. Each request can still fail or reach a usage limit.</p>
-                  <a id="installed-siwc-usage-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
-                </section>
 
                 <aside id="ready-safety" class="rm-callout rm-callout--warning ready-safety">
                   <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
                   <div class="rm-callout__content">
-                    <ul class="ready-safety__list">
+                    <ul id="ready-safety-list" class="ready-safety__list">
                       <li id="one-time-note">
                         <strong id="one-time-note-title">Copy this key now</strong>
                         <p id="one-time-note-detail">Relmio shows this key only now. It cannot recover it after you leave this page.</p>
@@ -1226,7 +1231,7 @@
                   </div>
                 </aside>
 
-                <details class="rm-disclosure ready-settings">
+                <details class="rm-disclosure rm-disclosure--compact ready-settings">
                   <summary>n8n environment values to copy</summary>
                   <div class="rm-disclosure__body">
                     <div id="result-n8n-settings-row" hidden>
@@ -1240,7 +1245,7 @@
                   </div>
                 </details>
 
-                <details id="local-siwc-owner" class="rm-disclosure" hidden>
+                <details id="local-siwc-owner" class="rm-disclosure rm-disclosure--compact" hidden>
                   <summary><span id="local-siwc-owner-title">Installed ChatGPT account</span></summary>
                   <div class="rm-disclosure__body">
                     <p id="local-siwc-owner-status" class="rm-small" role="status" aria-live="polite">Check the owned installation to manage its account.</p>
@@ -1269,7 +1274,7 @@
                     <button id="local-siwc-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with a fresh account</button>
                   </div>
                 </details>
-                <details id="installed-usage" class="rm-disclosure" hidden>
+                <details id="installed-usage" class="rm-disclosure rm-disclosure--compact" hidden>
                   <summary><span id="installed-usage-title">Plan and usage</span></summary>
                   <div class="rm-disclosure__body">
                     <div class="usage-panel__head">
@@ -1279,14 +1284,14 @@
                     <div id="installed-usage-view" class="usage-panel__view"></div>
                   </div>
                 </details>
-                <details id="installed-images" class="rm-disclosure" hidden>
+                <details id="installed-images" class="rm-disclosure rm-disclosure--compact" hidden>
                   <summary><span id="installed-images-title">Image generation</span></summary>
                   <div class="rm-disclosure__body">
                     <p id="installed-images-status" class="rm-small" role="status" aria-live="polite">Open this section to check image generation.</p>
                     <button id="installed-images-check" class="rm-button rm-button--sm" type="button">Check image generation</button>
                     <p class="rm-small rm-muted">Image generation uses a separate Codex sign-in, the way Hermes Agent does it. It isn't the official Sign in with ChatGPT, and OpenAI doesn't document this route for other apps, so it can stop working at any time. OpenAI recommends an API key for automation.</p>
                     <ul class="rm-small rm-muted">
-                      <li>Images use your plan's Codex limits 3 to 5 times faster than text, then credits. Free plans can't use it. Your Codex limits are at <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">chatgpt.com/codex/settings/usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</li>
+                      <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
                       <li>This computer stores a full Codex sign-in for the account in the sidecar's Docker volume. Anyone with administrator or Docker access on this computer, and any backup of Docker's data, can read it.</li>
                       <li>Anyone who can run workflows in this n8n can make images with this account. Turn this on only if nobody else uses it.</li>
                       <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
@@ -1323,7 +1328,7 @@
                     </div>
                   </div>
                 </details>
-                <details id="n8n-stack-removal-disclosure" class="rm-disclosure ready-optional">
+                <details id="n8n-stack-removal-disclosure" class="rm-disclosure rm-disclosure--compact ready-optional">
                   <summary>Remove this n8n</summary>
                   <div class="rm-disclosure__body">
                     <section id="n8n-stack-removal" class="rm-card rm-card--flat rm-card--compact n8n-sidecar-removal" aria-labelledby="n8n-stack-removal-title" hidden>
@@ -1392,7 +1397,7 @@
                             <small id="chat-tester-endpoint-help" class="rm-field__hint">Literal <code>http://127.0.0.1:PORT</code> only.</small>
                           </label>
                           <label class="rm-field" for="chat-tester-credential">
-                            <span class="rm-field__label">Client credential</span>
+                            <span class="rm-field__label">Relmio key</span>
                             <input
                               id="chat-tester-credential"
                               class="rm-input"
@@ -1447,7 +1452,7 @@
                     </form>
 
                     <p id="chat-tester-status" class="chat-tester-status" role="status" aria-live="polite" aria-atomic="true">
-                      Secure the local client credential to begin.
+                      Secure the local Relmio key to begin.
                     </p>
                     <p id="chat-tester-error" class="rm-callout rm-callout--danger chat-tester-error" role="alert" tabindex="-1" hidden></p>
                     <a id="chat-tester-usage" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
@@ -1463,8 +1468,8 @@
                   </div>
                 </details>
 
-                <details id="credential-rotation-note" class="rm-disclosure credential-rotation-note">
-                  <summary>Rotate the local key</summary>
+                <details id="credential-rotation-note" class="rm-disclosure rm-disclosure--compact credential-rotation-note">
+                  <summary>Rotate the Relmio key</summary>
                   <div class="rm-disclosure__body">
                     <p class="rm-small rm-muted">Relmio shows the replacement first, then activates and checks it. The old key stops working only after that succeeds. Copy the replacement before you leave.</p>
                     <button id="rotate-credential-button" class="rm-button" type="button">
@@ -1477,13 +1482,10 @@
                   <h3 id="n8n-local-model-title" class="rm-h3">Private local model</h3>
                   <p id="local-model-state" class="rm-small" role="status" aria-live="polite"></p>
                   <p id="local-model-progress" class="rm-small rm-muted" role="status" aria-live="polite" hidden></p>
-                  <div id="local-model-settings" hidden>
-                    <dl class="rm-dl result-list">
-                      <div><dt>Private base URL</dt><dd class="result-value"><code id="local-model-url">http://n8n-local-model:11434/v1</code><button class="rm-icon-button rm-icon-button--outline rm-icon-button--sm copy-value" type="button" data-copy-target="local-model-url" data-copy-label="private base URL" aria-label="Copy private base URL" title="Copy private base URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
-                      <div><dt>Installed model</dt><dd class="result-value"><code id="local-model-installed-id"></code><button class="rm-icon-button rm-icon-button--outline rm-icon-button--sm copy-value" type="button" data-copy-target="local-model-installed-id" data-copy-label="installed model ID" aria-label="Copy installed model ID" title="Copy installed model ID"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
-                      <div id="local-model-placeholder-row"><dt>Ignored API-key placeholder</dt><dd class="result-value"><code id="local-model-placeholder">local-only</code><button class="rm-icon-button rm-icon-button--outline rm-icon-button--sm copy-value" type="button" data-copy-target="local-model-placeholder" data-copy-label="API-key placeholder" aria-label="Copy API-key placeholder" title="Copy API-key placeholder"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
-                    </dl>
-                    <p class="rm-small">Turn Use Responses API <strong>Off</strong>. The placeholder is not a login: every container on this network can reach Ollama's management API. A passed check does not prove Assistant or tool-calling works.</p>
+                  <div id="local-model-settings" data-n8n-recipe hidden>
+                    <code id="local-model-url"></code>
+                    <code id="local-model-installed-id"></code>
+                    <code id="local-model-placeholder">local-only</code>
                   </div>
                   <div class="rm-cluster actions"><button id="local-model-refresh" class="rm-button rm-button--sm" type="button">Refresh model status</button><button id="local-model-review-retry" class="rm-button rm-button--sm" type="button" hidden>Review retry</button><button id="local-model-review-remove" class="rm-button rm-button--ghost rm-button--sm" type="button" hidden>Review removal</button></div>
                   <section id="local-model-action-review" class="rm-card rm-card--muted rm-card--compact model-box" aria-labelledby="local-model-action-title" hidden>
@@ -1495,7 +1497,7 @@
                   </section>
                 </section>
 
-                <details class="rm-disclosure ready-optional">
+                <details class="rm-disclosure rm-disclosure--compact ready-optional">
                   <summary>Remove this bridge</summary>
                 <section
                   id="n8n-sidecar-removal"
@@ -1527,18 +1529,23 @@
                 </details>
 
                 <div id="n8n-claude-management" class="claude-view" hidden>
-                  <section id="claude-card" class="rm-card rm-card--compact claude-card" aria-labelledby="claude-management-title">
-                    <h3 id="claude-management-title" class="rm-h3">Claude for n8n <span class="rm-badge rm-badge--accent">Experimental</span></h3>
-                    <div id="claude-one-time-key" class="rm-callout rm-callout--warning" hidden>
-                      <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
-                      <div class="rm-callout__content">
-                        <strong class="rm-callout__title">Save this Relmio key now</strong>
-                        <p class="rm-callout__body">It is shown once and cannot be recovered.</p>
-                        <div class="result-value"><code id="claude-client-key"></code><button id="claude-copy-key" class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-client-key" data-copy-label="Claude client key" data-guide-state="none">Copy key</button></div>
-                      </div>
+                  <div id="claude-card" class="claude-card">
+                    <div id="claude-one-time-key" class="rm-small" hidden>
+                      <code id="claude-client-key"></code>
+                      <button id="claude-copy-key" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy Relmio key" data-guide-state="none"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
                     </div>
-                    <p id="claude-runtime-status" class="rm-status" role="status" data-tone="success" data-guide-state="running"><span class="rm-status__dot" aria-hidden="true"></span><span id="claude-runtime-text"></span></p>
+                    <section id="claude-n8n-recipe" data-n8n-recipe><code id="claude-recipe-model"></code></section>
                     <p id="claude-runtime-help" class="rm-small" hidden>Check its logs with <code>docker logs relmio-claude</code>. If they show <code>account_locked</code>, follow the <a class="rm-link" href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">account-lock recovery guide<span class="rm-visually-hidden"> (opens in a new tab)</span></a> only after everything that uses this Claude account has stopped.</p>
+                    <div class="claude-card__check">
+                      <p id="claude-auth-status" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p>
+                    <p id="claude-runtime-status" class="rm-status" role="status" data-tone="success" data-guide-state="running"><span class="rm-status__dot" aria-hidden="true"></span><span id="claude-runtime-text"></span></p>
+                    </div>
+                  </div>
+                  <details id="claude-manage" class="rm-disclosure rm-disclosure--compact"><summary>Sign-in, models and approval</summary><div class="rm-disclosure__body">
+                    <button id="claude-check-sign-in" class="rm-button rm-button--sm" type="button">Check sign-in</button>
+                    <h3 id="claude-management-title" class="rm-h3">Claude for n8n <span class="rm-badge rm-badge--accent">Experimental</span></h3>
+                    <p id="claude-approval-status" class="rm-small" role="status"></p>
+                    <details class="rm-disclosure rm-disclosure--compact"><summary>Sign in to Claude in your terminal</summary><div class="rm-disclosure__body">
                     <p class="rm-small">Sign in in your own terminal. This browser never asks for the paste code.</p>
                     <div class="rm-terminal">
                       <div class="rm-terminal__bar"><span>Your terminal</span><div class="rm-terminal__actions"><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-login-command" data-copy-label="Claude sign-in command">Copy command</button></div></div>
@@ -1546,14 +1553,7 @@
                     </div>
                     <p class="rm-small">If you use NPX instead of an installed Relmio command, sign in with:</p>
                     <div class="result-value"><code id="claude-npx-login-command">npx --yes --ignore-scripts relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
-                    <div class="claude-card__check">
-                      <button id="claude-check-sign-in" class="rm-button rm-button--sm" type="button">Check sign-in</button>
-                      <p id="claude-auth-status" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p>
-                    </div>
-                    <p id="claude-approval-status" class="rm-small" role="status"></p>
-                  </section>
-                  <details id="claude-manage" class="rm-disclosure"><summary>n8n settings and approval</summary><div class="rm-disclosure__body">
-                    <p class="rm-small">OpenAI credential: Base URL <code>http://relmio-claude:14502/v1</code>; API Key: the one-time Relmio key. Use Basic LLM Chain + OpenAI Chat Model. Turn Use Responses API off. Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one request at a time. Not AI Agent tools or the n8n AI Assistant.</p>
+                    </div></details>
                     <p id="claude-installed-models" class="rm-small"></p>
                     <label class="rm-field" for="claude-probe-key"><span class="rm-field__label">Relmio key for model check</span><input id="claude-probe-key" class="rm-input rm-input--mono" type="password" autocomplete="off" maxlength="43" aria-describedby="claude-model-check-note" /></label>
                     <button id="claude-check-models" class="rm-button rm-button--sm" type="button">Check models</button>
@@ -1569,7 +1569,7 @@
                     <label class="rm-check check-row"><input id="claude-change-confirm" type="checkbox" /><span>I confirm the action I choose below. It changes only Relmio's Claude companion and does not restart n8n.</span></label>
                     <div class="rm-cluster"><button id="claude-renew" class="rm-button rm-button--sm" type="button" disabled>Renew approval</button><button id="claude-sign-out" class="rm-button rm-button--sm" type="button" disabled>Sign out</button></div>
                   </div></details>
-                  <details id="claude-removal" class="rm-disclosure"><summary>Remove Claude for n8n</summary><div class="rm-disclosure__body">
+                  <details id="claude-removal" class="rm-disclosure rm-disclosure--compact"><summary>Remove Claude for n8n</summary><div class="rm-disclosure__body">
                     <p class="rm-small">Removes only Relmio's Claude companion, its image and managed files, and the Claude login volume unless you keep it below. n8n and its Docker network stay.</p>
                     <label class="rm-check check-row"><input id="claude-keep-login" type="checkbox" /><span>Keep my Claude sign-in for a reinstall<small class="rm-check__hint">Removal leaves the login volume in Docker for the next install. Everything in it stays, including an account lock left by a crash.</small></span></label>
                     <label class="rm-check check-row"><input id="claude-remove-confirm" type="checkbox" /><span id="claude-remove-confirm-copy">I authorize Relmio to remove only its Claude companion, login volume and managed files. Leave n8n and its Docker network unchanged.</span></label>
@@ -1577,7 +1577,7 @@
                   </div></details>
                 </div>
 
-                <details class="rm-disclosure ready-optional">
+                <details class="rm-disclosure rm-disclosure--compact ready-optional">
                   <summary>Remove SuperGrok for n8n</summary>
                 <section
                   id="n8n-supergrok-removal"
@@ -1602,7 +1602,7 @@
                 </section>
                 </details>
 
-                <details class="rm-disclosure ready-optional">
+                <details class="rm-disclosure rm-disclosure--compact ready-optional">
                   <summary>Remove these Assistant tools</summary>
                 <section
                   id="n8n-assistant-removal"
@@ -1669,6 +1669,10 @@
               <div>
                 <strong id="docker-status-title">Checking Docker…</strong>
                 <p id="docker-status-detail">Looking for Docker Engine and Compose.</p>
+                <p id="docker-status-actions" class="rm-cluster docker-status__actions" hidden>
+                  <a class="rm-link rm-link--standalone" href="https://docs.docker.com/get-started/get-docker/" target="_blank" rel="noopener noreferrer">Install Docker<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
+                  <button id="docker-refresh" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Refresh status</button>
+                </p>
               </div>
             </div>
             <div id="global-message" class="global-message" role="status" aria-live="polite">
@@ -1689,7 +1693,7 @@
 
           <div class="setup-safety">
             <p id="local-footer-claude" class="setup-safety__fact setup-safety__fact--warning" hidden><span class="rm-icon rm-icon--alert rm-icon--sm" aria-hidden="true"></span><span>Experimental. Not affiliated with or endorsed by Anthropic. Uses the official Claude Code that you sign in to yourself; Relmio never sees your Claude login. Personal use only; Anthropic's terms apply and this may stop working. Since November 12, 2026, Anthropic's Usage Policy has prohibited providing access to Claude through unauthorized means, including services that route requests through consumer subscriptions. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/claude-subscription#policy-risk" target="_blank" rel="noopener noreferrer">Read about the policy risk<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</span></p>
-            <p id="local-footer-provider" class="setup-safety__fact"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span><span>Provider sign-in stays in its runtime. A local key is separate and is not a Platform API key.</span></p>
+            <p id="local-footer-provider" class="setup-safety__fact"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span><span>Provider sign-in stays in its runtime. A Relmio key is separate and is not a Platform API key.</span></p>
             <p id="local-footer-chatgpt" class="setup-safety__fact" hidden><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span><span>A selected SIWC registration transfers only after final approval. The sidecar owns refresh; a separate one-time Relmio key protects local clients.</span></p>
             <p id="local-footer-model" class="setup-safety__fact" hidden><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span><span>This model uses no provider sign-in or API key. Other containers on its Docker network can still reach the model API.</span></p>
             <details class="rm-disclosure rm-disclosure--plain setup-help" aria-label="Connection privacy">

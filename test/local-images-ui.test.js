@@ -25,11 +25,15 @@ async function harness(apiResult, { install = false } = {}) {
     if (!nodes.has(id)) {
       const handlers = {};
       nodes.set(id, {
-        id, handlers, hidden: false, disabled: false, checked: false, open: false, textContent: "", value: "", attributes: new Map(),
+        id, handlers, children: [], hidden: false, disabled: false, checked: false, open: false, textContent: "", value: "", attributes: new Map(),
         get href() { return this.attributes.get("href") ?? ""; },
         set href(value) { this.attributes.set("href", value); },
         set innerHTML(_value) { throw new Error("untrusted text must use textContent"); },
         removeAttribute(name) { this.attributes.delete(name); },
+        toggleAttribute(name, on) { if (on) this.attributes.set(name, ""); else this.attributes.delete(name); },
+        querySelector(selector) { return id === "result-credential-row" && selector === "dd" ? element("result-credential-value") : null; },
+        prepend(...children) { this.children.unshift(...children); },
+        append(...children) { this.children.push(...children); },
         addEventListener(type, handler) { handlers[type] = handler; },
         setCustomValidity() {},
         focus() { events.push(`focus:${id}`); },
@@ -46,6 +50,7 @@ async function harness(apiResult, { install = false } = {}) {
       return timers.length;
     },
     clearTimeout(handle) { if (timers[handle - 1]) timers[handle - 1].cleared = true; },
+    scrollTo() {},
   };
   const calls = [];
   const state = { imagesGeneration: 0, imagesTimer: null, installedImages: null, operationBusy: false,
@@ -58,7 +63,8 @@ async function harness(apiResult, { install = false } = {}) {
     setBusy: (_button, busy) => { events.push(busy ? "busy" : "idle"); return true; },
     clearError() {}, showError(error) { events.push(`error:${error.message}`); },
     setMessage(text) { events.push(`message:${text}`); },
-    document: { createElement: () => ({}) },
+    document: { body: { dataset: {} }, createElement: () => ({}), querySelectorAll: () => [] },
+    preferredScrollBehavior: () => "auto",
     isN8nSidecar: (target) => target === "n8n-openai-oauth",
     isN8nDockerTarget: (target) => target === "n8n-openai-oauth",
     isN8nSuperGrok: () => false, isN8nLocalModel: () => false,
@@ -66,14 +72,15 @@ async function harness(apiResult, { install = false } = {}) {
     isN8nAssistant: () => false, isN8nStack: () => false, isCodexChat: () => false,
     isGrokBuild: (target) => target === "xai-grok-build",
     clearLocalModelPoll() {}, invalidateLocalModelReview() {}, renderInstalledSiwcModels() {}, renderFooterForTarget() {},
+    renderReadyRecipe(companion) { assert.equal(companion, "chatgpt"); events.push(`recipe:${companion}`); },
     appendPolicyNotice() {}, replaceListItems() {}, resetBasicAuthPasswordVisibility() {}, selectedManagedStack: () => null,
     startInstallProgress() { return true; }, stopInstallProgress() { events.push("install-stopped"); },
-    showStep(step) { events.push(`step:${step}`); },
   };
   runInNewContext([
     slice(source, "function renderInstalledSiwcOwner(", "\nfunction showDashboardSiwcOwner"),
     slice(source, "// Image generation for the running installed n8n sidecar", "\nfunction clearOneTimeSetupValues"),
     ...(install ? [
+      slice(source, "function showStep(step,", "\nasync function api"),
       slice(source, "function invalidatePlan()", "\nfunction showDetectedManagedLocalN8nStackRecovery"),
       slice(source, "function renderPlan(plan)", "\nfunction prepareInstallPanel"),
       slice(source, "function renderN8nCredentialStatus(result)", "\nfunction renderInstallResult"),
@@ -203,6 +210,10 @@ test("unchecked sidecar install keeps image generation untouched", async () => {
   await ui.element("install-button").handlers.click({ currentTarget: ui.element("install-button") });
   assert.deepEqual(plain(ui.calls.map(({ path }) => path)), ["/api/local/install"]);
   assert.equal(ui.element("result-credential").textContent, result.clientCredential);
+  assert.equal(ui.element("result-credential-value").children[0], ui.element("result-credential"));
+  assert.ok(ui.events.includes("recipe:chatgpt"));
+  assert.equal(ui.events.some(event => event.startsWith("error:")), false);
+  assert.equal(ui.element("success-mark").hidden, false);
   assert.equal(ui.element("installed-images").open, false);
 });
 
@@ -268,7 +279,8 @@ test("the Ready image cancel control ends a pending install sign-in", async () =
 
 test("image start failure and unverified runtime leave the installed key and recovery visible", async () => {
   for (const [override, expectedCalls, failStatus] of [[{}, 3, false], [{}, 2, true],
-    [{ runtimeState: "unknown" }, 1], [{ readiness: "unverified" }, 1],
+    [{ runtimeState: "unknown" }, 1], [{ runtimeState: "stopped" }, 1], [{ runtimeState: undefined }, 1],
+    [{ readiness: "unverified" }, 1],
     [{ finalizationFailure: { error: "journal failed" } }, 1], [{ deploymentMode: "partial" }, 1]]) {
     const result = { ...siwcInstallResult(override), target: "n8n-openai-oauth",
       endpoint: "http://n8n-openai-oauth:10531/v1", networkName: "n8n_default" };
@@ -286,7 +298,9 @@ test("image start failure and unverified runtime leave the installed key and rec
       "Image generation: Sidecar installed. Image sign-in did not start. You can try again under the sidecar's Manage ChatGPT sign-out, then Image generation.");
     assert.equal(ui.element("installed-images-status").textContent,
       "Sidecar installed. Image sign-in did not start. You can try again under the sidecar's Manage ChatGPT sign-out, then Image generation.");
-    assert.ok(ui.events.includes("step:4"));
+    assert.equal(ui.state.step, 4);
+    assert.equal(ui.element("success-mark").hidden, expectedCalls === 1,
+      "only the verified installation earns the mark, regardless of the optional image sign-in");
   }
 });
 

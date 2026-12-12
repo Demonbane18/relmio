@@ -639,6 +639,7 @@ test("model polling completion replaces download feedback with the final status"
     ["progress", new FakeElement("p", { hidden: true })],
   ]);
   const state = { manual: false, timer: null };
+  let recipeModel;
   const renderStatus = runInNewContext(
     `${script.slice(start, end)}\nrenderStatus`,
     {
@@ -646,16 +647,20 @@ test("model polling completion replaces download feedback with the final status"
       el(id) { return nodes.get(id); },
       message(text) { nodes.get("message").textContent = text; },
       schedulePoll() {},
+      renderReadyRecipe() { recipeModel = nodes.get("selected-model").textContent; },
       state,
+      pendingInstallSuccess: null,
       validStatus(status) { return status; },
     },
   );
   renderStatus({ state: "downloading", modelId: "qwen3:0.6b" });
+  assert.equal(recipeModel, undefined, "a downloading model has no Ready recipe");
   nodes.get("message").textContent = "Action applied.";
   nodes.get("progress").hidden = false;
   renderStatus({ state: "model-ready", modelId: "qwen3:0.6b" });
   assert.equal(nodes.get("progress").hidden, true);
   assert.equal(nodes.get("message").textContent, nodes.get("installation-state").textContent);
+  assert.equal(recipeModel, "qwen3:0.6b", "Ready renders the selected model");
 });
 
 test("setup fingerprint result reveals confirmation after rendering without stealing later focus", async () => {
@@ -690,7 +695,7 @@ test("setup fingerprint result reveals confirmation after rendering without stea
       ["fingerprint-button", button],
       ["fingerprint-box", box],
       ["fingerprint-confirm", confirm],
-      ["fingerprint-value", new FakeElement("code")],
+      ["fingerprint-value", new FakeElement("code", { textContent: "SHA256:old" })],
       ["host", Object.assign(new FakeElement("input"), { checkValidity: () => true, value: "example.test" })],
       ["port", Object.assign(new FakeElement("input"), { checkValidity: () => true, value: "22" })],
       ["password", Object.assign(new FakeElement("input"), { value: "old" })],
@@ -700,7 +705,9 @@ test("setup fingerprint result reveals confirmation after rendering without stea
     const state = { fingerprint: null, operationBusy: false, operationOwner: 0 };
     runInNewContext(source, {
       clearError() {},
+      showErrorNext() {},
       clearFieldError() {},
+      supportsServerHosting: () => true,
       document,
       element(id) { return nodes.get(id); },
       errorBox,
@@ -733,6 +740,8 @@ test("setup fingerprint result reveals confirmation after rendering without stea
     assert.equal(Boolean(confirm.scrolledIntoView), !failure && !moved && !stale);
     if (!failure && !moved && !stale) assert.equal(confirm.scrolledIntoView.block, "start");
     assert.equal(errorBox.hidden, !failure || stale);
+    // A new scan clears the old value, so the helper drops its paste and match; a failed scan leaves it cleared.
+    assert.equal(nodes.get("fingerprint-value").textContent, failure || stale ? "" : "SHA256:checked");
   }
 });
 
@@ -744,6 +753,7 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
 
   const elements = new Map([
     ["connect-button", Object.assign(new FakeElement("button"), { disabled: false })],
+    ["fingerprint-button", new FakeElement("button")],
     ["fingerprint-box", Object.assign(new FakeElement("div"), { hidden: false })],
     ["fingerprint-confirm", Object.assign(new FakeElement("input"), { checked: true })],
     ["fingerprint-value", new FakeElement("code", { textContent: "SHA256:old" })],
@@ -753,8 +763,9 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
   const state = { fingerprint: "SHA256:old" };
   let invalidations = 0;
   const helpers = runInNewContext(
-    `${script.slice(start, end)}\n({ renderFingerprint });`,
+    `${script.slice(start, end)}\n({ renderFingerprint, resetFingerprint });`,
     {
+      supportsServerHosting: () => true,
       element(id) {
         return elements.get(id);
       },
@@ -776,6 +787,10 @@ test("Assistant fingerprint rescans require a fresh confirmation", async () => {
   assert.equal(elements.get("password").disabled, true);
   assert.equal(elements.get("connect-button").disabled, true);
   assert.equal(invalidations, 1);
+  // Starting a rescan resets first, so a failed rescan cannot leave the old value and its match on screen.
+  helpers.resetFingerprint();
+  assert.equal(elements.get("fingerprint-value").textContent, "");
+  assert.equal(elements.get("fingerprint-box").hidden, true);
 });
 
 test("reviewed plan IDs stay opaque, gate installation, and invalidate on edits", async () => {

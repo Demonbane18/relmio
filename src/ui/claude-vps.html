@@ -8,6 +8,7 @@
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
     <link rel="stylesheet" href="/claude-vps.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
@@ -98,17 +99,45 @@
                 <h2 id="ssh-title" class="rm-h1" tabindex="-1">Check your server</h2>
                 <p class="rm-muted">Check the server identity before you connect to the server.</p>
               </div>
+              <div class="route-hosting">
+                <label class="rm-field route-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
+                <span id="hosting-summary" class="rm-field__hint"></span>
+                <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+              </div>
             </header>
             <form id="ssh-form" class="route-form">
               <div class="rm-panel__body">
                 <div class="route-columns route-columns--form">
                   <div class="route-main">
+                    <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
+                      <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                      <div class="rm-callout__content">
+                        <strong class="rm-callout__title">This setup needs a Linux server you can sign in to over SSH.</strong>
+                        <p class="rm-callout__body">Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
+                      </div>
+                    </div>
                     <div class="route-target">
                       <label class="rm-field"><span class="rm-field__label">Server address</span><input id="host" class="rm-input" inputmode="url" autocomplete="off" required placeholder="your-server-ip-or-hostname" /></label>
                       <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" value="22" min="1" max="65535" required /></label>
                       <button id="scan-button" class="rm-button route-target__scan" type="button"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Check this server</button>
                     </div>
-                    <label id="fingerprint-box" class="rm-check rm-check--boxed" hidden><input id="trust-host" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span class="rm-check__hint">SSH fingerprint <code id="fingerprint" class="route-fingerprint"></code></span><span id="fingerprint-hint" class="rm-check__hint">Compare this fingerprint with a trusted record for your server before you approve it.</span></span></label>
+                    <div id="fingerprint-box" class="route-fingerprint-box" hidden>
+                      <p class="route-fingerprint-value"><span class="rm-small rm-muted">SSH fingerprint</span> <code id="fingerprint" class="route-fingerprint rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                      <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                        <summary>Where do I find it?</summary>
+                        <div class="rm-disclosure__body">
+                          <ol class="rm-disclosure__list">
+                            <li>Open this server's web console or browser terminal at your host.</li>
+                            <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                            <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
+                          </ol>
+                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                          <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                          <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                        </div>
+                      </details>
+                      <label class="rm-check rm-check--boxed"><input id="trust-host" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span></span></label>
+                    </div>
                     <div class="rm-form-grid route-signin">
                       <label class="rm-field"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required aria-describedby="username-hint" /><span id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</span></label>
                       <label class="rm-field"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>
@@ -142,8 +171,10 @@
             <div class="rm-panel__body">
               <div class="rm-form-grid">
                 <label class="rm-field"><span class="rm-field__label">Running n8n container</span><select id="container" class="rm-select"></select></label>
-                <label class="rm-field"><span class="rm-field__label">Shared private Docker network</span><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this network. n8n does not change.</span></label>
+                <div class="rm-field"><label class="rm-field__label" for="network">Shared private Docker network</label><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">The companion joins this network. n8n does not change.</span><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details></div>
               </div>
+              <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
+              <div id="connect-next" class="route-next" data-connect-next hidden></div>
               <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
               <p id="installation-state" class="rm-callout rm-callout--neutral route-state" role="status"></p>
             </div>
@@ -188,36 +219,41 @@
                 <div><dt>SHA-256</dt><dd><code id="review-sha"></code></dd></div>
                 <div><dt>Approval expires</dt><dd id="review-expiry"></dd></div>
               </dl>
-              <details class="rm-disclosure"><summary>Files and safety boundary</summary><div class="rm-disclosure__body"><p>Directory: <code>/docker/n8n-openai-oauth/claude</code>. Endpoint: <code>http://relmio-claude:14502/v1</code>. Lock: <code>/docker/n8n-openai-oauth/.claude-operation.lock</code>.</p><p>No changes or restarts to n8n. No published companion port. Renewal restarts only the Claude companion.</p></div></details>
+              <details class="rm-disclosure"><summary>Files and safety boundary</summary><div class="rm-disclosure__body"><p>Directory: <code>/docker/n8n-openai-oauth/claude</code>. Endpoint: <code>http://relmio-claude:14502/v1</code>. Lock: <code>/docker/n8n-openai-oauth/.claude-operation.lock</code>.</p><p>No changes or restarts to n8n. No published companion port. Renewal restarts only the Claude companion.</p><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="Your AI plan connects through sign-in to the Relmio companion on your server. n8n uses the Relmio key on a private network, with no public companion port." data-figure="connect"></div></figure></div></details></div></details>
               <label class="rm-check rm-check--boxed"><input id="confirm-action" type="checkbox" /><span>I approve this action on only the reviewed Claude companion.</span></label>
             </div>
             <footer class="rm-panel__footer"><button id="cancel-review" class="rm-button rm-button--ghost" type="button">Back</button><button id="apply-button" class="rm-button rm-button--primary rm-push" type="button" disabled>Confirm action</button></footer>
           </section>
           <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
-            <header class="rm-panel__header"><div class="rm-panel__heading"><span class="rm-eyebrow">Step 4 of 4</span><h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2><p class="rm-muted">Run this command in your own terminal. Complete Claude sign-in there.</p></div></header>
+            <header class="rm-panel__header"><div class="rm-panel__heading"><span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span><h2 id="settings-title" class="rm-h1" tabindex="-1">Sign in and connect n8n</h2><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked. Open Sign-in and companion tools below.</p></div></header>
             <div class="rm-panel__body">
-              <div class="rm-terminal"><div class="rm-terminal__bar"><span>Your terminal</span><button id="copy-login" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy command</button></div><pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="login-command"></code></pre></div>
-              <div class="claude-status-row"><p id="login-state" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p><p id="approval-expiry" class="rm-small" role="status"></p></div>
-              <div class="route-columns">
-                <div class="route-main">
-                  <div class="rm-field"><label class="rm-field__label" for="client-key">n8n API key</label><div class="route-secret"><input id="client-key" class="rm-input rm-input--mono" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-help" /><button id="copy-key" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy n8n API key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div><span id="key-help" class="rm-field__hint">Shown once after install or replacement. Save it in n8n, or enter your saved key to check models. This is not a Claude login.</span></div>
-                  <button id="models-button" class="rm-button" type="button">Check models</button>
-                  <p id="models-result" class="rm-small route-models" role="status"></p>
-                  <p class="rm-small">OpenAI credential Base URL: <code>http://relmio-claude:14502/v1</code></p>
-                </div>
-                <div id="n8n-settings" class="rm-callout rm-callout--warning"><div class="rm-callout__content"><strong class="rm-callout__title">Basic LLM Chain + OpenAI Chat Model</strong><p class="rm-callout__body">Use Responses API off. Max Retries 0. Timeout at least 135000 ms. Batch Size 1.</p><p class="rm-callout__body">Text only, one request at a time. Not AI Agent tools or the n8n AI Assistant.</p></div></div>
-              </div>
+              <section id="n8n-settings" data-n8n-recipe>
+                <code id="client-key"></code>
+                <button id="copy-key" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy Relmio key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
+                <code id="recipe-model"></code>
+              </section>
+              <p id="key-help" class="rm-small rm-muted">Relmio key: shown once after install or replacement. Save it in n8n. This is not a Claude login.</p>
+              <details class="rm-disclosure rm-disclosure--compact"><summary>Sign-in and companion tools</summary><div class="rm-disclosure__body">
+                <p id="approval-expiry" class="rm-small" role="status"></p>
+              <details class="rm-disclosure rm-disclosure--compact"><summary>Sign in to Claude in your terminal</summary><div class="rm-disclosure__body"><div class="rm-terminal"><div class="rm-terminal__bar"><span>Your terminal</span><button id="copy-login" class="rm-button rm-button--sm" type="button"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy command</button></div><pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="login-command"></code></pre></div></div></details>
+              <details class="rm-disclosure rm-disclosure--compact"><summary>Check models with a saved Relmio key</summary><div class="rm-disclosure__body">
+                <label class="rm-field" for="saved-client-key"><span class="rm-field__label">Relmio key</span><input id="saved-client-key" class="rm-input" type="password" autocomplete="off" spellcheck="false" /></label>
+                <button id="models-button" class="rm-button rm-button--sm" type="button">Check models</button>
+                <p id="models-result" class="rm-small route-models" role="status"></p>
+              </div></details>
               <details class="rm-disclosure"><summary>Manage companion and login storage</summary><div class="rm-disclosure__body"><p>Your Claude login stays in the server's private Docker volume. Root on that server can read it. Relmio never reads, copies or transmits Claude credentials.</p><div class="rm-cluster"><button class="rm-button" data-action="renew" type="button">Renew approval</button><button class="rm-button" data-action="replace" type="button">Replace companion and key</button><button class="rm-button" data-action="sign-out" type="button">Sign out</button><button class="rm-button rm-button--danger" data-action="remove" type="button">Remove companion</button></div></div></details>
+              </div></details>
             </div>
             <footer class="rm-panel__footer"><button id="settings-back" class="rm-button rm-button--ghost" type="button">Back</button><button id="auth-button" class="rm-button rm-button--primary rm-push" type="button">Check sign-in</button></footer>
           </section>
         </div>
         <div class="route-rail-foot">
           <p id="error-message" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
+          <div id="error-next" class="route-next" data-connect-next hidden></div>
           <section id="key-receipt" class="rm-card rm-card--compact route-receipt" aria-labelledby="key-receipt-title" hidden>
-            <p id="key-receipt-title" class="route-receipt__title">One-time n8n API key</p>
+            <p id="key-receipt-title" class="route-receipt__title">Relmio key: shown once</p>
             <p id="key-receipt-destination" class="rm-small rm-muted"></p>
-            <div class="route-secret"><input id="key-receipt-value" class="rm-input rm-input--mono" type="password" readonly autocomplete="off" spellcheck="false" aria-labelledby="key-receipt-title" aria-describedby="key-receipt-destination" /><button id="copy-receipt" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy the one-time n8n API key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div>
+            <div class="route-secret"><code id="key-receipt-value" aria-labelledby="key-receipt-title"></code><button id="copy-receipt" class="rm-icon-button rm-icon-button--outline" type="button" aria-label="Copy Relmio key"><span class="rm-icon rm-icon--copy" aria-hidden="true"></span></button></div>
             <p id="key-receipt-lock" class="rm-callout rm-callout--warning" hidden>Relmio could not confirm cleanup and kept the server's operation lock. Ask the server administrator to inspect it before another change.</p>
           </section>
           <p class="rm-small" data-runtime-help hidden>Inspect the companion logs before another action. For <code>account_locked</code>, stop every process and container using this account, then follow the <a class="rm-link" href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">account-lock recovery guide<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>

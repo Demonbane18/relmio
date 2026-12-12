@@ -204,6 +204,9 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     for (const name of ["new", "return", "grant", "resume", "pause", "logout"]) {
       field(name).disabled = busy || previewMode;
     }
+    // One primary button per view: Continue with ChatGPT leads only while no
+    // account can use its plan; after that the page's next step leads.
+    field("new").className = mode === "plan-active" ? "rm-button" : "rm-button rm-button--primary";
     field("welcome-open").hidden = !welcome || dialog.open;
     field("welcome-open").disabled = busy;
     field("plan-badge").hidden = mode !== "plan-active" || welcome || limited;

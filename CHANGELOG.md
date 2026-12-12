@@ -9,6 +9,9 @@ checks the registry separately after publication.
 
 ### Added
 
+- Setup pictures explain the private network, the review plan, the key shown
+  once, and the connection between your computer and server. Open a disclosure
+  or Help to see them; closed pictures take no extra space.
 - Help can prepare a setup question for your own Codex chat. Review the
   question, setup facts and guide excerpts for private details before
   copying. Relmio does not send the prompt or run the answer.
@@ -57,6 +60,55 @@ checks the registry separately after publication.
 
 ### Changed
 
+- Local setup shows model-check limits and failures beside the n8n settings.
+  An unverified ChatGPT install gets no success mark. Pausing or signing out
+  clears old usage results and hides the workflow steps without hiding the
+  one-time key.
+- If copying a test workflow is blocked, you can download the same JSON
+  under **Workflow steps**. An empty model list no longer offers a copy
+  button for a missing model.
+- Step headings, matched setups and fingerprint results now ease into view.
+  A verified server install gets one success mark and mascot hop. Copy buttons
+  keep their short settle, and reduced motion makes these changes instant.
+- The start page asks where n8n runs and which AI you want, then shows matching
+  setups with the remaining choices under Other setups.
+- Choosing Claude shows the guide for your own Anthropic API key before the
+  experimental companion.
+- The start page links to n8n's Gemini API-key setup without a Relmio companion.
+- Server setup shows a hosting checklist beside the step title before you
+  enter sign-in details.
+- Every server setup offers Not a Linux server and links to Hosting options
+  without checking or connecting to a server.
+- Where do I find it? explains how to find the server fingerprint and compare
+  a pasted copy in the browser, while confirmation stays manual.
+- Server findings show what to do next, with a command to copy, a relevant
+  link or Help when available.
+- The n8n choice explains why Relmio picked a container or network.
+- Server management controls appear only after an earlier installation is found.
+- The local chooser starts without a selection and waits for your choice
+  before enabling Continue.
+- Set up on this computer opens the chooser directly when a fresh check finds
+  nothing installed, with the setup from your answers selected if it is
+  available. You read its notices there and press Continue yourself. The
+  shortcut is used once.
+- The Relmio key field on Ready screens says the key unlocks the companion
+  only and is not an OpenAI Platform API key or a provider sign-in token.
+- Copy test workflow says that copying runs nothing, and what running the
+  workflow sends and to whom for each connection.
+- The local Ready screen keeps Using ChatGPT plan and Manage usage visible
+  beside the n8n fields.
+- When Docker is unavailable, the local setup offers Install Docker and
+  Refresh status.
+- Shorter first screens keep the next choice visible and put optional
+  explanations in disclosures.
+- Ready screens show n8n credential fields beside the model node's settings,
+  with separate copy buttons.
+- The connection key is labelled Relmio key, while the local model keeps its
+  ignored `local-only` placeholder.
+- Newer n8n versions get a closed Custom Endpoint alternative labelled as
+  untested, while the OpenAI credential recipe stays first.
+- Copy test workflow copies the connection's bundled example without adding
+  a key, saved sign-in or chosen model.
 - Server connections now say why they stopped, each with its own code and
   Help entry: an address that does not resolve, a closed SSH port, a server
   that does not answer, a changed host key, a missing SSH agent, a sudo that
@@ -83,10 +135,11 @@ checks the registry separately after publication.
   worked before is refused.
 - Discovery reads time out after 20 seconds and report that Docker did not
   answer, without an unknown-outcome warning, because nothing was written.
-- On this computer, discovery says why it left a network out (Docker's
-  default bridge, host or none, an internal network or a network that is not
-  a local bridge), reports the n8n version label and explains a stopped or
-  custom-image n8n.
+- The local n8n choice explains each network left out, including Docker's
+  default bridge, host or none, internal networks and networks it cannot check.
+- Local discovery explains stopped and custom-image n8n candidates without
+  offering them as running containers.
+- Local discovery reports the n8n version label.
 - Help covers more codes that pages already showed: sign-in declines, model
   check and image sign-in errors, local stack startup and lock errors, and the
   errors the Codex Chat Adapter, SuperGrok and Claude endpoints return.
