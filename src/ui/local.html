@@ -1186,6 +1186,7 @@
                     </dd>
                   </div>
                 </dl>
+                <ul id="ready-install-notes" class="ready-safety__list"></ul>
                 </details>
                 <p id="n8n-credential-status" class="rm-small" role="status" hidden></p>
                 <section id="n8n-stack-addons" class="rm-card rm-card--muted rm-card--compact" aria-labelledby="n8n-stack-addons-title" hidden>
@@ -1211,7 +1212,7 @@
                 <aside id="ready-safety" class="rm-callout rm-callout--warning ready-safety">
                   <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
                   <div class="rm-callout__content">
-                    <ul class="ready-safety__list">
+                    <ul id="ready-safety-list" class="ready-safety__list">
                       <li id="one-time-note">
                         <strong id="one-time-note-title">Copy this key now</strong>
                         <p id="one-time-note-detail">Relmio shows this key only now. It cannot recover it after you leave this page.</p>
@@ -1525,19 +1526,18 @@
                 <div id="n8n-claude-management" class="claude-view" hidden>
                   <div id="claude-card" class="claude-card">
                     <div id="claude-one-time-key" class="rm-small" hidden>
-                      Relmio key: shown once. Save it before you leave.
                       <code id="claude-client-key"></code>
                       <button id="claude-copy-key" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy Relmio key" data-guide-state="none"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
                     </div>
                     <section id="claude-n8n-recipe" data-n8n-recipe><code id="claude-recipe-model"></code></section>
                     <p id="claude-runtime-help" class="rm-small" hidden>Check its logs with <code>docker logs relmio-claude</code>. If they show <code>account_locked</code>, follow the <a class="rm-link" href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">account-lock recovery guide<span class="rm-visually-hidden"> (opens in a new tab)</span></a> only after everything that uses this Claude account has stopped.</p>
                     <div class="claude-card__check">
-                      <button id="claude-check-sign-in" class="rm-button rm-button--sm" type="button">Check sign-in</button>
                       <p id="claude-auth-status" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p>
                     <p id="claude-runtime-status" class="rm-status" role="status" data-tone="success" data-guide-state="running"><span class="rm-status__dot" aria-hidden="true"></span><span id="claude-runtime-text"></span></p>
                     </div>
                   </div>
                   <details id="claude-manage" class="rm-disclosure rm-disclosure--compact"><summary>Sign-in, models and approval</summary><div class="rm-disclosure__body">
+                    <button id="claude-check-sign-in" class="rm-button rm-button--sm" type="button">Check sign-in</button>
                     <h3 id="claude-management-title" class="rm-h3">Claude for n8n <span class="rm-badge rm-badge--accent">Experimental</span></h3>
                     <p id="claude-approval-status" class="rm-small" role="status"></p>
                     <details class="rm-disclosure rm-disclosure--compact"><summary>Sign in to Claude in your terminal</summary><div class="rm-disclosure__body">

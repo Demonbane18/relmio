@@ -148,6 +148,8 @@ test("the fingerprint helper compares what the host shows on this computer only"
   const scannedBody = `SHA256:${"A".repeat(43)}`;
   assert.equal(compareFingerprint(`${" ".repeat(1998)}${scannedBody}B`, scannedBody), "toolong");
   assert.equal(compareFingerprint(`${" ".repeat(2048 - scannedBody.length)}${scannedBody}`, scannedBody), "match", "exactly at the limit");
+  assert.equal(compareFingerprint(" ".repeat(2048), scannedBody), "empty");
+  assert.equal(compareFingerprint(" ".repeat(2049), scannedBody), "toolong", "oversized whitespace is refused before trimming");
   // Text with no SHA256 fingerprint, and the older MD5 format ssh-keygen -E md5 prints.
   assert.equal(compareFingerprint("Permission denied (publickey).", scanned), "unreadable");
   const md5 = Array.from({ length: 16 }, (_, index) => (index * 17).toString(16).padStart(2, "0")).join(":");
@@ -215,6 +217,68 @@ test("the fingerprint helper never touches the confirmation and clears the paste
   help.dispatch("toggle");
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(fetched.sort(), ["/figures/fingerprint-narrow.svg", "/figures/fingerprint.svg"]);
+});
+
+test("connection teardown and rejected model identities clear the fingerprint helper and trust", async t => {
+  for (const route of ["chatgpt", "local-model"]) {
+    await t.test(route, async t => {
+      const element = browserFixture(t);
+      const valueId = route === "chatgpt" ? "fingerprint-value" : "fingerprint";
+      const trustId = route === "chatgpt" ? "fingerprint-confirm" : "trust";
+      let observer;
+      globalThis.MutationObserver = class {
+        constructor(callback) { observer = callback; }
+        observe() {}
+        takeRecords() { return []; }
+      };
+      globalThis.document.createElement = tag => domNode(tag);
+      const value = element(valueId);
+      let shown = scanned;
+      Object.defineProperty(value, "textContent", {
+        get: () => shown,
+        set(text) { shown = text; queueMicrotask(() => observer()); },
+      });
+      const status = element("fingerprint-compare-status");
+      status.dataset = {};
+      status.append = function (...items) { this.children.push(...items); };
+      bindFingerprintHelper({ valueId });
+      element("fingerprint-trusted").value = scanned;
+      element("fingerprint-trusted").dispatch("input");
+      element(trustId).checked = true;
+      element("fingerprint-box").hidden = false;
+      assert.equal(status.hidden, false);
+      assert.equal(status.dataset.tone, "success");
+      const state = { fingerprint: scanned, vpsImagesSurface: "ready" };
+      const script = await readFile(new URL(`../src/ui/${route === "chatgpt" ? "app" : "local-model-vps"}.js`, import.meta.url), "utf8");
+      const between = (start, end) => script.slice(script.indexOf(start), script.indexOf(end, script.indexOf(start)));
+      if (route === "chatgpt") {
+        const teardown = runInNewContext([
+          between("function clearVpsFingerprintReview()", "\nfunction handleVpsConnectionInput"),
+          between("function clearEndedVpsConnectionState(", '\nelement("install-button").addEventListener'),
+          between("async function endVpsOwnerImagesSession()", "\nasync function pollVpsOwnerImages"),
+          "endVpsOwnerImagesSession;",
+        ].join("\n"), { state, element, setCredentialInputsEnabled() {}, resetVpsOwner() {},
+          api: async () => ({}), showStep() {} });
+        await teardown();
+      } else {
+        Object.assign(state, { connectedIdentity: { ...identity, fingerprint: scanned }, generation: 0 });
+        element("ssh-authentication").value = identity.authentication;
+        const verify = runInNewContext(
+          `${between("function invalidate()", "\nfunction syncTrust()")}\nverifyConnectedIdentity;`,
+          { state, el: element, clearTimeout() {}, requireSupportedHosting() {}, token: "fixture",
+            readSshIdentity: async () => ({ ...identity, generation: 2 }), sameSshIdentity },
+        );
+        await assert.rejects(verify, /authenticated VPS changed/u);
+      }
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(state.fingerprint, null);
+      assert.equal(value.textContent, "");
+      assert.equal(element(trustId).checked, false);
+      assert.equal(element("fingerprint-box").hidden, true);
+      assert.equal(element("fingerprint-trusted").value, "");
+      assert.equal(status.hidden, true);
+    });
+  }
 });
 
 test("a next step shows the finding, its command with a copy button, a wizard route, an outside guide and Help", t => {

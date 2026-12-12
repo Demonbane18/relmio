@@ -330,8 +330,9 @@ Component rules:
   The helper explains the host's console, offers the read-only command to copy,
   and compares an optional paste locally. It may report a match, mismatch or
   unreadable format, but never sends the paste, runs the command, changes the
-  confirmation checkbox or focuses it. Clear the shown fingerprint, the paste
-  and the comparison when a scan starts, and keep them cleared if it fails.
+  confirmation checkbox or focuses it. Clear the shown fingerprint, the paste,
+  the comparison and the trust checkbox when a scan starts, an identity is
+  rejected or the connection ends. Keep them cleared if the scan fails.
   Refuse a paste longer than 2,048 characters whole; never compare a clipped
   part. The person must still compare a trusted source and confirm manually.
 - Findings say what was found and what to do next. Offer a copy button for a
@@ -407,15 +408,21 @@ status stays visible.
 
 Keep the Relmio key in the page's existing value element. The alternative
 refers to that value without rendering a second copy, and the instruction
-module never receives it. Preserve the page's held-key and one-time-key
+module never receives it. Its note spans the recipe width and stays visible,
+including while the key is held. Preserve the page's held-key and one-time-key
 warnings. Each copy button copies its field only and announces the result
-without moving focus.
+without moving focus. The ChatGPT plan badge stays visible only for the current
+Ready account while plan use is enabled and its runtime is running.
 
 Copy test workflow fetches the companion's bundled JSON from the wizard's
 own origin. Never insert a key, saved sign-in or chosen model into that file.
 The person pastes it onto the n8n canvas, chooses a credential and model, then
 runs it themselves. Copying a workflow is not an installation or a successful
-model check.
+model check. Keep the run-effect sentence beside Copy test workflow. The paste
+and run instructions and configuration guide may sit in a closed Workflow steps
+disclosure. In local Ready views, installation facts sit in Installation
+details. Keep held-key warnings outside it. Claude's sign-in check sits with
+its sign-in controls; the current sign-in and runtime status stay visible.
 
 
 ## Setup guide

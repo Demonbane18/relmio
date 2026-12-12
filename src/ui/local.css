@@ -1112,6 +1112,12 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
   overflow-wrap: anywhere;
 }
 
+/* The recipe moves the original key and button into its credential row.
+   Its heading and the Ready header already explain the one-time receipt. */
+#claude-one-time-key:not(:has(#claude-client-key)) {
+  display: none;
+}
+
 #claude-copy-key {
   flex: 0 0 auto;
   white-space: nowrap;
@@ -1195,6 +1201,13 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
 .ready-columns > :is(#ready-n8n-recipe, #n8n-local-model-management) {
   grid-column: 1 / -1;
 }
+/* The key note uses the recipe's full width. Secondary workflow help stays
+   beside Copy, leaving the run effect visible without opening it. */
+.ready-columns .n8n-recipe__footer > .rm-cluster {
+  display: grid;
+  justify-items: start;
+  gap: var(--rm-space-1);
+}
 #ready-install-details:has(> #install-result-list[hidden]) { display: none; }
 .ready-columns:has(#install-result-list[hidden]) > #ready-n8n-recipe { display: none; }
 @media (min-width: 64rem) {
@@ -1277,6 +1290,12 @@ body[data-current-step="1"] .setup-panel :is(.rm-panel__header, .rm-panel__foote
 .success-eyebrows > #done-provider-context {
   font-size: var(--rm-text-xs);
   line-height: 1.2;
+}
+
+/* The track already says Ready. The visible plan badge and recipe identify
+   the ChatGPT connection and protocol without another eyebrow row. */
+.success-panel:has(#installed-siwc-models:not([hidden])) .success-eyebrows {
+  display: none;
 }
 
 body[data-current-step="4"] .setup-shell {

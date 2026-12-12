@@ -53,6 +53,16 @@ test("every companion and version renders n8n's fields, notes and tested recipe 
       }
     }
     for (const note of instructions.notes) assert.ok(p.root.textContent.includes(note.text));
+    const keyNote = instructions.primary.credential.fields.find(field => field.value?.ref === "key")?.note;
+    if (keyNote) {
+      const notice = p.nodes.find(node => node._text === keyNote);
+      assert.ok(notice, "the key's security note is rendered");
+      assert.equal(notice.closest("details"), null, "key safety stays outside optional disclosures");
+      assert.equal(p.key.closest("details"), null, "the only key stays visible");
+    }
+    const runEffect = p.nodes.find(node => node.tagName === "p" && node._text.startsWith("Copying does not run a request."));
+    assert.equal(runEffect?.closest("details"), null, "the request effect stays beside Copy, outside optional help");
+    assert.ok(runEffect?.textContent.includes("Running it sends the prompt"));
     assert.ok(primary.textContent.includes("OpenAI Chat Model"));
     assert.ok(!primary.textContent.includes("Custom Endpoint Chat Model"));
     const alternative = p.root.children.find(node => node.tagName === "details" && node.textContent.includes("Custom Endpoint Chat Model"));

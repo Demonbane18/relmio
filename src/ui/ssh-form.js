@@ -517,8 +517,8 @@ const MAX_FINGERPRINT_PASTE = 2048;
 // down to one that matches.
 export function compareFingerprint(pasted, scanned) {
   const text = typeof pasted === "string" ? pasted : "";
-  if (!text.trim()) return "empty";
   if (text.length > MAX_FINGERPRINT_PASTE) return "toolong";
+  if (!text.trim()) return "empty";
   const values = [...text.matchAll(/SHA256:([A-Za-z0-9+/]{43})(?![A-Za-z0-9+/])/gu)].map(([, value]) => value);
   const lone = /^(?:SHA256:)?([A-Za-z0-9+/]{43})=?$/u.exec(text.replace(/\s+/gu, ""))?.[1];
   if (lone) values.push(lone);

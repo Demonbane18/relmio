@@ -44,7 +44,7 @@
   .n8n-recipe__footer { grid-template-columns: auto minmax(0, 1fr); gap: var(--rm-space-4); }
 }
 /* A held key can be saved, but must never invite a request. */
-[data-key-held] .n8n-recipe > :not(.n8n-recipe__columns),
-.n8n-recipe[data-key-held] > :not(.n8n-recipe__columns),
+[data-key-held] .n8n-recipe > :not(.n8n-recipe__columns, .n8n-recipe__key-note),
+.n8n-recipe[data-key-held] > :not(.n8n-recipe__columns, .n8n-recipe__key-note),
 [data-key-held] .n8n-recipe__columns > section:nth-child(2),
 [data-key-held] .n8n-recipe__fields > div:not([data-n8n-field="apiKey"]) { display: none; }

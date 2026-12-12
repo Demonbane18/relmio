@@ -68,6 +68,12 @@ function invalidate() {
   clearTimeout(state.timer);
   state.timer = null;
 }
+function clearFingerprintReview() {
+  state.fingerprint = null;
+  el("fingerprint").textContent = "";
+  el("fingerprint-box").hidden = true;
+  el("trust").checked = false;
+}
 function connectedIdentityMatches() {
   return state.connectedIdentity !== null &&
     el("host").value === state.connectedIdentity.host &&
@@ -82,6 +88,7 @@ function requireConnectedIdentity() {
   requireSupportedHosting();
   if (connectedIdentityMatches()) return state.connectedIdentity;
   invalidate();
+  clearFingerprintReview();
   el("settings-panel").hidden = true;
   el("selection-panel").hidden = true;
   el("manual-recovery").hidden = true;
@@ -112,6 +119,7 @@ async function verifyConnectedIdentity() {
   try { authenticated = await readSshIdentity(token, { allowModelOnly: true }); }
   catch (failure) {
     invalidate();
+    clearFingerprintReview();
     el("settings-panel").hidden = true;
     el("selection-panel").hidden = true;
     el("manual-recovery").hidden = true;
@@ -119,6 +127,7 @@ async function verifyConnectedIdentity() {
   }
   if (!sameSshIdentity(authenticated, identity)) {
     invalidate();
+    clearFingerprintReview();
     el("settings-panel").hidden = true;
     el("selection-panel").hidden = true;
     el("manual-recovery").hidden = true;
@@ -440,7 +449,10 @@ function schedulePoll() {
     if (state.busy || !current(key, generation)) return;
     if (!connectedIdentityMatches()) {
       invalidate();
+      clearFingerprintReview();
       el("settings-panel").hidden = true;
+      el("selection-panel").hidden = true;
+      el("manual-recovery").hidden = true;
       error("The trusted VPS identity changed. Disconnect and reconnect before inspecting the model.");
       return;
     }
@@ -475,9 +487,7 @@ el("scan").addEventListener("click", () => {
   void perform("Checking VPS host identity…", async () => {
     if (state.connectedIdentity) throw new Error("Disconnect before scanning another VPS host.");
     requireSupportedHosting();
-    invalidate(); state.fingerprint = null; el("trust").checked = false; syncTrust();
-    // A new scan also clears the helper's paste and result, and they stay cleared if it fails.
-    el("fingerprint").textContent = ""; el("fingerprint-box").hidden = true;
+    invalidate(); clearFingerprintReview(); syncTrust();
     const result = await api("/api/ssh/fingerprint", { host: el("host").value, port: Number(el("port").value) });
     if (typeof result.fingerprint !== "string" || !result.fingerprint) throw new Error("Host fingerprint is unavailable.");
     for (const id of ["host", "port"]) clearFieldError(el(id), "error");
@@ -496,9 +506,7 @@ for (const id of ["host", "port"]) el(id).addEventListener("input", () => {
   el("error").hidden = true;
   invalidate();
   el("settings-panel").hidden = true;
-  if (!state.connectedIdentity) {
-    state.fingerprint = null; el("fingerprint-box").hidden = true; el("fingerprint").textContent = ""; el("trust").checked = false;
-  }
+  if (!state.connectedIdentity) clearFingerprintReview();
   syncTrust();
 });
 for (const id of ["username", "password"]) el(id).addEventListener("input", () => {
@@ -555,7 +563,7 @@ el("cancel-review").addEventListener("click", invalidate);
 el("apply").addEventListener("click", () => { void applyReview(); });
 el("disconnect").addEventListener("click", () => { void perform("Disconnecting…", async () => {
   invalidate(); await api("/api/disconnect", {}); el("selection-panel").hidden = true; el("settings-panel").hidden = true; el("manual-recovery").hidden = true;
-  state.connectedIdentity = null; state.fingerprint = null; el("trust").checked = false; el("fingerprint-box").hidden = true; el("fingerprint").textContent = "";
+  state.connectedIdentity = null; clearFingerprintReview();
   el("ssh-session").textContent = "No authenticated VPS session."; el("ssh-disconnect").hidden = true;
   clearHostReport();
   clearConnectFindings();

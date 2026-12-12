@@ -456,7 +456,7 @@ test("guidance and management views clear completion chrome and ordinary setup r
       textContent: "",
     };
   };
-  for (const id of ["setup-progress", "done-step-caption", "success-mark", "done-title", "done-detail", "page-title"]) {
+  for (const id of ["setup-progress", "done-step-caption", "success-mark", "done-title", "done-detail", "page-title", "installed-siwc-plan-badge"]) {
     nodes.set(id, makeNode());
   }
   const panels = [1, 2, 3, 4].map((step) => makeNode({ step: String(step) }));

@@ -84,6 +84,53 @@ test("a local finalization failure holds the one-time key instead of telling the
   assert.equal(held.element("result-credential-value").children[0], held.element("result-credential"));
   assert.equal(held.element("ready-n8n-recipe").attributes.has("data-key-held"), true);
   assert.equal(ready.element("ready-n8n-recipe").attributes.has("data-key-held"), false);
+  assert.ok(ready.element("ready-install-notes").children.includes(ready.element("client-warning")),
+    "healthy installation facts can sit in the optional details");
+  assert.ok(held.element("ready-safety-list").children.includes(held.element("client-warning")),
+    "a held-key warning stays beside the key");
+});
+
+test("the Ready plan badge clears after pausing, changing companion and leaving Ready", async () => {
+  const source = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
+  const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, { hidden: true, checked: false, textContent: "", children: [],
+      replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); } });
+    return nodes.get(id);
+  };
+  const state = { catalogLabels: new Map(), installedOwner: { target: "n8n-openai-oauth", account: siwcAccount } };
+  const ui = runInNewContext([
+    between("function renderInstalledSiwcModels(", "\nfunction renderN8nCredentialStatus"),
+    between("async function manageInstalledSiwc(", "\nfor (const [id, action]"),
+    between("function renderClaudeManagement(", "\n// Manage and Ready"),
+    between("function showStep(step,", "\nasync function api"),
+    "({ renderInstalledSiwcModels, manageInstalledSiwc, renderClaudeManagement, showStep });",
+  ].join("\n"), {
+    state, element, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
+    document: { body: { dataset: {} }, createElement: () => ({}), querySelectorAll: () => [] },
+    window: { scrollTo() {} }, preferredScrollBehavior: () => "auto",
+    api: async () => ({ account: { ...siwcAccount, planEnabled: false }, runtimeStopped: true }),
+    setBusy: () => true, clearError() {}, clearChatTesterState() {}, renderInstalledSiwcOwner() {},
+    imagesRevocationText: () => "", setMessage() {}, showError(error) { throw error; },
+    normalizeN8nClaudeDashboardSnapshot() {}, renderClaudeStatus() {}, renderReadyRecipe() {},
+    setClaudeAuthStatus() {}, updateClaudeKeepLogin() {}, showClaudeView() {},
+  });
+  const ready = () => {
+    ui.renderInstalledSiwcModels(["gpt-5.4"], siwcAccount);
+    ui.showStep(4);
+    assert.equal(element("installed-siwc-plan-badge").hidden, false);
+  };
+  ready();
+  element("local-siwc-owner-confirm").checked = true;
+  await ui.manageInstalledSiwc("disable-plan", {});
+  assert.equal(element("installed-siwc-plan-badge").hidden, true, "paused plan is not shown as in use");
+  ready();
+  ui.renderClaudeManagement({ models: ["claude-sonnet-5-5"] });
+  assert.equal(element("installed-siwc-plan-badge").hidden, true, "Claude management has no ChatGPT badge");
+  ready();
+  ui.showStep(1);
+  assert.equal(element("installed-siwc-plan-badge").hidden, true, "leaving Ready clears the badge itself");
 });
 
 test("both Codex target footers use the same SIWC boundary without changing SuperGrok guidance", async () => {

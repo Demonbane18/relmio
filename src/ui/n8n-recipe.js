@@ -90,7 +90,7 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
           if (primary && copyIds[field.id]) button.id = copyIds[field.id];
           value.append(button);
         }
-        if (field.note && field.value) value.append(make("span", field.note, "rm-small rm-muted"));
+        if (field.note && field.value && !(primary && ref === "key")) value.append(make("span", field.note, "rm-small rm-muted"));
         row.append(value);
         list.append(row);
       }
@@ -104,6 +104,8 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
   const heading = make("div", undefined, "n8n-recipe__heading");
   heading.append(make("h3", "In n8n", "rm-h3"));
   root.replaceChildren(heading, recipe(instructions.primary, true));
+  const keyNote = instructions.primary.credential.fields.find(field => field.value?.ref === "key")?.note;
+  if (keyNote) root.append(make("p", keyNote, "rm-small rm-muted n8n-recipe__key-note"));
   const reroute = instructions.notes.find(({ code }) => code === "n8n_agent_reroute");
   for (const note of instructions.notes.filter(({ code }) => !code.startsWith("custom_endpoint_") && code !== "n8n_agent_reroute")) {
     if (reroute && note.code === "n8n_version_untested") {
@@ -155,9 +157,13 @@ export function renderN8nRecipe(root, instructions, { key, model, url, keyButton
   guide.target = "_blank";
   guide.rel = "noopener noreferrer";
   guide.append(make("span", " (opens in a new tab)", "rm-visually-hidden"));
-  actions.append(workflow, guide);
+  const steps = make("details", undefined, "rm-disclosure rm-disclosure--compact");
+  const stepsBody = make("div", undefined, "rm-disclosure__body");
+  stepsBody.append(make("p", "Paste it onto the n8n canvas, check your Relmio credential and model, then run it once.", "rm-small"), guide);
+  steps.append(make("summary", "Workflow steps"), stepsBody);
+  actions.append(workflow, steps);
   const footer = make("div", undefined, "n8n-recipe__footer");
-  footer.append(actions, make("p", `Copying does not run a request. Paste it onto the n8n canvas, check your Relmio credential and model, then run it once. ${RUN_EFFECT[companion] ?? ""}`.trim(), "rm-small rm-muted"));
+  footer.append(actions, make("p", `Copying does not run a request. ${RUN_EFFECT[companion] ?? ""}`.trim(), "rm-small rm-muted"));
   root.append(footer);
   focused?.focus({ preventScroll: true });
 }

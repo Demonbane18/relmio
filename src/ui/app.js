@@ -1721,6 +1721,7 @@ element("vps-form").addEventListener("submit", async (event) => {
           state.vpsReconnectRequired = false;
           state.fingerprint = null;
           element("fingerprint-box").hidden = true;
+          element("fingerprint-value").textContent = "";
           element("fingerprint-confirm").checked = false;
           element("password").value = "";
           element("password").disabled = true;
@@ -1894,13 +1895,8 @@ element("vps-replacement-consent").addEventListener("change", updateInstallAppro
 function clearEndedVpsConnectionState({ preserveOwner = false } = {}) {
   state.discovery = null;
   state.networks = null;
-  state.fingerprint = null;
-  element("fingerprint-box").hidden = true;
-  element("fingerprint-confirm").checked = false;
-  element("password").value = "";
-  element("password").disabled = true;
+  clearVpsFingerprintReview();
   setCredentialInputsEnabled(false);
-  element("connect-button").disabled = true;
   element("container-select").replaceChildren();
   element("network-select").replaceChildren();
   element("detected-vps-integration-management").hidden = true;

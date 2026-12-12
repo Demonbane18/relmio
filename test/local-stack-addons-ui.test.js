@@ -21,6 +21,7 @@ function nodes() {
       handlers: {}, children: [], setCustomValidity() {}, replaceChildren(...items) { this.children = items; },
       querySelector(selector) { return id === "result-credential-row" && selector === "dd" ? element("result-credential-value") : null; },
       prepend(...items) { this.children.unshift(...items); },
+      append(...items) { this.children.push(...items); },
       addEventListener(name, handler) { this.handlers[name] = handler; },
       set innerHTML(_) { throw new Error("Never use innerHTML for server text"); },
     });

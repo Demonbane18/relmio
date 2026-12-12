@@ -33,6 +33,7 @@ async function harness(apiResult, { install = false } = {}) {
         toggleAttribute(name, on) { if (on) this.attributes.set(name, ""); else this.attributes.delete(name); },
         querySelector(selector) { return id === "result-credential-row" && selector === "dd" ? element("result-credential-value") : null; },
         prepend(...children) { this.children.unshift(...children); },
+        append(...children) { this.children.push(...children); },
         addEventListener(type, handler) { handlers[type] = handler; },
         setCustomValidity() {},
         focus() { events.push(`focus:${id}`); },

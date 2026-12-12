@@ -653,7 +653,10 @@ if (typeof document !== "undefined") {
 
 function showStep(step, { showSetupProgress = !(state.managing && step === 4), installed = false } = {}) {
   // Management views open on the Ready panel. Any other step starts or continues a setup.
-  if (step !== 4) state.managing = false;
+  if (step !== 4) {
+    state.managing = false;
+    element("installed-siwc-plan-badge").hidden = true;
+  }
   state.step = step;
   document.body.dataset.currentStep = String(step);
   element("page-title").textContent = state.managing ? "Manage a connection" : "Add a local connection";
@@ -1548,6 +1551,8 @@ function dashboardToWizardTarget(target) {
 
 function resetDashboardActionReview() {
   invalidatePlan();
+  element("installed-siwc-models").hidden = true;
+  element("installed-siwc-plan-badge").hidden = true;
   element("install-result-list").hidden = true;
   element("one-time-note").hidden = true;
   element("credential-rotation-note").hidden = true;
@@ -2762,6 +2767,8 @@ function resetPendingSetupState() {
   for (const id of [
     "assistant-searxng-edit-review",
     "assistant-searxng-edit-settings",
+    "installed-siwc-models",
+    "installed-siwc-plan-badge",
     "install-result-list",
     "one-time-note",
     "credential-rotation-note",
@@ -3237,6 +3244,7 @@ async function readClaudeStatus() {
 
 function renderClaudeManagement(snapshot) {
   normalizeN8nClaudeDashboardSnapshot(snapshot);
+  element("installed-siwc-plan-badge").hidden = true;
   element("n8n-claude-management").hidden = false;
   renderClaudeStatus(snapshot);
   element("claude-installed-models").textContent = `Approved models: ${snapshot.models.join(", ")}`;
@@ -3277,7 +3285,7 @@ function renderClaudeInstallResult(result) {
   normalizeN8nClaudeDashboardSnapshot(snapshot);
   element("ready-n8n-recipe").hidden = true;
   resetDashboardActionReview();
-  for (const id of ["installed-siwc-models", "local-siwc-owner", "installed-usage"]) element(id).hidden = true;
+  for (const id of ["installed-siwc-models", "installed-siwc-plan-badge", "local-siwc-owner", "installed-usage"]) element(id).hidden = true;
   state.installedTarget = result.target;
   renderClaudeManagement(snapshot);
   setClaudeOneTimeKey(result.clientCredential);
@@ -4598,6 +4606,8 @@ function renderN8nCredentialStatus(result) {
 function renderInstallResult(result) {
   if (result?.target === "n8n-claude-oauth") { renderClaudeInstallResult(result); return; }
   if (isN8nLocalModel(result?.target)) {
+    element("installed-siwc-models").hidden = true;
+    element("installed-siwc-plan-badge").hidden = true;
     element("n8n-claude-management").hidden = true;
     renderLocalModelStatus(result);
     renderN8nCredentialStatus(result);
@@ -4736,7 +4746,7 @@ function renderInstallResult(result) {
   element("done-provider-context").textContent = n8nSuperGrok
     ? "SuperGrok · local n8n companion · finish official sign-in before use"
     : sidecar
-      ? "OpenAI OAuth · local n8n bridge · Responses API on"
+      ? "ChatGPT · private n8n companion"
       : grokBuild
         ? "SuperGrok · local endpoint · complete official sign-in before use"
         : stack
@@ -4798,12 +4808,12 @@ function renderInstallResult(result) {
     ? "Copy this sandbox key now"
     : n8nSuperGrok
       ? "Copy this Relmio key now"
-      : "Copy this key now";
+      : "Copy before leaving";
   element("one-time-note-detail").textContent = assistant
     ? "Relmio shows it only once. Save it before you leave."
     : n8nSuperGrok
-      ? "Relmio shows the Relmio key only now. It cannot recover it after you leave."
-      : "Relmio shows this key only now. It cannot recover it after you leave.";
+      ? "Shown once. Relmio cannot recover it after you leave."
+      : "Shown once. Relmio cannot recover it.";
   element("credential-rotation-note").hidden = n8nTarget;
   element("result-credential-row").hidden = n8nTarget && !sidecar && !n8nSuperGrok;
   element("result-credential-label").textContent = "Relmio key";
@@ -4886,9 +4896,7 @@ function renderInstallResult(result) {
       : stack
         ? result.publicAccess === "ngrok" ? "Open n8n here. Check the public URL requires Basic Auth in a private window." : "This n8n runs only on this computer."
         : sidecar
-          ? result.n8nCredential?.state === "created" || result.n8nCredential?.state === "updated"
-            ? "The installed sidecar owns this ChatGPT session."
-            : "Copy the one-time Relmio key into n8n yourself. The installed sidecar owns this ChatGPT session."
+          ? "The installed sidecar owns this ChatGPT session."
           : n8nSuperGrok
             ? "Run relmio grok login --n8n in a terminal before first use."
             : assistant ? "Relmio did not change or restart n8n."
@@ -4932,6 +4940,10 @@ function renderInstallResult(result) {
                     ? "Use this key only as a Bearer token from a trusted local backend. It is not a Platform API key."
                     : "This key is not a Platform API key. Treat it like your ChatGPT password. The client can control the container and may recover its ChatGPT session. It must speak Codex App Server JSON-RPC over WebSocket.",
   );
+  // Setup facts are secondary once healthy n8n settings are shown. Held-key
+  // warnings stay beside the key, outside the installation disclosure.
+  element((sidecar || n8nSuperGrok) && !result.finalizationFailure && !runtimeUncertain
+    ? "ready-install-notes" : "ready-safety-list").append(element("client-warning"));
   if (sidecar || result.target === "codex-chatgpt" || codexChat) {
     const account = normalizeSiwcAccount(result.account);
     renderInstalledSiwcModels(result.models, account, result);
@@ -5634,6 +5646,8 @@ async function manageInstalledSiwc(action, button) {
     });
     const account = normalizeSiwcAccount(result.account);
     clearChatTesterState();
+    element("installed-siwc-models").hidden = true;
+    element("installed-siwc-plan-badge").hidden = true;
     renderInstalledSiwcOwner({
       target: owner.target, state: result.runtimeStopped ? "stopped" : "healthy",
       reviewedStopped: result.runtimeStopped === true,
