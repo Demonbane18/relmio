@@ -18,8 +18,9 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[a-z\d-]+(?:\.[a-z\d-
 const MAX_VERSION_LENGTH = 64;
 const HOSTNAME_ENTRY = /^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/u;
 const MODULE_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
-const DOCKER_STATES = new Set(["created", "restarting", "running", "removing", "paused", "exited", "dead"]);
-const MAX_FACT_ROWS = 200;
+export const NON_RUNNING_STATES = Object.freeze(["created", "restarting", "removing", "paused", "exited", "dead"]);
+const DOCKER_STATES = new Set(["running", ...NON_RUNNING_STATES]);
+export const MAX_FACT_ROWS = 200;
 const MAX_FACT_BYTES = 256 * 1024;
 const MAX_PROBE_BYTES = 64 * 1024;
 // More networks than any n8n container joins. Past it the record is unknown.
@@ -28,7 +29,7 @@ const MAX_ENV_VALUE = 4096;
 const MAX_CANDIDATES = 5;
 const MAX_STOPPED_IMAGE_LOOKUPS = 16;
 const MAX_TEXT = 240;
-const N8N_SANDBOX_SERVICE = "sandbox-api";
+export const N8N_SANDBOX_SERVICE = "sandbox-api";
 
 // The hostname n8n calls for each companion, by flow.
 export const RELMIO_HOSTNAMES = Object.freeze({
@@ -94,16 +95,18 @@ function composeDirectory(value) {
   return null;
 }
 
-// One JSON array per container: ID, state, image, names and five labels read
-// by name. Rows that do not match are skipped; output that has rows but none
-// that match is unreadable.
+// Keep usable rows beside an odd name, but never mistake a partial list for
+// proof that n8n is absent. Count the raw bytes, including line endings.
 export function parseContainerFacts(output) {
-  if (typeof output !== "string") return { rows: [], readable: false };
-  const text = output.length > MAX_FACT_BYTES ? output.slice(0, output.lastIndexOf("\n", MAX_FACT_BYTES) + 1) : output;
-  const lines = text.split("\n").filter((line) => line.trim() !== "");
   const rows = [];
-  // ponytail: the first 200 containers only; page through docker ps if hosts that large appear.
-  for (const line of lines.slice(0, MAX_FACT_ROWS)) {
+  if (typeof output !== "string" || output.length > MAX_FACT_BYTES || Buffer.byteLength(output) > MAX_FACT_BYTES) {
+    return { rows, readable: false };
+  }
+  const text = output.trim();
+  if (!text) return { rows, readable: true };
+  const lines = text.split("\n", MAX_FACT_ROWS + 1);
+  if (lines.length > MAX_FACT_ROWS) return { rows, readable: false };
+  for (const line of lines) {
     let fields;
     try { fields = JSON.parse(line); } catch { continue; }
     if (!Array.isArray(fields) || fields.length !== 9 || fields.some((field) => typeof field !== "string")) continue;
@@ -120,7 +123,7 @@ export function parseContainerFacts(output) {
       coolify: coolify === "true",
     });
   }
-  return { rows, readable: rows.length > 0 || lines.length === 0 };
+  return { rows, readable: rows.length === lines.length };
 }
 
 // Containers listed by image ID need one inspect to name their image: every

@@ -41,6 +41,26 @@ test("discovery reads Docker three times, each with a 20 second deadline and no 
   assert.ok(remote.commands.every((command) => !command.includes("{{json .}}")));
 });
 
+test("200 newer stopped containers cannot crowd out the running main, workers or proxy", async () => {
+  const history = Array.from({ length: 200 }, (_, index) => ({
+    id: index.toString(16).padStart(12, "0"), name: `old-${index}`, state: "exited", image: "postgres:17",
+  }));
+  const remote = fakeDockerHost({ containers: [
+    ...history,
+    n8n({ id: "b2c3d4e5f6a7", name: "worker", project: "n8n", service: "n8n-worker" }),
+    n8n({ project: "n8n", service: "n8n" }),
+    { id: "c3d4e5f6a7b8", name: "proxy", image: "traefik:v3" },
+    { id: "d4e5f6a7b8c9", name: "sandbox", state: "exited", image: "n8nio/sandbox", project: "n8n", service: "sandbox-api" },
+  ] });
+  remote.host = { dockerVersion: "28.3.2" };
+  const result = await discoverN8n(remote);
+  assert.deepEqual(result.containers.map(({ name, recommended, n8nSandboxPresent }) => [name, recommended, n8nSandboxPresent]),
+    [["worker", false, true], ["n8n-n8n-1", true, true]]);
+  assert.deepEqual(result.reverseProxy.kinds, ["traefik"]);
+  assert.deepEqual(result.findings.map(({ code }) => code), ["n8n_main_auto_selected"]);
+  assert.equal(remote.calls.length, 3);
+});
+
 test("a container Docker lists by image ID is resolved with one inspect, and stopped ones are capped at 16", async () => {
   const moved = "a1b2c3d4e5f6";
   const foreign = "0f1e2d3c4b5a";
@@ -69,14 +89,21 @@ test("a container Docker lists by image ID is resolved with one inspect, and sto
     assert.throws(() => createInspectContainerImagesCommand(ids), /invalid/iu);
   }
 
-  // Every running row listed by image ID resolves; stopped rows only up to 16.
+  // Every running row listed by image ID resolves. No stopped rows are needed on success.
   const running = Array.from({ length: 40 }, (_, index) => ({ id: index.toString(16).padStart(12, "0"), name: `n8n-${index}`, image: "f".repeat(12), configImage: "n8nio/n8n" }));
   const stopped = Array.from({ length: 20 }, (_, index) => ({ id: (index + 100).toString(16).padStart(12, "0"), name: `old-${index}`, image: "e".repeat(12), configImage: "n8nio/n8n", state: "exited" }));
   const large = fakeDockerHost({ containers: [...running, ...stopped] });
   const many = await discoverN8n(large);
   assert.deepEqual(many.containers.map((container) => container.id), running.map((container) => container.id));
-  const asked = large.commands.find((command) => command.includes("{{.Config.Image}}")).split(" ").slice(5);
-  assert.equal(asked.length, 40 + 16);
+  assert.deepEqual(large.commands.filter((command) => command.includes("{{.Config.Image}}")),
+    [createInspectContainerImagesCommand(running.map(({ id }) => id))]);
+
+  const archived = fakeDockerHost({ containers: stopped });
+  const inactive = await discoverN8n(archived);
+  assert.deepEqual(archived.commands.filter((command) => command.includes("{{.Config.Image}}")),
+    [createInspectContainerImagesCommand(stopped.slice(0, 16).map(({ id }) => id))]);
+  assert.deepEqual(inactive.containers, []);
+  assert.deepEqual(inactive.candidates.map(({ name }) => name), stopped.slice(0, 5).map(({ name }) => name));
 });
 
 test("the first usable container name is taken and one odd name does not hide the rest", async () => {
@@ -117,12 +144,60 @@ test("finding no n8n keeps the old sentence, explains it with a code and asks on
   assert.match(result.noneFoundMessage, /n8nio\/n8n/u);
   assert.ok(result.noneFoundMessage.length <= 240);
   assert.deepEqual(result.findings.map(({ code, level }) => [code, level]), [["n8n_not_found", "fail"]]);
-  assert.equal(remote.calls.length, 4, "one hint read joins the three discovery reads");
+  assert.equal(remote.calls.length, 5, "a stopped list and a hint read join discovery");
   assert.ok(remote.commands.at(-1).startsWith("[ -x /snap/bin/docker ]"));
 });
 
+test("two empty Docker lists mean not found; stopped and custom images explain an empty selection", async () => {
+  const empty = await discoverN8n(fakeDockerHost());
+  assert.deepEqual(empty.containers, []);
+  assert.deepEqual(empty.candidates, []);
+  assert.deepEqual(empty.findings.map(({ code }) => code), ["n8n_not_found"]);
+
+  const mixed = await discoverN8n(fakeDockerHost({ containers: [
+    n8n({ name: "custom", image: "acme/n8n-ffmpeg" }),
+    n8n({ id: "b2c3d4e5f6a7", name: "offline", state: "paused" }),
+  ] }));
+  assert.deepEqual(mixed.containers, []);
+  assert.deepEqual(mixed.candidates.map(({ name, reason }) => [name, reason]), [["offline", "stopped"], ["custom", "derived-image"]]);
+  assert.deepEqual(mixed.findings.map(({ code }) => code), ["n8n_stopped", "n8n_derived_image"]);
+});
+
+test("incomplete running or stopped inventories cannot attest that n8n is absent", async () => {
+  for (const state of ["running", "exited"]) {
+    const containers = Array.from({ length: 200 }, (_, index) => ({
+      id: index.toString(16).padStart(12, "0"), name: `pg-${index}`, image: "postgres:17", state,
+    }));
+    const complete = await discoverN8n(fakeDockerHost({ containers }));
+    assert.deepEqual(complete.findings.map(({ code }) => code), ["n8n_not_found"]);
+    await assert.rejects(() => discoverN8n(fakeDockerHost({ containers: [...containers, n8n({ state })] })),
+      { code: "vps_docker_read_failed" });
+
+    const prefix = state === "running" ? "docker ps --filter status=running" : "docker ps --all";
+    const row = JSON.stringify(["a1b2c3d4e5f6", state, "postgres:17", "db", "", "", "", "", ""]);
+    const oversized = JSON.stringify(["a1b2c3d4e5f6", state, "postgres:17", "db", "", "", "é".repeat(131072), "", ""]);
+    for (const stdout of [`${row}\n{broken`, oversized, "x".repeat(256 * 1024 + 1), `${row}${" ".repeat(256 * 1024)}`]) {
+      const remote = fakeDockerHost({ fail: { [prefix]: { code: 0, stdout } } });
+      await assert.rejects(() => discoverN8n(remote), { code: "vps_docker_read_failed" });
+    }
+  }
+  for (const failure of ["timeout", { code: 1, stdout: "" }]) {
+    await assert.rejects(() => discoverN8n(fakeDockerHost({ fail: { "docker ps --all": failure } })),
+      { code: "vps_docker_read_failed" });
+  }
+});
+
+test("a stopped list cannot offer a running container, and a missing image lookup cannot rule out n8n", async () => {
+  const row = JSON.stringify(["a1b2c3d4e5f6", "running", "n8nio/n8n", "wrong-list", "", "", "", "", ""]);
+  await assert.rejects(() => discoverN8n(fakeDockerHost({ fail: { "docker ps --all": { code: 0, stdout: row } } })),
+    { code: "vps_docker_read_failed" });
+  await assert.rejects(() => discoverN8n(fakeDockerHost({
+    containers: [n8n({ image: "f".repeat(12) })], fail: { "docker container inspect": { code: 1, stdout: "" } },
+  })), { code: "vps_docker_read_failed" });
+});
+
 test("Docker that fails, times out or prints nothing usable is reported as one read failure, never an unknown outcome", async () => {
-  const listing = "docker ps --all --format '[";
+  const listing = "docker ps ";
   for (const failure of [{ code: 1, stdout: "private-daemon-error" }, "timeout", { code: 0, stdout: "{not-json}\nprivate-row\n" }]) {
     const remote = fakeDockerHost({ containers: [n8n()], fail: { [listing]: failure } });
     await assert.rejects(() => discoverN8n(remote), (error) => {

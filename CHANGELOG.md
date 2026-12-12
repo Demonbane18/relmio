@@ -16,7 +16,9 @@ checks the registry separately after publication.
   folder (now apart from an unsafe one), Docker installed as a snap, Podman,
   Kubernetes, and n8n running without Docker. These extra checks run only on
   the failure path; a server that passes runs the same commands as before.
-- Finding n8n on a server reads Docker in fewer commands. It explains a
+- The server check looks for running containers first, so stopped containers
+  cannot hide a running n8n. An incomplete listing is not proof that n8n is
+  missing. The wizard asks you to check Docker and try again. It explains a
   stopped n8n with the command to start it yourself, names a container that
   looks like n8n but uses another image, recognises common hosting shapes
   (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,

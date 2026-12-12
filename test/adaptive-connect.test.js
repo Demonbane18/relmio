@@ -26,6 +26,8 @@ const lead = (findings, flow = "chatgpt") => {
 // Discovery, then the probe of the recommended container with its discovered group.
 async function check(host) {
   const remote = fakeDockerHost(host);
+  // The verified connection carries the Engine version from the server check.
+  remote.host = { dockerVersion: "28.3.2" };
   const discovery = await discoverN8n(remote);
   const discoverCommands = remote.calls.length;
   const container = discovery.containers.find((item) => item.recommended) ?? null;
@@ -82,7 +84,7 @@ test("plain docker run on the default bridge gives the owner the two commands to
   const first = lead(result.networks.findings);
   assert.deepEqual([first.code, first.level, first.next.kind, first.next.command],
     ["n8n_network_default_bridge", "fail", "owner", "docker network create relmio-n8n && docker network connect relmio-n8n n8n"]);
-  assert.deepEqual([result.discoverCommands, result.probeCommands], [3, 3]);
+  assert.deepEqual([result.discoverCommands, result.probeCommands], [2, 3]);
 });
 
 test("CasaOS: the panel is named and its default bridge is explained", async () => {

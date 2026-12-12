@@ -51,11 +51,18 @@ export function fakeDockerHost(host = {}) {
     if (failure) return failure;
     if (command === "docker version --format '{{.Server.Version}}'") return { code: 0, stdout: `${host.dockerVersion ?? "28.3.2"}\n` };
     if (command === "docker compose version --short") return { code: 0, stdout: `${host.composeVersion ?? "2.38.2"}\n` };
-    if (command.startsWith("docker ps --all --format '[")) {
-      return { code: 0, stdout: containers.map((container) => JSON.stringify([
+    if (command.startsWith("docker ps ") && command.includes("--format '[")) {
+      const limit = Number(/--last (\d+)/u.exec(command)?.[1]);
+      if (!Number.isInteger(limit) || limit < 1) throw new Error("Expected a bounded container list.");
+      // --last includes all states unless filtered. Docker applies filters before the limit.
+      const states = new Set([...command.matchAll(/--filter status=(\w+)/gu)].map((match) => match[1]));
+      const service = /--filter label=com\.docker\.compose\.service=([\w-]+)/u.exec(command)?.[1];
+      const listed = containers.filter((container) => (!states.size || states.has(container.state ?? "running")) &&
+        (!service || container.service === service)).slice(0, limit);
+      return { code: 0, stdout: listed.map((container) => JSON.stringify([
         container.id, container.state ?? "running", container.image, container.names ?? container.name,
         container.project ?? "", container.service ?? "", container.workingDir ?? "", container.swarm ?? "", container.coolify ?? "",
-      ])).join("\n") + (containers.length ? "\n" : "") };
+      ]) + "\n").join("") };
     }
     if (command.startsWith("docker container inspect --format '{{.Id}}|{{.Config.Image}}' ")) {
       const ids = namesAfterFormat(command);

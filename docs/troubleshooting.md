@@ -337,7 +337,7 @@ n8n, changes n8n or its networks, or runs a fix for you.
 | `vps_prereq_podman` | The server has Podman and no Docker CLI. | Use the standard Docker Engine, or set up on this computer. |
 | `vps_prereq_kubernetes` | The server has Kubernetes tools and no Docker CLI. | Use **Hosting options** for Kubernetes. |
 | `n8n_native` | n8n runs as a system service or process outside Docker. | Move n8n to Docker with n8n's Compose guide; n8n 3 no longer supports npm installs. |
-| `vps_docker_read_failed` | Docker did not answer a read-only discovery command, or printed nothing usable. A timeout here wrote nothing. | Check `docker ps` on the server, then retry discovery. |
+| `vps_docker_read_failed` | Docker did not answer, returned incomplete or unreadable data, or exceeded 200 containers or 256 KiB in one list. A timeout here wrote nothing. | Check `docker ps` on the server, then retry discovery. Running and stopped containers have separate limits. |
 | `n8n_not_found` | Docker runs no n8n container, and the server shows no other place n8n runs. | Start n8n in Docker from the official image, then check again. |
 | `n8n_stopped` | An official n8n container exists but is stopped. | Start it yourself, for example with `docker start` and its name. Relmio never starts n8n. |
 | `n8n_derived_image` | A running container looks like n8n but uses another image. Relmio lists official images only. | Nothing to fix for Relmio; that container cannot be selected. |
