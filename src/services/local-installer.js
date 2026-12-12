@@ -34,7 +34,10 @@ import {
 } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { runCodexSiwcCommand } from "./codex-login.js";
-import { isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile } from "./bounded-managed-file.js";
+import {
+  MAX_INSTALL_MARKER_BYTES, MAX_MIGRATION_JOURNAL_BYTES, MAX_ROOT_MARKER_BYTES,
+  isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile,
+} from "./bounded-managed-file.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
   finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
@@ -215,7 +218,7 @@ async function inspectManagedRoot({ fileSystem, relmioHome, installRoot, target,
     "The Relmio local storage directory already exists without a valid managed-root marker. Nothing was changed.",
   );
   try {
-    rootMarkerContents = await fileSystem.readFile(rootMarkerPath, "utf8");
+    rootMarkerContents = await readBoundedRegularFile(fileSystem, rootMarkerPath, MAX_ROOT_MARKER_BYTES);
   } catch {
     throw new Error(
       "The Relmio local storage directory already exists without a valid managed-root marker. Nothing was changed.",
@@ -263,7 +266,7 @@ async function inspectManagedRoot({ fileSystem, relmioHome, installRoot, target,
     "The local endpoint directory already exists without a Relmio managed marker. Nothing was overwritten.",
   );
   try {
-    markerContents = await fileSystem.readFile(markerPath, "utf8");
+    markerContents = await readBoundedRegularFile(fileSystem, markerPath, MAX_INSTALL_MARKER_BYTES);
   } catch (error) {
     if (isMissing(error)) {
       throw new Error(
@@ -1574,11 +1577,11 @@ async function readLegacyMigrationState(fileSystem, installRoot, installId) {
   const journalPath = join(archive, "migration.json");
   const journal = await lstatIfExists(fileSystem, journalPath);
   if (!journal) return "incomplete";
-  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > 4096) {
+  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > MAX_MIGRATION_JOURNAL_BYTES) {
     throw new Error("The legacy migration journal is unsafe.");
   }
   let record;
-  try { record = JSON.parse(await fileSystem.readFile(journalPath, "utf8")); }
+  try { record = JSON.parse(await readBoundedRegularFile(fileSystem, journalPath, MAX_MIGRATION_JOURNAL_BYTES)); }
   catch { throw new Error("The legacy migration journal is invalid."); }
   if (record?.schemaVersion !== 1 ||
       record?.reviewedLegacy?.installId !== installId ||
@@ -1637,6 +1640,27 @@ async function verifyWindowsManagedLocalEndpointPathSecurity({
   }
 }
 
+// Keep the bundled SIWC helpers unchanged. Only inventory substitutes capped
+// reads for the UTF-8 checkpoint and the original bytes of each staged file.
+export async function getLocalSiwcStagingStatus({ fileSystem, ...options }) {
+  const lstat = (path) => fileSystem.lstat(path);
+  const staged = await readLocalSiwcStaging({
+    ...options,
+    fileSystem: { lstat, readFile: (path) => readBoundedRegularFile(fileSystem, path, 32 * 1024) },
+  });
+  if (!staged || staged.checkpoint.stage === "completed") return null;
+  await fingerprintLocalSiwcFiles({
+    ...options,
+    fileSystem: {
+      lstat,
+      readdir: (path) => fileSystem.readdir(path),
+      readFile: (path) => readBoundedRegularFile(fileSystem, path, 2 * 1024 * 1024, { encoding: null }),
+    },
+  });
+  const { installId, registrationId, stage } = staged.checkpoint;
+  return { installId, registrationId, stage };
+}
+
 export async function getManagedLocalEndpointStatus(
   { target },
   {
@@ -1663,13 +1687,8 @@ export async function getManagedLocalEndpointStatus(
     });
     const relmioHome = resolve(installRoot, "..", "..");
     if (safeTarget !== "xai-grok-build") {
-      const staged = await readLocalSiwcStaging({ fileSystem, installRoot, platform, lockDownPath });
-      if (staged && staged.checkpoint.stage !== "completed") {
-        await fingerprintLocalSiwcFiles({ fileSystem, installRoot, platform, lockDownPath });
-        const { installId, registrationId, stage } = staged.checkpoint;
-        return { target: safeTarget, managed: true, state: "staged",
-          staging: { installId, registrationId, stage } };
-      }
+      const staging = await getLocalSiwcStagingStatus({ fileSystem, installRoot, platform, lockDownPath });
+      if (staging) return { target: safeTarget, managed: true, state: "staged", staging };
     }
     if (await lstatIfExists(fileSystem, installRoot)) {
       await verifyWindowsManagedLocalEndpointPathSecurity({

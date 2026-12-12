@@ -14,6 +14,28 @@ Check date: 2026-12-02. Scope: Relmio 0.25.1, audit-wave-3 changes SOA-1, ARA-4,
 
 These are separate from the provider-permission questions. None of the five fixes establishes OpenAI approval of persistent VPS credentials, a general-purpose n8n endpoint, or the Codex image route.
 
+## Follow-up, 2026-12-12: local diagnostics
+
+Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[plan registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[models](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). A signed-in identity
+does not grant plan use. A plan grant does not verify any model or TTS support.
+
+`relmio doctor` reads local version, installation and Docker metadata. It
+limits reads of managed files, including markers, environment files, staging
+records and migration journals. It skips live account checks and requests no
+OAuth scope. Only fixed findings and recommended actions go to the terminal.
+It keeps no report or log and contacts no provider. Dashboard account checks
+are separate. Local file checks cannot guarantee atomic path traversal or
+prevent every Windows file replacement race.
+
+The provider registry and n8n instructions contain no credentials. The
+existing sign-in and plan scopes, token custody, inference recipients and
+usage logging described below stay unchanged. These checks do not settle
+permission for remote credential storage, an intermediary or the image route.
+
 ## Sources and dates
 
 All fetches were public-document reads on the check date. “Success” means readable content returned; no HTTP status is inferred. Relative update dates are reproduced as displayed. No third-party page was used as evidence of OpenAI permission.

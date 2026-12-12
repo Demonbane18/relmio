@@ -5,6 +5,9 @@
 import { constants as fileConstants } from "node:fs";
 
 export const MAX_MANAGED_TEXT_BYTES = 512 * 1024;
+export const MAX_ROOT_MARKER_BYTES = 1024;
+export const MAX_INSTALL_MARKER_BYTES = 16 * 1024;
+export const MAX_MIGRATION_JOURNAL_BYTES = 4 * 1024;
 const OWNED_FILE_MISMATCH = "relmio-owned-file-mismatch";
 
 export function ownedFileMismatch(message) {
@@ -28,7 +31,7 @@ export function sameFileIdentity(left, right) {
     && left.dev === right.dev && left.ino === right.ino;
 }
 
-export async function readBoundedRegularFile(fileSystem, path, maxBytes = MAX_MANAGED_TEXT_BYTES, { afterOpen } = {}) {
+export async function readBoundedRegularFile(fileSystem, path, maxBytes = MAX_MANAGED_TEXT_BYTES, { afterOpen, encoding = "utf8" } = {}) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
     throw new TypeError("The managed file limit is invalid.");
   }
@@ -57,7 +60,7 @@ export async function readBoundedRegularFile(fileSystem, path, maxBytes = MAX_MA
     if (!regularWithin(after, maxBytes) || after.size !== opened.size || !sameFileIdentity(opened, after)) {
       throw new Error("Relmio refuses an oversized or unsafe managed file.");
     }
-    return buffer.toString("utf8");
+    return encoding === null ? buffer : buffer.toString(encoding);
   } finally {
     await handle.close();
   }

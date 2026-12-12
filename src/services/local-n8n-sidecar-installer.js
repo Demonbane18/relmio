@@ -38,7 +38,10 @@ import {
   assertNoLocalSiwcOneOffContainers,
 } from "./local-integration-lifecycle-lock.js";
 import { usageRecordFromCli } from "./model-discovery.mjs";
-import { readBoundedRegularFile } from "./bounded-managed-file.js";
+import {
+  MAX_INSTALL_MARKER_BYTES, MAX_MIGRATION_JOURNAL_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile,
+} from "./bounded-managed-file.js";
+import { getLocalSiwcStagingStatus } from "./local-installer.js";
 
 const COMPOSE_FILENAME = "docker-compose.yml";
 const MANAGED_MARKER = ".managed-by-relmio.json";
@@ -269,13 +272,8 @@ export async function getLocalN8nSidecarStatus({
       fileSystem,
       platform,
     });
-    const staged = await readLocalSiwcStaging({ fileSystem, installRoot, platform, lockDownPath });
-    if (staged && staged.checkpoint.stage !== "completed") {
-      await fingerprintLocalSiwcFiles({ fileSystem, installRoot, platform, lockDownPath });
-      const { installId, registrationId, stage } = staged.checkpoint;
-      return { target: LOCAL_N8N_SIDECAR_TARGET, managed: true, state: "staged",
-        staging: { installId, registrationId, stage } };
-    }
+    const staging = await getLocalSiwcStagingStatus({ fileSystem, installRoot, platform, lockDownPath });
+    if (staging) return { target: LOCAL_N8N_SIDECAR_TARGET, managed: true, state: "staged", staging };
     if (await lstatIfExists(fileSystem, installRoot)) {
       await verifyWindowsSidecarStatusPathSecurity({
         fileSystem,
@@ -891,7 +889,7 @@ async function inspectManagedInstall({ fileSystem, installRoot, staging }) {
   let rootMarker;
   try {
     rootMarker = JSON.parse(
-      await fileSystem.readFile(join(relmioHome, ROOT_MARKER), "utf8"),
+      await readBoundedRegularFile(fileSystem, join(relmioHome, ROOT_MARKER), MAX_ROOT_MARKER_BYTES),
     );
   } catch {
     throw new Error("The Relmio local managed-root marker is invalid.");
@@ -931,7 +929,7 @@ async function inspectManagedInstall({ fileSystem, installRoot, staging }) {
   let marker;
   try {
     marker = JSON.parse(
-      await fileSystem.readFile(join(installRoot, MANAGED_MARKER), "utf8"),
+      await readBoundedRegularFile(fileSystem, join(installRoot, MANAGED_MARKER), MAX_INSTALL_MARKER_BYTES),
     );
     validateMarker(marker);
   } catch {
@@ -993,11 +991,11 @@ async function readLegacyN8nMigrationState(fileSystem, installRoot, installId) {
   const journalPath = join(archive, "migration.json");
   const journal = await lstatIfExists(fileSystem, journalPath);
   if (!journal) return "incomplete";
-  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > 4096) {
+  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > MAX_MIGRATION_JOURNAL_BYTES) {
     throw new Error("The local n8n migration journal is unsafe.");
   }
   let record;
-  try { record = JSON.parse(await fileSystem.readFile(journalPath, "utf8")); }
+  try { record = JSON.parse(await readBoundedRegularFile(fileSystem, journalPath, MAX_MIGRATION_JOURNAL_BYTES)); }
   catch { throw new Error("The local n8n migration journal is invalid."); }
   if (record?.schemaVersion !== 1 ||
       record?.reviewedLegacy?.installId !== installId ||

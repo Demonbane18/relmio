@@ -16,7 +16,9 @@ import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
-import { isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile } from "./bounded-managed-file.js";
+import {
+  MAX_INSTALL_MARKER_BYTES, MAX_ROOT_MARKER_BYTES, isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile,
+} from "./bounded-managed-file.js";
 
 const COMPOSE_FILE = "docker-compose.yml";
 const MARKER_FILE = ".managed-by-relmio.json";
@@ -138,7 +140,7 @@ async function inspectManaged(fileSystem, root) {
   assertDirectory(homeEntry);
   const rootMarker = await lstat(fileSystem, join(home, ROOT_MARKER));
   if (!rootMarker?.isFile?.() || rootMarker.isSymbolicLink()) throw new Error("The Relmio local storage directory is not an owned managed root. Nothing was changed.");
-  let parsed; try { parsed = json(await fileSystem.readFile(join(home, ROOT_MARKER), "utf8"), "Relmio root marker"); } catch { throw new Error("The Relmio local managed-root marker is invalid."); }
+  let parsed; try { parsed = json(await readBoundedRegularFile(fileSystem, join(home, ROOT_MARKER), MAX_ROOT_MARKER_BYTES), "Relmio root marker"); } catch { throw new Error("The Relmio local managed-root marker is invalid."); }
   if (parsed?.schemaVersion !== 1 || parsed?.kind !== "relmio-local-root") throw new Error("The Relmio local managed-root marker is invalid.");
   const localRoot = join(home, "local");
   const localEntry = await lstat(fileSystem, localRoot);
@@ -146,7 +148,7 @@ async function inspectManaged(fileSystem, root) {
   assertDirectory(localEntry);
   const entry = await lstat(fileSystem, root); if (!entry) return { baseExists: true, marker: null }; assertDirectory(entry);
   const markerFile = await lstat(fileSystem, join(root, MARKER_FILE)); if (!markerFile?.isFile?.() || markerFile.isSymbolicLink()) throw new Error("The local SuperGrok directory is unmanaged. Nothing was overwritten.");
-  try { return { baseExists: true, marker: validateMarker(json(await fileSystem.readFile(join(root, MARKER_FILE), "utf8"), "SuperGrok marker")) }; } catch { throw new Error("The local SuperGrok managed marker is invalid."); }
+  try { return { baseExists: true, marker: validateMarker(json(await readBoundedRegularFile(fileSystem, join(root, MARKER_FILE), MAX_INSTALL_MARKER_BYTES), "SuperGrok marker")) }; } catch { throw new Error("The local SuperGrok managed marker is invalid."); }
 }
 async function attestStoredManagedFiles(fileSystem, root, marker) {
   const names = ["Dockerfile", ".dockerignore", COMPOSE_FILE, "gateway.js", "chat.js", "session.js"];
@@ -155,7 +157,7 @@ async function attestStoredManagedFiles(fileSystem, root, marker) {
     contents.push(await readBoundedRegularFile(fileSystem, join(root, name)));
   }
   const markerText = `${JSON.stringify(marker)}\n`;
-  if (await readBoundedRegularFile(fileSystem, join(root, MARKER_FILE)) !== markerText) throw new Error("The local SuperGrok managed marker changed. Nothing was changed.");
+  if (await readBoundedRegularFile(fileSystem, join(root, MARKER_FILE), MAX_INSTALL_MARKER_BYTES) !== markerText) throw new Error("The local SuperGrok managed marker changed. Nothing was changed.");
   if (sha(`${contents[0]}\n${contents[1]}\n${contents[2]}`) !== marker.configSha256 || sha(`${contents[3]}\n${contents[4]}\n${contents[5]}`) !== marker.sourceSha256) throw ownedFileMismatch("The local SuperGrok managed files changed. Nothing was changed.");
   const files = { Dockerfile: contents[0], ".dockerignore": contents[1], [COMPOSE_FILE]: contents[2], "gateway.js": contents[3], "chat.js": contents[4], "session.js": contents[5], [MARKER_FILE]: markerText };
   const rootIdentity = await directoryIdentity(fileSystem, root);
@@ -182,7 +184,7 @@ async function attestGeneratedFiles(fileSystem, root, files, expectedRootIdentit
   }
   for (const [name, expected] of Object.entries(files)) {
     const path = join(root, name);
-    if (await readBoundedRegularFile(fileSystem, path) !== expected) {
+    if (await readBoundedRegularFile(fileSystem, path, name === MARKER_FILE ? MAX_INSTALL_MARKER_BYTES : undefined) !== expected) {
       throw new Error("The generated local SuperGrok files changed. Nothing was changed.");
     }
   }
