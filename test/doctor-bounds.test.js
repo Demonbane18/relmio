@@ -231,6 +231,7 @@ async function inspect(f, name, mode, maxBytes = MAX_BYTES) {
       if (args[0] === "context") return ok(f.dockerHost);
       if (args[0] === "version") return { code: 0, stdout: "28.3.3", stderr: "" };
       if (args[0] === "compose" && args[1] === "version") return { code: 0, stdout: "2.39.1", stderr: "" };
+      if (args[0] === "compose" && args.includes("ps")) return ok([]);
       const { n8nContainerId, n8nContainerName, dockerNetworkId, networkName } = SELECTION;
       const image = "docker.n8n.io/n8nio/n8n:2.36.8";
       if (args[0] === "ps" && args.includes("status=running")) return ok({ ID: n8nContainerId, Image: image });
@@ -383,22 +384,25 @@ test("SuperGrok also bounds the repeated generated-file attestation", async (t) 
   assert.equal(report.findings.some((entry) => entry.code.startsWith("install_")), false);
 });
 
-test("owned older Codex installs remain unavailable but doctor names their version", async (t) => {
+test("doctor names the older Codex version without treating unknown files as a supported release", async (t) => {
   for (const target of ["codex-chatgpt", "codex-chat"]) {
-    await t.test(target, async () => {
-      const f = await fixture(t, target);
-      const older = f.files["docker-compose.yml"].replace(/RELMIO_PACKAGE_VERSION: "[^"]+"/u, 'RELMIO_PACKAGE_VERSION: "0.24.0"');
-      await fs.writeFile(join(f.root, "docker-compose.yml"), older);
-      const { report, service, seen } = await inspect(f, "docker-compose.yml");
-      assert.equal(service.state, "unavailable");
-      assert.deepEqual(
-        report.findings.filter((entry) => entry.code === "install_older_version").map(({ target, installedVersion }) => [target, installedVersion]),
-        [[target, "0.24.0"]],
-      );
-      assert.equal(seen.opens, 2, "inventory and doctor both reached the checked file");
-      assert.equal(seen.closes, 2);
-      assert.deepEqual(seen.unbounded, []);
-    });
+    // The empty Docker inventory is a partial install only for a known release.
+    for (const [version, state] of [["0.24.0", "partial"], ["0.22.9", "unavailable"]]) {
+      await t.test(`${target} ${version}`, async () => {
+        const f = await fixture(t, target);
+        const older = f.files["docker-compose.yml"].replace(/RELMIO_PACKAGE_VERSION: "[^"]+"/u, `RELMIO_PACKAGE_VERSION: "${version}"`);
+        await fs.writeFile(join(f.root, "docker-compose.yml"), older);
+        const { report, service, seen } = await inspect(f, "docker-compose.yml");
+        assert.equal(service.state, state);
+        assert.deepEqual(
+          report.findings.filter((entry) => entry.code === "install_older_version").map(({ target, installedVersion }) => [target, installedVersion]),
+          [[target, version]],
+        );
+        assert.equal(seen.opens, 2, "inventory and doctor both reached the checked file");
+        assert.equal(seen.closes, 2);
+        assert.deepEqual(seen.unbounded, []);
+      });
+    }
   }
 });
 
