@@ -113,18 +113,22 @@ function boot(page) {
     page, toggles, content: undefined, failure: null, failureCount: 0,
     pref: stored === "on" || stored === "off" ? stored : null,
     choose(value) {
-      void api({ guide: value });
+      void api("/api/ui/preferences", { guide: value });
       apply(value);
+    },
+    prepareQuestion(question, step, signal) {
+      return api("/api/ask/prepare", { question, page, step, error: host.failure?.info ?? null }, signal);
     },
   };
 
-  async function api(body) {
+  async function api(path, body, signal) {
     try {
       await globalThis.__relmioWizardSessionReady;
       const token = history.state?.relmioWizardSession;
       if (!token) return null;
-      const response = await fetch("/api/ui/preferences", {
+      const response = await fetch(path, {
         method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, cache: "no-store",
+        mode: "same-origin", redirect: "error", signal,
         headers: { "Content-Type": "application/json", "X-Setup-Token": token },
       });
       return response.ok ? await response.json() : null;
@@ -187,7 +191,7 @@ function boot(page) {
     trigger.addEventListener("click", () => globalThis.relmioGuide.help());
   }
   if (host.pref) apply(host.pref);
-  void api().then((saved) => {
+  void api("/api/ui/preferences").then((saved) => {
     const value = saved?.guide === "on" || saved?.guide === "off" ? saved.guide : saved ? null : host.pref;
     if (!applied || value !== host.pref) apply(value);
   });

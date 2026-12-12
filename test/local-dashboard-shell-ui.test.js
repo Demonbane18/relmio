@@ -144,6 +144,27 @@ test("dashboard accepts a migrated bridge without offering removal", async () =>
   assert.throws(() => normalize(snapshot));
 });
 
+test("sidecar freshness survives dashboard validation without losing its recovery actions", async () => {
+  const normalize = loadSnapshotNormalizer(await loadScript());
+  const snapshot = oauthOnlySnapshot();
+  const bridge = snapshot.services[4];
+  Object.assign(bridge, {
+    managed: true, state: "healthy", actions: ["setup"],
+    snapshot: {
+      target: bridge.target, endpoint: "http://n8n-openai-oauth:10531/v1",
+      auth: { configured: false, disclosure: "server-managed" },
+      migrationRequired: false, registrationId: siwcAccount.registrationId,
+      canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive",
+      securityRebuild: ["node-base", "codex-ws"],
+    },
+  });
+  const normalized = normalize(snapshot).services[4];
+  assert.deepEqual(Array.from(normalized.snapshot.securityRebuild), ["node-base", "codex-ws"]);
+  assert.deepEqual(Array.from(normalized.actions), ["setup"]);
+  bridge.snapshot.securityRebuild = ["untrusted-status-text"];
+  assert.throws(() => normalize(snapshot));
+});
+
 test("local sign-in keeps watching the current attempt after the former poll cap", async () => {
   const source = sourceBetween(await loadScript(), "async function waitForN8nOAuth", "\nfunction invalidateLocalModelReview");
   let count = 0;

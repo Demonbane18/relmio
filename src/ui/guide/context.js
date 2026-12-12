@@ -5,7 +5,7 @@ export const HELP_METADATA = Object.freeze({
   revision: 2,
   sourceVersion: "0.25.1",
   sourceCommit: "ba9c94dd67288b9f688a988fb4472802fb0f62a0",
-  reviewedOn: "2026-12-11",
+  reviewedOn: "2026-12-12",
   sources: Object.freeze([
     "docs/getting-started.md", "docs/faq.md", "docs/security.md",
     "docs/vps-and-n8n.md", "docs/local-dashboard.md", "docs/troubleshooting.md",

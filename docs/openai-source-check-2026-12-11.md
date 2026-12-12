@@ -527,3 +527,303 @@ No new entry claims OpenAI approval or support.
 Applied on the same day, in #143: the skill's `images_off` row now carries the image add-on's caveat, the examples README says a paid OpenAI API key sends the prompt straight to the OpenAI API and bills that key, and the guide says it describes interactive use on the owner's computer and points to Codex's authentication guide for unattended runs.
 
 Not applied here, because they are release decisions: shipping #139 and #142 in the same release. The wizard page work on `feat/wizard-guided-setup` is still not covered by any record.
+
+## Addendum 2: guided setup in the wizard
+
+Check date: 2026-12-11 (UTC+08:00). Snapshot: `daddf075b7f13fdc89eb7179c7e0eae787f3f6e1` in `/private/tmp/relmio-wizard-snap`. Line references below point to that snapshot unless another location is named.
+
+Scope: the wizard changes represented by `wizard-ui-cumulative.diff`, comparing `d914160..daddf07`, and the affected disclosures, guides, release notes and test sources listed in `wizard-files.txt`. Other pull requests merged into this branch retain their earlier findings. Motion and figure placement being written after this snapshot are not covered.
+
+No files were edited. The live wizard worktree was not read. No credentials were opened. No sign-in, provider API call, form submission, SSH or Docker operation, browser run, test or build was performed. External requests were public OpenAI document reads. Test assertions cited below were read, not run. This is an engineering comparison, not legal advice, OpenAI approval or proof of entitlement.
+
+### Decision
+
+**The wizard work can ship after the wording and notice-placement fixes below.** The new helpers do not introduce an OpenAI credential sink or a new inference route. They do introduce a shortcut that skips the local chooser's ChatGPT disclosures, a shared credential block without its own API-key distinction, and a workflow-copy action whose adjacent instructions omit the provider and plan cost of running it. The local Ready page also moves its plan-use badge and Manage usage link into a closed disclosure.
+
+The earlier provider questions remain **Open**: persistent VPS token storage, the connected-application restriction, classification under the model-access-intermediary rule, and the separate Codex image route. This check does not resolve them.
+
+### Sources rechecked
+
+Every source below was fetched on 2026-12-11. The Help Center sign-in article was fetched first. All are official OpenAI sources. No n8n or hosting-provider page was fetched in this check; their product details below are **Provisional**, based on the repository and the earlier record.
+
+| Source | Displayed date | Reading and comparison |
+| --- | --- | --- |
+| [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt) | Updated: 9 days ago | Same displayed age as the record and first addendum. The identity, separate-permission and subscription-sharing sentences quoted there remain present. |
+| [Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) | Updated: 21 hours ago | The record saw 15 hours ago. The quoted open-source availability and disconnection sentences remain present. The increased age alone does not establish a new revision. |
+| [SIWC index](https://developers.openai.com/siwc/llms.txt) | Not shown | Read to identify the applicable official pages. |
+| [Overview](https://developers.openai.com/siwc/token-sharing-open-source.md) | Not shown | Optional plan usage, OSS scope and dynamic registration. No change found in the relevant statements previously quoted. |
+| [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md) | Not shown | Requested scopes, verified identity, granted permission and protected credential records. |
+| [Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions.md) | Not shown | The storage and browser/log exclusion sentences quoted earlier remain present. |
+| [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md) | Not shown | Account catalog, public Responses endpoint and completion requirement. |
+| [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations.md) | Not shown | Still distinguishes supported text/model inputs from unsupported tools and audio/video routes. The system-message rule quoted in the record remains present. |
+| [Self-hosted VMs](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms.md) | Not shown | Protected transfer and destination refresh ownership. The attribution/revocation limitation quoted earlier remains present. |
+| [UI/UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines.md) | Not shown | First-use notice, visible plan-use indication and Manage usage links. |
+| [On your website](https://developers.openai.com/siwc/website.md) | Not shown | Read the button and scope guidance. This partner website identity flow is not substituted for Relmio's OSS plan-use flow. |
+| [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) | Effective: November 4, 2026 | Same date. The storage, connected-application and branding restrictions quoted earlier remain present. |
+| [Service Terms](https://openai.com/policies/service-terms/) | Updated: November 13, 2026 | Same date. Section 15 still applies the SIWC Terms. |
+| [Usage Policies](https://openai.com/policies/usage-policies/) | Effective: November 20, 2026 | Same date. The model-access-intermediary approval requirement remains present. |
+| [Terms of Use](https://openai.com/policies/terms-of-use/) | Published and effective: January 1, 2026 | Same date. Returned canonical URL: `https://openai.com/policies/row-terms-of-use/`. |
+| [Privacy Policy](https://openai.com/policies/privacy-policy/) | Updated: December 10, 2026 | **Different from the July 30, 2026 date returned to the record.** Returned canonical URL: `https://openai.com/policies/services-communications-privacy-policy/`. The first addendum did not refetch this page. |
+
+**What changed since the earlier fetches.** The privacy page now displays a later date. Therefore, a blanket statement that all policy dates are unchanged would be wrong. The earlier record did not preserve enough privacy text for a sentence-by-sentence comparison. Its regional-response warning also prevents attributing the difference to a particular deployment or revision time. The current policy describes collection of prompts, account data and technical data, recipient categories and retention. It does not establish this account's training settings, retention period or onward disclosures.
+
+The plan article's age advanced from 15 to 21 hours. That is consistent with elapsed time [INFERENCE], not evidence of a substantive revision. No relevant change was found in the other sentences quoted by the record and addendum. This is a comparison of recorded statements, not a complete archived-body diff.
+
+Codex image, Codex authentication and TTS pages were not refetched. The wizard delta does not change their authentication or request implementations or add a TTS capability. Their earlier findings remain in force.
+
+### The three checks
+
+#### Identity sign-in
+
+**Confirmed.** The Help Center article, displayed “Updated: 9 days ago”, fetched 2026-12-11, says: “For identity sign-in, the external application receives only your name, email address, and profile picture, if you have one.” It also says: “You can complete identity sign-in without approving subscription sharing.”
+
+**Observed.** Relmio's full flow is not identity-only. It requests `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`, resource `https://api.openai.com/v1`, PKCE, state, nonce and a host ID (`src/services/oauth.js:10-12,205-213`). The wizard commits a verified issuer, subject and optional email with the issued client ID, tokens, granted scopes and ownership (`src/services/siwc-session.mjs:568-600`). The wizard changes do not alter those operations.
+
+The route finder selects a setup. It does not sign in, grant permission or request a model (`src/ui/app.js:99-130`). The changed SIWC control code changes the primary-button class only (`src/ui/siwc-controls.js:207-210`). It does not change account validation or consent.
+
+**Open.** Neither the Help Center article nor use of the recommended “Continue with ChatGPT” label establishes OpenAI approval of Relmio.
+
+#### Separately approved permissions
+
+**Confirmed.** Registration and sign-in, no date shown, fetched 2026-12-11: “A valid ID token alone does not authorize ChatGPT plan usage.” The Help Center article, displayed “Updated: 9 days ago”, fetched 2026-12-11: “Review and approve any additional permissions separately.”
+
+**Observed.** Relmio still reads granted scopes from the token response, requires `chatgpt.tokens.use.direct` before a token lease, and distinguishes identity-only, paused and enabled plan states (`src/services/siwc-session.mjs:558-566,591-593,607,750-751`; `src/ui/siwc-controls.js:63-69`). The first-use acknowledgment and separate background-workflow approvals remain (`src/ui/index.html:287-293,897-900`; `src/ui/local.html:500-505,1061-1064`). Choosing “ChatGPT plan” in the finder is not recorded as either approval.
+
+**Confirmed, unchanged restrictions.** SIWC Terms, effective November 4, 2026, fetched 2026-12-11:
+
+- “Any persistent storage of Authentication Tokens must be local and under the user’s control, not in a remote or managed environment.”
+- “Use the user’s plan only for the application they connected. Do not provide general-purpose API access for other tools or unrelated requests.”
+- “Requests must be for the authenticated user and arise from their activity or expressly authorized automations or background processes. Obtain express consent before background use.”
+- “SIWC does not grant extra usage or access to other OpenAI services.”
+
+The Usage Policies, effective November 20, 2026, fetched 2026-12-11, say: “If you operate a model-access intermediary platform or other service that enables third parties to directly access OpenAI models, you must obtain our prior review and approval.”
+
+**Open.** The VM/storage and n8n connected-application questions remain unresolved. The new copy button does not grant permission for an unrelated tool, another person's workflow or a shared service to use the account.
+
+#### Model, image and TTS capability
+
+**Confirmed.** Models and inference, no date shown, fetched 2026-12-11: “To perform inference on behalf of the user, send the OAuth access token as `Authorization: Bearer <ACCESS_TOKEN>` to `POST https://api.openai.com/v1/responses`.” It also says: “Treat inference as successful only after receiving `response.completed`.”
+
+The plan Help Center article, displayed “Updated: 21 hours ago”, fetched 2026-12-11: “Some capabilities available in ChatGPT or through the OpenAI API may not be available when you use your ChatGPT plan in another app.”
+
+**Observed.** The new recipe uses the page's existing model value and the existing private companion address. It does not add a provider model, test entitlement or make an inference request. The bundled ChatGPT workflow has an empty model selection, a Manual Trigger and one fixed text prompt (`src/ui/n8n-recipe.js:61-85,120-127,143-147`; `examples/n8n/chatgpt-plan.json:3-41`). The existing sidecar still uses the selected registration's token and public Responses, with `store:false` and `stream:true` (`src/gateway/openai-oauth-sidecar.mjs:1036,1042,1060-1063`).
+
+**Open.** No model, image or TTS request ran here. A route match, hosting checklist, successful sign-in, model listing or copied workflow is not a completed inference test. The separate image add-on's permission question remains Open. Nothing here establishes TTS access.
+
+### Data handling and receiving parties
+
+**Observed.** The new guide facts, navigation intent, recipe inputs and static assets have no path that reads a SIWC token, registration-file contents or OpenAI account identifier. This does not mean the whole wizard has no account identifiers: its existing account picker intentionally receives sanitized labels, email and registration IDs. The shortcut can reach that existing account-status read sooner, as described below.
+
+| Changed boundary | Reads | Stores | Transmits and receiving parties | Logs and evidence |
+| --- | --- | --- | --- | --- |
+| Route finder | The two radio answers and fixed route tables. | DOM selection and the local link's setup intent. | No request when an answer changes. An ordinary wizard navigation follows a click. | Status announces setup names, not account data. `src/ui/app.js:99-130`. |
+| One-time page intent | A short setup name from the clicked link. Destination checks that it names an enabled offered target. | Temporarily in `history.state.relmioWizardIntent`, then a module variable. `readWizardSession` removes it from history; `takeWizardIntent` consumes it. No new Web Storage entry. Browser session-restoration behavior was not inspected. | Same-tab history navigation and a clean route reload. No intent in query parameters, provider requests or a new credential. The existing `relmioWizardSession` is Relmio's local wizard capability, not an OpenAI token. | No new log call. `src/ui/session.js:5-10,57-85,119-128`; `src/ui/local.js:2948-2962`. |
+| Shortcut into local setup | Existing dashboard inventory's freshness and `managed` flags. | Existing local setup state. | An offered target calls the existing setup path. It can call `/api/local/docker/status`, `/api/local/n8n/discover` and `/api/siwc/accounts` on the loopback wizard. The last returns the existing sanitized account view to the existing SIWC controls. It does not start OAuth or inference. | No new account logging. `src/ui/local.js:2811-2853,2954-2962,3705-3752`; `src/ui/siwc-controls.js:245-273`; `src/web/server.js:3833-3861`. |
+| `publishConnectFacts` | Only six named facts: connect code, coarse n8n version line, recipe, platform, queue state and hosting product. | Allowlisted strings on `<body>` data attributes. Unknown keys are ignored; invalid values clear the corresponding attribute. No credential, hostname, actual version string, account label or free-text finding is published. | DOM-local only. Existing guide preference requests still carry only `guide:on/off`. | No new log or analytics call. `src/ui/session.js:171-192`; `src/ui/ssh-form.js:480-505,618`; `src/ui/n8n-recipe.js:143-147`; `src/ui/guide.js:117-143`. |
+| Hosting checklist and findings | Static provider guidance and existing discovery/network summaries. Local discovery now displays rejected network reasons and up to three stopped/custom-image candidates. | Page state and text nodes. | No provider-account lookup from choosing a host. Commands are copied, not executed. Optional links open Docker, n8n or Relmio documentation; no setup data is attached. | No new log call. `src/domain/hosting-providers.js:133-184`; `src/ui/ssh-form.js:368-505,601-654`; `src/ui/local.js:3477-3550`. |
+| Fingerprint helper | Scanned host fingerprint and up to 2,048 characters pasted by the owner. | Browser field and helper state. A new scan clears the paste. | Comparison stays in the browser. Copy writes the fingerprint or public-key inspection command to the OS clipboard. Opening its help loads the existing same-origin figure assets. It never checks the trust box. | No new log call. `src/ui/ssh-form.js:508-585`; `src/ui/index.html:351-370`. |
+| “In n8n” fields | Existing Relmio key element, model element and static recipe fields. | The same key element is moved into the primary recipe. The alternative refers to it instead of displaying a second secret. The pure instruction module receives only companion and version line. | A field copy writes that value to the OS clipboard. The owner later places the Relmio key in n8n's credential store. The renderer sends no key to OpenAI, documentation sites or an example file. | Copy status names the field, not its value; failures use fixed text. `src/ui/n8n-recipe.js:20-43,45-85,143-147`; `src/ui/app.js:53-60`; `src/ui/local.js:3145-3158`. |
+| HTTP Request recipe | Fixed instructions, private URL and current model body. | No new storage. | The copied recipe now says to paste the key into the credential. Its Authorization example is `Bearer <Relmio key>`, not the actual key. | No new log. `src/ui/app.js:324-349`; `src/ui/index.html:820-826,856`. |
+| “Copy test workflow” | One of four bundled JSON files selected by a closed companion-to-filename map. | Response text until copied; then OS clipboard. | Same-origin GET with `credentials:"omit"`, `mode:"same-origin"`, `redirect:"error"`. No setup-token header, request body, key interpolation, saved sign-in or selected model. Copying contacts neither n8n nor OpenAI. | No new log. `src/ui/n8n-recipe.js:4-6,120-127`. |
+| New static routes | Fixed source files only: recipe JS/CSS, three domain modules and four example workflows. | Existing startup asset map. | The loopback wizard serves those bytes to the browser. No dynamic registration directory or account file is exposed. JSON gets `application/json; charset=utf-8`. | No new access-log call. `src/web/server.js:1717-1726,1770-1782,6994-7016`. `src/domain/provider-lifecycle.js:1-3` imports nothing and contains static definitions. |
+| Later execution in n8n | The workflow's fixed prompt, the owner's selected model and n8n credential. | Existing n8n execution storage and existing sidecar accounting/cache behavior, not new wizard storage. | n8n sends the Relmio bearer to the private sidecar. The sidecar sends the prompt with its SIWC bearer to OpenAI. OpenAI's answer returns through the sidecar to n8n. | Existing request/token counts apply. `examples/n8n/chatgpt-plan.json:12-35`; `src/gateway/openai-oauth-sidecar.mjs:1005-1012,1042-1083`. |
+
+The **Relmio key is an independent companion credential**. The VPS installer generates it with `randomBytes(32)` and stores its SHA-256 verifier in Compose (`src/services/installer.js:562-565`). It is not an OpenAI-issued API key or OAuth token.
+
+OAuth scopes and protected token storage are unchanged. Registrations remain under `N8N_OPENAI_OAUTH_HOME` or `~/.n8n-openai-oauth`, in `registrations/<id>.json`, with owner-only files and directories (`src/services/siwc-session.mjs:59-69,87-89,138-145`). The VPS mounts `./siwc` at `/home/node/.relmio-siwc`; the local sidecar uses its `siwc-store` volume (`src/domain/templates.js:38-44`; `src/domain/local-n8n-sidecar.js:136-142`). OpenAI authentication receives the existing authorization and token-exchange data (`src/services/oauth.js:110-157,205-213`).
+
+Thus, parties on the changed path are the owner's browser, loopback wizard, OS clipboard, selected n8n and companion runtime, and OpenAI when the owner later runs a ChatGPT workflow. Host administrators, Docker administrators and backups retain their existing access. Optional documentation links reach their named sites. Existing package/image downloads and project-metadata requests are unchanged. No new third-party telemetry recipient was found.
+
+**Confirmed privacy boundary.** Accounts and sessions, no date shown, fetched 2026-12-11: “Keep tokens out of browser storage, source control, logs, analytics, and support transcripts.” The new helpers do not receive those tokens. Clipboard history, browser extensions, OS logging, n8n execution retention and OpenAI's account-specific processing remain outside the evidence gathered here. `store:false` is not a finding of zero retention or no training.
+
+### First screens and pre-sign-in notices
+
+The reported reduction from 212 to 82 visible words was not remeasured. The supplied measurement note attributes it to an earlier wizard commit (`/private/tmp/relmio-goal-notes/wizard-wave/measure.md:81`).
+
+**Baseline limitation.** `origin/main` resolves to `28c0f289ef1b9ac84b4ea65c5022537e85362654` in the repository's packed refs. No shell tool was mounted, so the requested `git show origin/main:src/ui/index.html` command could not be run. The comparison used the supplied cumulative diff and the corresponding page in `/private/tmp/relmio-n8n3-compat`, whose branch starts at that main commit and whose recorded changes do not include the page. Its equality with the main blob is **[INFERENCE]**, not a claimed Git result. The supplied diff independently establishes the wizard changes described here.
+
+| Notice | Before, in the baseline copy | Snapshot and when it is met |
+| --- | --- | --- |
+| ChatGPT route is Experimental; needs Docker n8n, root VPS access and a ChatGPT plan | `src/ui/index.html:152-155` in the baseline copy | Same words at `src/ui/index.html:177-180`. Initially inside All setups. Choosing server + ChatGPT moves the whole card, including its badge and detail, above Other setups before the route is opened. |
+| Sign in on this computer; review before any write | Baseline `:157-159` | Same More details disclosure at `:182-184`, available before sign-in. |
+| Separate registrations; no personal Codex import or Platform API key | Baseline `:212` | Still visible in the ChatGPT subview at `:249`, before Continue with ChatGPT. |
+| Selected-registration transfer; destination owns refresh; local access stops; review server and background use | Baseline `:213` | Still visible at `:250`, before sign-in. |
+| Identity is not plan permission; a catalog is not completed inference; limits, provider recipient and no hosted/Platform fallback | Baseline `:263-267` | Still in Connection and consent details at `:300-304`, available before sign-in. These were already disclosed behind a summary. |
+| First-use plan/credits notice and later background approval | Baseline sign-in and Review controls | Still present at `:287-293,897-900`. The first-use notice follows the verified grant; it is not a substitute for a pre-sign-in disclosure. |
+
+**Observed, VPS path.** Opening the matching ChatGPT card only reveals the sign-in subview (`src/ui/app.js:138-154`). The two questions do not launch authorization. No required VPS notice above was deleted by the supplied delta.
+
+**Observed, new local shortcut gap.** “This computer” + “ChatGPT plan” sets intent `n8n-openai-oauth` (`src/ui/app.js:108-125`). On a fresh empty inventory, `openStartIntent` calls `enterSetupView(intent)` (`src/ui/local.js:2954-2962`). That function opens **configure**, not **choose**, whenever it receives a target (`:2811-2853`). Configure hides the entire chooser (`:169-172`).
+
+Consequently, this forward path skips the Experimental card at `src/ui/local.html:353-358` and Connection details and limits at `:450-453`. Those details distinguish identity, permission, billing, token custody, owner-only workflows, model availability and the separate unsupported image sign-in. They can be recovered by choosing Change, but the new recommended path does not present them before Continue with ChatGPT at `:483`. The sidecar also hides the generic provider-key warning (`src/ui/local.js:3920-3925,4007-4009`). **Required fix:** keep the ChatGPT warning and connection details accessible in configure before sign-in, not only in the skipped chooser.
+
+**Observed, Assistant page.** Its first-screen “ChatGPT sign-in is not an API key” notice moved to the final Model provider instructions (`src/ui/assistant.html:376`; supplied diff `:752-766`). The distinction remains explicit there. This page does not offer ChatGPT sign-in, so this is not a new SIWC authorization bypass. Restoring a short model-credential prerequisite before installation would avoid a late surprise.
+
+### Route finder, credential labels and capability wording
+
+**Observed.** The finder asks where n8n runs and which AI the owner wants (`src/ui/index.html:150-167`). Its labels do not claim OpenAI endorsement, included Platform API access or approved n8n usage. Matching a route is only a navigation decision. Identity-only and paused states still block continuation; ready status still says model access depends on the account (`src/ui/app.js:1069-1113`).
+
+**Confirmed branding boundary.** SIWC Terms, effective November 4, 2026, fetched 2026-12-11: “Do not imply OpenAI sponsorship or endorsement without OpenAI’s prior written permission.” No such endorsement claim was found in the changed cards or release entries. “Tested with Relmio” in hosting readiness is a hosting label, not OpenAI approval or an account capability test (`src/domain/hosting-providers.js:177-180`).
+
+**Observed, key distinction is not consistent at the point of use.**
+
+- The shared renderer puts a secret under n8n's literal **API Key** field and names the copy control **Copy Relmio key**, but adds no explanation that it is not an OpenAI API key (`src/domain/n8n-connect-instructions.js:55-58`; `src/ui/n8n-recipe.js:45-85`).
+- The VPS result says only “This key is not an OpenAI OAuth token.” (`src/ui/index.html:761`). That does not also say it is not a Platform API key.
+- The local page has a generic Platform-key distinction in its markup, but hides that footer for the ChatGPT sidecar and Claude (`src/ui/local.html:1691`; `src/ui/local.js:3920-3925`). It cannot be counted as their visible Ready notice.
+- The VPS and local ChatGPT key tips do retain “It is not an OpenAI API key.” (`src/ui/guide/content-vps.js:615`; `src/ui/guide/content-local.js:833`). Help is optional, so those tips do not replace a notice beside the field.
+- The changed README recipe passages name the Relmio key without repeating its distinction from an OpenAI API key (`README.md:353-367,455-461`; `npm/README.md:388-400,485-491`). Their introductory statement about **ChatGPT sign-in** is true, but describes a different credential.
+- The configuration guide is explicit: the key protects the companion and is neither ChatGPT sign-in nor an OpenAI Platform API key (`docs/n8n-configuration.md:60-63`). The FAQ and security guide retain the companion-only distinction (`docs/faq.md:31-36`; `docs/security.md:49-54`). The Claude guide says its key is neither an Anthropic nor OpenAI key (`docs/claude-subscription.md:183-186`).
+
+**Provisional, n8n names.** **OpenAI**, **OpenAI Chat Model**, **Custom Model Endpoint**, **Bearer Token** and **Custom Endpoint Chat Model** match the repository's documented n8n recipes and earlier source check (`src/domain/n8n-connect-instructions.js:61-115`; `docs/n8n-configuration.md:34-56`). These are n8n component names. They do not describe the issuer of the Relmio key or grant an OpenAI Platform account.
+
+**Observed, untested alternative.** The primary remains the OpenAI credential recipe. Custom Endpoint is a closed disclosure headed “Relmio has not tested the Custom Endpoint Chat Model on your n8n version yet.” Unknown versions also receive minimum-version guidance (`src/domain/n8n-connect-instructions.js:6-13,31-38,131-156`; `src/ui/n8n-recipe.js:107-117`). It is not presented as a live-tested or OpenAI-approved path. On the local page, no new call publishes `n8nLine`; its renderer therefore takes the unknown-version path. Do not claim this snapshot always detected the local n8n version.
+
+The older-test sentence at `src/domain/n8n-connect-instructions.js:33` would be clearer as “Relmio has not live-tested this setup on your n8n version.” The merged n8n compatibility work has client-library checks for 2.50.9 and 3.5.6, but no live n8n run (`docs/n8n-configuration.md:55-56`). That distinction should not be erased in either direction.
+
+### Copying and running the test workflow
+
+**Observed.** Copying is local static-file retrieval plus a clipboard write. The JSON contains a fixed prompt, no credential secret, no selected model, and a null credential ID with the name `Relmio ChatGPT plan` (`examples/n8n/chatgpt-plan.json:18-35`). The copy code neither runs nor activates a workflow.
+
+**Observed, missing adjacent disclosure.** The footer says: “Paste onto the n8n canvas, pick your Relmio credential and model, then run it once.” (`src/ui/n8n-recipe.js:136`). The VPS guide says the same without naming the provider or plan use (`src/ui/guide/content-vps.js:649`). The new README and configuration-guide passages repeat the run instruction (`README.md:365-366`; `npm/README.md:398-399`; `docs/n8n-configuration.md:73-77`).
+
+Earlier notices do explain eligible plan use, and the VPS consent details name OpenAI as recipient. Therefore, it would be wrong to say the whole wizard gives no warning. But the new copy/run instruction does not distinguish **copying without a provider request** from **running a prompt through OpenAI using the plan**, where the owner is about to act. **Required fix:** say both beside this action and in its new guide text.
+
+`docs/agentic-n8n.md:150-151` requires agents to ask before any run that may reach a model because it uses the owner's plan or machine. Copying JSON needs no such model-run approval. A later agent-run execution does. A manual Execute workflow click is the owner's action, so this finding does not ask for another consent dialog on Copy.
+
+**Observed, plan-use visibility regression.** The local Ready page now puts **Using ChatGPT plan** and **Manage usage** inside closed `#installed-siwc-models`, while the new model field and workflow button sit outside it (`src/ui/local.html:1093,1200-1207`).
+
+**Confirmed.** UI/UX guidelines, no date shown, fetched 2026-12-11: “When requests use the user's ChatGPT plan, display **Using ChatGPT plan** near the composer or model selector.” The next sentence requires a Manage usage link. Keep the existing state-dependent badge and link visible beside the Ready recipe. Do not show an active badge for a held key, stopped runtime or disabled plan (`src/ui/local.js:4565`).
+
+### READMEs, guides and Unreleased
+
+**Observed, retained disclosures.** Both READMEs retain separate identity/permission/capability checks, no personal Codex import, hosted chat remaining off, unresolved VPS storage and connected-application questions, and no Terms-compliance claim (`README.md:20-41,198-220`; `npm/README.md:17-49,204-227`). Both now contain the OpenAI non-affiliation sentence (`README.md:825-826`; `npm/README.md:771-772`). The first addendum's missing npm sentence is therefore resolved in this snapshot, although that addition came through other merged work.
+
+The changed getting-started, VPS and n8n configuration sections preserve separate plan permission and background approval (`docs/getting-started.md:73-84,115-125`; `docs/vps-and-n8n.md:90-98,148-152`; `docs/n8n-configuration.md:12-24`). Hosting plans still forbid using ChatGPT/Codex session credentials for their separate relays (`docs/hosting-compatibility.md:116-128`). Local-model guidance still says it uses no provider sign-in and that `local-only` is ignored (`docs/local-models.md:3,151-172`). Claude and SuperGrok notices retain their own experimental and provider-permission limits. None supplies OpenAI permission for the ChatGPT route.
+
+The generated section index contains the same new Ready-screen copy, including its missing run-cost sentence (`web/app/docs/generated-sections.json`, `n8n-configuration/follow-the-ready-screen`). Regenerate the website documents after correcting their Markdown sources. The generated files are not an independent source of provider evidence.
+
+**Observed, release notes.** The wizard entries at `CHANGELOG.md:56-87` accurately describe routing, hosting guidance, manual fingerprint confirmation, findings, field copies, the untested alternative and secret-free workflow copying. They claim no new OpenAI model, plan permission or endorsement. One description is inaccurate: “opens the chooser directly” (`:74-75`) includes the target-bearing shortcut that actually opens **Check the settings**. The same description appears in `docs/getting-started.md:57-63` and `DESIGN.md:199-203`. Correct it, and keep the shorter-screen claim conditional on restoring the skipped safety notices.
+
+### Required wording and notice fixes
+
+These changes preserve the existing authentication and approval behavior.
+
+1. **Make the local shortcut's ChatGPT notices available before sign-in.** At `src/ui/local.html:466-483`, place a visible warning before the SIWC actions and make the existing ChatGPT details from `:453` available in this configure view. Do not require returning to the skipped chooser. Suggested visible text:
+
+   > Experimental ChatGPT plan connection. Sign-in, permission to use your plan and a completed model request are separate. Relmio is not affiliated with, endorsed by, or sponsored by OpenAI. Whether this n8n connection fits OpenAI's terms remains unresolved.
+
+   Keep the details about the separate registration, no personal Codex import, Platform billing, destination custody, owner-only workflows, model limits and separate image sign-in. The first-use modal comes after authorization and does not replace this notice.
+
+2. **Identify the Relmio key beside n8n's API Key field.** Add a note to the bearer branch of `src/domain/n8n-connect-instructions.js:55-58`; `src/ui/n8n-recipe.js:85` already renders field notes. Suggested text:
+
+   > Relmio key. It authorizes this companion only. It is not an OpenAI Platform API key or a provider sign-in token. Keep it in n8n's credential store, not workflow JSON.
+
+   Put it inside the key row so it remains visible when the rest of a held-key recipe is hidden. Keep the local model's separate ignored-placeholder note. At `src/ui/index.html:761`, retain the shown-once warning and explicitly include both distinctions: “Relmio key: shown once. It is not an OpenAI Platform API key or OAuth token.”
+
+   Add the companion-only/API-key sentence to the new recipe paragraphs in `README.md:362-367`, `npm/README.md:395-400` and the key explanation in `docs/getting-started.md:26-28`. The Claude/Grok key tips at `src/ui/guide/content-local.js:592`, `content-claude-vps.js:290` and `content-supergrok-vps.js:226` should also say that n8n's OpenAI credential name does not make this an OpenAI API key. Their existing provider-specific login caveats stay.
+
+3. **Disclose what running the copied workflow does.** Replace the ChatGPT variant of `src/ui/n8n-recipe.js:136` with:
+
+   > Copying does not run a request. Paste into n8n and check your Relmio credential and model. Running this workflow sends its prompt through your sidecar to OpenAI and uses your ChatGPT plan. Your plan limits and any credits you have allowed apply.
+
+   Keep this provider-specific; do not claim that Claude, Grok or a local-model workflow sends its prompt to OpenAI. At `src/ui/guide/content-vps.js:649`, retain the model caveat and add: “Running it sends the prompt to OpenAI through your sidecar and uses your ChatGPT plan.” Add that sentence, qualified “For the ChatGPT connection”, to `README.md:365-366`, `npm/README.md:398-399` and `docs/n8n-configuration.md:73-77`. Keep Copy unavailable while an installation holds the key for review.
+
+4. **Keep plan use visible on local Ready.** Move the existing `#installed-siwc-plan-badge` at `src/ui/local.html:1202` out of the closed disclosure and beside `#ready-n8n-recipe` at `:1093`. Retain its exact **Using ChatGPT plan · Manage usage** wording, link and existing state checks at `src/ui/local.js:4565`. Keep the model-list limitation or current catalog failure visible where the model is offered, rather than requiring the owner to open Account and model selection.
+
+5. **Describe the shortcut accurately.** Replace `CHANGELOG.md:74-75` with:
+
+   > Set up on this computer opens the matching setup's settings when a fresh inventory finds no managed installation and that setup is available. Otherwise it opens the chooser without a default selection. The shortcut is used once.
+
+   Use the same distinction in `docs/getting-started.md:57-63` and `DESIGN.md:199-203`. If the implementation instead returns to a preselected chooser, keep the chooser wording and ensure the notices are presented there before sign-in. Do not claim both behaviors.
+
+Regenerate `web/app/docs/generated-content.ts` and `generated-sections.json` after the documentation edits. Parent verification should cover the direct local shortcut, the default local chooser, VPS pre-sign-in, Ready with Help off, and held-key states. Relevant existing test files are `test/ui.test.js`, `test/local-stack-addons-ui.test.js`, `test/guide-content.test.js`, `test/n8n-recipe.test.js` and `test/local-bridge-update-ui.test.js`. No result for those checks is claimed here.
+
+### Earlier follow-up missing from this snapshot
+
+This is not a new wizard finding, but it matters when accepting the combined candidate. The first addendum says its #143 follow-up was applied. `daddf07` still contains the earlier text:
+
+- `examples/n8n/README.md:34-36` still says a paid OpenAI API key sends the prompt to OpenAI “instead of your companion”. Carry the already-required replacement: “Check the credential every time. These nodes accept any OpenAI credential, and a paid OpenAI API key would send the prompt straight to the OpenAI API, billed to that key, instead of through your companion.”
+- `skills/relmio-n8n/SKILL.md:133` still tells the agent that the user turns images on, without the recorded caveat. Carry the already-required row: `| \`404 images_off\` from the ChatGPT sidecar | The optional image add-on is off. It uses a separate Codex sign-in that OpenAI does not document for other apps, so it can stop working without notice. | Tell the user. Only the user decides whether to turn it on in Relmio. |`
+- The optional interactive-use clarification is also absent from `docs/agentic-n8n.md:60`. Its ask-before-model-run rule at `:150-151` is present.
+
+Do not describe those earlier fixes as included in this snapshot. They can arrive through the updated #143 rather than another wizard edit.
+
+### Remaining unknowns
+
+- Exact `origin/main` blob comparison, as explained above. The parent can attach the requested `git show` evidence; the owner checkout's current file is not a substitute.
+- Browser-rendered reachability, clipping and focus after the wording fixes. This check traced source state and did not open a browser.
+- Live n8n behavior, account eligibility, model completion, clipboard behavior and provider-side processing.
+- Persistent VPS token storage, connected-application scope, intermediary approval and the separate image route. All remain Open.
+- Motion and figure-placement changes after `daddf07`, and any later edits to the inspected files.
+
+**Verdict: can ship after the listed wording and notice-placement fixes, with the earlier required #143 corrections carried into the final candidate. No OpenAI approval or new capability is established.**
+
+### Follow-up to addendum 2
+
+Applied on the same day on `feat/wizard-guided-setup`, after the snapshot this addendum read:
+
+1. The local shortcut no longer jumps to a setup's settings. It opens the chooser with the matched setup selected, so the ChatGPT card's Experimental notice and connection details are shown before Continue and before sign-in.
+2. The API Key field of every Ready recipe now says: "Relmio key. It unlocks this companion only. It is not an OpenAI Platform API key or a provider sign-in token. Keep it in n8n's credential store, not in workflow JSON." The server result line says the key is not an OpenAI Platform API key or OAuth token. Both READMEs say the same beside the Ready passage.
+3. Beside Copy test workflow the wizard says copying runs nothing, and names what running does per connection. For ChatGPT: the prompt goes through the sidecar to OpenAI and uses the ChatGPT plan, with plan limits and allowed credits applying. The VPS guide tip, both READMEs and the configuration guide say the same for the ChatGPT connection.
+4. On the local Ready screen, Using ChatGPT plan and Manage usage sit beside the n8n fields, with their existing state checks.
+5. `CHANGELOG.md`, `docs/getting-started.md` and `DESIGN.md` describe the shortcut as it now works.
+6. The #143 corrections reached this branch by merging the updated `feat/agentic-n8n`.
+
+Not changed: the optional wording at `src/domain/n8n-connect-instructions.js:33` and the Assistant page's model-credential prerequisite. The open provider questions stay open.
+
+## Follow-up, 2026-12-12: instruction messages
+
+Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration and grants](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). The preview still
+requires developer messages or `instructions` instead of explicit system items.
+
+This narrows the behavior described in section (a). The Responses handler
+checks the original system item before role conversion or reference expansion.
+It accepts text and the `input_text` lists n8n clients use, with no additional
+fields. Chat Completions accepts plain system text. Unsupported system shapes
+fail locally before a credential lease or upstream request. Supported text
+reaches OpenAI as developer instructions with the existing model and tool
+context. The same sidecar returns output to n8n.
+
+No change to scopes, registration storage, recipients, replay memory or
+usage logs described above. Identity, permission to use a plan and successful
+inference remain separate. No live provider acceptance, TTS entitlement or
+resolution of the VM storage and intermediary questions is claimed.
+
+## Follow-up, 2026-12-12: wizard results and account actions
+
+Rechecked the sources above, [plan sharing](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites),
+[Codex pricing](https://developers.openai.com/codex/pricing.md),
+[image generation](https://developers.openai.com/api/docs/guides/image-generation.md)
+and [speech](https://developers.openai.com/api/docs/guides/text-to-speech.md).
+The SIWC Terms are effective November 4. The Privacy Policy was updated
+December 10. OpenAI describes account, content, technical and usage data.
+`store:false` does not mean no logging or retention.
+
+The wizard shows the account's model-list limitation or error even when
+details are closed. On this computer an unverified ChatGPT installation
+gets no success mark. Pause and sign-out invalidate prior usage reads,
+hide workflow instructions and retain the one-time key and safety note.
+Resuming background use needs separate confirmation. The pricing comparison
+for built-in Codex images does not establish add-on access or cost.
+
+The sign-in scopes remain `openid profile email offline_access resource.invoke
+chatgpt.tokens.use.direct` for `https://api.openai.com/v1`. OpenAI receives
+authentication and consent requests. The registration owner retains identity,
+tokens, expiry and grants. The browser receives account summaries. n8n uses
+the companion key, not an OAuth token. When a workflow runs through the
+ChatGPT sidecar, it sends instructions, input, tool data and the model choice
+to OpenAI. Output returns to n8n and its configured destinations. The sidecar
+keeps bounded replay items in memory and daily usage counts on disk. Docker
+administrators and backups can access installed state.
+
+Copying a test workflow runs nothing. The
+[Codex question handoff](openai-source-check-2026-12-11-ask-relmio.md)
+is also copy only. Images and motion introduce no new provider or telemetry.
+Identity, plan permission and completed inference are separate checks.
+The UI changes establish no model, image or speech entitlement. The open
+issues above, including persistent VM storage and intermediary use, remain.

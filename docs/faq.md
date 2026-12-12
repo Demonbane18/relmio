@@ -28,6 +28,14 @@ review date. Answers use local state rules and ship with Relmio; they make no
 model requests and save no question history. **Show me** points and moves focus
 without activating a control. Hidden or missing controls are explained safely.
 
+## Does preparing a question use my ChatGPT plan?
+
+No. **Prepare a question for Codex** in Help runs locally, even if you're
+signed out of Relmio. Check the prompt for private details before copying.
+Only submit it in a Codex chat if you want to share it with OpenAI under
+that client's account, billing and data settings. See
+[Prepare a question for Codex](getting-started.md#prepare-a-question-for-codex).
+
 ## Is ChatGPT sign-in a Platform API key?
 
 No. Relmio's local flow uses a separately authorized ChatGPT plan grant. It

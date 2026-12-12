@@ -55,6 +55,8 @@ test("feature paths select their areas and the n8n node harness", () => {
   const cases = [
     ["src/gateway/openai-oauth-sidecar.mjs", ["sidecar"], true],
     ["src/services/siwc-session.mjs", ["siwc-auth"], true],
+    ["src/services/local-maintenance.js", ["local-docker", "sidecar", "siwc-auth", "supergrok"], true],
+    ["src/services/bounded-managed-file.js", ["local-docker", "sidecar", "siwc-auth", "supergrok"], true],
     ["src/domain/local-n8n-assistant.js", ["assistant", "local-docker"], true],
     ["src/templates/local-n8n-stack/index.js", ["local-docker", "sidecar"], true],
     ["src/services/vps-local-model.js", ["local-model", "vps"], false],

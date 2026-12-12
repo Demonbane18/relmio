@@ -241,10 +241,12 @@ A refusal carries a code, and **Help** states what to do. The
 ### What discovery detects
 
 Discovery reads Docker metadata only. It never looks inside n8n, calls its
-API or reads Compose or `.env` files. It lists every container once with its
-ID, state, image, name and five labels read by name, so proxy labels, command
-lines and mounts are never printed. Each read has a 20-second deadline; a
-failure reports `vps_docker_read_failed`.
+API or reads Compose or `.env` files. It lists running containers first, so
+stopped containers cannot crowd out a running n8n. Each list includes only
+the ID, state, image, name and five labels read by name. Docker never prints
+proxy labels, command lines or mounts. Each read has a 20-second deadline.
+A list over 200 containers or 256 KiB, or an incomplete read that leaves
+Relmio unable to rule out n8n, reports `vps_docker_read_failed`.
 
 - **Which n8n:** running containers from the official image can be selected.
   When several run and the others are queue workers, the main one is
@@ -276,8 +278,14 @@ failure reports `vps_docker_read_failed`.
   only the default bridge, the host network or an internal network gets the
   owner-run steps; Relmio does not change n8n or its networks.
 
-Discovery runs three SSH commands, plus one when Docker lists a container by
-image ID and one when no n8n runs. The n8n check runs three.
+Discovery normally uses the Docker version from the current SSH connection's
+server check and runs two commands to read the Compose version and running
+containers. If the Docker version is missing, it reads that too. When no
+official n8n runs, a separate list checks stopped containers. For running
+Compose projects without a visible sandbox, that extra check looks only for
+stopped `sandbox-api` services. Each list that needs image names adds one
+inspection, covering at most 16 stopped containers. The n8n check runs three
+commands.
 
 **Hosting options** shows root-sign-in guidance beside Managed for the
 root-only components. Choosing a provider does not change the sign-in name,

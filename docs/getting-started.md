@@ -199,6 +199,30 @@ Relmio saves only the on or off choice, in `ui-preferences.json` in the
 ChatGPT sign-in folder (`N8N_OPENAI_OAUTH_HOME`, or `~/.n8n-openai-oauth`), so
 the next run remembers it. See [Security](security.md#what-the-wizard-does).
 
+### Prepare a question for Codex
+
+You can do this before signing in to Relmio. For example, if a Hostinger VPS
+check stops at the network step:
+
+1. In **Help** or **Error help**, choose **Prepare a question for Codex**.
+   Ask something like “Why can't my Hostinger n8n share this Docker network?”
+   Leave out passwords, keys, sign-in codes and server addresses.
+2. Choose **Review prompt**. The wizard prepares text on your computer from
+   your question, this step, known setup facts and matching sections of the
+   bundled guides. Relmio tries to remove sensitive details but can miss them.
+   Check the whole prompt. Use **Edit question** to revise it or **Close** to
+   discard it.
+3. Choose **Copy for Codex**. If clipboard access is blocked, copy the
+   selected text by hand. Your clipboard may keep or sync a copy.
+4. Open a chat in your own Codex client. To use your ChatGPT plan, sign in
+   there with ChatGPT. Paste the prompt into the chat, **not a shell**.
+   Sending it shares the text with OpenAI and uses your Codex account.
+
+The prompt asks for an explanation only. Codex permissions are separate:
+use a read-only session and don't approve changes just because an answer
+suggests them. Check the advice against the wizard before continuing.
+Relmio doesn't launch Codex, send the prompt or run the answer.
+
 ## Existing cloud n8n and SSH access
 
 For a provider-free model on an existing Linux VM, choose **Self-hosted model
@@ -244,8 +268,10 @@ bridges, Assistant companions, or unrelated containers.
 The hosted curl, PowerShell, and Command Prompt launchers can use a verified
 temporary runtime. Git Bash always uses that path so its native Node child can
 run through `winpty`. In those cases the wizard remains a foreground, one-shot
-process and ends with that terminal session. The temporary runtime is removed,
-so install Relmio persistently before relying on these lifecycle commands.
+process and ends with that terminal session. Cleanup tries up to three times.
+If files remain, the installer prints the exact directory you can delete.
+This does not change the wizard's result. Install Relmio persistently before
+relying on these lifecycle commands.
 
 ## Choose a guide
 

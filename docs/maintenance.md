@@ -171,19 +171,85 @@ ChatGPT sidecar from the current version, follow
 ### Companions after a Relmio upgrade
 
 After you upgrade Relmio, you can keep managing companions that an earlier
-version set up on this computer. You do not need to set them up again. Before
-Relmio acts on a companion, it checks that the managed files are the ones
-Relmio generated. That check accepts the exact files any release from 0.20.0 on
-generated, so status, sign-in, sign-out, key rotation and removal keep working.
-A file that was edited after setup still fails the check.
+version set up on this computer. Before Relmio acts on a companion, it checks
+that the managed files are the ones Relmio generated. That check accepts the
+exact files any release from 0.20.0 on generated, so status, sign-in,
+sign-out, key rotation and removal keep working. A file that was edited after
+setup still fails the check.
+
+Passing that check does not make the companion's runtime current. Every
+earlier release built its images on an older Node.js base, and before 0.25.1
+the Codex runtimes also pinned `ws` 8.22.0, which the 0.25.1 security entry in
+`CHANGELOG.md` fixes. The dashboard shows such a Codex, Codex Chat Adapter,
+SuperGrok, SuperGrok for n8n or local ChatGPT sidecar as **Replace with this
+version**, with the steps from the table in
+[Node.js security floors and base images](#nodejs-security-floors-and-base-images).
+Until you replace it, available sign-out, key rotation and removal actions keep
+working while the runtime image is present. Relmio never stops it on its own.
+Relmio does not resume plan use on an affected Codex companion or local ChatGPT
+sidecar until it is replaced.
+
+Credential and account maintenance for both local Codex endpoints, both local
+SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
+One-off helpers use a separate image-only Compose configuration bound to the
+inspected `sha256:` image ID, with `pull_policy: never` and no `build` section.
+The helper uses the managed network, user and resource limits. Account
+operations mount only the credential volume. Initial Codex setup also creates
+the state and workspace volumes. The sidecar's model catalog check mounts no
+volumes. A removed tag or a platform mismatch cannot make the helper build the
+old files.
+Live helpers use `compose exec`. Key rotation and plan resumption require the
+normal service tag before stopping the service or changing the account. They
+start services with `compose up --no-build --pull never`.
+
+Relmio writes `relmio-maintenance-*/compose.json` in the system temporary
+directory for a one-off helper. It contains the image ID, service name,
+ownership labels, network name, required volume names and paths, security
+settings and limits. ChatGPT account helpers also set the storage path and
+runtime ID. Relmio does not copy the installed environment, keys, verifiers
+or OAuth tokens into this file. The selected registration ID goes to the
+helper as a command option when needed. Protected input goes through standard
+input.
+
+On macOS and Linux, Relmio creates the directory and file with owner-only
+permissions. On Windows it restricts the directory's access control list (ACL)
+before writing and checks the file's ACL before starting the helper. If the
+filesystem cannot enforce those Windows permissions, the helper does not run.
+These protections do not isolate the file from other processes running as you
+or from administrators. Relmio removes the temporary directory on success or
+failure. An abrupt shutdown or a cleanup error can leave it behind. After
+checking that no helper is using it, you can remove that leftover temporary
+directory. Leave the managed installation and Docker volumes in place.
+
+These forms work with Compose 2.17.0. Docker's versioned references document
+[`--file` and `--project-name`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose.md),
+[`config --format json`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose_config.md),
+[`run --rm --no-deps -T --entrypoint --env --name`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose_run.md)
+and [`up --no-build --pull never`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose_up.md).
+The 2.17.0 implementation
+[skips services without a build definition](https://github.com/docker/compose/blob/v2.17.0/pkg/compose/build.go)
+and [skips pulls with `pull_policy: never`](https://github.com/docker/compose/blob/v2.17.0/pkg/compose/pull.go).
+Maintenance does not rely on the newer `compose run --pull` flag.
+
+If a Codex or local ChatGPT sidecar tag is missing, Relmio can still inspect,
+pause or sign out of the account using the retained image. It checks the
+container's original image reference and ownership labels, then verifies the
+image ID and the image's own labels. This recovery cannot resume plan use.
+If the image is also gone, helpers stop with `local_image_missing`. They do
+not repair it by building old files.
+For Codex, use the separately reviewed
+[missing-image recovery](local-endpoints.md#recover-a-schema-3-codex-installation-with-no-image).
+Fresh setup and reviewed replacement are separate operations that build this
+release's generated runtime.
 
 A Claude companion on this computer keeps the Claude Code release it was built
 with. When a later Relmio pins a newer release, status, sign-out and removal
 still work. Renewal, sign-in and model checks ask you to remove the companion
 with **Keep my Claude sign-in for a reinstall**, then set it up again.
 
-When you publish a release, add its version and the Grok base image it
-generates to `PREVIOUS_RELEASES` in `src/domain/local-endpoints.js`. `npm test`
+When you publish a release, add its version, the Grok base image it generates
+and why its runtimes need a security rebuild, if they do, to
+`PREVIOUS_RELEASES` in `src/domain/local-endpoints.js`. `npm test`
 fails until every published release since 0.20.0 is listed. When the Claude
 Code pin moves on, keep the earlier release in `PINS` in
 `src/claude/companion.js`. Any other change to a generated Compose file or
@@ -219,9 +285,12 @@ with until it is rebuilt:
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
 | Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
 
-Until a companion is rebuilt, its files from the earlier release still pass the
-ownership check described in
+The dashboard's security-rebuild warning covers the two local Codex endpoints,
+the two local SuperGrok targets and the local ChatGPT sidecar. Ownership
+acceptance remains separate from that warning, as described in
 [Companions after a Relmio upgrade](#companions-after-a-relmio-upgrade).
+The other targets in the table do not carry this freshness fact; follow their
+listed update steps even if their status has no warning.
 
 To raise the floors after a Node.js security release:
 
@@ -237,8 +306,10 @@ To raise the floors after a Node.js security release:
    from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
    `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
 5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
-6. Leave the earlier entries in `PREVIOUS_RELEASES` as they are. The release
-   that ships the new base adds its own entry with the new `NODE_22_IMAGE`.
+6. Keep the version and base of the earlier entries in `PREVIOUS_RELEASES`, and
+   add `node-base` to the security rebuild reasons of any entry that lacks it.
+   The release that ships the new base adds its own entry with the new
+   `NODE_22_IMAGE` and no `node-base` reason.
 
 ## Recheck OpenAI sources
 

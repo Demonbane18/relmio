@@ -72,6 +72,7 @@ test("container facts keep validated names and enums, and never a path or label 
     { name: "n8n-4", project: null, directory: null },
   ]);
   assert.equal(JSON.stringify(facts).includes("/docker/n8n"), false);
+  assert.equal(facts.readable, false, "valid rows survive but malformed neighbors prevent a complete read");
   assert.equal(parseContainerFacts("{only-broken}\n").readable, false);
   assert.deepEqual(parseContainerFacts(""), { rows: [], readable: true });
   // Running rows listed by image ID all resolve; stopped ones are capped.
@@ -80,6 +81,13 @@ test("container facts keep validated names and enums, and never a path or label 
     row("000000000003", "c", "n8nio/n8n"),
   ].join("\n")).rows;
   assert.deepEqual(imageLookupIds(rows), ["000000000001", "000000000002"]);
+});
+
+test("the container inventory budget counts UTF-8 bytes before trimming", () => {
+  const json = row("a1b2c3d4e5f6", "db", "postgres:17", { workingDir: "é".repeat(100000) });
+  const exact = json + " ".repeat(256 * 1024 - Buffer.byteLength(json));
+  assert.equal(parseContainerFacts(exact).readable, true);
+  assert.deepEqual(parseContainerFacts(`${exact}\n`), { rows: [], readable: false });
 });
 
 test("host shapes give their candidates, platform and findings", () => {

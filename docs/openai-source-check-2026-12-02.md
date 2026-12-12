@@ -4,6 +4,33 @@ Check date: 2026-12-02. Scope: Relmio 0.25.1, audit-wave-3 changes SOA-1, ARA-4,
 
 **Confirmed** means supported by current official OpenAI documentation. **Observed** means present in the inspected source. **Provisional** means the available evidence supports a narrower claim than the proposed wording. **Open** means not established by this check.
 
+## Follow-up, 2026-12-12: local maintenance
+
+Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[token handling](https://developers.openai.com/siwc/token-sharing-open-source/token-reference.md),
+[model use](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/).
+
+Ownership of an earlier installation permits limited local maintenance.
+It does not renew OAuth permission or establish model or TTS access.
+Resuming ChatGPT plan use requires a current runtime and existing grant.
+n8n background use requires separate confirmation. Removing local credentials
+does not prove that OpenAI revoked a session.
+
+Local Docker receives the inspected image ID and minimal helper configuration.
+The private temporary file contains installation, network and mount details,
+not the installed environment, bearer, verifier or OAuth tokens. Cleanup can
+fail or be interrupted. Account helpers can receive a registration ID and use
+a protected volume. Handoff data goes through standard input. See
+[maintenance](maintenance.md#update-the-runtime). No new provider, scope,
+history or usage log is introduced. The registration still uses `openid
+profile email offline_access resource.invoke chatgpt.tokens.use.direct` for
+identity and separate plan consent. OpenAI receives authentication and
+revocation requests. Permission for persistent VPS storage, intermediary use
+and the separate image route remains unresolved.
+
 ## Decision
 
 **Do not mark all five changes accepted as inspected.** The stopped-sidecar image sign-out and server-owned sign-in deadline are present. The VPS guide now explains the host-process risk, and hosted cleanup is scoped to the current site. Three owner-facing claims still need attention:
@@ -14,9 +41,45 @@ Check date: 2026-12-02. Scope: Relmio 0.25.1, audit-wave-3 changes SOA-1, ARA-4,
 
 These are separate from the provider-permission questions. None of the five fixes establishes OpenAI approval of persistent VPS credentials, a general-purpose n8n endpoint, or the Codex image route.
 
+## Follow-up, 2026-12-12: local diagnostics
+
+Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[plan registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[models](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). A signed-in identity
+does not grant plan use. A plan grant does not verify any model or TTS support.
+
+`relmio doctor` reads local version, installation and Docker metadata. It
+limits reads of managed files, including markers, environment files, staging
+records and migration journals. It skips live account checks and requests no
+OAuth scope. Only fixed findings and recommended actions go to the terminal.
+It keeps no report or log and contacts no provider. Dashboard account checks
+are separate. Local file checks cannot guarantee atomic path traversal or
+prevent every Windows file replacement race.
+
+The provider registry and n8n instructions contain no credentials. The
+existing sign-in and plan scopes, token custody, inference recipients and
+usage logging described below stay unchanged. These checks do not settle
+permission for remote credential storage, an intermediary or the image route.
+
 ## Sources and dates
 
 All fetches were public-document reads on the check date. “Success” means readable content returned; no HTTP status is inferred. Relative update dates are reproduced as displayed. No third-party page was used as evidence of OpenAI permission.
+
+**Discovery follow-up, 2026-12-12.** Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[model use](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). After verified SSH
+connection, running-first discovery reads bounded Docker metadata, including
+container and image identifiers and selected labels. The wizard uses these
+in memory for selection and guidance. No additional provider receives this
+inventory. The check stores no report, logs no raw response and requests no
+OAuth scopes. Existing authentication, token storage and usage logging stay
+unchanged. A running n8n establishes neither identity, permission for plan
+use nor model or TTS availability. Remote credential storage and intermediary
+permission remain open questions.
 
 | Official source | Displayed date | Fetch result and scope |
 | --- | --- | --- |

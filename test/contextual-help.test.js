@@ -93,7 +93,7 @@ function tabStorage(entries = {}) {
 // label can measure the lines of text beside its target.
 function dockHarness(t, { width = 390, reduced = true, pref = "off", missing = false, skipLink = false, storage = tabStorage(), walk = false } = {}) {
   const original = new Map(["document", "matchMedia", "innerHeight", "getComputedStyle", "ResizeObserver",
-    "MutationObserver", "requestAnimationFrame", "addEventListener", "scrollBy", "NodeFilter"].map((key) => [key, globalThis[key]]));
+    "MutationObserver", "requestAnimationFrame", "addEventListener", "removeEventListener", "scrollBy", "NodeFilter"].map((key) => [key, globalThis[key]]));
   const storageBefore = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: storage });
   t.after(() => {
@@ -133,6 +133,11 @@ function dockHarness(t, { width = 390, reduced = true, pref = "off", missing = f
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     hasAttribute(key) { return this.attributes.has(key); }
     removeAttribute(key) { this.attributes.delete(key); }
+    toggleAttribute(key, on) { if (on) this.setAttribute(key, ""); else this.removeAttribute(key); }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.fire("close"); }
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+    select() { this.setSelectionRange(0, this.value.length); }
     addEventListener(type, handler) { const list = this.listeners.get(type) ?? []; list.push(handler); this.listeners.set(type, list); }
     fire(type, event = {}) { for (const handler of this.listeners.get(type) ?? []) handler({ target: this, preventDefault() {}, ...event }); }
     // A display: contents wrapper has no box, so the browser reports it as not visible; its children still are.
@@ -191,7 +196,7 @@ function dockHarness(t, { width = 390, reduced = true, pref = "off", missing = f
     matchMedia: (query) => ({ matches: query.includes("reduced-motion") ? reduced : width >= 1024 }),
     getComputedStyle: (node) => ({ overflowX: "visible", overflowY: "visible", display: node?.display ?? "block" }),
     ResizeObserver: class { observe() {} unobserve() {} }, MutationObserver: class { observe() {} },
-    requestAnimationFrame: (work) => { frames.push(work); return frames.length; }, addEventListener() {}, scrollBy() {},
+    requestAnimationFrame: (work) => { frames.push(work); return frames.length; }, addEventListener() {}, removeEventListener() {}, scrollBy() {},
   });
   const host = { page: "vps", toggles: [], pref, failure: null,
     content: { metadata: HELP_METADATA, chapters: [{ id: "test", panel: "#panel", tips: [
@@ -236,6 +241,84 @@ test("help opens with the walkthrough off, points without activating, and Escape
   assert.equal(h.byClass("rm-guide-pointer").hidden, true);
   h.byClass("rm-guide-chip").fire("click");
   assert.equal(h.byClass("rm-guide").hidden, false);
+});
+
+test("Codex handoff copies only the reviewed text and forgets the question on close", async (t) => {
+  const h = dockHarness(t);
+  const copied = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const clipboard = { async writeText(text) { copied.push(text); } };
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete globalThis.navigator;
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const draft = "Why can't I connect to my Hostinger server at 192.0.2.10?";
+  const preview = "Explain only.\nWhy can't I connect to my Hostinger server at [IP address]?";
+  h.host.prepareQuestion = async (question, step) => {
+    assert.equal(question, draft);
+    assert.equal(step, "test");
+    return { prompt: preview, removed: [{ kind: "ip-address", count: 1 }] };
+  };
+  h.guide.openHelp();
+  h.button("Prepare a question for Codex").fire("click");
+  const input = h.body.querySelector("dialog").querySelector("textarea");
+  input.value = draft;
+  h.button("Review prompt").fire("click");
+  await Promise.resolve();
+  assert.equal(input.value, preview);
+  assert.equal(input.readOnly, true);
+  assert.deepEqual(copied, []);
+  h.button("Edit question").fire("click");
+  assert.equal(input.value, draft);
+  assert.equal(input.readOnly, false);
+  assert.equal(h.button("Copy for Codex").hidden, true);
+  h.button("Review prompt").fire("click");
+  await Promise.resolve();
+  h.button("Copy for Codex").fire("click");
+  await Promise.resolve();
+  assert.deepEqual(copied, [preview]);
+  clipboard.writeText = async () => { throw new Error("Permission denied"); };
+  h.button("Copy for Codex").fire("click");
+  await Promise.resolve();
+  assert.equal(input.value.slice(input.selectionStart, input.selectionEnd), preview);
+  assert.equal(h.doc.activeElement, input);
+  assert.deepEqual(copied, [preview]);
+  h.button("Close").fire("click");
+  assert.equal(input.value, "");
+  assert.equal(h.body.querySelector("dialog"), null);
+  assert.equal([...sessionStorage.data.values()].some(value => value.includes("192.0.2.10")), false);
+});
+
+test("a failed or abandoned local review cannot supply a copyable Codex prompt", async (t) => {
+  const h = dockHarness(t, { pref: "on" });
+  h.host.failure = { surfaces: [], info: { status: 400 }, entry: { title: "Connection refused", say: "Check the server." } };
+  h.refresh();
+  h.host.prepareQuestion = async () => null;
+  const open = h.button("Prepare a question for Codex");
+  assert.equal(open.hidden, false);
+  open.fire("click");
+  const input = h.body.querySelector("textarea");
+  const review = h.button("Review prompt");
+  input.value = "Why did the server refuse the connection?";
+  review.fire("click");
+  await Promise.resolve();
+  assert.equal(input.readOnly, false);
+  assert.equal(h.button("Copy for Codex").hidden, true);
+  assert.equal(h.doc.activeElement, input);
+  const pending = Promise.withResolvers();
+  let signal;
+  h.host.prepareQuestion = (_, __, abortSignal) => { signal = abortSignal; return pending.promise; };
+  review.fire("click");
+  h.button("Close").fire("click");
+  assert.equal(signal.aborted, true);
+  pending.resolve({ prompt: "Previous request" });
+  await Promise.resolve();
+  assert.equal(input.value, "");
+  open.fire("click");
+  assert.equal(h.body.querySelector("textarea").value, "");
+  assert.equal(h.button("Copy for Codex").hidden, true);
 });
 
 for (const file of ["app.js", "local.js", "assistant.js"]) {

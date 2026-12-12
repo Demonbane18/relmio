@@ -12,6 +12,9 @@ checks the registry separately after publication.
 - Setup pictures explain the private network, the review plan, the key shown
   once, and the connection between your computer and server. Open a disclosure
   or Help to see them; closed pictures take no extra space.
+- Help can prepare a setup question for your own Codex chat. Review the
+  question, setup facts and guide excerpts for private details before
+  copying. Relmio does not send the prompt or run the answer.
 - Five shared figures in `src/ui/figures` explain setup with pictures: how the
   pieces connect, this computer and your server, the Docker network, a key
   shown once, and a fingerprint match. Each has a wide and a narrow drawing,
@@ -57,6 +60,10 @@ checks the registry separately after publication.
 
 ### Changed
 
+- Local setup shows model-check limits and failures beside the n8n settings.
+  An unverified ChatGPT install gets no success mark. Pausing or signing out
+  clears old usage results and hides the workflow steps without hiding the
+  one-time key.
 - Step headings, matched setups and fingerprint results now ease into view.
   A verified server install gets one success mark and mascot hop. Copy buttons
   keep their short settle, and reduced motion makes these changes instant.
@@ -106,7 +113,9 @@ checks the registry separately after publication.
   folder (now apart from an unsafe one), Docker installed as a snap, Podman,
   Kubernetes, and n8n running without Docker. These extra checks run only on
   the failure path; a server that passes runs the same commands as before.
-- Finding n8n on a server reads Docker in fewer commands. It explains a
+- The server check looks for running containers first, so stopped containers
+  cannot hide a running n8n. An incomplete listing is not proof that n8n is
+  missing. The wizard asks you to check Docker and try again. It explains a
   stopped n8n with the command to start it yourself, names a container that
   looks like n8n but uses another image, recognises common hosting shapes
   (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,
@@ -203,15 +212,20 @@ checks the registry separately after publication.
   SuperGrok sign-in (`relmio grok login`, with or without `--n8n`) and key
   rotation failed. Every upgrade did this, back to the releases that added these
   companions. Relmio now accepts the exact files any release from 0.20.0 on
-  generated, so you do not need to set these companions up again. A file edited
-  after setup is still refused.
+  generated, so status, sign-out, key rotation and removal work again. A file
+  edited after setup is still refused. Accepting the files does not update
+  the runtime an earlier release built: the dashboard shows such a companion
+  as **Replace with this version**, with the steps, and Relmio does not resume
+  plan use on a paused Codex companion until it is replaced.
 - If a later Relmio pins a newer Claude Code release, a local Claude companion
   built with the earlier one keeps its status, sign-out and removal. Renewal,
   sign-in and model checks ask you to remove it with **Keep my Claude sign-in
   for a reinstall** and set it up again. Before, every local Claude action,
   including removal, would have refused.
 - The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
-  developer messages on `/v1/chat/completions` and `/v1/responses`. Sign in
+  developer messages on `/v1/chat/completions` and `/v1/responses`. Both
+  accept text. Responses also accepts a nonempty list of `input_text`
+  parts. Both reject unexpected system message fields locally. Sign in
   with ChatGPT accepts `instructions` or developer messages and rejects
   explicit system-role message items. LangChain sends a system prompt with
   role `system` to model IDs that do not start with `gpt-5` or `o` and a
@@ -222,9 +236,25 @@ checks the registry separately after publication.
   from n8n 2.43.7, which uses Chat Completions, AI Agent 2.x on n8n 2.50.9 and
   3.x, which n8n reroutes to Chat Completions, and System messages in the
   OpenAI node. The dated check is `docs/openai-source-check-2026-12-11.md`.
+- The curl, PowerShell and Command Prompt installers keep the wizard's result
+  when temporary files are still busy. They try removal up to three times.
+  If files remain, they print the exact directory you can delete.
 
 ### Security
 
+- Credential and account maintenance on both local Codex endpoints, both local
+  SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
+  One-off helpers use the inspected image ID in an image-only configuration
+  with pulling disabled. Key rotation and plan resumption pass
+  `--no-build --pull never`. A platform mismatch or disappearing tag cannot
+  trigger a build from old files. Codex and the local ChatGPT sidecar can
+  recover a missing tag through their exact owned container's retained image.
+  If the image itself is gone, helpers refuse with `local_image_missing`;
+  Codex has separately reviewed manual recovery steps that retain or explicitly
+  discard its local sign-in data. Local deletion does not revoke provider access.
+- The local ChatGPT sidecar now carries the same security-rebuild warning as
+  the Codex endpoints and refuses to resume an affected runtime. Sign-out and
+  removal remain available while its runtime image is present.
 - Relmio now follows the Node.js security releases of October 21, November 11
   and December 9, 2026. The hosted installers and the Start Wizard launchers
   reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
@@ -262,7 +292,11 @@ checks the registry separately after publication.
     before its runtime started under 0.25.1 cannot be retried with this
     version; remove it and set it up again.
 
-  Installed companions keep working and stay manageable until then.
+  Installed companions keep running until then, and Relmio never stops one
+  on its own. On this computer the dashboard shows Codex, Codex Chat Adapter,
+  SuperGrok and SuperGrok for n8n companions that still need this as
+  **Replace with this version**. Their sign-out, key rotation and removal keep
+  working, but a paused Codex companion does not resume until it is replaced.
   Versions, checksums and digests are in
   `docs/node24-luna-source-check-2026-09-14.md`.
 

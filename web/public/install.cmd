@@ -9,8 +9,7 @@ set "RELMIO_EXIT_CODE=%errorlevel%"
 if defined RELMIO_TEMPORARY_DIRECTORY if exist "%RELMIO_TEMPORARY_DIRECTORY%\" (
   call :remove_temporary_directory
   if errorlevel 1 (
-    call :failure "Could not remove the temporary Node.js runtime. Close programs scanning temporary files and remove the Relmio folder from your temporary-files directory."
-    if "%RELMIO_EXIT_CODE%"=="0" set "RELMIO_EXIT_CODE=1"
+    >&2 echo Relmio installer: Temporary installer files remain at "%RELMIO_TEMPORARY_DIRECTORY%"; you can delete this directory.
   )
 )
 if defined RELMIO_DIRECTORY_PUSHED (

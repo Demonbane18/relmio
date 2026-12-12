@@ -148,8 +148,13 @@ function additionalTool(tool) {
 }
 // SIWC accepts `instructions` or developer messages and rejects explicit system-role message items; OpenAI
 // documents both roles as developer-provided instructions. LangChain sends "system" to model ids it does not know.
-const asDeveloper = (item) => isObject(item) && item.role === "system" && (item.type === undefined || item.type === "message")
-  ? { ...item, role: "developer" } : item;
+const asDeveloper = (item) => item.role === "system" ? { ...item, role: "developer" } : item;
+function validSystemMessage(item) {
+  const { type, content } = item;
+  return (type === undefined || type === "message") && Object.keys(item).every((key) => ["type", "role", "content"].includes(key)) &&
+    (typeof content === "string" || Array.isArray(content) && content.length > 0 &&
+      content.every((part) => isObject(part) && part.type === "input_text" && typeof part.text === "string" && Object.keys(part).length === 2));
+}
 function checkInput(input) {
   if (!Array.isArray(input) || input.length === 0 || input.length > 256) return "input";
   const flatNames = new Set();
@@ -158,7 +163,7 @@ function checkInput(input) {
   const results = new Set();
   for (const item of input) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return "input";
-    if (item.role === "system" || item.type === "message" && item.role === "system") return "input";
+    if (item.role === "system") return "input";
     if (JSON.stringify(item).match(/"type":"(?:input_audio|audio|input_video|video|image_generation_call|file_search_call|code_interpreter_call|computer_call|mcp_call|tool_search)"/u)) return "input";
     if (item.type === "additional_tools") {
       if (item.role !== "developer" || !Array.isArray(item.tools) || !item.tools.length || item.tools.length > MAX_TOOLS ||
@@ -393,12 +398,17 @@ function createItemCache(now) {
     },
   };
 }
-function expandReferences(input, itemCache) {
-  if (!Array.isArray(input) || !input.some((item) => item?.type === "item_reference")) return input;
+function normalizeResponsesInput(input, itemCache) {
+  if (!Array.isArray(input) || !input.some((item) => item?.role === "system" || item?.type === "item_reference")) return input;
   const expanded = [];
   let bytes = 0;
   const seen = new Set();
   for (const item of input) {
+    if (item?.role === "system") {
+      if (!validSystemMessage(item)) return failure("System messages must contain only text.", "input");
+      expanded.push(asDeveloper(item));
+      continue;
+    }
     if (item?.type !== "item_reference") { expanded.push(item); continue; }
     if (!validItemId(item.id)) return failure("An input item reference needs a valid item id.", "input");
     // AI SDK references a multi-part message once per part; the item itself goes upstream once.
@@ -1023,9 +1033,9 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
       if (isObject(body)) {
         // n8n's model check sends max_output_tokens; SIWC rejects it, so the cap cannot be honored either way.
         const { max_output_tokens: _cap, ...rest } = body;
-        const input = expandReferences(rest.input, itemCache);
+        const input = normalizeResponsesInput(rest.input, itemCache);
         if (input instanceof Response) return input;
-        body = { ...rest, input: Array.isArray(input) ? input.map(asDeveloper) : input };
+        body = { ...rest, input };
       }
       const normalized = normalizeFlatTools(body);
       if (normalized.error) return failure("The tool definitions cannot be represented by this plan route.", normalized.error);

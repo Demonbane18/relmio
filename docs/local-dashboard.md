@@ -177,6 +177,7 @@ for that service.
 | **Healthy** | Ownership, boundary, expected resources, and generated health checks passed | Use only the actions shown for that service |
 | **Stopped** | The exact owned service exists but is not running | Resume the owned n8n stack when offered, or review an offered removal |
 | **Needs recovery** | Managed evidence is incomplete or runtime state is mixed | Use only an explicitly attested recovery action; otherwise inspect without changing anything |
+| **Replace with this version** | Relmio owns the service, but an earlier release built its runtime on an older Node.js base or, for Codex before 0.25.1, with `ws` 8.22.0 | Follow the steps in the service details. Sign-out, key rotation and removal still work; a paused Codex service does not resume until it is replaced |
 | **Unavailable** | Relmio could not prove a safe state | No setup or maintenance action is available for that row |
 | **Stale** | The last verified snapshot is more than five minutes old | Refresh status before using any action |
 | **Not configured** | No Relmio-managed installation exists at the fixed path | Select **Set up** to open that service's reviewed setup flow |

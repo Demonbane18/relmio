@@ -23,6 +23,7 @@ import { attestLocalDockerBuilder, lockDownLocalPath, runLocalProcess, validateL
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
 import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
+import { MAX_INSTALL_MARKER_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile } from "./bounded-managed-file.js";
 
 const MARKER_FILE = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";
@@ -92,7 +93,7 @@ async function attestFiles(fs, root, marker, platform = process.platform, lockDo
     const entry = await stat(fs, path);
     if (!entry?.isFile?.() || entry.isSymbolicLink() || (platform !== "win32" && (entry.mode & 0o077) !== 0)) throw new Error("Unsafe managed local-model file.");
     if (platform === "win32") await lockDownPath(path, { platform, kind: "file", verifyOnly: true, verifyEffectiveOwnerOnly: true });
-    const contentsText = await fs.readFile(path, "utf8");
+    const contentsText = await readBoundedRegularFile(fs, path, name === MARKER_FILE ? MAX_INSTALL_MARKER_BYTES : MAX_METADATA);
     if (Buffer.byteLength(contentsText) > MAX_METADATA) throw new Error("Oversized managed local-model file.");
     contents[name] = contentsText;
   }
@@ -150,13 +151,13 @@ async function managed(fs, root) {
   const homeEntry = await stat(fs, home); if (!homeEntry) return null; directory(homeEntry);
   const rootEntry = await stat(fs, join(home, ROOT_MARKER));
   if (!rootEntry?.isFile?.() || rootEntry.isSymbolicLink()) throw new Error("Relmio storage root is not owned.");
-  const rootMarker = parse(await fs.readFile(join(home, ROOT_MARKER), "utf8"), "root marker");
+  const rootMarker = parse(await readBoundedRegularFile(fs, join(home, ROOT_MARKER), MAX_ROOT_MARKER_BYTES), "root marker");
   if (rootMarker.schemaVersion !== 1 || rootMarker.kind !== "relmio-local-root") throw new Error("Relmio storage root is not owned.");
   const local = await stat(fs, join(home, "local")); if (!local) return null; directory(local);
   const entry = await stat(fs, root); if (!entry) return null; directory(entry);
   const markerEntry = await stat(fs, join(root, MARKER_FILE));
   if (!markerEntry?.isFile?.() || markerEntry.isSymbolicLink()) throw new Error("Local-model directory is not owned.");
-  return markerValid(parse(await fs.readFile(join(root, MARKER_FILE), "utf8"), "local-model marker"));
+  return markerValid(parse(await readBoundedRegularFile(fs, join(root, MARKER_FILE), MAX_INSTALL_MARKER_BYTES), "local-model marker"));
 }
 async function replaceMarker(fs, root, marker, previous, platform = process.platform, lockDownPath = lockDownLocalPath) {
   const old = await stat(fs, join(root, MARKER_FILE));

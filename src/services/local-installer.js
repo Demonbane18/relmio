@@ -18,8 +18,10 @@ import {
   createGrokBuildDockerfile,
   GENERATED_RELEASES,
   GROK_BUILD_CLI_VERSION,
+  LOCAL_IMAGE_MISSING,
   createLocalDeploymentPlan,
   createLocalDockerignore,
+  securityRebuildReasons,
   validateInstallId,
   validateLocalPort,
   validateLocalTarget,
@@ -35,6 +37,11 @@ import {
 } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { runCodexSiwcCommand } from "./codex-login.js";
+import { inspectLocalServiceImage } from "./local-maintenance.js";
+import {
+  MAX_INSTALL_MARKER_BYTES, MAX_MIGRATION_JOURNAL_BYTES, MAX_ROOT_MARKER_BYTES,
+  isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile,
+} from "./bounded-managed-file.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
   finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
@@ -215,7 +222,7 @@ async function inspectManagedRoot({ fileSystem, relmioHome, installRoot, target,
     "The Relmio local storage directory already exists without a valid managed-root marker. Nothing was changed.",
   );
   try {
-    rootMarkerContents = await fileSystem.readFile(rootMarkerPath, "utf8");
+    rootMarkerContents = await readBoundedRegularFile(fileSystem, rootMarkerPath, MAX_ROOT_MARKER_BYTES);
   } catch {
     throw new Error(
       "The Relmio local storage directory already exists without a valid managed-root marker. Nothing was changed.",
@@ -263,7 +270,7 @@ async function inspectManagedRoot({ fileSystem, relmioHome, installRoot, target,
     "The local endpoint directory already exists without a Relmio managed marker. Nothing was overwritten.",
   );
   try {
-    markerContents = await fileSystem.readFile(markerPath, "utf8");
+    markerContents = await readBoundedRegularFile(fileSystem, markerPath, MAX_INSTALL_MARKER_BYTES);
   } catch (error) {
     if (isMissing(error)) {
       throw new Error(
@@ -1192,6 +1199,8 @@ export async function getLocalDockerStatus({
 }
 
 
+// Recreates the service from its existing image only. `compose up` has both `--no-build` and
+// `--pull never` in Compose 2.17.0 and later.
 function createServiceRecreateSpec({
   target,
   installRoot,
@@ -1209,6 +1218,9 @@ function createServiceRecreateSpec({
       "--wait-timeout",
       "90",
       "--force-recreate",
+      "--no-build",
+      "--pull",
+      "never",
       "--no-deps",
       project.serviceName,
     ]),
@@ -1545,7 +1557,7 @@ function parseComposeStatusRecords(output) {
   }
 }
 
-function localEndpointSnapshot(plan, marker, account = null) {
+function localEndpointSnapshot(plan, marker, account = null, securityRebuild = []) {
   const siwc = marker?.schemaVersion === CODEX_SIWC_MARKER_SCHEMA_VERSION;
   return {
     target: plan.target,
@@ -1559,6 +1571,8 @@ function localEndpointSnapshot(plan, marker, account = null) {
     ...(siwc ? { registrationId: marker.registrationId } : {}),
     migrationRequired: false,
     canRotateCredential: true,
+    // Owned, but built by an earlier release that misses security fixes: replace it with this version.
+    ...(securityRebuild.length > 0 ? { securityRebuild } : {}),
   };
 }
 
@@ -1574,11 +1588,11 @@ async function readLegacyMigrationState(fileSystem, installRoot, installId) {
   const journalPath = join(archive, "migration.json");
   const journal = await lstatIfExists(fileSystem, journalPath);
   if (!journal) return "incomplete";
-  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > 4096) {
+  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > MAX_MIGRATION_JOURNAL_BYTES) {
     throw new Error("The legacy migration journal is unsafe.");
   }
   let record;
-  try { record = JSON.parse(await fileSystem.readFile(journalPath, "utf8")); }
+  try { record = JSON.parse(await readBoundedRegularFile(fileSystem, journalPath, MAX_MIGRATION_JOURNAL_BYTES)); }
   catch { throw new Error("The legacy migration journal is invalid."); }
   if (record?.schemaVersion !== 1 ||
       record?.reviewedLegacy?.installId !== installId ||
@@ -1588,29 +1602,27 @@ async function readLegacyMigrationState(fileSystem, installRoot, installId) {
   return record.state;
 }
 
+// Returns why the runtime needs a security rebuild, empty when this version built it.
 async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) {
   if (marker.schemaVersion !== CODEX_SIWC_MARKER_SCHEMA_VERSION) {
     throw new Error("The native Codex login installation requires fresh SIWC sign-in and reviewed migration.");
   }
-  const composePath = join(installRoot, COMPOSE_FILENAME);
-  await assertRegularManagedMarker(
-    fileSystem, composePath, "The installed Codex Compose file is unsafe.",
-  );
-  const contents = await fileSystem.readFile(composePath, "utf8");
-  if (contents.length > 512 * 1024) {
-    throw new Error("The installed Codex Compose file is invalid.");
-  }
+  const contents = await readBoundedRegularFile(fileSystem, join(installRoot, COMPOSE_FILENAME));
   const values = [...contents.matchAll(/^[ \t]*RELMIO_GATEWAY_TOKEN_SHA256:[ \t]*([a-f0-9]{64})[ \t]*$/gmu)];
-  if (values.length !== 1) throw new Error("The installed Codex capability verifier is invalid.");
+  if (values.length !== 1) throw ownedFileMismatch("The installed Codex capability verifier is invalid.");
   const options = {
     port: marker.port, tokenSha256: values[0][1],
     installId: marker.installId, registrationId: marker.registrationId,
   };
-  const create = marker.target === "codex-chat" ? createCodexChatComposeFile : createCodexComposeFile;
+  const chat = marker.target === "codex-chat";
+  const create = chat ? createCodexChatComposeFile : createCodexComposeFile;
   // Exactly the file this version or an earlier release generated for this install.
-  if (!GENERATED_RELEASES.some(({ version }) => contents === create({ ...options, version }))) {
-    throw new Error("The installed Codex Compose file changed.");
-  }
+  const release = GENERATED_RELEASES.find(({ version }) => contents === create({ ...options, version }));
+  if (!release) throw ownedFileMismatch("The installed Codex Compose file changed.");
+  // Ownership does not need the Dockerfile; a missing or unreadable one counts as an older base.
+  const dockerfile = await readBoundedRegularFile(fileSystem, join(installRoot, "Dockerfile")).catch(() => null);
+  return securityRebuildReasons(marker.target, release,
+    dockerfile === (chat ? createCodexChatDockerfile() : createCodexDockerfile()));
 }
 
 async function verifyWindowsManagedLocalEndpointPathSecurity({
@@ -1644,6 +1656,27 @@ async function verifyWindowsManagedLocalEndpointPathSecurity({
   }
 }
 
+// Keep the bundled SIWC helpers unchanged. Only inventory substitutes capped
+// reads for the UTF-8 checkpoint and the original bytes of each staged file.
+export async function getLocalSiwcStagingStatus({ fileSystem, ...options }) {
+  const lstat = (path) => fileSystem.lstat(path);
+  const staged = await readLocalSiwcStaging({
+    ...options,
+    fileSystem: { lstat, readFile: (path) => readBoundedRegularFile(fileSystem, path, 32 * 1024) },
+  });
+  if (!staged || staged.checkpoint.stage === "completed") return null;
+  await fingerprintLocalSiwcFiles({
+    ...options,
+    fileSystem: {
+      lstat,
+      readdir: (path) => fileSystem.readdir(path),
+      readFile: (path) => readBoundedRegularFile(fileSystem, path, 2 * 1024 * 1024, { encoding: null }),
+    },
+  });
+  const { installId, registrationId, stage } = staged.checkpoint;
+  return { installId, registrationId, stage };
+}
+
 export async function getManagedLocalEndpointStatus(
   { target },
   {
@@ -1670,13 +1703,8 @@ export async function getManagedLocalEndpointStatus(
     });
     const relmioHome = resolve(installRoot, "..", "..");
     if (safeTarget !== "xai-grok-build") {
-      const staged = await readLocalSiwcStaging({ fileSystem, installRoot, platform, lockDownPath });
-      if (staged && staged.checkpoint.stage !== "completed") {
-        await fingerprintLocalSiwcFiles({ fileSystem, installRoot, platform, lockDownPath });
-        const { installId, registrationId, stage } = staged.checkpoint;
-        return { target: safeTarget, managed: true, state: "staged",
-          staging: { installId, registrationId, stage } };
-      }
+      const staging = await getLocalSiwcStagingStatus({ fileSystem, installRoot, platform, lockDownPath });
+      if (staging) return { target: safeTarget, managed: true, state: "staged", staging };
     }
     if (await lstatIfExists(fileSystem, installRoot)) {
       await verifyWindowsManagedLocalEndpointPathSecurity({
@@ -1724,6 +1752,7 @@ export async function getManagedLocalEndpointStatus(
         },
       };
     }
+    let securityRebuild;
     if (safeTarget !== "xai-grok-build") {
       if (managed.marker.legacyInstallId) {
         const migrationState = await readLegacyMigrationState(
@@ -1747,7 +1776,7 @@ export async function getManagedLocalEndpointStatus(
           };
         }
       }
-      await assertInstalledCodexCompose({
+      securityRebuild = await assertInstalledCodexCompose({
         fileSystem, installRoot, marker: managed.marker,
       });
       if (platform === "win32") {
@@ -1769,6 +1798,11 @@ export async function getManagedLocalEndpointStatus(
           });
         }
       }
+    } else {
+      // Status does not attest the Grok files. Only this version writes the pinned base into the
+      // Dockerfile; any other or unreadable one counts as an older base.
+      const dockerfile = await readBoundedRegularFile(fileSystem, join(installRoot, "Dockerfile")).catch(() => null);
+      securityRebuild = securityRebuildReasons(safeTarget, undefined, dockerfile === createGrokBuildDockerfile());
     }
     const plan = createLocalDeploymentPlan({
       target: safeTarget,
@@ -1825,11 +1859,11 @@ export async function getManagedLocalEndpointStatus(
       } catch {
         return {
           target: safeTarget, managed: true, state: "partial",
-          snapshot: localEndpointSnapshot(plan, managed.marker),
+          snapshot: localEndpointSnapshot(plan, managed.marker, null, securityRebuild),
         };
       }
     }
-    const snapshot = localEndpointSnapshot(plan, managed.marker, account);
+    const snapshot = localEndpointSnapshot(plan, managed.marker, account, securityRebuild);
     if (records.length === 0) {
       return { target: safeTarget, managed: true, state: "partial" };
     }
@@ -1864,8 +1898,8 @@ export async function getManagedLocalEndpointStatus(
       return { target: safeTarget, managed: true, state: "stopped", snapshot };
     }
     return { target: safeTarget, managed: true, state: "partial" };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    return isOwnedFileMismatch(error) ? { ...unavailable, ownedMismatch: true } : unavailable;
   }
 }
 
@@ -2080,12 +2114,11 @@ async function attestManagedGrokBuildFiles({
   };
   const actual = {};
   for (const name of ["Dockerfile", ".dockerignore", COMPOSE_FILENAME, ...Object.keys(sources)]) {
-    const path = join(installRoot, name);
-    const metadata = await lstatIfExists(fileSystem, path);
-    if (!metadata?.isFile?.() || metadata.isSymbolicLink()) {
+    try {
+      actual[name] = await readBoundedRegularFile(fileSystem, join(installRoot, name));
+    } catch {
       throw new Error("The managed Grok Build files could not be attested.");
     }
-    actual[name] = await fileSystem.readFile(path, "utf8");
   }
   // Exactly the files this version or an earlier release generated for this install.
   const generated = GENERATED_RELEASES.some(({ version, grokBaseImage }) =>
@@ -2182,6 +2215,11 @@ async function attestManagedLocalEndpoint(
   if (requireExactGatewayIdentity && ownership.container !== 1) {
     throw new Error("The managed local gateway identity is not exact.");
   }
+  // Rotation requires the service tag. Credential one-offs carry this inspected ID into an image-only model.
+  const imageId = await inspectLocalServiceImage({
+    target: safeTarget, projectName: managed.marker.projectName,
+    installRoot: safeDirectory, dockerHost: managed.marker.dockerHost, runProcess,
+  });
   const verification = createVerificationSpecs({
     target: safeTarget,
     installRoot: safeDirectory,
@@ -2204,6 +2242,7 @@ async function attestManagedLocalEndpoint(
         dockerHost: managed.marker.dockerHost,
         installId: managed.marker.installId,
         projectName: managed.marker.projectName,
+        imageId,
         ...(safeTarget === "xai-grok-build" ? {} : { authBinding: managed.marker.authBinding }),
         running: false,
       };
@@ -2224,6 +2263,7 @@ async function attestManagedLocalEndpoint(
     dockerHost: managed.marker.dockerHost,
     installId: managed.marker.installId,
     projectName: managed.marker.projectName,
+    imageId,
     ...(safeTarget === "xai-grok-build"
       ? { tokenSha256: managed.marker.tokenSha256 }
       : { authBinding: managed.marker.authBinding }),
@@ -2249,6 +2289,7 @@ export async function attestLocalGrokBuildInstallation(
     installDirectory: attested.installDirectory,
     dockerHost: attested.dockerHost,
     projectName: attested.projectName,
+    imageId: attested.imageId,
   };
 }
 
@@ -2452,7 +2493,7 @@ export async function activateLocalClientCredentialRotation(
     const frozen = (await runSiwcCommand({
       target: safeTarget, installRoot: installDirectory,
       dockerHost: attested.dockerHost, projectName: attested.projectName,
-      command: "account", runProcess,
+      command: "account", registrationId, runProcess, fileSystem, platform, lockDownPath, requireTag: true,
     })).account;
     if (frozen?.registrationId !== registrationId ||
         frozen?.generation !== expectedGeneration ||
@@ -2630,6 +2671,7 @@ async function reviewCodexOwnedReplacement(
   if (marker?.schemaVersion !== expectedSchema) {
     throw new Error("The selected Codex installation is not the reviewed owned runtime.");
   }
+  if (existingSiwc) await assertInstalledCodexCompose({ fileSystem, installRoot, marker });
   const selectedDockerHost = await resolveLocalDockerHost({
     runProcess, cwd: installRoot, env, platform,
   });
@@ -2825,7 +2867,7 @@ export async function reviewLocalSiwcResume(
   const authBinding = await readLocalSiwcResumeAuthBinding({ checkpoint, registration, readRegistration, readPendingAuthHandoff,
     readReceipt: pending => runSiwcCommand({ target: safeTarget, installRoot,
       dockerHost: checkpoint.dockerHost, projectName: checkpoint.projectName,
-      registrationId: checkpoint.registrationId, command: "receipt", runProcess,
+      registrationId: checkpoint.registrationId, command: "receipt", runProcess, fileSystem, platform, lockDownPath,
       input: Buffer.from(JSON.stringify({ handoffId: pending.handoffId, binding: pending.binding, identity: pending.identity })) }) });
   plan = createLocalDeploymentPlan({ ...checkpoint.plan, authBinding });
   return { target: safeTarget, installId: checkpoint.installId,
@@ -2874,10 +2916,12 @@ export async function reconcileLocalSiwcHandoff(
       try {
         ({ receipt } = await runSiwcCommand({ target: safeTarget, installRoot,
           dockerHost: marker.dockerHost, projectName: marker.projectName, registrationId: marker.registrationId,
-          command: "receipt", input: Buffer.from(JSON.stringify({
+          command: "receipt", fileSystem, platform, lockDownPath, input: Buffer.from(JSON.stringify({
             handoffId: request.handoffId, binding: request.binding, identity: request.identity,
           })), runProcess }));
-      } catch {
+      } catch (error) {
+        // A missing image stops the receipt request before it is sent, so its outcome is known.
+        if (error?.code === LOCAL_IMAGE_MISSING) throw error;
         throw Object.assign(new Error("The SIWC receipt outcome is unresolved. The source remains frozen."), { remoteOutcomeUnknown: true });
       }
       if (receipt === null) {
@@ -3087,7 +3131,7 @@ export async function installLocalEndpoint(
   const tokenSha256 = createHash("sha256").update(clientCredential).digest("hex");
   if (resume && (await readRegistration(registration))?.handoff?.state === "transferred") {
     const account = (await runSiwcCommand({ target: normalizedPlan.target, installRoot, dockerHost,
-      projectName, command: "account", runProcess })).account;
+      projectName, registrationId: binding.registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath })).account;
     if (account?.registrationId !== binding.registrationId || account?.ownerHostId !== staged.checkpoint.ownerHostId ||
         account?.ownerRuntimeId !== installId || account?.ownership !== "owned") {
       throw new Error("The resumed destination account changed.");
@@ -3145,8 +3189,8 @@ export async function installLocalEndpoint(
       const old = (await runSiwcCommand({
         target: normalizedPlan.target, installRoot,
         dockerHost: reviewedLegacy.dockerHost,
-        projectName: reviewedLegacy.projectName,
-        command: "account", runProcess,
+        projectName: reviewedLegacy.projectName, registrationId: reviewedLegacy.registrationId,
+        command: "account", runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (old?.registrationId !== reviewedLegacy.registrationId ||
           old?.ownerHostId !== reviewedLegacy.ownerHostId ||
@@ -3225,8 +3269,8 @@ export async function installLocalEndpoint(
       const old = (await runSiwcCommand({
         target: normalizedPlan.target, installRoot,
         dockerHost: reviewedLegacy.dockerHost,
-        projectName: reviewedLegacy.projectName,
-        command: "account", runProcess,
+        projectName: reviewedLegacy.projectName, registrationId: reviewedLegacy.registrationId,
+        command: "account", runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (old?.registrationId !== reviewedLegacy.registrationId ||
           old?.generation !== (resume ? checkpoint.previousGeneration : existingBinding.expectedGeneration) ||
@@ -3362,7 +3406,7 @@ export async function installLocalEndpoint(
       if (isSiwc && spec.args.includes("up")) {
         const destination = await runSiwcCommand({
           target: normalizedPlan.target, installRoot, dockerHost,
-          projectName, command: "host", runProcess,
+          projectName, command: "host", runProcess, fileSystem, platform, lockDownPath,
         });
         validateSiwcHostId(destination?.hostId);
         if (destination.runtimeId !== installId ||
@@ -3398,7 +3442,7 @@ export async function installLocalEndpoint(
         }
         if (handoffCommitted) {
           account = (await runSiwcCommand({ target: normalizedPlan.target, installRoot, dockerHost,
-            projectName, command: "account", runProcess })).account;
+            projectName, registrationId: binding.registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath })).account;
           if (account?.ownerHostId !== destination.hostId || account?.ownerRuntimeId !== installId ||
               account?.registrationId !== binding.registrationId || account?.ownership !== "owned") {
             throw new Error("The resumed SIWC destination account changed.");
@@ -3417,7 +3461,8 @@ export async function installLocalEndpoint(
         try {
           accepted = await runSiwcCommand({
             target: normalizedPlan.target, installRoot, dockerHost,
-            projectName, registrationId: binding.registrationId, command: "accept", input: contents, runProcess,
+            projectName, registrationId: binding.registrationId, command: "accept", input: contents,
+            runProcess, fileSystem, platform, lockDownPath,
           });
         } catch (error) {
           throw Object.assign(new Error("The Codex SIWC transfer outcome is unresolved. The source remains frozen; reconcile the destination before retrying."),
@@ -3726,7 +3771,7 @@ export async function inspectStoppedLocalSiwcInstallation(
       }
       const account = (await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-        projectName: marker.projectName, command: "account", runProcess,
+        projectName: marker.projectName, registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (account?.registrationId !== registrationId ||
           account?.ownerHostId !== marker.ownerHostId ||
@@ -3785,7 +3830,14 @@ export async function manageLocalSiwcInstallation(
           marker.registrationId !== registrationId) {
         throw new Error("The selected registration is not installed in this Codex endpoint.");
       }
-      await assertInstalledCodexCompose({ fileSystem, installRoot, marker });
+      const securityRebuild = await assertInstalledCodexCompose({ fileSystem, installRoot, marker });
+      // Sign-out and pausing still work on such a runtime; starting it again waits for the replacement.
+      if (action === "enable-plan" && securityRebuild.length > 0) {
+        throw errorWithCode(
+          "An earlier Relmio built this connection's runtime, and it misses security fixes. Replace it with this version before plan use resumes: Sign out and revoke, then Review replacement with a fresh account. Nothing was changed.",
+          "local_security_rebuild_required",
+        );
+      }
       const selectedDockerHost = await resolveLocalDockerHost({
         runProcess, cwd: installRoot, env, platform,
       });
@@ -3814,7 +3866,8 @@ export async function manageLocalSiwcInstallation(
       }
       const before = (await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-        projectName: marker.projectName, command: "account", runProcess,
+        projectName: marker.projectName, registrationId, command: "account", requireTag: action === "enable-plan",
+        runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (before?.registrationId !== registrationId ||
           before?.ownerHostId !== marker.ownerHostId ||
@@ -3844,9 +3897,9 @@ export async function manageLocalSiwcInstallation(
       }
       const changed = await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-        projectName: marker.projectName, command: action,
+        projectName: marker.projectName, registrationId, command: action,
         input: Buffer.from(JSON.stringify({ registrationId, expectedGeneration })),
-        runProcess,
+        runProcess, fileSystem, platform, lockDownPath,
       });
       if (changed.account?.registrationId !== registrationId ||
           changed.account?.ownerHostId !== marker.ownerHostId ||
@@ -3864,7 +3917,7 @@ export async function manageLocalSiwcInstallation(
           label: "Owned Codex SIWC endpoint start", file: "docker",
           args: createComposeArgs(safeTarget, marker.projectName, [
             "up", "-d", "--wait", "--wait-timeout", "90",
-            "--no-build", "--no-deps", PROJECTS[safeTarget].serviceName,
+            "--no-build", "--pull", "never", "--no-deps", PROJECTS[safeTarget].serviceName,
           ]),
           cwd: installRoot, dockerHost: marker.dockerHost,
         });

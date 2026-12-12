@@ -86,7 +86,7 @@
       if ($nodeCommand.CommandType -ne "Application") {
         $nodeProblem = "The node command is not a program file"
       } elseif ($nodeCommand.Source -notmatch $absolutePathPattern) {
-        # Windows PowerShell reports a relative Source for a relative PATH entry, which this
+        # A node found through a relative PATH entry can have a relative Source, which this
         # script cannot test from the home folder it moved to.
         $nodeProblem = "The node command comes from a relative PATH entry"
       } elseif (-not (Test-Path -LiteralPath $nodeCommand.Source -PathType Leaf)) {
@@ -223,7 +223,18 @@
     }
     try {
       if ($null -ne $temporaryDirectory -and (Test-Path -LiteralPath $temporaryDirectory)) {
-        Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          try {
+            Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force -ErrorAction Stop
+            break
+          } catch {
+            if ($attempt -eq 3) {
+              Write-RelmioInstallerMessage "Temporary installer files remain at `"$temporaryDirectory`"; you can delete this directory."
+            } else {
+              Start-Sleep -Seconds 1
+            }
+          }
+        }
       }
     } finally {
       try {

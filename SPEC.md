@@ -134,6 +134,14 @@ page elements and never fill a field. When the page shows an error, the guide
 maps the error's flags, code, recovery, or HTTP status to next steps and a
 control to point at; with the guide off, one button offers the same help.
 
+**Prepare a question for Codex** in Help and Error help uses the wizard's
+session and same-origin `POST /api/ask/prepare`. It accepts only `page`,
+`step`, `error` and `question`. The wizard builds a plain-text prompt from
+the redacted question, bounded cached facts and packaged guidance. It
+returns the prompt and removal counts without signing in, obtaining a
+provider token, invoking Codex or saving a conversation. The browser shows
+the exact text before a separate copy action. There is no send route.
+
 **Plan and usage** shows the installed n8n sidecar's own request counts for
 the last 30 UTC days, the account and plan-use state, model counts, and the
 last plan-usage event with its recovery. It shows no plan percent, reset time,
