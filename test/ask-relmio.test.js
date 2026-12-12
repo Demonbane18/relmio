@@ -548,6 +548,9 @@ test("searchGuides ranks by code, heading and page, within the limits", () => {
   assert.equal(searchGuides(many, { question: "network" }).length, ASK_LIMITS.excerpts);
   const large = Array.from({ length: 5 }, (_, index) => chunk("faq.md", `S${index}`, `network ${"x".repeat(5000)}`));
   assert.equal(searchGuides(large, { question: "network" }).length, 2);
+  const unrelated = chunk("troubleshooting.md", "Usage", `${"Counts ".repeat(100)}ssh_auth_refused network`);
+  assert.deepEqual(searchGuides([unrelated, chunks[0]], { question: "network", code: "ssh_auth_refused" }), [chunks[0]],
+    "terms beyond the copy limit cannot displace a visible answer");
   const fromStep = searchGuides(chunks, { question: "why", stepLabel: "Docker network", page: "hosting" });
   assert.equal(fromStep[0].id, chunks[3].id, "the step label adds terms");
 });
