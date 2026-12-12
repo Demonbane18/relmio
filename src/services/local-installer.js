@@ -36,7 +36,8 @@ import {
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
-import { assertLocalServiceImage, runCodexSiwcCommand } from "./codex-login.js";
+import { runCodexSiwcCommand } from "./codex-login.js";
+import { inspectLocalServiceImage } from "./local-maintenance.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
   finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
@@ -2208,8 +2209,8 @@ async function attestManagedLocalEndpoint(
   if (requireExactGatewayIdentity && ownership.container !== 1) {
     throw new Error("The managed local gateway identity is not exact.");
   }
-  // Sign-in and key rotation start containers through Compose, which would build a missing image.
-  await assertLocalServiceImage({
+  // Rotation requires the service tag. Credential one-offs carry this inspected ID into an image-only model.
+  const imageId = await inspectLocalServiceImage({
     target: safeTarget, projectName: managed.marker.projectName,
     installRoot: safeDirectory, dockerHost: managed.marker.dockerHost, runProcess,
   });
@@ -2235,6 +2236,7 @@ async function attestManagedLocalEndpoint(
         dockerHost: managed.marker.dockerHost,
         installId: managed.marker.installId,
         projectName: managed.marker.projectName,
+        imageId,
         ...(safeTarget === "xai-grok-build" ? {} : { authBinding: managed.marker.authBinding }),
         running: false,
       };
@@ -2255,6 +2257,7 @@ async function attestManagedLocalEndpoint(
     dockerHost: managed.marker.dockerHost,
     installId: managed.marker.installId,
     projectName: managed.marker.projectName,
+    imageId,
     ...(safeTarget === "xai-grok-build"
       ? { tokenSha256: managed.marker.tokenSha256 }
       : { authBinding: managed.marker.authBinding }),
@@ -2280,6 +2283,7 @@ export async function attestLocalGrokBuildInstallation(
     installDirectory: attested.installDirectory,
     dockerHost: attested.dockerHost,
     projectName: attested.projectName,
+    imageId: attested.imageId,
   };
 }
 
@@ -2483,7 +2487,7 @@ export async function activateLocalClientCredentialRotation(
     const frozen = (await runSiwcCommand({
       target: safeTarget, installRoot: installDirectory,
       dockerHost: attested.dockerHost, projectName: attested.projectName,
-      command: "account", runProcess,
+      command: "account", registrationId, runProcess, fileSystem, platform, lockDownPath, requireTag: true,
     })).account;
     if (frozen?.registrationId !== registrationId ||
         frozen?.generation !== expectedGeneration ||
@@ -2661,6 +2665,7 @@ async function reviewCodexOwnedReplacement(
   if (marker?.schemaVersion !== expectedSchema) {
     throw new Error("The selected Codex installation is not the reviewed owned runtime.");
   }
+  if (existingSiwc) await assertInstalledCodexCompose({ fileSystem, installRoot, marker });
   const selectedDockerHost = await resolveLocalDockerHost({
     runProcess, cwd: installRoot, env, platform,
   });
@@ -2856,7 +2861,7 @@ export async function reviewLocalSiwcResume(
   const authBinding = await readLocalSiwcResumeAuthBinding({ checkpoint, registration, readRegistration, readPendingAuthHandoff,
     readReceipt: pending => runSiwcCommand({ target: safeTarget, installRoot,
       dockerHost: checkpoint.dockerHost, projectName: checkpoint.projectName,
-      registrationId: checkpoint.registrationId, command: "receipt", runProcess,
+      registrationId: checkpoint.registrationId, command: "receipt", runProcess, fileSystem, platform, lockDownPath,
       input: Buffer.from(JSON.stringify({ handoffId: pending.handoffId, binding: pending.binding, identity: pending.identity })) }) });
   plan = createLocalDeploymentPlan({ ...checkpoint.plan, authBinding });
   return { target: safeTarget, installId: checkpoint.installId,
@@ -2905,7 +2910,7 @@ export async function reconcileLocalSiwcHandoff(
       try {
         ({ receipt } = await runSiwcCommand({ target: safeTarget, installRoot,
           dockerHost: marker.dockerHost, projectName: marker.projectName, registrationId: marker.registrationId,
-          command: "receipt", input: Buffer.from(JSON.stringify({
+          command: "receipt", fileSystem, platform, lockDownPath, input: Buffer.from(JSON.stringify({
             handoffId: request.handoffId, binding: request.binding, identity: request.identity,
           })), runProcess }));
       } catch (error) {
@@ -3120,7 +3125,7 @@ export async function installLocalEndpoint(
   const tokenSha256 = createHash("sha256").update(clientCredential).digest("hex");
   if (resume && (await readRegistration(registration))?.handoff?.state === "transferred") {
     const account = (await runSiwcCommand({ target: normalizedPlan.target, installRoot, dockerHost,
-      projectName, command: "account", runProcess })).account;
+      projectName, registrationId: binding.registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath })).account;
     if (account?.registrationId !== binding.registrationId || account?.ownerHostId !== staged.checkpoint.ownerHostId ||
         account?.ownerRuntimeId !== installId || account?.ownership !== "owned") {
       throw new Error("The resumed destination account changed.");
@@ -3178,8 +3183,8 @@ export async function installLocalEndpoint(
       const old = (await runSiwcCommand({
         target: normalizedPlan.target, installRoot,
         dockerHost: reviewedLegacy.dockerHost,
-        projectName: reviewedLegacy.projectName,
-        command: "account", runProcess,
+        projectName: reviewedLegacy.projectName, registrationId: reviewedLegacy.registrationId,
+        command: "account", runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (old?.registrationId !== reviewedLegacy.registrationId ||
           old?.ownerHostId !== reviewedLegacy.ownerHostId ||
@@ -3258,8 +3263,8 @@ export async function installLocalEndpoint(
       const old = (await runSiwcCommand({
         target: normalizedPlan.target, installRoot,
         dockerHost: reviewedLegacy.dockerHost,
-        projectName: reviewedLegacy.projectName,
-        command: "account", runProcess,
+        projectName: reviewedLegacy.projectName, registrationId: reviewedLegacy.registrationId,
+        command: "account", runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (old?.registrationId !== reviewedLegacy.registrationId ||
           old?.generation !== (resume ? checkpoint.previousGeneration : existingBinding.expectedGeneration) ||
@@ -3395,7 +3400,7 @@ export async function installLocalEndpoint(
       if (isSiwc && spec.args.includes("up")) {
         const destination = await runSiwcCommand({
           target: normalizedPlan.target, installRoot, dockerHost,
-          projectName, command: "host", runProcess,
+          projectName, command: "host", runProcess, fileSystem, platform, lockDownPath,
         });
         validateSiwcHostId(destination?.hostId);
         if (destination.runtimeId !== installId ||
@@ -3431,7 +3436,7 @@ export async function installLocalEndpoint(
         }
         if (handoffCommitted) {
           account = (await runSiwcCommand({ target: normalizedPlan.target, installRoot, dockerHost,
-            projectName, command: "account", runProcess })).account;
+            projectName, registrationId: binding.registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath })).account;
           if (account?.ownerHostId !== destination.hostId || account?.ownerRuntimeId !== installId ||
               account?.registrationId !== binding.registrationId || account?.ownership !== "owned") {
             throw new Error("The resumed SIWC destination account changed.");
@@ -3450,7 +3455,8 @@ export async function installLocalEndpoint(
         try {
           accepted = await runSiwcCommand({
             target: normalizedPlan.target, installRoot, dockerHost,
-            projectName, registrationId: binding.registrationId, command: "accept", input: contents, runProcess,
+            projectName, registrationId: binding.registrationId, command: "accept", input: contents,
+            runProcess, fileSystem, platform, lockDownPath,
           });
         } catch (error) {
           throw Object.assign(new Error("The Codex SIWC transfer outcome is unresolved. The source remains frozen; reconcile the destination before retrying."),
@@ -3759,7 +3765,7 @@ export async function inspectStoppedLocalSiwcInstallation(
       }
       const account = (await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-        projectName: marker.projectName, command: "account", runProcess,
+        projectName: marker.projectName, registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (account?.registrationId !== registrationId ||
           account?.ownerHostId !== marker.ownerHostId ||
@@ -3854,7 +3860,8 @@ export async function manageLocalSiwcInstallation(
       }
       const before = (await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-        projectName: marker.projectName, command: "account", runProcess,
+        projectName: marker.projectName, registrationId, command: "account", requireTag: action === "enable-plan",
+        runProcess, fileSystem, platform, lockDownPath,
       })).account;
       if (before?.registrationId !== registrationId ||
           before?.ownerHostId !== marker.ownerHostId ||
@@ -3884,9 +3891,9 @@ export async function manageLocalSiwcInstallation(
       }
       const changed = await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-        projectName: marker.projectName, command: action,
+        projectName: marker.projectName, registrationId, command: action,
         input: Buffer.from(JSON.stringify({ registrationId, expectedGeneration })),
-        runProcess,
+        runProcess, fileSystem, platform, lockDownPath,
       });
       if (changed.account?.registrationId !== registrationId ||
           changed.account?.ownerHostId !== marker.ownerHostId ||

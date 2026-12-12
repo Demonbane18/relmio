@@ -410,7 +410,7 @@ export async function attestLocalN8nSuperGrokInstallation({ installDirectory }, 
   await attestPlan(marker, runProcess, root, marker);
   await attestOwned(marker, runProcess, root, { state: "exact" });
   await verify(marker, runProcess, root);
-  return { installDirectory: root, projectName: marker.projectName, dockerHost: marker.dockerHost, serviceName: SERVICE_NAME };
+  return { installDirectory: root, projectName: marker.projectName, dockerHost: marker.dockerHost, serviceName: SERVICE_NAME, imageId: marker.imageId, networkName: marker.networkName };
 }
 export async function getLocalN8nSuperGrokStatus(dependencies = {}) {
   const {

@@ -272,6 +272,7 @@ function copySidecarSnapshot(snapshot) {
     ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}),
     canRefreshCredential: false,
     canRemove: snapshot.canRemove,
+    ...copySecurityRebuild(snapshot.securityRebuild),
     ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }

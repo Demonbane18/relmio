@@ -29,13 +29,19 @@ checks the registry separately after publication.
 
 ### Security
 
-- Maintenance on a local companion no longer builds or pulls an image. Key
-  rotation and resuming plan use start the service with `--no-build` and
-  `--pull never`. Before sign-in, sign-out, plan changes and the other
-  commands that start a one-off container, Relmio checks that the service
-  image exists. If it is missing, Relmio refuses with `local_image_missing`
-  and asks you to replace the companion, instead of letting Docker Compose
-  build it from the files an earlier release left.
+- Credential and account maintenance on both local Codex endpoints, both local
+  SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
+  One-off helpers use the inspected image ID in an image-only configuration
+  with pulling disabled. Key rotation and plan resumption pass
+  `--no-build --pull never`. A platform mismatch or disappearing tag cannot
+  trigger a build from old files. Codex and the local ChatGPT sidecar can
+  recover a missing tag through their exact owned container's retained image.
+  If the image itself is gone, helpers refuse with `local_image_missing`;
+  Codex has separately reviewed manual recovery steps that retain or explicitly
+  discard its local sign-in data. Local deletion does not revoke provider access.
+- The local ChatGPT sidecar now carries the same security-rebuild warning as
+  the Codex endpoints and refuses to resume an affected runtime. Sign-out and
+  removal remain available while its runtime image is present.
 - Relmio now follows the Node.js security releases of October 21, November 11
   and December 9, 2026. The hosted installers and the Start Wizard launchers
   reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or

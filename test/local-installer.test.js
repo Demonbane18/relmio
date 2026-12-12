@@ -80,12 +80,13 @@ function fakeDocker({
   target, destinationRoot, failAccept = false, failStart = false, foreignResource = false,
   contextHost = DOCKER_HOST, projectInstallId = installId,
   selectedRegistrationId = registrationId, containerId = CONTAINER_ID, loseAcceptAck = false,
-  imageMissing = false,
+  imageMissing = false, tagMissing = false,
 } = {}) {
   const calls = [];
   const grok = target === "xai-grok-build";
   const service = grok ? "grok-build" : target === "codex-chat" ? "codex-chat" : "codex";
   const projectName = `relmio-${target}-${projectInstallId}`;
+  const ownTag = target === "codex-chatgpt" ? `${projectName}-codex` : `${projectName}:local`;
   const port = grok ? 14502 : target === "codex-chat" ? 14501 : 14500;
   const containerPort = target === "codex-chatgpt" ? 4500 : port;
   const volumes = grok ? ["grok-home"] : ["codex-state", "siwc-store", "codex-workspace"];
@@ -108,8 +109,8 @@ function fakeDocker({
     let stdout = "";
     await runSiwcHandoffCli({
       command, storageRoot: destinationRoot, runtimeId: projectInstallId,
-      registrationId: command === "accept" || command === "receipt"
-        ? spec.args.find(arg => arg.startsWith("RELMIO_REGISTRATION_ID="))?.split("=")[1] : selectedRegistrationId,
+      registrationId: spec.args.includes("exec") ? selectedRegistrationId :
+        spec.args.find(arg => arg.startsWith("RELMIO_REGISTRATION_ID="))?.split("=")[1],
       input: Readable.from(spec.input ? [spec.input] : []),
       output: { write(value) { stdout += value; } },
       sessionDeps: { fetchImpl: fakeRevocationProvider },
@@ -122,7 +123,14 @@ function fakeDocker({
     const joined = args.join(" ");
     const ok = stdout => ({ code: 0, stdout, stderr: "" });
     if (args[0] === "image" && args[1] === "inspect") {
-      return !imageMissing && serviceImage.test(args.at(-1))
+      const image = args.at(-1);
+      if (!imageMissing && image === `sha256:${"7".repeat(64)}` && !args.includes("{{.Id}}")) {
+        return ok(JSON.stringify({ Id: image, Labels: {
+          "com.docker.compose.project": projectName, "com.docker.compose.service": service,
+        } }));
+      }
+      return !imageMissing && (image === `sha256:${"7".repeat(64)}` ||
+        (serviceImage.test(image) && !(tagMissing && image === ownTag)))
         ? ok(`sha256:${"7".repeat(64)}\n`) : { code: 1, stdout: "", stderr: "No such image" };
     }
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return ok(`${JSON.stringify(contextHost)}\n`);
@@ -136,12 +144,12 @@ function fakeDocker({
       Mountpoint: `/var/lib/docker/volumes/${args.at(-1)}/_data`,
     }));
     if (args[0] === "container" && args[1] === "inspect" &&
-        args.at(-1) === containerId) {
+        [containerId, `${projectName}-${service}-1`].includes(args.at(-1))) {
       return ok(JSON.stringify({
-        Id: containerId,
+        Id: containerId, Name: `/${projectName}-${service}-1`,
         Image: `sha256:${(projectInstallId === installId ? "7" : "6").repeat(64)}`,
         State: { Running: running, Paused: false },
-        Config: { Labels: {
+        Config: { Image: ownTag, Labels: {
           "com.docker.compose.project": projectName,
           "com.docker.compose.service": service,
           "io.relmio.managed": "true",
@@ -158,6 +166,7 @@ function fakeDocker({
     if (args.includes(projectName) && joined.includes("config --format json")) {
       return ok(JSON.stringify({
         services: { [service]: {
+          build: { context: ".", dockerfile: "Dockerfile" },
           environment: {
             RELMIO_REGISTRATION_ID: selectedRegistrationId,
             RELMIO_RUNTIME_ID: projectInstallId,
@@ -219,6 +228,7 @@ function fakeDocker({
   runner.setRegistrationId = value => { selectedRegistrationId = value; };
   runner.setFailAccept = value => { failAccept = value; };
   runner.setImageMissing = value => { imageMissing = value; };
+  runner.setTagMissing = value => { tagMissing = value; };
   return runner;
 }
 
@@ -447,6 +457,53 @@ async function grokFromRelease(t, release) {
   await useReleaseFiles(root, "xai-grok-build", release);
   return { root, dependencies, signIn: () => attestLocalGrokBuildInstallation({ installDirectory: root }, dependencies) };
 }
+
+test("managed file comparison rejects excessive size before reading its contents", async t => {
+  const { root, dependencies } = await grokFromRelease(t, "0.22.2");
+  const path = join(root, "Dockerfile");
+  let contentReads = 0;
+  const fileSystem = { ...fs,
+    async lstat(candidate) {
+      const result = await fs.lstat(candidate);
+      if (candidate === path) result.size = 512 * 1024 + 1;
+      return result;
+    },
+    async readFile(candidate, ...args) {
+      if (candidate === path) contentReads++;
+      return fs.readFile(candidate, ...args);
+    },
+  };
+  await assert.rejects(() => attestLocalGrokBuildInstallation({ installDirectory: root },
+    { ...dependencies, fileSystem }));
+  assert.equal(contentReads, 0);
+});
+
+test("missing-tag Codex recovery pauses, inspects and signs out without building old files", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const runner = fakeDocker({ target, destinationRoot });
+    const dependencies = deps(homeDirectory, runner);
+    const installed = await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+    runner.setTagMissing(true);
+    const before = runner.calls.length;
+    const paused = await manageLocalSiwcInstallation({ target, registrationId, action: "disable-plan",
+      expectedGeneration: installed.account.generation, confirmed: true }, dependencies);
+    assert.equal(paused.account.planEnabled, false);
+    const inspected = await inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies);
+    const beforeResume = runner.calls.length;
+    await assert.rejects(() => manageLocalSiwcInstallation({ target, registrationId, action: "enable-plan",
+      expectedGeneration: inspected.account.generation, confirmed: true }, dependencies), { code: "local_image_missing" });
+    assert.deepEqual(changing(runner.calls.slice(beforeResume)), []);
+    const unchanged = await inspectStoppedLocalSiwcInstallation({ target, registrationId, confirmed: true }, dependencies);
+    assert.equal(unchanged.account.generation, inspected.account.generation);
+    assert.equal(unchanged.account.planEnabled, false);
+    const signedOut = await manageLocalSiwcInstallation({ target, registrationId, action: "sign-out",
+      expectedGeneration: inspected.account.generation, confirmed: true }, dependencies);
+    assert.equal(signedOut.account.session, "signed-out");
+    assert.equal(signedOut.revocation, "confirmed");
+    assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("build") || args.includes("pull") || args.includes("up")), false);
+  }
+});
 
 test("Grok Build endpoints from earlier releases keep sign-in and key rotation after an upgrade", async t => {
   const target = "xai-grok-build";
@@ -735,6 +792,7 @@ test("Codex status and account actions still refuse an edited Compose file or ma
     assert.notEqual(change(original), original, name);
     await writeFile(path, change(original));
     assert.equal((await getManagedLocalEndpointStatus({ target }, dependencies)).state, "unavailable", name);
+    await assert.rejects(() => reviewLocalCodexSiwcReplacement({ target }, dependencies));
     await assert.rejects(() => prepareLocalClientCredentialRotation({ target }, dependencies), /changed|invalid|attested|not installed/u, name);
     await assert.rejects(() => manageLocalSiwcInstallation({ target, registrationId, action: "disable-plan",
       expectedGeneration: generation, confirmed: true }, dependencies), /changed|invalid|attested|not installed/u, name);
@@ -746,6 +804,7 @@ test("Codex status and account actions still refuse an edited Compose file or ma
   await edit("docker-compose.yml", text => text.replace('RELMIO_PACKAGE_VERSION: "0.22.2"\n', 'RELMIO_PACKAGE_VERSION: "0.22.9"\n'));
   await edit(".managed-by-relmio.json", text => text.replace('"schemaVersion":3', '"schemaVersion":4'));
   await edit(".managed-by-relmio.json", text => text.replace(`"registrationId":"${registrationId}"`, '"registrationId":"registration_codex_other"'));
+  assert.equal((await reviewLocalCodexSiwcReplacement({ target }, dependencies)).registrationId, registrationId);
   assert.equal((await getManagedLocalEndpointStatus({ target }, dependencies)).state, "healthy");
 });
 test("Codex endpoints transfer only the selected verified session into fresh protected volumes", async t => {
@@ -1026,11 +1085,12 @@ test("ambiguous migration handoff leaves old Codex writer stopped and protected 
   assert.equal(status.staging.registrationId, registrationId);
 });
 
-test("reviewed Codex account replacement retains signed-out old history offline", async t => {
+test("missing-tag Codex recovery permits reviewed replacement and retains signed-out old history offline", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const oldRunner = fakeDocker({ target: plan.target, destinationRoot });
   await installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, oldRunner));
   const current = await getManagedLocalEndpointStatus({ target: plan.target }, deps(homeDirectory, oldRunner));
+  oldRunner.setTagMissing(true);
   const signedOut = await manageLocalSiwcInstallation({
     target: plan.target, registrationId,
     action: "sign-out", expectedGeneration: current.snapshot.auth.account.generation,

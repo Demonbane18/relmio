@@ -895,6 +895,7 @@ const CODEX_REPLACEMENT_STEPS = "Replace it with this version: Sign out and revo
 const SECURITY_REBUILD_STEPS = Object.freeze({
   "codex-chatgpt": CODEX_REPLACEMENT_STEPS,
   "codex-chat": CODEX_REPLACEMENT_STEPS,
+  "n8n-openai-oauth": CODEX_REPLACEMENT_STEPS,
   "xai-grok-build": "Replace it with this version: set it up again on Set up on this computer. The Grok sign-in stays; clients need the new key.",
   "n8n-supergrok-oauth": "Replace it with this version: remove it and set it up again, then sign in to Grok and give n8n the new key.",
 });
@@ -1004,6 +1005,7 @@ function normalizeStackDashboardSnapshot(snapshot) {
 function normalizeBridgeDashboardSnapshot(snapshot) {
   assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRefreshCredential",
     "canRemove", "migrationRequired",
+    ...(snapshot.securityRebuild !== undefined ? ["securityRebuild"] : []),
     ...(snapshot.canRemove === false ? ["removalBlockedReason"] : []),
     ...(snapshot.registrationId !== undefined ? ["registrationId"] : []),
     ...(snapshot.migrationState !== undefined ? ["migrationState", "legacyResourcesPreserved"] : [])]);
@@ -1025,6 +1027,7 @@ function normalizeBridgeDashboardSnapshot(snapshot) {
     migrationRequired: siwc.migrationRequired,
     ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}),
     canRefreshCredential: false, canRemove: snapshot.canRemove,
+    ...normalizeSecurityRebuild(snapshot.securityRebuild),
     ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }

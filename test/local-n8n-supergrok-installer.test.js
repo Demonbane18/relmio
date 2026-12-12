@@ -132,7 +132,7 @@ test("private SuperGrok install, redacted status, attestation and removal remain
   assert.equal(runProcess.calls.some((call) => call.args.includes("run")), false);
   const root = await resolveLocalN8nSuperGrokInstallRoot({ homeDirectory: directory, env: {} });
   const marker = await fs.readFile(join(root, ".managed-by-relmio.json"), "utf8"); assert.equal(marker.includes(installed.clientKey), false);
-  assert.deepEqual(await attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })), { installDirectory: root, projectName: `relmio-n8n-supergrok-oauth-${INSTALL}`, dockerHost: HOST, serviceName: "supergrok-oauth" });
+  assert.deepEqual(await attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })), { installDirectory: root, projectName: `relmio-n8n-supergrok-oauth-${INSTALL}`, dockerHost: HOST, serviceName: "supergrok-oauth", imageId: JSON.parse(marker).imageId, networkName: plan().networkName });
   assert.deepEqual(await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess })), { target: "n8n-supergrok-oauth", managed: true, state: "healthy", snapshot: { target: "n8n-supergrok-oauth", endpoint: "http://n8n-supergrok:14502/v1", auth: { configured: true, disclosure: "one-time" }, canRemove: true } });
   assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
 });

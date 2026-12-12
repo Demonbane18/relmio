@@ -54,10 +54,10 @@ export function copySecurityRebuild(value) {
 
 export const LOCAL_IMAGE_MISSING = "local_image_missing";
 // Docker Compose builds a missing service image from the installed files before `compose run`, and
-// `run` has no flag that stops it. Maintenance reads the image first and refuses with this instead.
+// `run` has no flag that stops it. Maintenance uses an inspected image ID without a build definition.
 export function createLocalImageMissingError() {
   return Object.assign(new Error(
-    "This connection's Docker image is missing, and Relmio does not build it again from the installed files. Replace the connection with this version of Relmio first. Nothing was changed.",
+    "This connection's Docker image is missing, and Relmio does not build it again from the installed files. Use the reviewed missing-image recovery steps before fresh setup. No account helper was started.",
   ), { code: LOCAL_IMAGE_MISSING });
 }
 
@@ -68,6 +68,7 @@ export function createLocalServiceImageName(target, installId) {
   if (target === "codex-chatgpt") return `relmio-codex-chatgpt-${id}-codex`;
   if (target === "codex-chat") return `relmio-codex-chat-${id}:local`;
   if (target === "xai-grok-build") return `relmio-grok-build-${id}:local`;
+  if (target === "n8n-openai-oauth" || target === "n8n-supergrok-oauth") return `relmio-${target}-${id}:local`;
   throw new TypeError("The local endpoint target is invalid.");
 }
 export const GROK_BUILD_REQUIREMENTS_TOML = [

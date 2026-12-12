@@ -731,7 +731,8 @@ They are not safe until you verify ownership. First open, but do not execute or
 shell-evaluate, the exact target's `.managed-by-relmio.json`. Manually copy its
 literal values only after confirming all of these conditions:
 
-- `schemaVersion` is `2` and `target` is the target you intend to operate on;
+- `schemaVersion` is `2` for a legacy credential-copy install or `3` for a
+  current SIWC install, and `target` is the target you intend to operate on;
 - `installId` is exactly 32 lowercase hexadecimal characters;
 - `projectName` is exactly `relmio-<target>-<installId>`;
 - `dockerHost` is a `unix:///absolute/socket/path` that you recognize; and
@@ -743,6 +744,108 @@ already-validated literal. Do not use `eval`, source the JSON, or construct a
 Docker command from unvalidated marker text. The only valid service name is
 `codex` for `codex-chatgpt` or `codex-chat`
 for `codex-chat`.
+
+### Recover a schema-3 Codex installation with no image
+
+Use this only for `codex-chatgpt` or `codex-chat` with marker schema `3`.
+Relmio already tries the exact owned container's retained image when only its
+tag is missing. If the image itself is gone, sign-out, pause and the normal
+replacement account check cannot run. Do not build the old Dockerfile or use
+`compose up` or `compose run` as recovery.
+
+This is a manual removal with a choice about the old data. Close the wizard
+and other Relmio operations first. Use the verified local Docker socket and
+literal values from the marker as described above. Stop if any check fails.
+Do not apply these commands to an n8n container or sidecar.
+
+1. Review the exact schema-3 marker, installation ID and target directory.
+   Check that the directory has no symbolic-link ancestor. The only expected
+   container name is `<projectName>-codex-1` for native Codex or
+   `<projectName>-codex-chat-1` for Codex Chat Adapter. List the project:
+
+   ```bash
+   docker --host <dockerHost> ps -a --no-trunc \
+     --filter label=com.docker.compose.project=<projectName>
+   docker --host <dockerHost> container inspect <literal-container-id>
+   ```
+
+   Inspect each result. Require matching `io.relmio.managed=true`,
+   `io.relmio.target`, `io.relmio.install`, `com.docker.compose.project` and
+   `com.docker.compose.service` labels. The container must mount exactly these
+   three volumes, with no bind mounts or extra volumes:
+
+   | Exact volume name | Container destination |
+   | --- | --- |
+   | `<projectName>_codex-state` | `/home/node/.codex` |
+   | `<projectName>_siwc-store` | `/home/node/.relmio-siwc` |
+   | `<projectName>_codex-workspace` | `/workspace` |
+
+   Stop if there is an extra container, including an unfinished one-off helper,
+   or if a volume or network belongs to another project. Inspect the exact
+   `<projectName>_default` network and all three volumes and compare their
+   ownership labels with the marker before continuing.
+
+2. Choose **retain offline** or **discard**. Retaining leaves all three named
+   volumes on disk, including SIWC credentials, Codex state and workspace.
+   The archived directory in step 5 keeps the marker, configuration, source
+   files and any earlier migration archives. No container should use these
+   volumes after recovery.
+
+   Before discarding credentials, revoke the connection where the provider
+   supports it. For the ChatGPT plan, use the connected-apps or sign-in settings
+   in your ChatGPT account. Review the provider's result yourself. Removing a
+   local container or volume does not request or prove upstream revocation.
+   A retained sign-in may also remain authorized upstream.
+
+3. Re-inspect the exact container and confirm its identity before stopping it.
+   Then inspect it again and require `Running: false` and `Paused: false`
+   before removing that one container:
+
+   ```bash
+   docker --host <dockerHost> container inspect <literal-container-id>
+   docker --host <dockerHost> container stop --time 30 <literal-container-id>
+   docker --host <dockerHost> container inspect <literal-container-id>
+   docker --host <dockerHost> container rm <literal-container-id>
+   ```
+
+   Do not use `--force` or `--volumes`. Re-inspect the exact
+   `<projectName>_default` network, require its matching ownership labels and
+   an empty `Containers` map, then remove only that network:
+
+   ```bash
+   docker --host <dockerHost> network inspect <literal-project-default-network>
+   docker --host <dockerHost> network rm <literal-project-default-network>
+   ```
+
+4. For **retain offline**, do not remove any volume. For **discard**, repeat the
+   checks below for each of the three exact volume names in the table.
+   Recheck its name and ownership labels immediately before removal. The
+   container listing must be empty; otherwise stop:
+
+   ```bash
+   docker --host <dockerHost> volume inspect <literal-volume-name>
+   docker --host <dockerHost> ps -a --filter volume=<literal-volume-name>
+   docker --host <dockerHost> volume rm <literal-volume-name>
+   ```
+
+   This permanently deletes the selected local data. It is not evidence of
+   provider revocation. Do not use a wildcard, a prune command or a guessed name.
+
+5. In your file manager, re-open the exact target directory's schema-3 marker
+   and compare its installation ID with the one just reviewed. Rename only
+   that directory to `codex-chatgpt.retired-<installId>` or
+   `codex-chat.retired-<installId>` in the same `.relmio/local` directory.
+   Keep it private; do not delete `.relmio`, the other target, or an earlier
+   archive. Confirm that the original target path is now absent.
+
+Fresh setup in the current wizard can now create a new installation and
+registration with new volumes. It does not reuse the retained sign-in,
+workspace or old runtime files. Keep the offline data until you have made a
+separate decision about its retention.
+
+The remaining recovery sections describe ordinary owned-resource cleanup.
+For a schema-3 install with a missing image, finish the steps above so a
+retained marker does not send fresh setup back to the unavailable old account.
 
 ### Recover from a failed install
 
@@ -802,8 +905,9 @@ docker --host <dockerHost> compose \
   down
 ```
 
-Do not add `--volumes`. The named Codex home and workspace volumes retain the
-installed SIWC session data and workspace. Keep the managed target directory
+Do not add `--volumes`. Schema-3 installs retain `codex-state`, `siwc-store`
+and `codex-workspace`; legacy schema-2 installs retain `codex-home` and
+`codex-workspace`. Keep the managed target directory
 and marker as well; they preserve ownership identity needed for safe reuse or
 later removal. Never remove the parent `~/.relmio`, use a wildcard, or remove
 the other target.

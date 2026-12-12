@@ -2094,6 +2094,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       ...(snapshot.migrationState ? { migrationState: snapshot.migrationState,
         legacyResourcesPreserved: true } : {}),
       canRefreshCredential: false, canRemove: snapshot.canRemove,
+      ...copySecurityRebuild(snapshot.securityRebuild),
       ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
     };
   }
