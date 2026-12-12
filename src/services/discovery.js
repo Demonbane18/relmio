@@ -1,7 +1,8 @@
 import { connectError } from "../domain/connect-codes.js";
 import {
-  IMMUTABLE_IMAGE_ID, INSTANCE_ENV_KEYS, PROBE_SCHEMA, classifyContainers, describeDiscovery, imageLookupIds,
-  parseContainerFacts, parseHints, parseImageVersions, parseInstanceProbe, summarizeInstance,
+  IMMUTABLE_IMAGE_ID, INSTANCE_ENV_KEYS, MAX_FACT_ROWS, N8N_SANDBOX_SERVICE, NON_RUNNING_STATES, PROBE_SCHEMA,
+  classifyContainers, describeDiscovery, imageLookupIds, parseContainerFacts, parseHints, parseImageVersions,
+  parseInstanceProbe, summarizeInstance,
 } from "../domain/n8n-probe.js";
 import { validateDockerName } from "../domain/validation.js";
 import { describeVpsNetworkSupport } from "../domain/vps-network.js";
@@ -12,11 +13,14 @@ const READ = Object.freeze({ timeoutMs: 20_000 });
 const DOCKER_VERSION_COMMAND =
   "docker version --format '{{.Server.Version}}'";
 const COMPOSE_VERSION_COMMAND = "docker compose version --short";
-// One row per container, running or not. Five labels are read by name, so the
-// label column (which can hold proxy credentials), command lines and mounts
-// are never printed.
-const CONTAINER_FACTS_COMMAND =
-  "docker ps --all --format '[{{json .ID}},{{json .State}},{{json .Image}},{{json .Names}},{{json (.Label \"com.docker.compose.project\")}},{{json (.Label \"com.docker.compose.service\")}},{{json (.Label \"com.docker.compose.project.working_dir\")}},{{json (.Label \"com.docker.swarm.service.name\")}},{{json (.Label \"coolify.managed\")}}]'";
+// --last includes all states, so filter before the limit and ask for one
+// overflow row. Only the five named labels may leave Docker.
+const FACTS_FORMAT = `--last ${MAX_FACT_ROWS + 1} ` +
+  "--format '[{{json .ID}},{{json .State}},{{json .Image}},{{json .Names}},{{json (.Label \"com.docker.compose.project\")}},{{json (.Label \"com.docker.compose.service\")}},{{json (.Label \"com.docker.compose.project.working_dir\")}},{{json (.Label \"com.docker.swarm.service.name\")}},{{json (.Label \"coolify.managed\")}}]'";
+const RUNNING_FACTS = `docker ps --filter status=running ${FACTS_FORMAT}`;
+const NON_RUNNING = `docker ps --all ${NON_RUNNING_STATES.map((state) => `--filter status=${state}`).join(" ")}`;
+const STOPPED_FACTS = `${NON_RUNNING} ${FACTS_FORMAT}`;
+const STOPPED_SANDBOXES = `${NON_RUNNING} --filter label=com.docker.compose.service=${N8N_SANDBOX_SERVICE} ${FACTS_FORMAT}`;
 // Runs only when Docker has no running n8n at all, to say where n8n may be
 // instead. It prints fixed words and reads no process list or file contents.
 const NOTHING_FOUND_HINTS = [
@@ -35,7 +39,7 @@ const IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$/u;
 const MAX_PROBE_NAMES = 16;
 const MAX_VERSION_IMAGES = 8;
 const NONE_FOUND_MESSAGE =
-  "No running container from the official n8n image (n8nio/n8n) was found. Relmio looks at running Docker containers only. Start n8n in Docker on this server, then check again.";
+  "No running container from the official n8n image (n8nio/n8n) was found. Only running containers can be selected. Start n8n in Docker on this server, then check again.";
 
 // A read that times out wrote nothing, so it reports Docker's silence rather
 // than an unknown remote outcome.
@@ -50,8 +54,8 @@ async function readOnly(remote, command) {
 
 async function runReadOnly(remote, command) {
   const result = await readOnly(remote, command);
-  if (result.code !== 0) throw connectError("vps_docker_read_failed");
-  return result.stdout.trim();
+  if (result.code !== 0 || typeof result.stdout !== "string") throw connectError("vps_docker_read_failed");
+  return result.stdout;
 }
 
 // Facts that only add detail: a failed read leaves them unknown.
@@ -76,17 +80,39 @@ export function parseContainerImagesOutput(output, containerIds) {
   return images;
 }
 
-export async function discoverN8n(remote) {
-  const dockerVersion = await runReadOnly(remote, DOCKER_VERSION_COMMAND);
-  const composeVersion = await runReadOnly(remote, COMPOSE_VERSION_COMMAND);
-  const { rows, readable } = parseContainerFacts(await runReadOnly(remote, CONTAINER_FACTS_COMMAND));
-  if (!readable) throw connectError("vps_docker_read_failed");
-  // One inspect, only for containers listed by image ID. A container that went
-  // away in between makes Docker exit non-zero; the rest still resolve.
-  const lookups = imageLookupIds(rows);
-  const images = lookups.length === 0 ? new Map()
+async function readInventory(remote, command, prior) {
+  const { rows, readable } = parseContainerFacts(await runReadOnly(remote, command));
+  const runningOnly = command === RUNNING_FACTS;
+  const sandboxOnly = command === STOPPED_SANDBOXES;
+  if ((!runningOnly && !readable) || rows.some((row) => (row.state === "running") !== runningOnly ||
+      (sandboxOnly && row.service !== N8N_SANDBOX_SERVICE))) throw connectError("vps_docker_read_failed");
+  if (prior && !rows.length) return prior;
+
+  // A container can disappear between the list and inspect. Keep the other
+  // matches, but an unresolved image cannot establish that n8n is absent.
+  const lookups = sandboxOnly ? [] : imageLookupIds(rows);
+  const images = lookups.length === 0 ? undefined
     : parseContainerImagesOutput((await readOnly(remote, createInspectContainerImagesCommand(lookups))).stdout, lookups);
-  const classified = classifyContainers(rows, images);
+  const classified = classifyContainers(prior ? prior.resolved.concat(rows) : rows, images);
+  if (!classified.containers.length && (!readable ||
+      (!classified.candidates.length && classified.resolved.some((row) => row.image === null)))) {
+    throw connectError("vps_docker_read_failed");
+  }
+  return classified;
+}
+
+export async function discoverN8n(remote) {
+  // The verified SSH connection already checked the Engine version. Read it
+  // directly when that check did not yield a usable version.
+  const dockerVersion = remote.host?.dockerVersion ?? (await runReadOnly(remote, DOCKER_VERSION_COMMAND)).trim();
+  const composeVersion = (await runReadOnly(remote, COMPOSE_VERSION_COMMAND)).trim();
+  let classified = await readInventory(remote, RUNNING_FACTS);
+  if (!classified.containers.length) {
+    classified = await readInventory(remote, STOPPED_FACTS, classified);
+  } else if (classified.containers.some((item) => item.composeProject && !item.n8nSandboxPresent)) {
+    // A stopped sandbox in this project still warrants the Assistant warning.
+    classified = await readInventory(remote, STOPPED_SANDBOXES, classified);
+  }
   const hints = classified.nothingRunning
     ? await optionalRead(remote, NOTHING_FOUND_HINTS).then((result) => (result?.code === 0 ? parseHints(result.stdout) : []))
     : [];

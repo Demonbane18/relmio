@@ -67,6 +67,20 @@ permission for remote credential storage, an intermediary or the image route.
 
 All fetches were public-document reads on the check date. “Success” means readable content returned; no HTTP status is inferred. Relative update dates are reproduced as displayed. No third-party page was used as evidence of OpenAI permission.
 
+**Discovery follow-up, 2026-12-12.** Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[model use](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). After verified SSH
+connection, running-first discovery reads bounded Docker metadata, including
+container and image identifiers and selected labels. The wizard uses these
+in memory for selection and guidance. No additional provider receives this
+inventory. The check stores no report, logs no raw response and requests no
+OAuth scopes. Existing authentication, token storage and usage logging stay
+unchanged. A running n8n establishes neither identity, permission for plan
+use nor model or TTS availability. Remote credential storage and intermediary
+permission remain open questions.
+
 | Official source | Displayed date | Fetch result and scope |
 | --- | --- | --- |
 | [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt) | Updated: last month | Success; fetched first. Identity information, separate delegated permissions, and information OpenAI processes during authorization. |
