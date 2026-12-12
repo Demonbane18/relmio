@@ -7,6 +7,12 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Added
+
+- Help can prepare a setup question for your own Codex chat. Review the
+  question, setup facts and guide excerpts for private details before
+  copying. Relmio does not send the prompt or run the answer.
+
 ## [0.25.1] - 2026-12-02
 
 Relmio 0.25.1 fixes problems found in an audit of 0.25.0: one-time keys that

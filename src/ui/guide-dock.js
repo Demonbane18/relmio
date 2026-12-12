@@ -5,6 +5,7 @@
 // and exported for tests.
 import { ACTION_LABELS, box, choosePlacement, currentTip, errorTarget, overlaps, selectChapter, tipDone, visitOutcome } from "./guide.js";
 import { createMascot, setMascotPose } from "./mascot.js";
+import { flashCopied } from "./session.js";
 import { contextualHelp, HELP_FAQ, HELP_TERMS, helpState, UNKNOWN_HELP, validHelpMetadata } from "./guide/context.js";
 
 const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
@@ -368,7 +369,10 @@ export function mountGuide(host) {
     actions.append(back, forward, show, help, start, skip);
     // Cut to a short window, only the body scrolls; the head and actions stay.
     const body = make("div", "rm-guide__body");
-    body.append(topics, live, example, find, next, availability, about);
+    const codex = textButton("rm-button rm-button--sm", "Prepare a question for Codex");
+    codex.setAttribute("aria-haspopup", "dialog");
+    codex.addEventListener("click", openQuestion);
+    body.append(topics, live, example, find, next, availability, codex, about);
     dock.append(head, body, actions);
     const chip = textButton("rm-guide-chip");
     const chipFace = make("span", "rm-guide-chip__mascot");
@@ -446,7 +450,7 @@ export function mountGuide(host) {
       (origin?.isConnected && visible(origin) ? origin : chip).focus();
     });
     return { layer, dock, mascot, eyebrow, progress, dots, close, title, say, steps, example, code, find, findText,
-      next, topics, topic, availability, about, source, actions, back, forward, show, help, start, skip,
+      next, topics, topic, availability, codex, about, source, actions, back, forward, show, help, start, skip,
       chip, chipMascot, chipText, pointer, ring, cursor, label, track, finish, announce, jump };
   }
 
@@ -454,6 +458,114 @@ export function mountGuide(host) {
     returnFocus = doc.activeElement;
     hidden = false; helpOpen = true; helpSelection = ""; openedKey = "next"; followed = false;
     stopDemo(); clearMarkers(); refresh(); focusDock();
+  }
+
+  // The preview stays in this dialog. Copy only the displayed text, on a
+  // separate press. Closing also cancels a review still waiting on loopback.
+  function openQuestion() {
+    const dialog = make("dialog", "rm-guide-question");
+    const title = make("h2", "rm-h2");
+    title.id = "guide-question-title";
+    dialog.setAttribute("aria-labelledby", title.id);
+    const intro = make("p", "rm-muted");
+    const field = make("label", "rm-field");
+    const label = make("span", "rm-field__label");
+    const input = make("textarea", "rm-textarea");
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    const hint = make("p", "rm-field__hint");
+    hint.id = "guide-question-hint";
+    input.setAttribute("aria-describedby", hint.id);
+    field.append(label, input);
+    const status = make("p", "rm-small");
+    status.setAttribute("role", "status");
+    const actions = make("div", "rm-cluster");
+    const close = textButton("rm-button rm-button--ghost", "Close");
+    const edit = textButton("rm-button rm-push", "Edit question");
+    const review = textButton("rm-button rm-button--primary rm-push", "Review prompt");
+    const copy = textButton("rm-button rm-button--primary", "Copy for Codex");
+    actions.append(close, edit, review, copy);
+    dialog.append(title, intro, field, hint, status, actions);
+    const controller = new AbortController();
+    const dismiss = () => dialog.close();
+    let draft = "";
+    close.addEventListener("click", dismiss);
+    dialog.addEventListener("close", () => {
+      controller.abort();
+      removeEventListener("pagehide", dismiss);
+      draft = input.value = "";
+      dialog.remove();
+      if (!showing(ui.codex)) focusDock();
+    });
+    addEventListener("pagehide", dismiss);
+    function compose() {
+      edit.hidden = copy.hidden = true;
+      review.hidden = input.readOnly = false;
+      title.textContent = ui.codex.textContent;
+      intro.textContent = "Relmio combines your question, setup facts and guide excerpts on this computer. Nothing goes to Codex automatically.";
+      label.textContent = "Your setup question";
+      hint.textContent = "Leave out passwords, keys, sign-in codes and server addresses.";
+      status.textContent = "";
+      copy.removeAttribute("data-copied");
+      input.value = draft;
+      input.rows = 4;
+      input.focus();
+    }
+    edit.addEventListener("click", compose);
+    review.addEventListener("click", async () => {
+      if (input.value.length > 2000 || !input.value.trim()) {
+        status.textContent = "Enter a setup question of up to 2,000 characters.";
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+      draft = input.value;
+      input.removeAttribute("aria-invalid");
+      review.disabled = input.readOnly = true;
+      status.textContent = "Preparing on this computer…";
+      const result = await host.prepareQuestion(draft, chapterNow()?.id ?? null, controller.signal);
+      if (!dialog.open) return;
+      review.disabled = false;
+      if (typeof result?.prompt !== "string" || !result.prompt.trim()) {
+        input.readOnly = false;
+        status.textContent = "Could not prepare a prompt. Try a shorter question or reopen the wizard if the session ended.";
+        input.focus();
+        return;
+      }
+      review.hidden = true;
+      edit.hidden = copy.hidden = false;
+      title.textContent = "Review before copying";
+      intro.textContent = "Check every line for private details. Relmio can miss them.";
+      label.textContent = "Text to copy";
+      hint.textContent = "Paste into a Codex chat, not a shell. Sending it there shares this text with OpenAI under your Codex account.";
+      status.textContent = result.removed?.length ? "Relmio removed possible private details." : "";
+      input.value = result.prompt;
+      input.rows = 10;
+      input.focus();
+      input.setSelectionRange(0, 0);
+      input.scrollTop = 0;
+    });
+    copy.addEventListener("click", async () => {
+      if (!dialog.open || copy.hidden) return;
+      edit.disabled = copy.disabled = true;
+      try {
+        await navigator.clipboard.writeText(input.value);
+        if (!dialog.open) return;
+        flashCopied(copy);
+        status.textContent = "Copied. Paste into your signed-in Codex chat and review before sending.";
+      } catch {
+        if (!dialog.open) return;
+        copy.removeAttribute("data-copied");
+        status.textContent = "Clipboard unavailable. The prompt is selected so you can copy it manually.";
+        input.focus();
+        input.select();
+      } finally {
+        edit.disabled = copy.disabled = false;
+      }
+    });
+    compose();
+    ui.layer.append(dialog);
+    dialog.showModal();
   }
 
   function helpEntry() {
@@ -711,6 +823,7 @@ export function mountGuide(host) {
     ui.next.hidden = !ui.next.children.length;
     ui.progress.hidden = current === "error" || current === "help";
     ui.topics.hidden = ui.about.hidden = current !== "help";
+    ui.codex.hidden = current !== "help" && current !== "error";
     if (current === "help") {
       // Current step, then the visible tips, the questions and the words.
       const groups = [

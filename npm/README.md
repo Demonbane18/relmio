@@ -109,6 +109,11 @@ ChatGPT sign-in folder (`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when
 set). Read marks stay in the current tab. See
 [Use the setup guide](https://relmio.jpfusin.tech/docs/getting-started#use-the-setup-guide).
 
+Stuck? In **Help**, choose **Prepare a question for Codex**. Review the
+question, setup facts and guide excerpts for private details before copying.
+Relmio doesn't contact OpenAI. Paste into your own Codex chat, not a shell.
+Sending it there uses your Codex account and its limits.
+
 No Node.js yet? The [hosted install guide](https://relmio.jpfusin.tech/install)
 has native curl, Homebrew, PowerShell, and Command Prompt options. Homebrew
 installs the persistent `relmio` command and Node.js. It does not open the

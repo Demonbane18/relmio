@@ -12,6 +12,7 @@ import {
   resolveNpmInvocation,
   stageNpmPackage,
 } from "../scripts/build-npm-package.js";
+import { ASK_GUIDES } from "../src/domain/ask-relmio.js";
 
 const execFileAsync = promisify(execFile);
 // The complete set of published binary files. Screenshots and source art stay in the repository only.
@@ -179,6 +180,10 @@ test("npm package contains only allowed files and every advertised local script"
   assert.ok(packedPaths.includes("src/ui/guide/context.js"), "missing bundled contextual help");
   for (const path of claudeAdapterFiles) {
     assert.ok(packedPaths.includes(path), `missing Claude adapter file: ${path}`);
+  }
+  // Ask Relmio reads these guides from the installed package; none may be dropped from the tarball.
+  for (const file of ASK_GUIDES) {
+    assert.ok(packedPaths.includes(`docs/${file}`), `missing Ask Relmio guide: ${file}`);
   }
 
   const manifest = JSON.parse(await readFile(join(stagingDirectory, "package.json"), "utf8"));

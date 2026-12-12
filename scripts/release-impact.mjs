@@ -62,6 +62,8 @@ export const RULES = [
   [/^src\/domain\/codex-images\.js$/u, ["vps", "sidecar", "local-docker"]],
   [/^src\/services\/(siwc-|oauth\.js|codex-login\.js|local-chat-test\.js)/u, ["siwc-auth"]],
   [/^src\/domain\/local-endpoints\.js$/u, ["siwc-auth"]],
+  // The Codex handoff prepares text for review on loopback. It has no provider connection.
+  [/^src\/(domain|services)\/ask-relmio\.js$/u, ["wizard-ui"]],
   [/^src\/services\/local-installer\.js$/u, ["local-docker", "siwc-auth", "supergrok"]],
 
   // Local model.

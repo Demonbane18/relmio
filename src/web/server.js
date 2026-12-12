@@ -143,6 +143,7 @@ import {
 import { validateLocalN8nStackSecrets } from "../templates/local-n8n-stack/index.js";
 import { importLocalStackN8nCredential } from "../services/local-n8n-stack-credentials.js";
 import { createLocalChatTestService } from "../services/local-chat-test.js";
+import { createAskRelmioService } from "../services/ask-relmio.js";
 import { createPrivateBrowserHandoff } from "../services/browser-handoff.js";
 import { isPrivateBrowserLaunchUrl } from "../browser.js";
 
@@ -263,6 +264,7 @@ const defaultServices = {
   activateLocalClientCredentialRotation,
   prepareLocalClientCredentialRotation,
   createLocalChatTestService,
+  createAskRelmioService,
 };
 
 function setSecurityHeaders(response) {
@@ -3699,9 +3701,38 @@ async function requireReadyLocalChatTester(state) {
     { statusCode: 409, recovery: "review-again" });
 }
 
+// A verified account view with the host-ready check that every account list shares.
+async function hostReadyAccount(state, item) {
+  const account = copySiwcAccountView(item);
+  if (account.ownership !== "owned" || account.session !== "connected") return account;
+  let hostReady = false;
+  try {
+    const status = await state.services.getAuthStatus({
+      storageRoot: state.storageRoot, registrationId: account.registrationId, runtimeId: state.runtimeId,
+    });
+    hostReady = status?.exists === true && status.generation === account.generation &&
+      status.ownerHostId === account.ownerHostId && status.ownerRuntimeId === account.ownerRuntimeId;
+  } catch {
+    // Invalid or foreign protected records remain visible, never usable.
+  }
+  return { ...account, hostReady };
+}
+
 async function handleApi(request, response, path, state) {
   requireApiToken(request, state);
   requireSameOrigin(request, state);
+
+  if (path.startsWith("/api/ask/")) {
+    if (path !== "/api/ask/prepare") return sendJson(response, 404, { error: "Not found." });
+    if (request.method !== "POST") return sendJson(response, 405, { error: "Method not allowed." });
+    const body = await readJsonBody(request);
+    const result = await state.askRelmio.prepare(body, {
+      preview: state.previewMode, storageRoot: state.storageRoot,
+      vps: { identity: state.connectionIdentity, host: state.connection?.host, scannedHost: state.scannedHost,
+        discovery: state.discovery, networks: state.networksByContainer },
+    });
+    return sendJson(response, 200, result);
+  }
 
   if (path === "/api/ui/preferences" && request.method === "GET") {
     sendJson(response, 200, await state.services.readUiPreferences({ storageRoot: state.storageRoot }));
@@ -3772,21 +3803,7 @@ async function handleApi(request, response, path, state) {
   if (request.method === "GET" && path === "/api/siwc/accounts") {
     const registrations = await state.services.listAuthRegistrations({ storageRoot: state.storageRoot });
     const accounts = await Promise.all(registrations.filter((item) => item.identity === "verified")
-      .map(async (item) => {
-        const account = copySiwcAccountView(item);
-        if (account.ownership !== "owned" || account.session !== "connected") return account;
-        let hostReady = false;
-        try {
-          const status = await state.services.getAuthStatus({
-            storageRoot: state.storageRoot, registrationId: account.registrationId, runtimeId: state.runtimeId,
-          });
-          hostReady = status?.exists === true && status.generation === account.generation &&
-            status.ownerHostId === account.ownerHostId && status.ownerRuntimeId === account.ownerRuntimeId;
-        } catch {
-          // Invalid or foreign protected records remain visible, never usable.
-        }
-        return { ...account, hostReady };
-      }));
+      .map((item) => hostReadyAccount(state, item)));
     const pendingRegistrations = registrations.filter((item) => item.identity === "unverified")
       .map((item) => ({ registrationId: requireSiwcId(item.registrationId),
         label: typeof item.label === "string" && item.label.length <= 160 ? item.label : "ChatGPT sign-in pending" }));
@@ -3929,15 +3946,9 @@ async function handleApi(request, response, path, state) {
         // Docker readiness remains useful when managed-stack detection fails closed.
       }
     }
-    sendJson(
-      response,
-      200,
-      createSafeDockerStatus(
-        status,
-        state.previewMode,
-        localN8nStackState,
-      ),
-    );
+    const view = createSafeDockerStatus(status, state.previewMode, localN8nStackState);
+    state.askRelmio.noteLocal({ docker: view });
+    sendJson(response, 200, view);
     return;
   }
 
@@ -3953,11 +3964,9 @@ async function handleApi(request, response, path, state) {
       catch { /* Keep unrelated n8n discovery available. */ }
     }
     state.localPlan = null;
-    sendJson(
-      response,
-      200,
-      createSafeLocalN8nDiscovery(discovery, state.previewMode, managedTarget),
-    );
+    const view = createSafeLocalN8nDiscovery(discovery, state.previewMode, managedTarget);
+    state.askRelmio.noteLocal({ discovery: view });
+    sendJson(response, 200, view);
     return;
   }
 
@@ -7053,6 +7062,9 @@ export async function startWizardServer({
     localChatTest:
       resolvedServices.localChatTest ??
       resolvedServices.createLocalChatTestService(),
+    askRelmio:
+      resolvedServices.askRelmio ??
+      resolvedServices.createAskRelmioService({ version: PACKAGE_VERSION }),
     uiFiles: uiFiles ?? (await loadDefaultUiFiles()),
     origin: "http://127.0.0.1",
     connection: null,
