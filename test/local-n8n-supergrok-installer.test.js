@@ -101,7 +101,7 @@ test("fresh-directory cleanup uses exact filesystem identities on hosts with 64-
     ...fs,
     async lstat(path, options) {
       const entry = await fs.lstat(path, options);
-      if (options?.bigint === true) {
+      if (options?.bigint === true && entry.isDirectory()) {
         exactIdentityReads += 1;
         // NTFS IDs can exceed Number.MAX_SAFE_INTEGER; keep exact high bits.
         entry.dev += 2n ** 60n;

@@ -12,6 +12,7 @@ import { validateDockerName } from "../domain/validation.js";
 import { runLocalProcess, validateLocalDockerHost, lockDownLocalPath } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
+import { MAX_INSTALL_MARKER_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile } from "./bounded-managed-file.js";
 
 const ALIAS = "relmio-claude";
 // A companion keeps the image tag and Claude Code binary of the release it was built with.
@@ -19,6 +20,7 @@ const imageOf = marker => `relmio-claude:${marker.launchConfig.version}`;
 const VOLUME = "relmio-claude_claude-account";
 const MARKER = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";
+const MAX_CLAUDE_FILE_BYTES = 1024 * 1024;
 const ID = /^[a-f0-9]{64}$/u;
 const SHA = /^[a-f0-9]{64}$/u;
 const FILES = ["Dockerfile", "compose.yml", "login.sh", "renew.sh", "app/src/gateway/claude-chat.js", "app/src/claude/launcher.js", "app/package.json", ".env", "launch.json"];
@@ -101,7 +103,7 @@ async function readMarker(deps, root) {
   directory(homeEntry);
   const entry = await stat(fs, join(home, ROOT_MARKER));
   if (!entry?.isFile?.() || entry.isSymbolicLink()) throw new Error("The Relmio local storage directory is not an owned managed root.");
-  const rootMarker = json(await fs.readFile(join(home, ROOT_MARKER), "utf8"));
+  const rootMarker = json(await readBoundedRegularFile(fs, join(home, ROOT_MARKER), MAX_ROOT_MARKER_BYTES));
   if (rootMarker?.schemaVersion !== 1 || rootMarker.kind !== "relmio-local-root") throw new Error("The Relmio root marker is invalid.");
   const local = await stat(fs, dirname(root));
   if (!local) return null;
@@ -110,8 +112,8 @@ async function readMarker(deps, root) {
   if (!found) return null;
   directory(found);
   const markerFile = await stat(fs, join(root, MARKER));
-  if (!markerFile?.isFile?.() || markerFile.isSymbolicLink() || markerFile.size > 16384) throw new Error("The local Claude directory is unmanaged. Remove it yourself before wizard setup.");
-  const marker = json(await fs.readFile(join(root, MARKER), "utf8"));
+  if (!markerFile?.isFile?.() || markerFile.isSymbolicLink() || markerFile.size > MAX_INSTALL_MARKER_BYTES) throw new Error("The local Claude directory is unmanaged. Remove it yourself before wizard setup.");
+  const marker = json(await readBoundedRegularFile(fs, join(root, MARKER), MAX_INSTALL_MARKER_BYTES));
   if (marker?.schemaVersion !== 1 || marker.kind !== "relmio-claude-companion" || !/^[a-f0-9]{32}$/u.test(marker.installId ?? "") ||
       marker.target !== LOCAL_N8N_CLAUDE_TARGET || !SHA.test(marker.tokenSha256 ?? "") ||
       !["arm64", "amd64"].includes(marker.arch) || !validModels(marker.models) || !ID.test(marker.n8nContainerId ?? "") ||
@@ -206,8 +208,8 @@ async function attestFiles(deps, root, marker, { skipLaunch = false } = {}) {
   for (const name of FILES) {
     for (let parent = dirname(join(root, name)); parent !== dirname(root); parent = dirname(parent)) directory(await stat(fs, parent));
     const entry = await stat(fs, join(root, name));
-    if (!entry?.isFile?.() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size > 1024 * 1024) throw new Error("The managed Claude files are unsafe.");
-    if (name !== "launch.json" && sha(await fs.readFile(join(root, name))) !== marker.files[name]) throw new Error("The managed Claude files changed. Nothing was changed.");
+    if (!entry?.isFile?.() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size > MAX_CLAUDE_FILE_BYTES) throw new Error("The managed Claude files are unsafe.");
+    if (name !== "launch.json" && sha(await readBoundedRegularFile(fs, join(root, name), MAX_CLAUDE_FILE_BYTES, { encoding: null })) !== marker.files[name]) throw new Error("The managed Claude files changed. Nothing was changed.");
   }
   if (!skipLaunch) await launchHash(deps, root, marker);
 }
