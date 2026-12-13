@@ -7,6 +7,86 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- After an upgrade, Relmio refused to manage companions on this computer that
+  an earlier version set up, because it compared their files with what the new
+  version would write. Codex and Codex Chat Adapter endpoints showed as
+  unavailable and refused key rotation, sign-out and plan changes, and
+  SuperGrok sign-in (`relmio grok login`, with or without `--n8n`) and key
+  rotation failed. Every upgrade did this, back to the releases that added these
+  companions. Relmio now accepts the exact files any release from 0.20.0 on
+  generated, so status, sign-out, key rotation and removal work again. A file
+  edited after setup is still refused. Accepting the files does not update
+  the runtime an earlier release built: the dashboard shows such a companion
+  as **Replace with this version**, with the steps, and Relmio does not resume
+  plan use on a paused Codex companion until it is replaced.
+- If a later Relmio pins a newer Claude Code release, a local Claude companion
+  built with the earlier one keeps its status, sign-out and removal. Renewal,
+  sign-in and model checks ask you to remove it with **Keep my Claude sign-in
+  for a reinstall** and set it up again. Before, every local Claude action,
+  including removal, would have refused.
+
+### Security
+
+- Credential and account maintenance on both local Codex endpoints, both local
+  SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
+  One-off helpers use the inspected image ID in an image-only configuration
+  with pulling disabled. Key rotation and plan resumption pass
+  `--no-build --pull never`. A platform mismatch or disappearing tag cannot
+  trigger a build from old files. Codex and the local ChatGPT sidecar can
+  recover a missing tag through their exact owned container's retained image.
+  If the image itself is gone, helpers refuse with `local_image_missing`;
+  Codex has separately reviewed manual recovery steps that retain or explicitly
+  discard its local sign-in data. Local deletion does not revoke provider access.
+- The local ChatGPT sidecar now carries the same security-rebuild warning as
+  the Codex endpoints and refuses to resume an affected runtime. Sign-out and
+  removal remain available while its runtime image is present.
+- Relmio now follows the Node.js security releases of October 21, November 11
+  and December 9, 2026. The hosted installers and the Start Wizard launchers
+  reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
+  Node.js 26 (26.15.0 or newer). The installers check only the `node` your
+  shell runs (in Command Prompt, the first `node.exe`) and run only the `npx`
+  in its folder, so npm and Relmio use the Node.js that was checked. A shell
+  function, alias or relative PATH entry named `node` is not reused.
+  Otherwise the installers say why and use a checksum-verified temporary
+  runtime, and the launchers ask you to update. The macOS/Linux and
+  PowerShell installers refuse an official `latest-v24.x` list older than
+  24.24.0, and the Command Prompt installer pins Node.js 24.24.0. `relmio`
+  prints a warning on any other Node.js version and still starts.
+  `engines.node` is `^24.24.0 || ^26.15.0`, and CI and publishing use Node.js
+  24.24.0. Like the Windows installers, the macOS/Linux installer now refuses
+  download redirects.
+- Generated images pin `node:24.24.0-bookworm-slim`, or
+  `node:22.24.0-bookworm-slim` for SuperGrok, by index digest. Before, a
+  floating tag could reuse an old base from the Docker cache. A companion you
+  already run keeps its old base until it is rebuilt:
+  - ChatGPT sidecar on a VPS: **Review sidecar update**. The sign-in and key
+    stay.
+  - ChatGPT sidecar, Codex or Codex Chat Adapter on this computer: **Sign out
+    and revoke**, then **Review replacement with a fresh account**, or remove
+    it and set it up again. n8n or the client needs the new key.
+  - SuperGrok on this computer: set it up again. The Grok sign-in stays;
+    clients need the new key.
+  - SuperGrok for n8n, on this computer or a VPS: remove it and set it up
+    again, sign in to Grok and give n8n the new key.
+  - Claude on a VPS: **Replace companion and key**. The login stays.
+  - Claude on this computer: remove it with **Keep my Claude sign-in for a
+    reinstall**, then set it up again. A bundle from
+    `relmio claude companion prepare`: prepare and build it again.
+  - Local model: the helper runs only while a model downloads. Remove the
+    model and set it up again to rebuild it. A model install that stopped
+    before its runtime started under 0.25.1 cannot be retried with this
+    version; remove it and set it up again.
+
+  Installed companions keep running until then, and Relmio never stops one
+  on its own. On this computer the dashboard shows Codex, Codex Chat Adapter,
+  SuperGrok and SuperGrok for n8n companions that still need this as
+  **Replace with this version**. Their sign-out, key rotation and removal keep
+  working, but a paused Codex companion does not resume until it is replaced.
+  Versions, checksums and digests are in
+  `docs/node24-luna-source-check-2026-09-14.md`.
+
 ## [0.25.1] - 2026-12-02
 
 Relmio 0.25.1 fixes problems found in an audit of 0.25.0: one-time keys that

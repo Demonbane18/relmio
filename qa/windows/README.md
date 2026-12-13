@@ -92,7 +92,7 @@ Use the standard [Relmio release acceptance workflow](../acceptance/relmio-relea
 
 ## Automated gate
 
-Run `npm ci --ignore-scripts` and `npm run check` with Node 24+ and pinned npm. Also run root production audit/package preview; web lint/typecheck/test/build:vercel and production audit; `node --test test/integration/n8n-nodes/*.test.js`; real Docker Compose rendering with `node scripts/local-stack-ci.mjs compose-config`; and `git diff --check`.
+Run `npm ci --ignore-scripts` and `npm run check` with Node.js 24.24.0 or newer (or 26.15.0 or newer) and pinned npm. Also run root production audit/package preview; web lint/typecheck/test/build:vercel and production audit; `node --test test/integration/n8n-nodes/*.test.js`; real Docker Compose rendering with `node scripts/local-stack-ci.mjs compose-config`; and `git diff --check`.
 
 Report native execution separately from injected boundaries. NTFS directory junction fixtures exercise actual reparse-point rejection without Developer Mode. When Windows denies file symlink creation with EPERM, report that case as skipped/blocked, never passed. The CMD lock fixture is held until an explicit release file so machine load cannot turn a failure-path check into success.
 

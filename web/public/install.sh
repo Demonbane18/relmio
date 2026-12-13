@@ -2,7 +2,6 @@
 
 set -eu
 
-minimum_node_major=24
 node_dist_url="https://nodejs.org/download/release"
 temporary_directory=""
 terminal_input="/dev/tty"
@@ -33,6 +32,7 @@ download() {
   curl -fsSL \
     --proto '=https' \
     --proto-redir '=https' \
+    --max-redirs 0 \
     --connect-timeout 15 \
     --max-time 600 \
     --retry 2 \
@@ -46,26 +46,79 @@ cleanup() {
   fi
 }
 
-installed_node_major=""
-if command -v node >/dev/null 2>&1; then
-  installed_node_major="$(
-    node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || true
-  )"
-fi
+# Node.js floors from the security release of 2026-12-09
+# (https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
+# Only lines 24 and 26 are reused. Raise both floors with each Node.js security release.
+# Prints why a Node.js version cannot be reused, or nothing when it can.
+node_version_problem() {
+  unrecognized="Installed Node.js reported a version Relmio does not recognize"
+  case "$1" in
+    v*.*.*) ;;
+    *) printf '%s\n' "$unrecognized"; return 0 ;;
+  esac
+  rest="${1#v}"
+  major="${rest%%.*}"
+  rest="${rest#*.}"
+  minor="${rest%%.*}"
+  patch="${rest#*.}"
+  for field in "$major" "$minor" "$patch"; do
+    case "$field" in
+      '' | *[!0-9]*) printf '%s\n' "$unrecognized"; return 0 ;;
+    esac
+  done
+  case "$major" in
+    24) floor_minor=24 floor_patch=0 ;;
+    26) floor_minor=15 floor_patch=0 ;;
+    *)
+      printf 'Installed Node.js %s is not Node.js 24 or 26, the release lines Relmio reuses\n' "$1"
+      return 0
+      ;;
+  esac
+  if [ "$minor" -gt "$floor_minor" ] \
+    || { [ "$minor" -eq "$floor_minor" ] && [ "$patch" -ge "$floor_patch" ]; }; then
+    return 0
+  fi
+  printf 'Installed Node.js %s is older than the patched %s.%s.%s\n' \
+    "$1" "$major" "$floor_minor" "$floor_patch"
+}
 
-case "$installed_node_major" in
-  '' | *[!0-9]*) ;;
-  *)
-    if [ "$git_bash_windows" -eq 0 ] \
-      && [ "$installed_node_major" -ge "$minimum_node_major" ] \
-      && command -v npx >/dev/null 2>&1; then
-      say "Using installed Node.js ${installed_node_major} runtime."
-      RELMIO_FOREGROUND_WIZARD=1 \
-        npx --yes --ignore-scripts relmio@latest < "$terminal_input"
-      exit $?
-    fi
-    ;;
-esac
+# Reuse only the node program this shell runs, found on an absolute PATH entry, and
+# the npx beside it, so npm and Relmio run on the runtime that was checked.
+installed_node_problem() {
+  case "$1" in
+    /*) ;;
+    */*) printf '%s\n' "The node command comes from a relative PATH entry"; return 0 ;;
+    *) printf '%s\n' "The node command is not a program file"; return 0 ;;
+  esac
+  if [ ! -f "$1" ] || [ ! -x "$1" ]; then
+    printf '%s\n' "The node command is not a program file"
+    return 0
+  fi
+  # bash prints an absolute path even for a relative PATH entry, so match the entry itself.
+  case ":$PATH:" in
+    *":${1%/*}:"* | *":${1%/*}/:"*) ;;
+    *) printf '%s\n' "The node command comes from a relative PATH entry" ;;
+  esac
+}
+
+if [ "$git_bash_windows" -eq 0 ] && node_path="$(command -v node 2>/dev/null)"; then
+  node_problem="$(installed_node_problem "$node_path")"
+  if [ -z "$node_problem" ]; then
+    installed_node_version="$("$node_path" --version 2>/dev/null || true)"
+    node_problem="$(node_version_problem "$installed_node_version")"
+  fi
+  npx_path="${node_path%/*}/npx"
+  if [ -n "$node_problem" ]; then
+    say "${node_problem}; using a verified temporary runtime."
+  elif [ -f "$npx_path" ] && [ -x "$npx_path" ]; then
+    say "Using installed Node.js ${installed_node_version} runtime."
+    RELMIO_FOREGROUND_WIZARD=1 \
+      "$npx_path" --yes --ignore-scripts relmio@latest < "$terminal_input"
+    exit $?
+  else
+    say "Installed Node.js ${installed_node_version} has no npx in its folder; using a verified temporary runtime."
+  fi
+fi
 
 command -v curl >/dev/null 2>&1 \
   || fail "curl is required to download the portable runtime."
@@ -173,6 +226,8 @@ case "${node_version#v}" in
     fail "The Node.js manifest returned an invalid version."
     ;;
 esac
+[ -z "$(node_version_problem "$node_version")" ] \
+  || fail "The Node.js manifest offered $node_version, which is older than the patched 24.24.0."
 
 archive_path="$temporary_directory/$archive_name"
 archive_url="$node_dist_url/$node_version/$archive_name"

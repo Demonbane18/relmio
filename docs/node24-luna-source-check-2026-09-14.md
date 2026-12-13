@@ -11,6 +11,57 @@ This review covers the browser wizard's Node.js runtime requirement and the
 hosted web chat's default model. It records technical and policy boundaries; it
 is not a legal opinion and does not establish account entitlement.
 
+## Node.js security floors, 2026-12-11
+
+Checked on 2026-12-11 (UTC 2026-12-10). This update supersedes the Node.js
+24.21.0 pin below; the rest of this note is unchanged.
+
+Sources:
+
+- [October 21, 2026 security releases](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases):
+  22.23.4, 24.22.1, 26.12.1.
+- [November 11, 2026 security releases](https://nodejs.org/en/blog/vulnerability/november-2026-security-releases):
+  22.23.5, 24.22.3, 26.13.1.
+- [December 9, 2026 security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases):
+  22.24.0, 24.24.0, 26.15.0. It says "Updates are now available for the
+  Node.js 26.x, 24.x, and 22.x release lines".
+- [Node.js 24.24.0 release post](https://nodejs.org/en/blog/release/v24.24.0):
+  "This is a security release."
+- [Release index](https://nodejs.org/dist/index.json): no 22.x, 24.x or 26.x
+  release after 2026-12-09; 25.x ended at 25.9.0.
+- [Release schedule](https://github.com/nodejs/Release/blob/main/schedule.json):
+  25 ended on 2026-06-01, 24 is in maintenance until 2028-04-30, 26 is LTS
+  until 2029-04-30, 22 ends on 2027-04-30 and 27 is an alpha.
+
+Relmio reuses an installed Node.js only on line 24 at 24.24.0 or newer, or line
+26 at 26.15.0 or newer. Line 22 is still supported upstream, but Relmio has
+required Node.js 24 since 0.17.0; 25 is end of life; 27 and later majors are
+not reviewed.
+
+The native CMD launcher pins Node.js 24.24.0 with the values from
+[`SHASUMS256.txt`](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt), which match
+the signed list in the release post:
+
+| Archive | Official SHA-256 |
+| --- | --- |
+| `node-v24.24.0-win-x64.zip` | `97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc` |
+| `node-v24.24.0-win-arm64.zip` | `e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f` |
+
+Generated images pin these Docker Official Image index digests. They were read
+over HTTPS from the Docker Hub registry API (`registry-1.docker.io`, anonymous
+pull token) because no Docker engine ran during the review. The SHA-256 of each
+returned OCI index body equals its `Docker-Content-Digest`, the floating
+`24-bookworm-slim` and `22-bookworm-slim` tags pointed to the same digests, and
+the `linux/amd64` image config reports the expected `NODE_VERSION`:
+
+| Tag | Index digest | Platforms |
+| --- | --- | --- |
+| `node:24.24.0-bookworm-slim` | `sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8` | amd64, arm64/v8, ppc64le |
+| `node:22.24.0-bookworm-slim` | `sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070` | amd64, arm/v7, arm64/v8, ppc64le |
+
+Not verified here: running the pinned Windows archives on native Windows, and
+pulling or building the pinned images with a Docker engine.
+
 ## Current official sources
 
 - [GPT-5.6 Luna model](https://developers.openai.com/api/docs/models/gpt-5.6-luna)
