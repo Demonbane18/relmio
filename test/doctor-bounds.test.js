@@ -267,8 +267,10 @@ async function checkBounds(t, f, name, maxBytes = MAX_BYTES) {
         assert.equal(entry.ownedMismatch, undefined);
         assert.equal(report.findings.some(({ code, target }) => code.startsWith("install_") && target === entry.target), false);
       }
-      // The check for an unfinished n8n update reads the shared root marker too.
-      assert.equal(seen.opens, mode === "before" ? 0 : affected.length + (name === ROOT_MARKER ? 1 : 0));
+      // The check for an unfinished n8n update reads the shared root marker too. A Windows host cannot
+      // play its Linux owner check, which needs getuid, so there it stops before the marker.
+      const updateCheck = name === ROOT_MARKER && typeof process.getuid === "function" ? 1 : 0;
+      assert.equal(seen.opens, mode === "before" ? 0 : affected.length + updateCheck);
       assert.equal(seen.closes, seen.opens);
       assert.equal(seen.stats, seen.opens * (mode === "open" ? 1 : 2));
       assert.equal(seen.reads.length > 0, mode === "during");
