@@ -416,6 +416,7 @@ test("Responses refuses unsupported media and hosted tool history before leasing
     [{ role: "user", content: [{ type: "input_text", text: "Watch" }, video] }],
     [functionCall("1"), result([video])],
     [{ type: "function", name: "not_a_definition", parameters: [{ type: "input_audio" }] }],
+    [{ type: "additional_tools", role: "developer", tools: [{ type: "web_search", content: [{ type: "input_audio" }] }] }],
     [{ type: "configuration_update", tools: { add: [{ definition: { type: "tool_search" } }] } }],
     ...["input_audio", "input_video", "input_video_reference", "video_read_call", "video_metadata_call",
       "video_read_call_output", "video_metadata_call_output", "tool_search_call", "tool_search_output",

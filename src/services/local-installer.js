@@ -3303,16 +3303,10 @@ export async function installLocalEndpoint(
   }
 
   // Until `up` runs, a reinstalled Grok endpoint still serves the old key from the old container.
-  // If the reinstall fails before that, its files go back too, so sign-in, rotation and status match it.
+  // Its files are written below, where a failure before `up` puts the previous ones back, so
+  // sign-in, rotation and status keep matching that container.
+  const grokFiles = new Map();
   const previousFiles = new Map();
-  if (!isSiwc && managed.marker) {
-    for (const name of [
-      "gateway.js", "chat.js", "session.js", "Dockerfile", ".dockerignore", COMPOSE_FILENAME, MANAGED_MARKER,
-    ]) {
-      const contents = await readComparedFile(fileSystem, join(installRoot, name), "").catch(() => null);
-      if (contents !== null) previousFiles.set(name, contents);
-    }
-  }
   let dockerfile;
   let composeFile;
   if (normalizedPlan.target === "xai-grok-build") {
@@ -3330,9 +3324,7 @@ export async function installLocalEndpoint(
       tokenSha256,
       installId,
     });
-    await writeManagedFile(fileSystem, join(installRoot, "gateway.js"), gatewaySource, 0o600);
-    await writeManagedFile(fileSystem, join(installRoot, "chat.js"), chatSource, 0o600);
-    await writeManagedFile(fileSystem, join(installRoot, "session.js"), sessionSource, 0o600);
+    grokFiles.set("gateway.js", gatewaySource).set("chat.js", chatSource).set("session.js", sessionSource);
   } else {
     const codexChat = normalizedPlan.target === "codex-chat";
     const options = {
@@ -3366,44 +3358,31 @@ export async function installLocalEndpoint(
       codexChat ? createCodexChatRequirements() : createCodexRequirements());
   }
 
-  await writeManagedFile(
-    fileSystem,
-    join(installRoot, "Dockerfile"),
-    dockerfile,
-    0o600,
-  );
-  await writeManagedFile(
-    fileSystem,
-    join(installRoot, ".dockerignore"),
-    createLocalDockerignore(normalizedPlan.target),
-    0o600,
-  );
-  await writeManagedFile(
-    fileSystem,
-    join(installRoot, COMPOSE_FILENAME),
-    composeFile,
-    0o600,
-  );
-  if (isSiwc && platform === "win32") {
-    for (const filename of ["Dockerfile", ".dockerignore", COMPOSE_FILENAME]) {
-      await lockDownPath(join(installRoot, filename), { platform, kind: "file" });
+  const buildFiles = [
+    ["Dockerfile", dockerfile],
+    [".dockerignore", createLocalDockerignore(normalizedPlan.target)],
+    [COMPOSE_FILENAME, composeFile],
+  ];
+  if (isSiwc) {
+    for (const [name, contents] of buildFiles) {
+      await writeManagedFile(fileSystem, join(installRoot, name), contents, 0o600);
     }
-  }
-  if (!isSiwc) {
-    await writeManagedFile(
-      fileSystem,
-      join(installRoot, MANAGED_MARKER),
-      `${JSON.stringify({
-        schemaVersion: MARKER_SCHEMA_VERSION,
-        target: normalizedPlan.target,
-        port: normalizedPlan.port,
-        dockerHost,
-        installId,
-        projectName,
-        tokenSha256,
-      })}\n`,
-      0o600,
-    );
+    if (platform === "win32") {
+      for (const [name] of buildFiles) {
+        await lockDownPath(join(installRoot, name), { platform, kind: "file" });
+      }
+    }
+  } else {
+    for (const [name, contents] of buildFiles) grokFiles.set(name, contents);
+    grokFiles.set(MANAGED_MARKER, `${JSON.stringify({
+      schemaVersion: MARKER_SCHEMA_VERSION,
+      target: normalizedPlan.target,
+      port: normalizedPlan.port,
+      dockerHost,
+      installId,
+      projectName,
+      tokenSha256,
+    })}\n`);
   }
 
   let deploymentStarted = false;
@@ -3414,6 +3393,13 @@ export async function installLocalEndpoint(
   let handoffCommitted = resume && (await readRegistration(registration))?.handoff?.state === "transferred";
   let runtimeAttested = false;
   try {
+    for (const [name, contents] of grokFiles) {
+      const path = join(installRoot, name);
+      const previous = managed.marker
+        ? await readComparedFile(fileSystem, path, "").catch(() => null) : null;
+      if (previous !== null) previousFiles.set(name, previous);
+      await writeManagedFile(fileSystem, path, contents, 0o600);
+    }
     for (const spec of createDeploymentSpecs({
       target: normalizedPlan.target,
       installRoot,

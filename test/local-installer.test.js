@@ -780,6 +780,17 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
     runProcess: async spec => spec.args.includes("build") ? { code: 1, stdout: "", stderr: "build failed" } : docker(spec),
   }));
   assert.deepEqual(await files(), before);
+  // The same holds when the reinstall cannot write its last file.
+  let markerWrites = 0;
+  await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
+    ...dependencies, randomBytes: () => Buffer.alloc(32, 0xab),
+    fileSystem: { ...fs, rename: async (from, to) => {
+      if (to === join(root, ".managed-by-relmio.json") && ++markerWrites === 1) throw new Error("disk full");
+      return fs.rename(from, to);
+    } },
+  }), /could not write its local managed files/u);
+  assert.equal(markerWrites, 2);
+  assert.deepEqual(await files(), before);
   assert.deepEqual((await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.securityRebuild, ["node-base"]);
   await prepareLocalClientCredentialRotation({ target }, dependencies);
 });

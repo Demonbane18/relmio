@@ -150,7 +150,7 @@ function supportedTool(tool, nested = false) {
     && Array.isArray(tool.tools) && tool.tools.length > 0 && tool.tools.length <= MAX_TOOLS
     && tool.tools.every((member) => supportedTool(member, true))
     && new Set(tool.tools.map((member) => member.name)).size === tool.tools.length;
-  return ["web_search", "web_search_preview", "web_search_preview_2025_03_11"].includes(tool.type);
+  return ["web_search", "web_search_preview", "web_search_preview_2025_03_11"].includes(tool.type) && !hasUnsupportedInput(tool);
 }
 function additionalTool(tool) {
   return tool?.type === "function" && (tool.parameters === undefined || tool.strict === undefined)
