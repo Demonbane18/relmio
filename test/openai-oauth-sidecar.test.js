@@ -419,6 +419,8 @@ test("Responses refuses unsupported media and hosted tool history before leasing
     [{ type: "additional_tools", role: "developer", tools: [{ type: "web_search", content: [{ type: "input_audio" }] }] }],
     [{ type: "configuration_update", tools: { add: [{ definition: { type: "tool_search" } }] } }],
     [{ type: "configuration_update", tools: { add: [{ definition: { type: "function", name: "x", parameters: [{ type: "input_audio" }] } }] } }],
+    [{ type: "configuration_update", content: [{ type: "function", parameters: { type: "input_audio", data: "AA==" } }] }],
+    [{ type: "configuration_update", text: { format: { type: "text", schema: { type: "input_audio" } } } }],
     ...["input_audio", "input_video", "input_video_reference", "video_read_call", "video_metadata_call",
       "video_read_call_output", "video_metadata_call_output", "tool_search_call", "tool_search_output",
       "computer_call", "computer_call_output", "mcp_call", "mcp_list_tools", "mcp_approval_request", "mcp_approval_response",
