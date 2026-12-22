@@ -82,7 +82,10 @@ The session volume must be empty at first initialization or already carry
 this installation's matching fresh-session marker. An older unmarked Grok
 store is refused rather than imported. Authentication or quota failures never
 select a different account or fall back to API-key billing. Relmio cannot stop
-SpaceXSI from charging usage beyond your weekly pool to prepaid credit. Use the
+SpaceXSI from charging usage beyond your weekly pool to prepaid credit.
+Third-party models use prepaid credit from the first request and send data
+to their provider. Relmio labels all listed models `xai`. Check the provider
+before use. Billing for the proxy is unconfirmed. Use the
 spending controls in your Grok billing settings.
 
 See the [direct OAuth route](supergrok-oauth-route-decision.md) and
@@ -137,8 +140,10 @@ project on the local computer.
    ```
 
 2. Relmio opens the local dashboard through an owner-only, single-use browser
-   handoff. If it does not open, press Enter in the active foreground terminal
-   or run `relmio open` from a persistent install. Then select **Add connection**.
+   handoff. If the browser launch fails, fix your default browser and rerun the
+   foreground command or run `relmio open` for a persistent dashboard. After
+   an accepted launch, press Enter in the active foreground terminal to reopen
+   the page. Then select **Add connection**.
    The first time, the wizard asks whether to start the
    [setup guide](getting-started.md#use-the-setup-guide).
 3. Choose **ChatGPT for n8n**, **Grok for n8n**, **Claude for n8n**, **Local model for n8n**,
@@ -242,7 +247,8 @@ Requests use `GET /v1/models` and `POST /v1/responses`. For the n8n sidecar,
 the catalog `client_version` follows the newest stable Codex release from npm,
 checked about every 12 hours and never below Relmio's pin (0.160.0). The registry
 sees the server's IP address but receives no credentials. The sidecar caches
-the catalog for 5 minutes. OpenAI does not document this version filter.
+the catalog for 5 minutes. OpenAI documents `client_version` for Codex-compatible
+gateways, but not how it filters the public SIWC catalog by version.
 Local Codex clients and the pre-install account picker still use the pin.
 Local n8n sidecars have no model-check controls and default to checks off; they
 still learn from completed requests and hide model-level failures for a day.
@@ -255,7 +261,8 @@ shows the requests sent through this sidecar in the last 30 days. See
 The sidecar also has a
 Chat Completions compatibility path that accepts text messages and function
 tools. Function tools go upstream in one `additional_tools` item, and n8n runs
-the tools itself. Limits are 32 tool calls, 128 KiB of arguments per call, and
+the tools itself. Limits are 128 tools per list, 32 tool calls per message
+or response, 128 KiB of arguments per call, and
 2 MiB of streamed arguments in total. It sends system messages upstream as
 developer messages and rejects a named `tool_choice`, tool namespaces, custom
 tools in streamed requests, and unsupported request fields. The Responses
@@ -485,6 +492,7 @@ putting it in the command line:
 
 ```bash
 read -r -s CODEX_REMOTE_TOKEN
+export CODEX_REMOTE_TOKEN
 printf '\n'
 codex --remote ws://127.0.0.1:14500 \
   --remote-auth-token-env CODEX_REMOTE_TOKEN
@@ -610,6 +618,9 @@ key. The private key exists only in local server memory, expires after a few
 minutes, has a bounded session count, and can be invalidated with **Forget
 tester**. The browser retains only ciphertext and key ID for the test session;
 it keeps prompts and transcript only in current-page memory and DOM.
+**Forget tester** clears the browser transcript and invalidates the wizard's
+key. Codex may keep thread history in the connection's `codex-state` Docker
+volume, which Docker administrators and backups can access.
 
 This reduces accidental credential transit and storage exposure. It is not
 encryption at rest or end-to-end encryption, and it cannot protect against a

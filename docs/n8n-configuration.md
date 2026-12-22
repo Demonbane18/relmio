@@ -85,8 +85,9 @@ Example body:
 ## Model discovery and checks
 
 The sidecar reads the selected account's catalog from
-`https://api.openai.com/v1/models`. OpenAI filters that catalog by an
-undocumented `client_version` parameter, and OpenAI could change this. On the
+`https://api.openai.com/v1/models`. OpenAI documents `client_version` for
+Codex-compatible gateways, but not how it filters the public SIWC catalog
+by version. On the
 owner's account on 2026-10-06, version 0.150.0 listed 3 models, 0.160.0 and
 newer listed 7, and no version listed 4. The sidecar therefore asks as the
 newest stable Codex release:
@@ -115,8 +116,10 @@ When OpenAI rejects a request through the sidecar because of the model (HTTP
 400 or 404 with error parameter `model`, or code `model_not_found` or
 `invalid_model`), the sidecar hides that model from n8n for 24 hours. A request
 that completes marks the model as working. If the catalog can't be read, the
-sidecar serves its last list for up to an hour. After that, or when OpenAI
-rejects the sign-in, n8n gets `catalog_unavailable`. See
+sidecar can serve its last list for up to an hour, even after a 403 or 429.
+An upstream 401 bypasses the cache and returns `catalog_unavailable` with
+`reauthorize`. Without a usable list, other failures return 503 with
+`retry-later`, including denials and invalid responses. See
 [Troubleshooting](troubleshooting.md#symptom-table).
 
 A listed or working model is not an entitlement promise. A completed test or
@@ -130,10 +133,11 @@ The wizard shows this notice before you confirm:
 
 > When on, the sidecar sends one short test request ('Reply with OK') to
 > models in your catalog: now for up to 12 of them, then for each new model,
-> and again once a day for a model that failed. A test that gets no answer is
-> tried again after an hour. n8n lists a model only after it answers; until any
-> model has answered, n8n shows the full catalog except models that recently
-> failed. Each test uses a small amount of your plan.
+> and again once a day for a model that failed. If a test gets no answer,
+> background checks pause for an hour. Turning checks on again or restarting
+> the sidecar can start them sooner. n8n lists a model only after it answers;
+> until any model has answered, n8n shows the full catalog except models that
+> recently failed. Each test uses a small amount of your plan.
 
 How the checks run:
 
@@ -145,12 +149,15 @@ How the checks run:
 - After that, when n8n asks for models and some are untested, or failed more
   than a day ago, the sidecar tests up to 8 of them in the background, 5
   seconds apart. n8n gets its list without waiting.
-- A run stops when the plan's usage is unavailable, ChatGPT sign-in is needed,
-  the ChatGPT session isn't available for plan use, OpenAI refuses the test
-  request, or checks were turned off. Timeouts, network errors and server
-  errors record nothing, so those models are tested again later. After a run
-  that stopped early or left a model unrecorded, the next background run waits
-  60 minutes.
+- A run stops on a recognized usage limit, a sign-in or plan permission
+  failure, a rejected test or when checks are turned off. Timeouts, network
+  errors and HTTP 5xx responses leave no result. A run can continue after a
+  503 even when OpenAI cannot check usage. A workflow's usage error does not
+  stop later requests or checks.
+- If a background run stops early or leaves a model unanswered, the running
+  sidecar pauses background checks for an hour in memory. Restarting it clears
+  the pause. Enabling checks runs separately, so n8n's next model lookup can
+  retry an unanswered initial check immediately.
 - A failed test hides the model while checks are on, for 24 hours. A failure
   in a real request hides it with checks on or off.
 - Turning checks off makes no network call and removes your consent. A
@@ -187,8 +194,9 @@ matching call ID.
 
 Limits:
 
-- At most 128 tools in one list, and at most 32 tool calls in one Chat
-  Completions message or response.
+- At most 128 tools per list, including each Responses namespace and
+  `additional_tools` list. Chat Completions allows at most 32 tool calls per
+  message or response.
 - At most 128 KiB of arguments for one call.
 - At most 2 MiB of streamed tool-call arguments in one Chat Completions
   response.
@@ -261,7 +269,7 @@ Rewritten `response.failed` and `response.incomplete` events keep their
 `sequence_number`. Chat Completions uses its own error body. On either route,
 an error after the first text still means the request failed.
 
-A request can list up to 128 tools; see [Function tools](#function-tools). The
+Each list can contain up to 128 tools; see [Function tools](#function-tools). The
 Assistant sends its own tools plus any from connected MCP servers.
 
 ## Generate and edit images
@@ -328,7 +336,8 @@ IDs and invalid input shapes. It rejects audio and video input, including
 video references, before sending the request to OpenAI. This also applies to
 history from video reads, image generation, file search, Code Interpreter,
 computer use, hosted MCP, tool search and programmatic tool calling.
-Client function and custom tool calls can still carry their results.
+Client function and custom tool calls can still carry their results. The
+Responses `image_generation` tool is one of the rejected tool types.
 Audio, video, Files API upload/list/delete,
 stored conversation, moderation, Live, and Realtime routes are not forwarded.
 Image routes work only through the

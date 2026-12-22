@@ -534,7 +534,11 @@ test("public README is a concise entry point to hosted canonical docs", async ()
   assert.match(readme, /https:\/\/relmio\.jpfusin\.tech\/docs\/getting-started/u);
   assert.match(readme, /https:\/\/relmio\.jpfusin\.tech\/docs\/reference/u);
   assert.doesNotMatch(readme, /```mermaid|relmio\.vercel\.app/u);
-  assert.match(reference, /--remote-auth-token-env/u);
+  // Codex reads the variable by name, so it must be exported first and removed afterwards.
+  for (const guide of [reference, await readFile("docs/local-endpoints.md", "utf8")]) {
+    assert.match(guide,
+      /read -r -s (\w+)\r?\nexport \1\r?\nprintf '\\n'\r?\ncodex --remote [^\r\n]+\\\r?\n\s+--remote-auth-token-env \1\r?\nunset \1/u);
+  }
   assert.match(reference, /conversationId/u);
 });
 

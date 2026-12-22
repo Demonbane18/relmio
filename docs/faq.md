@@ -2,7 +2,7 @@
 
 Answers about ChatGPT sign-in and plan use, usage limits, image generation,
 local connections, SuperGrok, Claude, and private models. Read the
-[2026-12-11 OpenAI source check](openai-source-check-2026-12-11.md) for the
+[2026-12-22 OpenAI source check](openai-source-check-2026-12-22.md) for the
 current comparison. The [2026-12-02](openai-source-check-2026-12-02.md),
 [2026-11-11](openai-source-check-2026-11-11.md) and
 [2026-10-05](openai-source-check-2026-10-05.md) checks are historical. The
@@ -71,8 +71,8 @@ real Responses request. That route accepts text messages from `user`,
 `assistant`, `developer`, or `system` roles, plus function tools, assistant
 tool calls, and tool results. System messages go upstream as developer
 messages on both routes. Function tools go upstream in one `additional_tools`
-item; n8n runs
-the tools, not the gateway. Limits are 32 tool calls, 128 KiB of arguments
+item; n8n runs the tools, not the gateway. Limits are 128 tools per list,
+32 tool calls per message or response, 128 KiB of arguments
 per call, and 2 MiB of streamed arguments in total. The route rejects a named
 `tool_choice`, tool namespaces, custom tools in streamed requests, and other
 fields it cannot preserve, but drops
@@ -91,8 +91,9 @@ OpenAI does not document for other apps; see
 The n8n sidecar asks for text models as the newest stable Codex release from
 npm, checked about every 12 hours and never below Relmio's pin (0.160.0).
 `registry.npmjs.org` sees the server's IP address and receives no credentials.
-The catalog cache lasts 5 minutes. OpenAI's `client_version` filter is
-undocumented and could change; local Codex clients and the pre-install picker
+The catalog cache lasts 5 minutes. OpenAI documents `client_version` for
+Codex-compatible gateways, but not how it filters the public SIWC catalog by
+version. Local Codex clients and the pre-install picker
 still use the pin. Optional VPS model checks use small requests from your plan
 and need confirmation. See [model discovery and checks](n8n-configuration.md#model-discovery-and-checks).
 
@@ -156,7 +157,7 @@ No. The website's `/api/chat` returns `410 Gone`; local sign-in does not
 enable hosted chat. OpenAI documents dynamic registration for local
 open-source apps without a partner-issued client ID or client secret.
 Relmio checks the ChatGPT plan grant separately. See the
-[2026-12-11 source check](openai-source-check-2026-12-11.md).
+[2026-12-22 source check](openai-source-check-2026-12-22.md).
 
 ## Is a VPS transfer approved by OpenAI?
 
@@ -170,7 +171,7 @@ client ID and the VM's own host ID. The self-hosted VM guide describes a
 protected transfer. SIWC Terms §1, effective November 4, 2026, says persistent
 authentication tokens must be local and user-controlled, not in a remote or
 managed environment. [Service Terms](https://openai.com/policies/service-terms/)
-section 15, updated November 13, 2026, incorporates the
+section 15, updated December 14, 2026, incorporates the
 [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 Those texts do not resolve persistent VPS storage. This page claims no Terms
 compliance.
@@ -184,8 +185,9 @@ directory returned on 2026-11-11. Absence from that list is not proof that
 the documented open-source registration flow requires partner approval.
 
 OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/),
-effective November 20, 2026, require prior review and approval for services
-that give third parties direct access to OpenAI models. An app does not need
+effective December 17, 2026, require prior review and approval for services
+that give third parties direct access to OpenAI models. This rule took
+effect on November 20, 2026. An app does not need
 that review merely because it uses models for its own features. The source
 check does not establish how OpenAI classifies Relmio's n8n endpoint or that
 OpenAI approved it.

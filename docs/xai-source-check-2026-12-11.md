@@ -319,3 +319,24 @@ Each item gives the location and replacement text. Keep the 2026-09-05 route dec
 - Secondary claims that third-party apps reuse the CLI's client registration are unverified.
 - Wizard pages beyond the cited cards, other docs and deployed behavior were not reviewed in full. Line references identify the read-only v0.25.1 checkout.
 - No files were edited. No credentials were opened. No sign-in, provider API call, form submission, SSH, Docker, browser run, test or build was performed. Public npm registry metadata and GitHub pages were read without credentials.
+
+## Addendum, 2026-12-22
+
+The [X-Subscription Terms](https://spacexsi.com/legal/x-subscription-terms-of-service)
+updated December 21 now say in §4: “Subject to disclosures or user settings,
+your User Content may be used to improve our products and services and train
+our models or third-party models.” The [October 27 version](https://spacexsi.com/legal/x-subscription-terms-of-service/previous-2026-10-27)
+explicitly offered a logged-in choice. The ordinary [Consumer Terms](https://spacexsi.com/legal/terms-of-service)
+(October 27) still offer a choice. Safety, security and evaluation uses can
+continue after an opt-out. The [Privacy Policy](https://spacexsi.com/legal/privacy-policy)
+(December 11) describes Grok Bot attribution sharing with Anysphere. The
+review found no evidence that this tracking applies to Relmio.
+
+Section 1 of the December 21 terms describes transmission to third-party
+model providers, including Anysphere. The [usage limits guide](https://docs.grok.com/x-subscription/usage-limits)
+(no revision date shown) says these models “draw from your prepaid additional
+usage credits from the first request, even when your weekly pool still has
+room.” `src/supergrok/chat.js` keeps model IDs but labels every listing
+`owned_by: xai`. The review did not establish whether this CLI lists such
+models, how proxy traffic is billed or treated for training, or whether
+SpaceXSI authorizes this use.

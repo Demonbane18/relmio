@@ -5099,7 +5099,7 @@ async function forgetChatTester({ announce = true } = {}) {
       body: { keyId },
     });
     if (announce) {
-      setChatTesterStatus("The tester key and transcript were forgotten.");
+      setChatTesterStatus("The wizard forgot the key and this chat. Codex may keep the thread in this connection's Docker volume.");
     }
   } catch (error) {
     if (announce) {

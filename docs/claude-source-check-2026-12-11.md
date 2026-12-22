@@ -467,3 +467,30 @@ under Claude Code's custody and adds no relay. Those facts do not answer the
 Usage Policy line in force since 2026-11-12. Whether the companion is authorized
 is open, so it stays experimental and owner-only, and the guide now recommends
 the owner's own Anthropic API key in n8n.
+
+## Addendum, 2026-12-22
+
+The December 22 public-source review found these changes and clarifications.
+Undated pages below showed no revision date. Authorization remains unresolved.
+
+- [Login help](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)
+  (December 16) warns about third-party tools: “Users are responsible for any
+  usage credit charges incurred this way.” The [SDK article](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
+  (October 30) still describes subscription limits for signed-in `claude -p`.
+  The [identity beta](https://support.claude.com/en/articles/19079089)
+  (December 16) is separate: “The app can't use Claude for you, use your plan,
+  or bill you through Claude.”
+- The [plan guide](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan)
+  (December 18) includes Ultra. Relmio's recorded tests used Max.
+  [Monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)
+  (December 18) are shared across the organization. New subscribers wait
+  seven days. “If your organization is invoiced through Anthropic sales,
+  usage beyond the credits is billed as usual.” The subscription exclusion
+  quoted under Linked billing comes from [billing help](https://support.claude.com/en/articles/18467110)
+  (November 24), not verbatim from the [developer guide](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing).
+- The [headless guide](https://code.claude.com/docs/en/headless) now says
+  bare mode “doesn't use your claude.ai login, your Console login, or the
+  `CLAUDE_CODE_OAUTH_TOKEN` variable.” The default change for `-p` is still
+  planned. The [model table](https://code.claude.com/docs/en/model-config#default-model-setting)
+  lists Opus 5.6 for the paid plans above except Enterprise, still on 5.5.
+  These defaults do not establish compatibility with Relmio's pinned CLI.

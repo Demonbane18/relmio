@@ -511,7 +511,7 @@
                           <p class="rm-small rm-muted">Models marked In n8n show up in n8n's OpenAI nodes. Relmio asks OpenAI's catalog as the newest Codex release, checked from npm about every 12 hours.</p>
                           <dl id="vps-owner-models-list" class="rm-dl"></dl>
                           <div id="vps-owner-models-checks-off" hidden>
-                            <p class="rm-small rm-muted">When on, the sidecar sends one short test request ('Reply with OK') to models in your catalog: now for up to 12 of them, then for each new model, and again once a day for a model that failed. A test that gets no answer is tried again after an hour. n8n lists a model only after it answers; until any model has answered, n8n shows the full catalog except models that recently failed. Each test uses a small amount of your plan.</p>
+                            <p class="rm-small rm-muted">When on, the sidecar sends one short test request ('Reply with OK') to models in your catalog: now for up to 12 of them, then for each new model, and again once a day for a model that failed. If a test gets no answer, background checks pause for an hour. Turning checks on again or restarting the sidecar can start them sooner. n8n lists a model only after it answers; until any model has answered, n8n shows the full catalog except models that recently failed. Each test uses a small amount of your plan.</p>
                             <label class="rm-check">
                               <input id="vps-owner-models-confirm" type="checkbox" />
                               <span id="vps-owner-models-confirm-label">I approve model checks on this server.</span>
