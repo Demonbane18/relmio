@@ -36,6 +36,7 @@ const state = {
   loginIntent: { purpose: "sign-in" },
   catalogLabels: new Map(),
   vpsOwner: null,
+  vpsReplacementReview: null,
   vpsOwnerUpdate: null,
   vpsImagesGeneration: 0,
   vpsImagesTimer: null,
@@ -1006,9 +1007,7 @@ const siwc = createSiwcControls({
   onChange(account) {
     invalidateReviewedPlan();
     state.catalogLabels.clear();
-    const owner = state.vpsOwner;
-    if (owner?.reviewedStopped && owner.account?.session === "signed-out") owner.checkedAt = 0;
-    else resetVpsOwner();
+    resetVpsOwner();
     renderAuthStatus(account);
   },
   onLogin(intent) {
@@ -1842,8 +1841,8 @@ function clearEndedVpsConnectionState({ preserveOwner = false } = {}) {
   element("container-select").replaceChildren();
   element("network-select").replaceChildren();
   element("detected-vps-integration-management").hidden = true;
-  // A kept owner still guides replacement, but its check ended with the connection.
-  if (!preserveOwner) resetVpsOwner();
+  // The next connection must match a sign-out receipt before offering replacement.
+  if (!preserveOwner || state.vpsOwner?.account?.session === "signed-out") resetVpsOwner();
   else if (state.vpsOwner) state.vpsOwner.checkedAt = 0;
 }
 
@@ -2130,6 +2129,12 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
   state.vpsOwner = { ...target, state: status.state,
     registrationId: status.registrationId ?? account?.registrationId ?? status.staging?.registrationId, account,
     reviewedStopped, reviewedAt, checkedAt: 0 };
+  // Reconnecting checks the default n8n first. Keep sign-out separate from the
+  // current selection until a fresh status matches the reviewed destination.
+  if (reviewedStopped) {
+    state.vpsReplacementReview = account?.session === "signed-out" && !account.planEnabled &&
+      account.ownership === "owned" ? state.vpsOwner : null;
+  }
   const stopped = status.state === "stopped" && !account && Boolean(status.registrationId);
   element("vps-owner-inspect-row").hidden = !stopped;
   element("vps-owner-inspect").hidden = !stopped;
@@ -2550,7 +2555,7 @@ for (const [enabled, buttonId, confirmId] of [
 function updateVpsOwnerApproval() {
   const owner = state.vpsOwner;
   const accepted = element("vps-owner-confirm").checked && owner?.account?.ownership === "owned" &&
-    (owner.state === "owned" || owner.reviewedStopped === true);
+    owner.account.session !== "signed-out" && (owner.state === "owned" || owner.reviewedStopped === true);
   element("vps-owner-enable").disabled = !accepted || !element("vps-owner-background-confirm").checked;
   element("vps-owner-disable").disabled = !accepted;
   element("vps-owner-logout").disabled = !accepted;
@@ -2581,11 +2586,15 @@ async function checkVpsOwner(button, { quiet = false } = {}) {
     const destination = result.destination;
     current.n8nContainerId = destination?.n8nContainerId;
     current.networkId = destination?.networkId;
-    const prior = state.vpsOwner;
-    if (result.state === "stopped" && prior?.reviewedStopped && recentOwnerReview(prior.reviewedAt, prior) &&
-        prior.account && result.registrationId === prior.registrationId && sameVpsOwnerTarget(prior, current)) {
+    const prior = state.vpsReplacementReview ?? state.vpsOwner;
+    const fresh = prior?.reviewedStopped && prior.account && recentOwnerReview(prior.reviewedAt, prior);
+    const sameTarget = fresh && sameVpsOwnerTarget(prior, current);
+    if (sameTarget && result.state === "stopped" && result.registrationId === prior.registrationId) {
       renderVpsOwner({ ...result, account: prior.account }, { reviewedStopped: true, reviewedAt: prior.reviewedAt });
-    } else renderVpsOwner(result);
+    } else {
+      if (!fresh || sameTarget) state.vpsReplacementReview = null;
+      renderVpsOwner(result);
+    }
     const owner = state.vpsOwner;
     owner.checkedAt = Date.now();
     read = true;
@@ -2661,7 +2670,7 @@ function imagesRevocationText(revocation) {
 
 async function manageVpsOwner(action, button) {
   const owner = state.vpsOwner;
-  if (!owner?.account || !element("vps-owner-confirm").checked ||
+  if (!owner?.account || owner.account.session === "signed-out" || !element("vps-owner-confirm").checked ||
       (action === "enable-plan" && !element("vps-owner-background-confirm").checked)) {
     showError(new Error("Confirm this installed account action and its background use."));
     return;
