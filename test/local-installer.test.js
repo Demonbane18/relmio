@@ -461,21 +461,21 @@ async function grokFromRelease(t, release) {
 test("managed file comparison rejects excessive size before reading its contents", async t => {
   const { root, dependencies } = await grokFromRelease(t, "0.22.2");
   const path = join(root, "Dockerfile");
-  let contentReads = 0;
+  let opens = 0;
   const fileSystem = { ...fs,
-    async lstat(candidate) {
-      const result = await fs.lstat(candidate);
+    async lstat(candidate, options) {
+      const result = await fs.lstat(candidate, options);
       if (candidate === path) result.size = 512 * 1024 + 1;
       return result;
     },
-    async readFile(candidate, ...args) {
-      if (candidate === path) contentReads++;
-      return fs.readFile(candidate, ...args);
+    async open(candidate, ...args) {
+      if (candidate === path) opens++;
+      return fs.open(candidate, ...args);
     },
   };
   await assert.rejects(() => attestLocalGrokBuildInstallation({ installDirectory: root },
     { ...dependencies, fileSystem }));
-  assert.equal(contentReads, 0);
+  assert.equal(opens, 0);
 });
 
 test("missing-tag Codex recovery pauses, inspects and signs out without building old files", async t => {
@@ -825,6 +825,7 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
   assert.equal(markerWrites, 2);
   assert.deepEqual(await files(), before);
   let dockerfileReplaced = false;
+  const readFailure = new Error("read failed");
   await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
     ...dependencies, randomBytes: () => Buffer.alloc(32, 0xab),
     fileSystem: { ...fs,
@@ -832,12 +833,12 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
         dockerfileReplaced ||= to === join(root, "Dockerfile");
         return fs.rename(from, to);
       },
-      readFile: async (path, ...rest) => {
-        if (dockerfileReplaced && path === join(root, "docker-compose.yml")) throw new Error("read failed");
-        return fs.readFile(path, ...rest);
+      open: async (path, ...rest) => {
+        if (dockerfileReplaced && path === join(root, "docker-compose.yml")) throw readFailure;
+        return fs.open(path, ...rest);
       },
     },
-  }), /read failed/u);
+  }), error => error.cause === readFailure);
   assert.equal(dockerfileReplaced, true);
   assert.deepEqual(await files(), before);
   assert.deepEqual((await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.securityRebuild, ["node-base"]);

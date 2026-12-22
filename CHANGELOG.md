@@ -7,14 +7,6 @@ checks the registry separately after publication.
 
 ## Unreleased
 
-### Fixed
-
-- Signing out of images no longer deletes the saved image sign-in when its
-  ownership or permissions are wrong. Relmio refuses and keeps it, so you can
-  fix them and try again.
-- Signing out of images now works at once after a sign-in that was interrupted
-  just after it was saved, instead of refusing until the device code expired.
-
 ### Added
 
 - A guide to building n8n workflows with your own Codex or Claude Code
@@ -32,6 +24,21 @@ checks the registry separately after publication.
   n8n and check it before an agent builds on it. They name a credential and
   hold no keys, credential IDs or addresses. Their node versions were
   checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
+- `relmio doctor` checks Node.js, Docker and the Relmio connections on this
+  computer without changing anything. It flags missing security fixes, older
+  n8n stacks and unfinished, failed or withdrawn model downloads. It
+  also reports installs made by another Relmio version and tells you how to
+  secure an unexpected open port. It warns when Docker may expose local
+  ports to other computers on your network. If an interrupted setup left no
+  plan, doctor marks a local port as unchecked. `relmio doctor --json` prints a
+  versioned object (`schema: 1`) with fixed finding codes for scripts and
+  agents. It exits with 0 whenever the check ran. The codes are in the
+  troubleshooting guide.
+- The n8n configuration guide covers Claude and Gemini with your own API key in
+  n8n's own credentials, including API billing, data use and Google's regional
+  limits.
+  Relmio runs nothing for these routes and never sees the key. The guide also
+  says why Relmio offers no Google plan sign-in.
 
 ### Changed
 
@@ -47,6 +54,14 @@ checks the registry separately after publication.
 - The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
   Assistant guide explains when a custom endpoint uses Responses or Chat
   Completions.
+- One provider registry now describes every connection Relmio ships, including
+  the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
+  the label, hosts, private address, health path, wire protocols, model source,
+  sign-in and who keeps the credentials. Capabilities are true, false or
+  unknown, and each known one names its source. The checked digests are not a
+  literal byte comparison: version values are removed and CRLF becomes LF
+  before hashing, the inputs are fixed, and some generated files are left out.
+  Installs still compare exact file contents.
 - Claude setup on a VPS now asks you to review Claude Code settings and use
   only your own plan. Anthropic has not confirmed this use is allowed, and
   access may stop. All four checks and final confirmation are still required.
@@ -56,6 +71,11 @@ checks the registry separately after publication.
 - The native Codex 0.179.0 client can start a session through the relay
   without a second sign-in. Account changes and provider overrides remain
   blocked.
+- Signing out of images no longer deletes the saved image sign-in when its
+  ownership or permissions are wrong. Relmio refuses and keeps it, so you can
+  fix them and try again.
+- Signing out of images now works at once after a sign-in that was interrupted
+  just after it was saved, instead of refusing until the device code expired.
 - After a power loss on Linux, the dashboard and local companion actions
   can recover locks from an earlier boot of the same computer. Relmio leaves
   locks from other or unknown computers in place and explains how to recover.
