@@ -889,7 +889,7 @@ function normalizeInstalledSiwc(snapshot, interruptedReplacement = false) {
 // The steps match docs/maintenance.md.
 const SECURITY_REBUILD_TEXT = Object.freeze({
   "node-base": "an older Node.js base image",
-  "codex-ws": "ws 8.22.0, which has a known memory exhaustion advisory",
+  "codex-ws": "an older ws release with known denial-of-service advisories",
 });
 const CODEX_REPLACEMENT_STEPS = "Replace it with this version: Sign out and revoke, then Review replacement with a fresh account. Plan use cannot resume until then.";
 const SECURITY_REBUILD_STEPS = Object.freeze({
@@ -4754,6 +4754,7 @@ function renderInstallResult(result) {
   element("remove-n8n-stack-button").disabled = true;
   element("remove-n8n-stack-status").textContent =
     "The owned stack remains installed until this separate confirmation is checked.";
+  element("result-endpoint-row").hidden = false;
   element("result-endpoint-label").textContent = stack
     ? "Local n8n URL"
     : assistant
@@ -6327,7 +6328,9 @@ element("rotate-credential-button").addEventListener("click", async (event) => {
   }
 
   if (setBusy(button, true, "Rotating credential…") === false) return;
-  let stagedCredential = null;
+  const row = element("result-credential-row");
+  const key = element("result-credential");
+  const copy = row.querySelector('[data-copy-target="result-credential"]');
   setMessage("Generating a replacement local client key. The old one remains active until activation is verified.");
   try {
     if (isCodexChat(state.installedTarget)) {
@@ -6341,17 +6344,32 @@ element("rotate-credential-button").addEventListener("click", async (event) => {
         staged.credentialShownOnce !== true || staged.deploymentMode !== "staged") {
       throw new Error("The staged local client key could not be verified.");
     }
-    stagedCredential = staged.clientCredential;
-    element("result-credential-row").hidden = false;
-    element("result-credential").textContent = stagedCredential;
+    const list = element("install-result-list");
+    if (list.hidden) {
+      // Dashboard actions share the install receipt, but only the key belongs here.
+      for (const item of list.children) item.hidden = item !== row;
+      list.hidden = false;
+    }
+    row.hidden = false;
+    key.textContent = staged.clientCredential;
     element("result-credential-label").textContent = "One-time replacement local key";
     element("one-time-note").hidden = false;
     element("one-time-note-title").textContent = "Save this local key";
     element("one-time-note-detail").textContent =
       "It is not active until Relmio confirms activation. Do not use it in another client yet.";
+    key.scrollIntoView({ block: "nearest", behavior: "instant" });
+    await new Promise((resolvePromise) => window.requestAnimationFrame(resolvePromise));
+    await new Promise((resolvePromise) => window.requestAnimationFrame(resolvePromise));
+    if (key.textContent !== staged.clientCredential || !key.getClientRects().length ||
+        !copy?.getClientRects().length) {
+      key.textContent = "";
+      row.hidden = true;
+      element("one-time-note").hidden = true;
+      clearMessage();
+      showError(new Error("Relmio could not show the replacement. Your old key is still active. Return to the dashboard and try again."));
+      return;
+    }
     setMessage("Replacement credential received. Activating and verifying it now…");
-    await new Promise((resolvePromise) => window.requestAnimationFrame(resolvePromise));
-    await new Promise((resolvePromise) => window.requestAnimationFrame(resolvePromise));
     const activated = await api("/api/local/client-credential/activate", {
       method: "POST",
       body: {
@@ -6364,13 +6382,15 @@ element("rotate-credential-button").addEventListener("click", async (event) => {
     }
     element("one-time-note-detail").textContent =
       "Activation was verified. Copy this one-time key into your trusted client; the previous key no longer works.";
-    setMessage("Local client key rotated. The ChatGPT account was not changed.");
+    setMessage("Local client key rotated. Your provider account was not changed.");
   } catch (error) {
     setMessage("The replacement local key was not confirmed active. Keep the previous key until the installed service is checked.");
     showError(error);
+    return;
   } finally {
     setBusy(button, false);
   }
+  copy.focus();
 });
 
 element("chat-tester-secure-form").addEventListener("submit", async (event) => {

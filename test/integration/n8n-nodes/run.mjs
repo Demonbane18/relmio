@@ -90,11 +90,12 @@ async function runImage(image) {
     for (const folder of new Set(workflows.map((spec) => spec.folder))) await n8n(["import:workflow", "--separate", `--input=/harness/${folder}`]);
     for (const spec of workflows) {
       const before = upstream.requests.length;
+      const beforePaths = sidecar.paths.length;
       const began = Date.now();
       let problems;
       try {
         const { stdout: output } = await n8n(["execute", `--id=${spec.id}`, "--rawOutput"]);
-        problems = checkExecution(spec, parseExecuteOutput(output), upstream.requests.slice(before));
+        problems = checkExecution(spec, parseExecuteOutput(output), upstream.requests.slice(before), sidecar.paths.slice(beforePaths));
       } catch (error) {
         problems = [`n8n execute failed: ${error.message.split("\n")[0]}`];
         process.stderr.write(`${spec.id} output:\n${tail(error.stdout)}\n${tail(error.stderr)}\n`);

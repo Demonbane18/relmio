@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { createLocalImageMissingError, createLocalServiceImageName } from "../domain/local-endpoints.js";
 import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
+import { prepareAuthHandoff, readAuthHandoff } from "./siwc-session.mjs";
 
 const SERVICES = Object.freeze({
   "codex-chatgpt": "codex", "codex-chat": "codex-chat", "xai-grok-build": "grok-build",
@@ -122,6 +123,43 @@ export async function withLocalMaintenanceCompose({ target, projectName, install
     if (platform === "win32") await lockDownPath(path, { platform, kind: "file" });
     return await operation(["compose", "--project-name", projectName, "--file", path]);
   } finally {
-    await fileSystem.rm(directory, { recursive: true, force: true });
+    try {
+      await fileSystem.rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // The file contains no secrets. Preserve the operation's result, including any revocation warning.
+    }
   }
+}
+
+// The helper requests stdin only after its image, temporary Compose file and permissions are ready.
+export async function acceptLocalAuthHandoff({ registration, binding, destination, backgroundConsent, saveStage }, accept) {
+  let handoffId;
+  const readInput = async () => {
+    await saveStage("handoff-pending");
+    const prepared = await prepareAuthHandoff(registration, {
+      expectedGeneration: binding.generation, target: destination, backgroundConsent,
+    });
+    const contents = await readAuthHandoff(registration, {
+      handoffId: prepared.handoffId, expectedGeneration: binding.generation,
+    });
+    handoffId = prepared.handoffId;
+    return contents;
+  };
+  let accepted;
+  try {
+    accepted = await accept(readInput);
+  } catch (error) {
+    if (!handoffId) throw error;
+    // Never replay an exported handoff. Recovery reads the destination's durable receipt.
+    throw Object.assign(new Error("The SIWC transfer outcome is unresolved. The source remains frozen; reconcile the destination before retrying."),
+      { remoteOutcomeUnknown: true });
+  }
+  if (!handoffId || accepted?.handoffId !== handoffId ||
+      accepted.account?.registrationId !== binding.registrationId ||
+      accepted.account?.ownerHostId !== destination.hostId ||
+      accepted.account?.ownerRuntimeId !== destination.runtimeId ||
+      accepted.account?.ownership !== "owned") {
+    throw new Error("The SIWC handoff receipt or destination account did not match. The source remains frozen.");
+  }
+  return accepted;
 }

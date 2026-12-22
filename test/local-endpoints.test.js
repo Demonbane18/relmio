@@ -109,8 +109,8 @@ test("Grok remains a separate direct OAuth method", () => {
 });
 
 test("every generated Node.js base image is pinned to the patched release and its index digest", async () => {
-  assert.equal(NODE_24_IMAGE, "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8");
-  assert.equal(NODE_22_IMAGE, "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070");
+  assert.equal(NODE_24_IMAGE, "node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202");
+  assert.equal(NODE_22_IMAGE, "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e");
   const installId = "b".repeat(32);
   const claude = await readFile(new URL("../src/templates/claude-companion/Dockerfile", import.meta.url), "utf8");
   for (const [dockerfile, image] of [

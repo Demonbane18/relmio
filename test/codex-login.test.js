@@ -207,6 +207,28 @@ test("Codex maintenance cannot build or pull after a platform mismatch or image 
   }
 });
 
+test("temporary cleanup cannot hide sign-out, its revocation warning or the operation error", async () => {
+  for (const code of ["EBUSY", "EPERM", "EACCES"]) {
+    const failure = new Error("operation failed");
+    const result = { account: { session: "signed-out" }, revocation: "unconfirmed" };
+    const signOut = fail => runCodexSiwcCommand({
+      ...options, command: "sign-out",
+      fileSystem: {
+        async mkdtemp() { return resolve(options.installRoot, "temporary"); },
+        async writeFile() {},
+        async rm() { throw Object.assign(new Error(), { code }); },
+      },
+      async runProcess(spec) {
+        if (metadata(spec)) return metadata(spec);
+        if (fail) throw failure;
+        return { code: 0, stdout: JSON.stringify(result) };
+      },
+    });
+    assert.deepEqual(await signOut(false), result);
+    await assert.rejects(() => signOut(true), error => error === failure);
+  }
+});
+
 test("Windows maintenance refuses to write in an unprotected directory or run an unprotected file", async () => {
   for (const failure of ["directory", "file", null]) {
     const directory = resolve(options.installRoot, "temporary");

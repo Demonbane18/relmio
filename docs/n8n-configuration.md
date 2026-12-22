@@ -254,13 +254,12 @@ and the model no longer sees that earlier reasoning and those replies; start a
 new conversation. Data handling is in
 [Security](security.md#remembered-responses-items).
 
-Stream failures use OpenAI's event format. On `/v1/responses`, an error the
-sidecar adds to a stream, such as `stream_interrupted`, is an `error` event
-with `type`, `sequence_number`, `code`, `message` and `param`. Rewritten
-`response.failed` and `response.incomplete` events keep their
-`sequence_number`. AI SDK clients then see the error, or the reason a response
-was incomplete, instead of a type-validation error or an empty answer. The
-Chat Completions route keeps its own error body.
+On `/v1/responses`, an `error` event ends the stream. The sidecar sends the
+error once, with `type`, `sequence_number`, `code`, `message` and `param`.
+It reports `stream_interrupted` if the stream breaks without a final event.
+Rewritten `response.failed` and `response.incomplete` events keep their
+`sequence_number`. Chat Completions uses its own error body. On either route,
+an error after the first text still means the request failed.
 
 A request can list up to 128 tools; see [Function tools](#function-tools). The
 Assistant sends its own tools plus any from connected MCP servers.
@@ -325,9 +324,12 @@ See the
 
 The gateway rejects fields and tool types it cannot preserve, `background:true`,
 a `store` value that is not `true` or `false`, stored response/conversation
-IDs, audio/video
-input, and invalid input shapes. The Responses `image_generation` tool is
-one of the rejected tool types. Audio, video, Files API upload/list/delete,
+IDs and invalid input shapes. It rejects audio and video input, including
+video references, before sending the request to OpenAI. This also applies to
+history from video reads, image generation, file search, Code Interpreter,
+computer use, hosted MCP, tool search and programmatic tool calling.
+Client function and custom tool calls can still carry their results.
+Audio, video, Files API upload/list/delete,
 stored conversation, moderation, Live, and Realtime routes are not forwarded.
 Image routes work only through the
 [image add-on](#generate-and-edit-images). Image or
@@ -343,10 +345,11 @@ and sent as `store:false`, so the gateway never asks OpenAI to keep a
 retrievable Responses object, and a later request that names a stored response
 (`previous_response_id`) is still refused. The gateway does not switch
 registrations, replay a partially received inference, or fall back to
-separately billed API access. A usage-limit error on the text
-routes directs you to [Manage usage](https://chatgpt.com/settings/usage).
-Other request, permission, connection, and provider failures require the
-recovery shown by the wizard.
+separately billed API access. A usage limit on either text route returns
+`429` with `manage-usage`. Open [Manage usage](https://chatgpt.com/settings/usage)
+to check the limit. If OpenAI temporarily cannot check usage or account
+details, the status is `503` with `retry-later`. Once streaming has started,
+the status and recovery appear in the error event.
 
 A successful identity sign-in, installed container, health response, or model
 list is not proof that a model request will be admitted or complete. ChatGPT

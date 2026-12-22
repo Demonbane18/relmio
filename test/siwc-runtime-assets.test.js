@@ -19,7 +19,7 @@ import {
   commitAuthorization, ensureSiwcHost, prepareAuthHandoff, readPendingAuthHandoff, setPlanEnabled,
 } from '../src/services/siwc-session.mjs';
 
-const dependencies = { jose: '6.2.12', ws: '8.23.1' };
+const dependencies = { jose: '6.2.12', ws: '8.23.4' };
 const execFileAsync = promisify(execFile);
 
 test('generated runtime package has pinned production closure and fixed credential-free assets', async () => {
@@ -117,6 +117,8 @@ test('built npm tarball imports the collector without the repository package-loc
   const { tarballPath } = await buildNpmPackage({ outputDirectory: join(tmp, 'dist') });
   await execFileAsync('tar', ['-xzf', tarballPath, '-C', extract], { cwd: tmp });
   await assert.rejects(access(join(extract, 'package', 'package-lock.json')), { code: 'ENOENT' });
+  const shrinkwrap = JSON.parse(await readFile(join(extract, 'package', 'npm-shrinkwrap.json'), 'utf8'));
+  assert.equal(shrinkwrap.packages['node_modules/ws'].version, dependencies.ws);
   const sealed = await readFile(join(extract, 'package', 'src', 'services', 'siwc-runtime-lock.json'));
   const installedModule = pathToFileURL(join(extract, 'package', 'src', 'services', 'siwc-runtime-assets.js')).href;
   const { collectSiwcRuntimeAssets: packedCollector } = await import(installedModule);
