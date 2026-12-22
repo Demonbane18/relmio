@@ -12,6 +12,8 @@ export const metadata = pageMetadata(
 );
 
 const releaseGroups = changelogReleases(changelogContent);
+// Right after a release the Unreleased section is empty, and an empty heading tells a reader nothing.
+const releaseNotes = changelogContent.replace(/^## Unreleased\n+(?=## \[)/mu, "");
 
 export default function ChangelogPage() {
   return (
@@ -47,7 +49,7 @@ export default function ChangelogPage() {
                   notes.
                 </p>
               </header>
-              <ChangelogMarkdown content={changelogContent} />
+              <ChangelogMarkdown content={releaseNotes} />
             </article>
           </div>
         </div>
