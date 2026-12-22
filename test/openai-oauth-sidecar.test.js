@@ -418,6 +418,7 @@ test("Responses refuses unsupported media and hosted tool history before leasing
     [{ type: "function", name: "not_a_definition", parameters: [{ type: "input_audio" }] }],
     [{ type: "additional_tools", role: "developer", tools: [{ type: "web_search", content: [{ type: "input_audio" }] }] }],
     [{ type: "configuration_update", tools: { add: [{ definition: { type: "tool_search" } }] } }],
+    [{ type: "configuration_update", tools: { add: [{ definition: { type: "function", name: "x", parameters: [{ type: "input_audio" }] } }] } }],
     ...["input_audio", "input_video", "input_video_reference", "video_read_call", "video_metadata_call",
       "video_read_call_output", "video_metadata_call_output", "tool_search_call", "tool_search_output",
       "computer_call", "computer_call_output", "mcp_call", "mcp_list_tools", "mcp_approval_request", "mcp_approval_response",
@@ -449,6 +450,11 @@ test("a function's own parameter schema may describe media types", async () => {
     const offered = JSON.parse(calls[0].options.body).input.find((item) => item.type === "additional_tools");
     assert.deepEqual(offered.tools[0].parameters, parameters);
   }
+  const { handler, calls } = fake();
+  const input = [question, { type: "configuration_update", tools: { replace: [{ definition: tool }] },
+    text: { format: { type: "json_schema", name: "reply", schema: parameters } } }];
+  assert.equal((await handler(request("/v1/responses", { model: "gpt-6-astra", input }))).status, 200);
+  assert.deepEqual(JSON.parse(calls[0].options.body).input, input);
 });
 
 test("image and file input remain available through public Responses without generation routes", async () => {
