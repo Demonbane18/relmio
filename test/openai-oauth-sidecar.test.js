@@ -263,6 +263,10 @@ test("a top-level Responses error ends both text routes once and preserves recov
     ["subscription_sharing_user_unavailable", 503, "retry-later"],
     ["subscription_sharing_unsupported_capability", 400, "fix-request"],
     ["subscription_sharing_invalid_user", 401, "reauthorize"],
+    ["subscription_sharing_user_not_eligible", 403, "fix-configuration"],
+    ["subscription_sharing_route_not_supported", 403, "fix-configuration"],
+    ["chatpass_v2_scope_not_authorized", 403, "fix-configuration"],
+    ["chatpass_v2_invalid_authorization_context", 403, "fix-configuration"],
     ["unknown_error", 502, "fix-configuration"],
     [undefined, 502, "fix-configuration"],
   ]) {
@@ -427,6 +431,21 @@ test("Responses refuses unsupported media and hosted tool history before leasing
       { type: "input_image", image_url: "https://example.test/cat.png" }, { type: "input_file", file_id: "file_1" }])];
   assert.equal((await send(history)).status, 200);
   assert.deepEqual(JSON.parse(calls[0].options.body).input, [question, ...history]);
+});
+
+test("a function's own parameter schema may describe media types", async () => {
+  const parameters = { type: "object", properties: { attachment: { type: "object", examples: [{ type: "audio" }, { type: "computer" }] } } };
+  const tool = { type: "function", name: "describe_file", parameters };
+  for (const body of [
+    { input: [question], tools: [tool] },
+    { input: [{ type: "additional_tools", role: "developer", tools: [tool] }, question] },
+  ]) {
+    const { handler, calls } = fake();
+    const response = await handler(request("/v1/responses", { model: "gpt-6-astra", ...body }));
+    assert.equal(response.status, 200, JSON.stringify(body));
+    const offered = JSON.parse(calls[0].options.body).input.find((item) => item.type === "additional_tools");
+    assert.deepEqual(offered.tools[0].parameters, parameters);
+  }
 });
 
 test("image and file input remain available through public Responses without generation routes", async () => {

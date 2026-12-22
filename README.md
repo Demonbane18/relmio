@@ -384,7 +384,7 @@ separate. Relmio never imports an old Codex credential.
 After a new registration's first verified plan grant, Relmio enables eligible
 text plan use and shows **You're using your ChatGPT plan**. Choose **Got it**
 before model access. Existing paused accounts stay paused on reconnect; use
-**Pause plan use** or **Resume plan use** to change that setting. Sign-in opens
+**Pause plan use** or **Use ChatGPT plan** to change that setting. Sign-in opens
 in the same browser when a new tab is allowed, with the system browser as a
 fallback. n8n background workflows still need their separate approval.
 Open **Manage usage** for usage limits and credits. A listed model or connected

@@ -2206,7 +2206,8 @@ export async function installLocalN8nSidecar(
         await writeManagedFile(fileSystem, path, `${JSON.stringify(checkpoint)}\n`, 0o600);
         if (platform === "win32") await lockDownPath(path, { platform, kind: "file" });
       };
-      await saveStage(checkpoint.stage);
+      // A new replacement keeps the finished checkpoint until the old account is confirmed below.
+      if (resume || !retiring) await saveStage(checkpoint.stage);
       await initializeManagedDirectories({
         fileSystem, installRoot, baseExists: managed.baseExists, platform, lockDownPath,
       });
@@ -2253,6 +2254,7 @@ export async function installLocalN8nSidecar(
         if (!resume && await lstatIfExists(fileSystem, legacyArchive)) {
           throw new Error("A prior n8n sidecar replacement is incomplete. Inspect it before retrying.");
         }
+        if (!resume) await saveStage(checkpoint.stage);
         await ensurePrivateDirectory(fileSystem, legacyRoot, platform, lockDownPath);
         await ensurePrivateDirectory(fileSystem, legacyArchive, platform, lockDownPath);
         const retain = async (filename, contents) => {

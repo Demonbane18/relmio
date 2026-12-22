@@ -75,14 +75,16 @@ function safeError(body, status, requestId, secrets) {
     upstream: { status, body: detail !== undefined ? { detail } : { error }, ...(safeId && { requestId: safeId }) },
   };
 }
-function failureStatus(value) {
-  const code = value?.response?.error?.code ?? value?.error?.code;
-  if (code === "subscription_sharing_usage_limit_exceeded") return 429;
-  if (code === "subscription_sharing_usage_unavailable" || code === "subscription_sharing_user_unavailable") return 503;
-  if (code === "subscription_sharing_unsupported_capability") return 400;
-  if (code === "subscription_sharing_invalid_user") return 401;
-  return 502;
-}
+// A stream carries no HTTP status, so use the one OpenAI documents for each code:
+// https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery.md
+const FAILURE_STATUS = new Map([
+  ["subscription_sharing_usage_limit_exceeded", 429],
+  ["subscription_sharing_usage_unavailable", 503], ["subscription_sharing_user_unavailable", 503],
+  ["subscription_sharing_unsupported_capability", 400], ["subscription_sharing_invalid_user", 401],
+  ["subscription_sharing_user_not_eligible", 403], ["subscription_sharing_route_not_supported", 403],
+  ["chatpass_v2_scope_not_authorized", 403], ["chatpass_v2_invalid_authorization_context", 403],
+]);
+const failureStatus = (value) => FAILURE_STATUS.get(value?.response?.error?.code ?? value?.error?.code) ?? 502;
 function failure(message, param, status = 400, code = "unsupported_siwc_feature", recovery = status >= 500 ? "retry-later" : "fix-request") {
   return Response.json({ error: { message, type: "invalid_request_error", code, param }, status, recovery }, { status, headers: { "cache-control": "no-store" } });
 }
@@ -170,6 +172,8 @@ function hasUnsupportedInput(item) {
     const value = pending.pop();
     if (unsupportedInputTypes.has(value.type)) return true;
     for (const key in value) {
+      // A function's parameters are its own JSON Schema, where "type" can be any word.
+      if (key === "parameters" && value.type === "function") continue;
       const child = value[key];
       if (child !== null && typeof child === "object") pending.push(child);
     }
@@ -382,7 +386,7 @@ function resolvedOutput(response, state) {
   return { response: completed, byIndex };
 }
 const validItemId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(value);
-// With store:false nothing is kept upstream, so only reasoning with encrypted content and plain assistant text can be replayed.
+// With store:false OpenAI has no stored response to refer to, so only reasoning with encrypted content and plain assistant text can be replayed.
 function cacheableItem(item) {
   if (!isObject(item) || !validItemId(item.id)) return null;
   if (item.type === "reasoning") return typeof item.encrypted_content === "string" && item.encrypted_content && Array.isArray(item.summary)

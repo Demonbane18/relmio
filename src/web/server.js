@@ -4548,15 +4548,22 @@ async function handleApi(request, response, path, state) {
           { statusCode: 409, recovery: "review-again" });
       }
       state.localStoppedOwnerReview = null;
-      const result = sidecar
-        ? await state.services.manageLocalN8nSiwcInstallation({
-            registrationId, expectedGeneration: body.expectedGeneration, action: body.action, confirmed: true,
-            ...(body.action === "enable-plan" ? { backgroundConsent: true } : {}),
-          })
-        : await state.services.manageLocalSiwcInstallation({
-            target, registrationId, expectedGeneration: body.expectedGeneration,
-            action: body.action, confirmed: true,
-          });
+      let result;
+      try {
+        result = sidecar
+          ? await state.services.manageLocalN8nSiwcInstallation({
+              registrationId, expectedGeneration: body.expectedGeneration, action: body.action, confirmed: true,
+              ...(body.action === "enable-plan" ? { backgroundConsent: true } : {}),
+            })
+          : await state.services.manageLocalSiwcInstallation({
+              target, registrationId, expectedGeneration: body.expectedGeneration,
+              action: body.action, confirmed: true,
+            });
+      } catch (error) {
+        // This refusal changes nothing, so the owner just reviewed can still be signed out.
+        if (error?.code === "local_security_rebuild_required") state.localStoppedOwnerReview = review;
+        throw error;
+      }
       invalidateSiwcWork(state);
       if (result.runtimeStopped !== (body.action !== "enable-plan") ||
           !["confirmed", "unconfirmed", "not-applicable"].includes(result.revocation)) {

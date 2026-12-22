@@ -4001,7 +4001,7 @@ test("a local plan is consumed before a failed install and errors redact secrets
   assert.equal(installCalls, 1);
 });
 
-async function installedOwnerWizard(t, target) {
+async function installedOwnerWizard(t, target, { outdated = false } = {}) {
   const sidecar = target === "n8n-openai-oauth";
   const installed = { ...siwcAccount, registrationId: "installed_owner", ownerRuntimeId: "a".repeat(32) };
   const binding = { registrationId: installed.registrationId, ownerHostId: installed.ownerHostId,
@@ -4011,6 +4011,9 @@ async function installedOwnerWizard(t, target) {
     snapshot: { registrationId: installed.registrationId, migrationRequired: false,
       auth: account.planEnabled ? { account } : {} } });
   const manage = ({ action }) => {
+    if (outdated && action === "enable-plan") {
+      throw Object.assign(new Error("Replace it with this version."), { code: "local_security_rebuild_required" });
+    }
     account = { ...account, generation: `${action}_generation`, planEnabled: action === "enable-plan",
       session: action === "sign-out" ? "signed-out" : "connected" };
     return { account, revocation: "not-applicable", runtimeStopped: !account.planEnabled };
@@ -4091,6 +4094,18 @@ test("a confirmed local pause permits immediate resume or sign-out, never replac
       assert.equal((await change("enable-plan", siwcAccount.generation)).status, 409);
       assert.equal((await change("enable-plan")).status, 200);
       assert.equal((await change("disable-plan")).status, 200);
+      assert.equal((await change("sign-out")).status, 200);
+      assert.equal((await plan()).status, 200);
+    });
+  }
+});
+
+test("a paused owner on an outdated runtime can still sign out after resume is refused", async t => {
+  for (const target of ["codex-chat", "n8n-openai-oauth"]) {
+    await t.test(target, async subtest => {
+      const { change, plan } = await installedOwnerWizard(subtest, target, { outdated: true });
+      assert.equal((await change("disable-plan")).status, 200);
+      assert.notEqual((await change("enable-plan")).status, 200);
       assert.equal((await change("sign-out")).status, 200);
       assert.equal((await plan()).status, 200);
     });

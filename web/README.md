@@ -80,8 +80,9 @@ nonce Content Security Policy from `proxy.ts`. The tracked
 `vite.config.ts`.
 
 The Worker redirects HTTP requests for `relmio.jpfusin.tech` to HTTPS before
-serving pages or static files, including the installers. Local previews still
-work over HTTP.
+serving pages or static files, including the installers. Hashed build files
+under `/assets/` skip the Worker, so they also answer over HTTP. Only pages that
+were already redirected request them. Local previews still work over HTTP.
 
 To return to Vercel:
 

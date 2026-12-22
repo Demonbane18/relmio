@@ -151,6 +151,7 @@ function runner({ modelId = MODEL, networkOptions = {}, networkFlags = {}, alias
   result.setFailHelperStop = value => { failHelperStop = value; };
   result.setRuntimeStopped = () => { runtime = "stopped"; };
   result.setRestartHealthChecks = value => { restartHealthChecks = value; };
+  result.setPendingHealthChecks = value => { pendingHealthChecks = value; };
   result.setRuntimeBudgetDrift = value => { runtimeBudgetDrift = value; };
   result.setHelperBudgetDrift = value => { helperBudgetDrift = value; };
   return result;
@@ -454,6 +455,21 @@ test("local Qwen3.5 retains verified old weights but a retired download needs fr
   await assert.rejects(() => reviewLocalN8nModelAction({ action: "retry" }, deps));
   const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, deps);
   assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, deps)).cacheRetained, false);
+});
+
+test("a legacy Qwen3.5 runtime that is still starting does not ask to delete its verified cache", async t => {
+  const modelId = "qwen3.5:2b";
+  const previous = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner({ modelId }) });
+  await installLocalN8nModel({ plan: plan({ modelId }), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA, previous);
+  deps.runProcess.complete("model-ready", { modelDigest: previous });
+  deps.runProcess.setPendingHealthChecks(100);
+  const starting = await getLocalN8nModelStatus(deps);
+  assert.equal(starting.status, "partial");
+  assert.equal(starting.downloadUnavailable, undefined);
+  deps.runProcess.setPendingHealthChecks(0);
+  assert.equal((await getLocalN8nModelStatus(deps)).status, "model-ready");
 });
 
 test("a stopped legacy Qwen3.5 runtime can still retry its verified cache", async t => {

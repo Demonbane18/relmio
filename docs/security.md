@@ -703,8 +703,11 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   Signing out of ChatGPT or removing the sidecar signs out of images first.
   If that sign-out does not finish, removal stops and keeps the volume so you
   can try again; if OpenAI does not confirm the revocation, the dashboard says
-  so and removal still deletes the volume. Anyone who can run workflows in
-  that n8n can make images with the account.
+  so and removal still deletes the volume. If the sidecar is stopped, a
+  short-lived container from its installed image does the image sign-out. It
+  uses the original Docker network, or Docker's default bridge when that
+  network is gone or was replaced. Anyone who can run workflows in that n8n
+  can make images with the account.
 - **Transmits:** sign-in, token exchange, refresh and revocation go to
   `https://auth.openai.com`. Image requests go to
   `https://chatgpt.com/backend-api/codex/images/generations` or
@@ -716,7 +719,8 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   type, the last six characters of the account ID, and the pending code with
   its verification page. Tokens and the device code's internal ID stay in the
   sidecar's store. On this computer, the dashboard runs the add-on's CLI with
-  `docker compose exec` in the owned running sidecar and reads only its
+  `docker compose exec` in the owned running sidecar, or in the short-lived
+  container described above when the sidecar is stopped, and reads only its
   one-line status.
 - **Logs:** the image sign-in helper uses fixed error messages. For some image
   request failures, the sidecar returns bounded OpenAI error fields after
@@ -849,9 +853,10 @@ steps and follow-up messages. Owner-facing behavior is in
   reasoning items (OpenAI's encrypted reasoning as received, and the
   reasoning summary) and assistant messages (output text and `phase`).
   Failed, incomplete or interrupted responses and Chat Completions requests
-  add nothing. It holds at most 4,096 items and 32 MiB, keeps each item for up
-  to 6 hours and drops the least recently used first. A restart or update
-  empties it.
+  add nothing. It holds at most 4,096 items and 32 MiB, uses each item for up
+  to 6 hours and drops the least recently used first. An expired item can stay
+  in the memory of an idle sidecar until the next completed response or a
+  request for that item. A restart or update empties it.
 - **Transmits:** a kept item goes only to
   `https://api.openai.com/v1/responses`, with the selected registration's
   token, as input to a later request that refers to its ID. Responses

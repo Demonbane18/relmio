@@ -278,16 +278,18 @@ function snapshot(marker, state, extra = {}) {
 }
 async function observed(marker, root, boundary) {
   const owned = await resources(boundary, marker, root);
-  // A stopped runtime cannot serve requests, but a completed helper can still prove
+  // A stopped or starting runtime cannot serve requests, but a completed helper can still prove
   // the cache is usable without fetching a withdrawn manifest.
-  const stopped = owned.runtime?.State?.Running === false;
-  try { attestRuntime(marker, owned, { running: !stopped }); } catch { return snapshot(marker, "partial", { reason: "runtime-unavailable" }); }
+  const running = owned.runtime?.State?.Running !== false;
+  try { attestRuntime(marker, owned, { running, health: false }); } catch { return snapshot(marker, "partial", { reason: "runtime-unavailable" }); }
   if (marker.operationId) {
     try { attestHelper(marker, owned); } catch { return snapshot(marker, "partial", { reason: "operation-unavailable" }); }
   }
   const logs = owned.helper ? await docker(boundary, marker, root, ["logs", "--tail", "12", owned.helper.Id], "Model operation status") : "";
   const result = outcome(marker, owned, logs);
-  if (stopped) return snapshot(marker, "partial", { reason: "runtime-unavailable", verifiedCache: Boolean(result.modelDigest) });
+  if (!running || owned.runtime.State.Health?.Status !== "healthy") {
+    return snapshot(marker, "partial", { reason: "runtime-unavailable", verifiedCache: Boolean(result.modelDigest) });
+  }
   return snapshot(marker, result.status, result);
 }
 

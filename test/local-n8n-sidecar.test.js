@@ -1368,6 +1368,15 @@ test("reviewed n8n account replacement keeps old signed-out volume offline", asy
     plan: nextPlan, registration: next, backgroundConsent: consent, confirmed: true,
     replacementConsent: false, existingBinding,
   }, deps(homeDirectory, runner)));
+  const checkpointPath = join(homeDirectory, ".relmio-local-n8n-openai-oauth.siwc-staging.json");
+  const finished = await readFile(checkpointPath, "utf8");
+  await assert.rejects(() => installLocalN8nSidecar({
+    plan: nextPlan, registration: next, backgroundConsent: consent, confirmed: true, replacementConsent: true,
+    existingBinding: { ...existingBinding, expectedGeneration: randomUUID() },
+  }, withTestLocalSecurity({
+    ...deps(homeDirectory, runner), randomBytes: () => Buffer.alloc(32, 0xee),
+  })), /exact old SIWC account/u);
+  assert.equal(await readFile(checkpointPath, "utf8"), finished);
   const result = await installLocalN8nSidecar({
     plan: nextPlan, registration: next, backgroundConsent: consent, confirmed: true,
     replacementConsent: true, existingBinding,

@@ -125,10 +125,10 @@ and [December 2](openai-source-check-2026-12-02.md#data-handling-and-receiving-p
 
 | Boundary | What Relmio reads, stores, transmits and logs |
 | --- | --- |
-| Browser and wizard | OpenAI receives the authorization fields and scopes above, then the code and verifier. The wizard reads discovery metadata and signing keys. It stores host, client, verified subject/email, ID, access and refresh tokens, grants, expiry and consent in protected `registrations/<id>.json` under `N8N_OPENAI_OAUTH_HOME` or `~/.n8n-openai-oauth`. The browser gets filtered account details. |
+| Browser and wizard | OpenAI receives the authorization fields and scopes above, then the code and verifier. The wizard reads discovery metadata and signing keys. It stores host, client, verified subject, the optional email claim, ID, access and refresh tokens, grants, expiry and consent in protected `registrations/<id>.json` under `N8N_OPENAI_OAUTH_HOME` or `~/.n8n-openai-oauth`. The browser gets filtered account details. |
 | Transfer | The sender freezes the registration and sends it via confirmed SSH or local Docker stdin. It clears its tokens only after a matching receipt. The runtime stores them in `/docker/n8n-openai-oauth/siwc` or `siwc-store` and refreshes or revokes through `auth.openai.com`. Host and Docker administrators and readable backups are trust boundaries. |
 | n8n | The sidecar receives a separate Relmio bearer. OpenAI gets the plan bearer, model, prompts, supported history, files, images, tools and results. Optional checks send small test requests. n8n receives output, not OAuth credentials. Execution history and further workflow recipients depend on configuration. |
-| Replay and logs | Encrypted reasoning and assistant text stay in memory for replay for up to six hours, 4,096 items or 32 MiB. `model-checks` stores consent, results and catalog version. `activity` stores daily model counts, token totals and recognized errors, not prompts or replies. Startup errors use fixed stderr text. Callers can receive bounded, redacted errors. |
+| Replay and logs | Encrypted reasoning and assistant text stay in memory, at most 4,096 items or 32 MiB, and are replayed for up to six hours. An idle process can hold expired items until its next completed response. `model-checks` stores consent, results and catalog version. `activity` stores daily model counts, token totals and recognized errors, not prompts or replies. Startup errors use fixed stderr text. Callers can receive bounded, redacted errors. |
 | Local Codex | A trusted client supplies a separate bearer. The child gets `ACCESS_TOKEN` and calls public Responses. Child stderr is suppressed. Docker can keep runtime logs. `siwc-store` holds thread bindings. Codex may save thread history in `codex-state` even after the tester forgets its key and transcript. |
 | Images | `src/services/codex-images.mjs` stores temporary device details in `codex-images/pending.json` and separate tokens, account ID, optional email/plan, expiry and rotation state in `session.json`. OpenAI receives sign-in, refresh and revoke requests. `chatgpt.com/backend-api/codex/images/{generations,edits}` receives the bearer, account ID, prompt and any edit images. n8n gets base64 output. |
 | Other recipients | Hosted chat returns 410. GitHub, Relmio's site and npm can receive metadata requests. npm sees the sidecar host's IP for version checks. Installers and builds also contact nodejs.org and Docker Hub. The reviewed metadata calls contained no OpenAI token or prompt. |
@@ -145,8 +145,8 @@ how retries, catalog errors or thread bindings work.
 
 | Finding | Status | Effect |
 | --- | --- | --- |
-| 1. Unsupported input items | Fixed in 0.25.2 | Reject unsupported media and tool history locally, including replayed items. |
-| 2. Stream error events | Fixed in 0.25.2 | Handle explicit upstream errors once instead of reporting a second interruption. |
+| 1. Unsupported input items | Fixed in 0.25.2 | Reject unsupported media and tool history locally, including replayed items. A function's own parameter schema may still name those types. |
+| 2. Stream error events | Fixed in 0.25.2 | Handle explicit upstream errors once instead of reporting a second interruption, with the HTTP status OpenAI documents for each code. |
 | 3. Model-check pause | Open and not changed in 0.25.2 | An interrupted or unanswered background run pauses checks for an hour in sidecar memory. Enabling checks runs separately. A restart or initial unanswered check can allow an immediate retry. |
 | 4. Plan-limit back-off | Open and not changed in 0.25.2 | A workflow limit does not block later requests or checks. A probe run can continue after HTTP 503 even when usage is unavailable. No evidence establishes billing beyond a limit. |
 | 5. Catalog errors | Open and not changed in 0.25.2 | Except on 401, a cached list can mask denials for up to an hour. Without it, 503 can mean denial, invalid response or transport failure. |
@@ -168,4 +168,33 @@ notices remain unresolved.
 
 ## Resolution
 
-A final review of the merged 0.25.2 candidate follows here.
+An independent source review compared the merged 0.25.2 candidate with
+OpenAI's current documents on December 22, 2026. Its wording and error-status
+findings are fixed in this release.
+
+- **Identity sign-in.** Unchanged. Relmio verifies the issued client and
+  subject and keeps an optional email claim. It does not establish that the
+  email is verified. Matching emails do not merge registrations.
+- **Permissions.** The scopes are unchanged: `openid profile email
+  offline_access resource.invoke chatgpt.tokens.use.direct`. Plan use needs the
+  returned direct grant, and n8n background use needs separate consent. After
+  a sign-out, the wizard keeps the reviewed old connection for up to 15 minutes
+  so a fresh sign-in can replace it. That does not extend permission to manage
+  a connection.
+- **Transfer.** Local setup prepares the installed image and its temporary
+  Compose file before it freezes the source. The registration moves through
+  Docker stdin or confirmed SSH, and only a matching receipt clears the source
+  tokens. Account helpers neither build nor pull an image, and Docker does not
+  log them.
+- **Text requests.** Supported system messages reach OpenAI as developer
+  messages, with `store:false` and `stream:true`. After
+  `subscription_sharing_invalid_user`, Relmio still suggests signing in again
+  at once, while OpenAI asks to diagnose the failure first.
+- **Images and speech.** Images still use a separate Codex sign-in. When a
+  stopped sidecar is removed and its Docker network is gone, the revocation
+  request leaves through Docker's default bridge. No new provider receives
+  data, and Relmio has no speech route.
+
+Live access, image permissions and charges, provider retention and training,
+downstream workflow recipients, OpenAI approval and Terms compliance remain
+unverified.

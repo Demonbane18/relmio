@@ -50,10 +50,11 @@ after an error.
 
 ## What happens on first use and usage limits?
 
-After plan permission is enabled, confirm the first-use **Using ChatGPT plan**
-notice before requesting models. Model listings are account-specific and do not
-prove admission or that a request will complete. ChatGPT account eligibility,
-workspace policy, model availability, and usage limits still apply.
+After plan permission is enabled, choose **Got it** on the first-use **You're
+using your ChatGPT plan** notice before requesting models. Model listings are
+account-specific and do not prove admission or that a request will complete.
+ChatGPT account eligibility, workspace policy, model availability, and usage
+limits still apply.
 
 A plan usage-limit error directs you to **Manage usage** at
 <https://chatgpt.com/settings/usage>. Other errors show their own recovery.

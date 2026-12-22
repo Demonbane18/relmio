@@ -1510,7 +1510,7 @@
                     <input id="remove-bridge-confirm" type="checkbox" />
                     <span>I authorize Relmio to remove only this bridge and its private files. Leave n8n and its Docker network unchanged.</span>
                   </label>
-                  <p class="rm-small rm-muted">This signs out of images first and asks OpenAI to revoke that sign-in.</p>
+                  <p class="rm-small rm-muted">This signs out of images first and asks OpenAI to revoke that sign-in. If the original Docker network is gone, a short-lived helper uses Docker's default network for that request.</p>
                   <div class="sidecar-removal-actions">
                     <button
                       id="remove-bridge-button"

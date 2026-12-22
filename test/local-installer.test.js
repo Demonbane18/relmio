@@ -16,6 +16,7 @@ import {
   reviewLocalSiwcResume, reconcileLocalSiwcHandoff,
 } from "../src/services/local-installer.js";
 import { GROK_BUILD_CLI_VERSION, NODE_24_IMAGE } from "../src/domain/local-endpoints.js";
+import { runCodexSiwcCommand } from "../src/services/codex-login.js";
 import { runGrokBuildLogin } from "../src/services/grok-login.js";
 import { runSiwcHandoffCli } from "../src/services/siwc-handoff.mjs";
 import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
@@ -767,6 +768,13 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
     assert.equal(owned.state, "healthy", release);
     assert.deepEqual(owned.snapshot.securityRebuild, ["node-base"], release);
   }
+  // A reinstall that fails to build leaves the old container running, so the warning stays.
+  const docker = dependencies.runProcess;
+  await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
+    ...dependencies,
+    runProcess: async spec => spec.args.includes("build") ? { code: 1, stdout: "", stderr: "build failed" } : docker(spec),
+  }));
+  assert.deepEqual((await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.securityRebuild, ["node-base"]);
 });
 
 test("an interrupted Codex install from an earlier release still resumes or reconciles after an upgrade", async t => {
@@ -1045,6 +1053,27 @@ test("reviewed Codex capability rotation rejects a stale destination generation 
   assert.equal(await readFile(join(installRoot, "docker-compose.yml"), "utf8"), original);
 });
 
+test("a Codex key rotation that cannot check the stopped account serves the old key again", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker({ target: plan.target, destinationRoot });
+  await installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner));
+  const prepared = await prepareLocalClientCredentialRotation({ target: plan.target }, deps(homeDirectory, runner));
+  const compose = join(await resolveLocalInstallRoot({ target: plan.target, homeDirectory, env: {} }), "docker-compose.yml");
+  const original = await readFile(compose, "utf8");
+  await assert.rejects(() => activateLocalClientCredentialRotation({
+    target: plan.target, clientCredential: prepared.clientCredential, tokenSha256: prepared.tokenSha256,
+    registrationId, expectedGeneration: prepared.expectedGeneration,
+  }, deps(homeDirectory, runner, {
+    runSiwcCommand: async options => {
+      if (options.command === "account") throw new Error("temporary files are unavailable");
+      return runCodexSiwcCommand(options);
+    },
+  })), /temporary files are unavailable/u);
+  const lifecycle = runner.calls.flatMap(({ args }) => ["stop", "start"].filter(name => args.includes(name)));
+  assert.deepEqual(lifecycle, ["stop", "start"]);
+  assert.equal(await readFile(compose, "utf8"), original);
+});
+
 test("reviewed Codex migration stops only old writer and retains old volumes offline", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const { oldInstallId, oldProject, installRoot } = await legacyFixture(homeDirectory, plan.target);
@@ -1185,6 +1214,13 @@ test("missing-tag Codex recovery permits reviewed replacement and retains signed
     plan: nextPlan, registration: next, confirmed: true,
     replacementConsent: false, existingBinding,
   }, deps(homeDirectory, runner, { randomBytes: () => Buffer.alloc(32, 0xee) })));
+  const checkpointPath = join(homeDirectory, `.relmio-local-${plan.target}.siwc-staging.json`);
+  const finished = await readFile(checkpointPath, "utf8");
+  await assert.rejects(() => installLocalEndpoint({
+    plan: nextPlan, registration: next, confirmed: true, replacementConsent: true,
+    existingBinding: { ...existingBinding, expectedGeneration: randomUUID() },
+  }, deps(homeDirectory, runner, { randomBytes: () => Buffer.alloc(32, 0xee) })), /exact old SIWC account/u);
+  assert.equal(await readFile(checkpointPath, "utf8"), finished);
   const installed = await installLocalEndpoint({
     plan: nextPlan, registration: next, confirmed: true,
     replacementConsent: true, existingBinding,

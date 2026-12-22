@@ -313,7 +313,7 @@ with until it is rebuilt:
 | Claude on a VPS | **Replace companion and key**. The Claude login stays. |
 | Claude on this computer | Remove it with **Keep my Claude sign-in for a reinstall**, then set it up again. |
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
-| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
+| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. An interrupted Qwen3.5 download from 0.25.1 or earlier cannot be retried, because Ollama withdrew those files; remove it and set it up again. |
 
 The dashboard's security-rebuild warning covers the two local Codex endpoints,
 the two local SuperGrok targets and the local ChatGPT sidecar. Ownership
