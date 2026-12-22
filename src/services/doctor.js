@@ -12,6 +12,7 @@ import { getLocalDashboardStatus } from "./local-dashboard.js";
 import { assertDirectoryMetadata, getLocalDockerStatus, resolveLocalInstallRoot } from "./local-installer.js";
 import { readBoundedRegularFile, sameFileIdentity } from "./bounded-managed-file.js";
 import { getLocalN8nStackStatus } from "./local-n8n-stack-installer.js";
+import { getUnfinishedLocalN8nStackUpgrade } from "./local-n8n-stack-upgrade.js";
 import { resolveLocalN8nSuperGrokInstallRoot } from "./local-n8n-supergrok-installer.js";
 
 // The Compose service distinguishes n8n, ngrok and private add-ons in the same project.
@@ -96,6 +97,8 @@ export async function runDoctor({
   const { services } = await getDashboardStatus({
     getDockerStatus: async () => docker,
     inspectLocalN8nStack: getLocalN8nStackStatus,
+    // An unreadable update record must not hide the check of the stack itself.
+    inspectStackUpgrade: (options) => getUnfinishedLocalN8nStackUpgrade(options).catch(() => undefined),
     env,
     homeDirectory,
     platform,

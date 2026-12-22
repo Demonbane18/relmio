@@ -267,7 +267,8 @@ async function checkBounds(t, f, name, maxBytes = MAX_BYTES) {
         assert.equal(entry.ownedMismatch, undefined);
         assert.equal(report.findings.some(({ code, target }) => code.startsWith("install_") && target === entry.target), false);
       }
-      assert.equal(seen.opens, mode === "before" ? 0 : affected.length);
+      // The check for an unfinished n8n update reads the shared root marker too.
+      assert.equal(seen.opens, mode === "before" ? 0 : affected.length + (name === ROOT_MARKER ? 1 : 0));
       assert.equal(seen.closes, seen.opens);
       assert.equal(seen.stats, seen.opens * (mode === "open" ? 1 : 2));
       assert.equal(seen.reads.length > 0, mode === "during");

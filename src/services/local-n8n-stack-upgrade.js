@@ -633,6 +633,11 @@ export async function getLocalN8nStackUpgradeStatus(options = {}) {
   return safe(options, readStatus);
 }
 
+// For `relmio doctor`, which runs nothing inside a container: only an unfinished update, never the live result of a finished one.
+export async function getUnfinishedLocalN8nStackUpgrade(options = {}) {
+  return safe(options, async ctx => await exists(ctx.fileSystem, ctx.journal) ? readStatus(ctx) : { pending: false });
+}
+
 export async function upgradeLocalN8nStack(options = {}) {
   confirm(options);
   const plan = reviews.get(options.review);

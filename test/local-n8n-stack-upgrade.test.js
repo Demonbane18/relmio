@@ -12,7 +12,8 @@ import { getLocalN8nStackLabels, LOCAL_N8N_STACK_REMOVE_CONFIRMATION, LOCAL_N8N_
 import { createLocalN8nStackComposeFile, LOCAL_N8N_STACK_IMAGES, renderStackCompose } from "../src/templates/local-n8n-stack/index.js";
 import { getLocalN8nStackStatus, removeLocalN8nStack, resumeLocalN8nStack } from "../src/services/local-n8n-stack-installer.js";
 import { reviewLocalN8nStackUpgrade as review, upgradeLocalN8nStack as upgrade, recoverLocalN8nStackUpgrade as recover,
-  getLocalN8nStackUpgradeStatus as status, deleteLocalN8nStackBackup as retire } from "../src/services/local-n8n-stack-upgrade.js";
+  getLocalN8nStackUpgradeStatus as status, getUnfinishedLocalN8nStackUpgrade as unfinished,
+  deleteLocalN8nStackBackup as retire } from "../src/services/local-n8n-stack-upgrade.js";
 import { acquireLocalIntegrationLifecycleLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
 import * as legacy from "./fixtures/local-n8n-stack-v0.24.0.mjs";
@@ -523,6 +524,28 @@ test("a volume subpath or a mount outside the inspected volume root blocks revie
   f.current.Mounts[0].Source += "/other";
   await assert.rejects(() => review(f.deps));
   assert.deepEqual(f.effects, []);
+});
+
+test("the check for an unfinished update names an interrupted one and runs nothing in a container", async t => {
+  const f = await fixture(t);
+  const run = f.deps.runProcess;
+  const ask = async () => {
+    f.calls.length = 0;
+    const answer = await unfinished(f.deps);
+    assert.equal(f.calls.some(args => args.includes("exec") || args.includes("run")), false);
+    return answer;
+  };
+  assert.deepEqual(await ask(), { pending: false });
+  f.deps.runProcess = async spec => {
+    if (spec.args[0] === "stop") { f.offline = true; throw new Error("lost response"); }
+    return run(spec);
+  };
+  assert.equal((await f.apply()).outcome, "recovery-required");
+  f.offline = false;
+  f.deps.runProcess = run;
+  assert.equal((await ask()).outcome, "recovery-required");
+  assert.equal((await recover({ ...f.deps, confirmed: true })).outcome, "restored");
+  assert.deepEqual(await ask(), { pending: false });
 });
 
 test("recovery settles an accepted stop even when Docker still reports healthy", async t => {

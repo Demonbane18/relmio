@@ -43,7 +43,7 @@ function pathKey(value) {
 }
 
 // Docker and files are fakes. Only reads exist on them: any write or other command fails the test.
-async function doctor({ docker = DOCKER, states = {}, snapshots = {}, ports = "", assistantPorts = "", files = {}, nodePatched = true } = {}) {
+async function doctor({ docker = DOCKER, states = {}, snapshots = {}, updates = {}, ports = "", assistantPorts = "", files = {}, nodePatched = true } = {}) {
   const commands = [];
   const openedPaths = [];
   const runProcess = async (spec) => {
@@ -96,6 +96,7 @@ async function doctor({ docker = DOCKER, states = {}, snapshots = {}, ports = ""
   const services = DEFINITIONS.map(([target, label]) => ({
     target, label, managed: Boolean(states[target]), state: states[target] ?? "absent", actions: [],
     snapshot: states[target] ? { ...snapshots[target], auth: { account: { label: SECRET, email: `owner+${SECRET}@example.com` } } } : null,
+    ...(updates[target] ? { update: updates[target], snapshot: null } : {}),
   }));
   const report = await runDoctor({
     relmioVersion: "0.25.1", nodeVersion: "24.24.0", nodePatched,
@@ -254,6 +255,19 @@ test("one-click n8n update notices survive both running and stopped stack states
     assert.equal(finding(report, "connection_healthy"), undefined);
     assert.equal(Boolean(finding(report, "connection_stopped")), state === "stopped");
   }
+});
+
+test("an n8n update that is running or was interrupted is named instead of a vague setup problem", async () => {
+  const target = "local-n8n-stack";
+  for (const [update, code, next] of [["running", "n8n_update_running", /Wait/u], ["recovery-required", "n8n_update_interrupted", /Recover update/u]]) {
+    const { report } = await doctor({ states: { [target]: "partial" }, updates: { [target]: update } });
+    assert.equal(finding(report, code).level, "warn", update);
+    assert.match(finding(report, code).next, next);
+    assert.equal(finding(report, "connection_partial"), undefined, update);
+  }
+  // Kept backups after a finished update are not a problem to report.
+  const { report } = await doctor({ states: { [target]: "partial" }, updates: { [target]: "history" } });
+  assert.ok(finding(report, "connection_partial"));
 });
 
 test("unexpected publications require containment and the correct boundary, not dashboard removal", async () => {

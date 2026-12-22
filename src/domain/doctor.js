@@ -27,6 +27,9 @@ const FINDINGS = Object.freeze({
     "Run relmio open and follow the replacement steps for this connection under Connections."],
   n8n_update_available: ["warn", "{label} uses an older n8n image.",
     "Under Connections, choose Update n8n. Relmio keeps your current data as a backup."],
+  n8n_update_running: ["warn", "{label} is being updated.", "Wait for the update to finish, then run relmio doctor again."],
+  n8n_update_interrupted: ["warn", "An update of {label} did not finish.",
+    "Run relmio open and choose Recover update. Keep the Docker data volumes until that is done."],
   model_runtime_outdated: ["warn", "{label} uses an older Ollama release with a known security issue.",
     "After any download finishes, remove the model and set it up again. Removal deletes the cache."],
   model_download_unavailable: ["warn", "The original Qwen3.5 download for {label} is no longer available.",
@@ -49,6 +52,7 @@ const FINDINGS = Object.freeze({
     "Manage it with that Relmio version or a newer one."],
 });
 const WARNING_STATES = new Set(["stopped", "partial", "staged", "legacy", "unavailable"]);
+const UNFINISHED_UPDATES = new Map([["running", "n8n_update_running"], ["recovery-required", "n8n_update_interrupted"]]);
 // Compose files are untrusted. Only release numbers and numbered Relmio preview channels may be displayed.
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-(experimental|rc)\.(0|[1-9]\d{0,8}))?$/u;
 const TARGET = /^[a-z0-9][a-z0-9-]{0,63}$/u;
@@ -166,10 +170,11 @@ export function buildDoctorReport({
   add(dockerAvailable === true ? "docker_ok" : "docker_unavailable");
   const installed = services.filter(({ target, state }) => TARGET.test(target ?? "") && state !== "absent");
   if (installed.length === 0 && exposed.size === 0 && !loopbackPublications?.length) add("connections_none");
-  for (const { target, state, snapshot } of installed) {
+  for (const { target, state, snapshot, update } of installed) {
     const details = { target, label: labelOf(target) };
     const before = findings.length;
-    if (state !== "healthy") add(`connection_${WARNING_STATES.has(state) ? state : "unavailable"}`, details);
+    if (UNFINISHED_UPDATES.has(update)) add(UNFINISHED_UPDATES.get(update), details);
+    else if (state !== "healthy") add(`connection_${WARNING_STATES.has(state) ? state : "unavailable"}`, details);
     if (dockerAvailable === true && loopbackPublications?.includes(target)) {
       if (loopbackExposure === true) add("loopback_exposure", details);
       if (loopbackExposure === null) add("loopback_exposure_unknown", details);
