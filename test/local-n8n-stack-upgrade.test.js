@@ -137,8 +137,9 @@ async function fixture(t, version = "0.22.0") {
     Config: { Image: image, Labels: { ...labels, "com.docker.compose.service": "n8n" }, Env: [`N8N_ENCRYPTION_KEY=${key}`] },
     HostConfig: { PortBindings: publication, ReadonlyRootfs: true, Privileged: false, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"] },
     NetworkSettings: { Networks: { [edge]: { NetworkID: network.Id, Aliases: ["n8n"] } }, Ports: publication },
-    Mounts: [{ Name: data, Destination: "/home/node/.n8n", Type: "volume", RW: true }],
-    State: { Status: state, Running: state === "running", ExitCode: 0, Health: { Status: "healthy" } } });
+    Mounts: [{ Name: data, Source: volumes.get(data).Mountpoint, Destination: "/home/node/.n8n", Type: "volume", RW: true }],
+    State: { Status: state, Running: state === "running", StartedAt: "2026-03-01T00:00:00Z",
+      FinishedAt: "2026-03-02T00:00:00Z", ExitCode: 0, Health: { Status: "healthy" } } });
   const f = { root, local, source, compose, homeDirectory, volumes, network, calls: [], violations: [],
     current: make(source, original, "a", "running"), effects: [], freeBytes: 4_000_000_000 };
   const out = data => ({ code: 0, stdout: typeof data === "string" ? data : JSON.stringify(data), stderr: "" });
@@ -452,6 +453,121 @@ test("a modified schema 4 Compose file cannot direct a resume or removal", async
   await assert.rejects(() => removeLocalN8nStack({ ...f.deps, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION }));
   assert.equal(f.current.State.Running, false);
   assert.equal(f.volumes.size, 2);
+});
+
+test("restoring old managed files cannot turn a retained volume into a removal target", async t => {
+  const f = await fixture(t);
+  const path = join(f.root, markerFile);
+  const raw = await fs.readFile(path);
+  await f.apply();
+  f.network.Containers = {};
+  await fs.writeFile(path, raw);
+  await fs.writeFile(join(f.root, "docker-compose.yml"), f.compose);
+  await assert.rejects(() => removeLocalN8nStack({ ...f.deps, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION }));
+  assert.equal(f.calls.some(args => args.includes("down")), false);
+  assert.ok(f.volumes.has(original));
+});
+
+test("resume rechecks the upgraded pin, runtime and volume root before starting anything", async t => {
+  const f = await fixture(t);
+  await f.apply();
+  f.setState("exited");
+  const expected = structuredClone(f.current);
+  for (const drift of [
+    () => { f.current.Image = `sha256:${hash(f.source)}`; },
+    () => { f.current.Config.Env.push("DB_TYPE=postgresdb"); },
+    () => { f.current.Mounts[0].Source += "/different"; },
+  ]) {
+    f.current = structuredClone(expected);
+    drift();
+    await assert.rejects(() => resumeLocalN8nStack({ ...f.deps, confirmed: true }));
+    assert.equal(f.current.State.Running, false);
+  }
+});
+
+test("a volume subpath or a mount outside the inspected volume root blocks review", async t => {
+  const f = await fixture(t);
+  f.current.HostConfig.Mounts = [{ Type: "volume", VolumeOptions: { Subpath: "other" } }];
+  await assert.rejects(() => review(f.deps));
+  delete f.current.HostConfig.Mounts;
+  f.current.Mounts[0].Source += "/other";
+  await assert.rejects(() => review(f.deps));
+  assert.deepEqual(f.effects, []);
+});
+
+test("recovery settles an accepted stop even when Docker still reports healthy", async t => {
+  const f = await fixture(t);
+  const run = f.deps.runProcess;
+  f.deps.runProcess = async spec => {
+    if (spec.args[0] === "stop") { f.offline = true; throw new Error("lost response"); }
+    return run(spec);
+  };
+  assert.equal((await f.apply()).outcome, "recovery-required");
+  f.offline = false;
+  f.deps.runProcess = run;
+  assert.equal((await recover({ ...f.deps, confirmed: true })).outcome, "restored");
+  assert.ok(f.effects.includes("stop") && f.effects.includes("start"));
+  assert.equal(f.current.State.Running, true);
+});
+
+test("a restarted and stopped source invalidates a copy before switch", async t => {
+  const f = await fixture(t);
+  const result = await f.apply({ onProgress({ phase }) {
+    if (phase === "updating") Object.assign(f.current.State, {
+      StartedAt: "2026-04-01T00:00:00Z", FinishedAt: "2026-04-02T00:00:00Z",
+    });
+  } });
+  assert.equal(result.outcome, "restored");
+  assert.equal(f.current.Mounts[0].Name, original);
+  assert.ok(!f.effects.includes("rm"));
+});
+
+test("only environment used by n8n binds an update review", async t => {
+  const f = await fixture(t);
+  const path = join(f.root, ".env");
+  const plan = await review(f.deps);
+  await fs.writeFile(path, legacy.LEGACY_STACK_ENV.replace("legacy-fixture-authtoken", "another-valid-token"));
+  assert.equal((await upgrade({ ...f.deps, review: plan, confirmed: true })).outcome, "updated");
+  const g = await fixture(t);
+  const changed = await review(g.deps);
+  await fs.writeFile(join(g.root, ".env"), legacy.LEGACY_STACK_ENV.replace(key, "1".repeat(64)));
+  const run = g.deps.runProcess;
+  g.deps.runProcess = spec => spec.args.includes("config") ? { code: 0, stdout: JSON.stringify({
+    services: { n8n: { environment: { N8N_ENCRYPTION_KEY: "1".repeat(64) } } },
+  }) } : run(spec);
+  await assert.rejects(() => upgrade({ ...g.deps, review: changed, confirmed: true }));
+  assert.ok(!g.effects.includes("stop"));
+});
+
+test("a failed pull leaves no extra encryption key, failed migration copies can be retired", async t => {
+  const f = await fixture(t);
+  const run = f.deps.runProcess;
+  f.deps.runProcess = spec => spec.args[0] === "pull" ? { code: 1 } : run(spec);
+  const stopped = await f.apply();
+  assert.equal(stopped.outcome, "restored");
+  assert.deepEqual(await fs.readdir(join(f.local, "n8n-backups")), []);
+  f.deps.runProcess = run;
+  f.migrationFails = true;
+  const failed = await f.apply();
+  const item = (await status(f.deps)).backups[0];
+  assert.equal(item.failed, true);
+  assert.equal(item.volume, f.working);
+  await retire({ ...f.deps, confirmed: true, operationId: failed.operationId });
+  assert.deepEqual([...f.volumes.keys()], [original]);
+});
+
+test("a lock release failure does not erase a verified outcome", async t => {
+  for (const outcome of ["updated", "restored"]) {
+    const f = await fixture(t);
+    f.migrationFails = outcome === "restored";
+    f.deps.fileSystem.rmdir = async path => {
+      if (path.includes("n8n-stack.lock.quarantine-")) throw new Error("lock release");
+      await fs.rmdir(path);
+    };
+    const result = await f.apply();
+    assert.equal(result.outcome, outcome);
+    assert.equal(result.code, "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE");
+  }
 });
 
 test("power loss around every publication and Docker effect never starts the wrong writer", async t => {

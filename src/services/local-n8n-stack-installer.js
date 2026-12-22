@@ -477,9 +477,20 @@ async function refuseAttachedContainers({ runProcess, cwd, marker }) {
   }
 }
 
-async function attemptOwnershipAttestedCleanup({ runProcess, cwd, marker }) {
+async function checkRetainedBackups(ctx) {
+  await assertNoStackUpgrade(ctx);
+  const backups = await listBackups(ctx, ctx.marker.installId);
+  if (backups.some(item => item.volume === stackDataVolume(ctx.marker))) {
+    throw new Error("The active n8n volume is also a retained backup. Check the installed stack files.");
+  }
+  return backups;
+}
+
+async function attemptOwnershipAttestedCleanup(options) {
+  const { runProcess, cwd, marker } = options;
   try {
     await attestOwnedResources({ runProcess, cwd, marker, resourcePolicy: "subset" });
+    await checkRetainedBackups(options);
   } catch {
     return "ownership-unconfirmed";
   }
@@ -494,10 +505,12 @@ async function attemptOwnershipAttestedCleanup({ runProcess, cwd, marker }) {
       await docker(ctx, composeArgs(marker, ["down"]));
       if (await attestActiveVolume(ctx, false)) {
         const data = stackDataVolume(marker);
+        await checkRetainedBackups(options);
         await assertExclusive(ctx, data);
         await docker(ctx, ["volume", "rm", data]);
       }
       if (hasTls && await volumeIdentity(ctx, null, true) === tlsIdentity) {
+        await checkRetainedBackups(options);
         await assertExclusive(ctx, tls);
         await docker(ctx, ["volume", "rm", tls]);
       }
@@ -2127,6 +2140,9 @@ async function settleLifecycleOperation({ completionLabel, operation, releaseLoc
     throw operationError;
   }
   if (releaseError) {
+    if (["updated", "restored", "recovery-required"].includes(result?.outcome)) {
+      return { ...result, code: LOCAL_N8N_LIFECYCLE_LOCK_RELEASE_ERROR_CODE };
+    }
     throw Object.assign(new Error(
       `${completionLabel} completed, but Relmio could not release its operation lock. ` +
       "Restart Relmio before another local n8n stack action, then use the wizard to verify the owned stack.",
@@ -2267,6 +2283,7 @@ export async function installLocalN8nStack({
         if (creationAttempted) {
           const cleanupState = await attemptOwnershipAttestedCleanup({
             runProcess,
+            installRoot, fileSystem, lockDownPath, platform, now,
             cwd: installRoot,
             marker: installation.marker,
           });
@@ -2350,6 +2367,8 @@ export async function resumeLocalN8nStack({
         platform,
         lockDownPath,
       });
+      await checkRetainedBackups({ fileSystem, installRoot, lockDownPath, platform, now, marker });
+      if (marker.upgrade) await attestActiveVolume({ runProcess, cwd: installRoot, marker }, true, true);
       await runOrThrow(runProcess, {
         file: "docker",
         // Compose start acts on the exact existing container names. It never
@@ -2423,10 +2442,10 @@ export async function removeLocalN8nStack({
       } catch {
         throw new Error("Local n8n removal was not attempted because ownership could not be safely confirmed. Managed files were preserved and unrelated n8n deployments were not changed.");
       }
-      const backups = marker.upgrade
-        ? await listBackups({ fileSystem, installRoot, lockDownPath, platform, now }, marker.installId) : [];
-      await refuseAttachedContainers({ runProcess, cwd: installRoot, marker });
-      const cleanupState = await attemptOwnershipAttestedCleanup({ runProcess, cwd: installRoot, marker });
+      const options = { runProcess, cwd: installRoot, fileSystem, installRoot, lockDownPath, platform, now, marker };
+      const backups = await checkRetainedBackups(options);
+      await refuseAttachedContainers(options);
+      const cleanupState = await attemptOwnershipAttestedCleanup(options);
       if (cleanupState === "ownership-unconfirmed") {
         throw new Error("Local n8n removal was not attempted because ownership could not be safely confirmed. Managed files were preserved and unrelated n8n deployments were not changed.");
       }

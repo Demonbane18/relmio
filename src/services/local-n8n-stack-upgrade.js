@@ -11,7 +11,7 @@ import { lockDownLocalPath, runLocalProcess } from "../infrastructure/local-proc
 import { HELPER_PROBE, STACK_COPY, STACK_PROBE } from "../templates/local-n8n-stack/backup.js";
 import {
   createLocalN8nStackEnv, createNgrokConfig, createNgrokTrafficPolicy, createSearxngSettings,
-  isolatedN8nCompose, renderStackCompose,
+  renderStackCompose,
 } from "../templates/local-n8n-stack/index.js";
 import {
   assertNoStackUpgrade, attestOwnedResources, LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS,
@@ -21,7 +21,7 @@ import {
 import {
   assertExclusive, backupRoot, checkPath, digest, docker, exists, fingerprint, inspect,
   listBackups, ownedLabels, publish, readBackup, readPrivate, requireEvidence, syncDirectory, validDigest,
-  volumeIdentity, workingLabels,
+  composeService, imageBinding, runtimeFingerprint, volumeIdentity, workingLabels,
 } from "./local-n8n-stack-storage.js";
 
 const MARKER = ".managed-by-relmio.json";
@@ -121,7 +121,9 @@ async function configuration(ctx, spec) {
   if (spec.inspector) expected = expected.replace("\nGENERIC_TIMEZONE=", `\nNGROK_INSPECTOR_PORT="${spec.inspector}"\nGENERIC_TIMEZONE=`);
   if (raw) expected = expected.replace(/^([A-Z0-9_]+)="(.*)"$/gmu, "$1=$2");
   requireEvidence(env === expected);
-  return { key, filesHash: fingerprint([env, policy]) };
+  // Compose also interpolates secrets used only by the unchanged companions.
+  // Only the n8n service's effective environment is part of the switch.
+  return { key, filesHash: fingerprint([key, get("NGROK_DOMAIN"), get("GENERIC_TIMEZONE"), get("SANDBOX_API_KEYS")]) };
 }
 
 async function stackContext(ctx, marker) {
@@ -143,24 +145,6 @@ async function networkIdentity(ctx, spec) {
     ids[name] = net.Id;
   }
   return { ids, tls: assistant ? await volumeIdentity(ctx, null, true) : null };
-}
-
-function runtimeFingerprint(config, overrides = {}) {
-  const env = new Map();
-  for (const line of config.Env) {
-    const i = line.indexOf("=");
-    requireEvidence(i > 0 && !env.has(line.slice(0, i)));
-    env.set(line.slice(0, i), line.slice(i + 1));
-  }
-  for (const [name, value] of Object.entries(overrides)) env.set(name, value);
-  return fingerprint([config.User, config.Entrypoint ?? [], config.Cmd ?? [], [...env].sort()]);
-}
-
-async function imageBinding(ctx, spec) {
-  const image = await inspect(ctx, "image", localN8nPin(spec.version));
-  requireEvidence(typeof image.Id === "string" && /^sha256:[a-f0-9]{64}$/u.test(image.Id));
-  const { services } = JSON.parse(await composeService(ctx, spec, ["config", "--format", "json"]));
-  return { image: image.Id, runtime: runtimeFingerprint(image.Config, services.n8n.environment) };
 }
 
 async function attestContainer(ctx, spec, binding, id) {
@@ -186,7 +170,7 @@ async function attestContainer(ctx, spec, binding, id) {
   const expected = Object.entries(binding.network.ids).filter(([name]) => !name.endsWith("_assistant-internal"));
   requireEvidence(Object.keys(networks).length === expected.length && expected.every(([name, networkId]) =>
     networks[name] && (networks[name].NetworkID === networkId || (!c.State.Running && networks[name].NetworkID === ""))));
-  requireEvidence(await volumeIdentity(ctx, spec.operationId ?? null) === binding.volume);
+  requireEvidence(await volumeIdentity(ctx, spec.operationId ?? null, false, c) === binding.volume);
   await assertExclusive(ctx, volume, c.Id);
   return c;
 }
@@ -331,6 +315,13 @@ async function selectHelper(ctx) {
   return NODE_24_IMAGE;
 }
 
+function stoppedLifetime(c) {
+  const { Status, Running, ExitCode, StartedAt, FinishedAt } = c.State;
+  requireEvidence(Status === "exited" && Running === false && ExitCode === 0 &&
+    Number.isFinite(Date.parse(StartedAt)) && Number.isFinite(Date.parse(FinishedAt)));
+  return fingerprint([c.Id, StartedAt, FinishedAt]);
+}
+
 async function copy(ctx, j, helper) {
   const volume = stackDataVolume(ctx.marker, j.operationId);
   const original = stackDataVolume(ctx.marker);
@@ -342,7 +333,7 @@ async function copy(ctx, j, helper) {
   await persist(ctx, j, "copy");
   await assertExclusive(ctx, volume);
   const stopped = await attestContainer(ctx, j.source.spec, j.source, j.source.id);
-  requireEvidence(stopped.State.Status === "exited" && stopped.State.Running === false && stopped.State.ExitCode === 0);
+  requireEvidence(stoppedLifetime(stopped) === j.stopped);
   const result = JSON.parse(await docker(ctx, [...helperArgs, "--user", "0:0", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
     "--mount", `type=volume,src=${original},dst=/source,readonly,volume-nocopy`,
     "--mount", `type=volume,src=${volume},dst=/copy,volume-nocopy`, helper, "-"], STACK_COPY, 600000));
@@ -354,12 +345,6 @@ async function copy(ctx, j, helper) {
   await assertExclusive(ctx, volume);
   requireEvidence(await volumeIdentity(ctx, j.operationId) === j.working);
   j.verified = { digest: result.digest, bytes: result.bytes };
-}
-
-async function composeService(ctx, spec, suffix) {
-  const text = renderStackCompose(ctx.marker, spec);
-  const input = isolatedN8nCompose(text, ctx.marker, stackDataVolume(ctx.marker, spec.operationId ?? null));
-  return docker(ctx, ["compose", "--project-name", ctx.marker.projectName, "--env-file", ".env", "--file", "-", ...suffix], input);
 }
 
 async function create(ctx, j, binding) {
@@ -407,17 +392,20 @@ async function apply(ctx, j, key, compose) {
   await persist(ctx, j, "helper");
   const helper = await selectHelper(ctx);
   await composeService(ctx, newSpec(j), ["config", "--quiet"]);
-  await persist(ctx, j, "stop", "stopping");
+  await persist(ctx, j, "pre-stop", "stopping");
   requireEvidence(fingerprint((await preflight(ctx, true)).binding) === fingerprint(j.source));
   await verifyOriginal(ctx, j);
+  await persist(ctx, j, "stop-requested");
   await docker(ctx, ["stop", "--time", "180", j.source.id], undefined, 210000);
+  j.stopped = stoppedLifetime(await attestContainer(ctx, j.source.spec, j.source, j.source.id));
+  await persist(ctx, j, "stop-observed");
   await copy(ctx, j, helper);
   await persist(ctx, j, "remove-source", "updating");
   await verifyOriginal(ctx, j);
   await checkBindings(ctx, j);
   requireEvidence(await readPrivate(ctx, join(ctx.cwd, MARKER)) === j.source.raw && await readPrivate(ctx, join(ctx.cwd, COMPOSE)) === compose);
   const stopped = await attestContainer(ctx, j.source.spec, j.source, j.source.id);
-  requireEvidence(stopped.State.Status === "exited" && stopped.State.Running === false);
+  requireEvidence(stoppedLifetime(stopped) === j.stopped);
   await docker(ctx, ["rm", j.source.id]);
   await persist(ctx, j, "create-candidate");
   const next = candidate(j);
@@ -438,6 +426,37 @@ async function apply(ctx, j, key, compose) {
   // The marker is the commit point. Reconciliation never rolls back a committed database.
   await publish(ctx, join(ctx.cwd, MARKER), json(updated.marker));
   return completeUpdated(ctx, j);
+}
+
+async function settleFailedCopy(ctx, j) {
+  const root = backupRoot(ctx.installRoot);
+  if (!await exists(ctx.fileSystem, root)) return;
+  await checkPath(ctx, root);
+  const dir = join(root, j.operationId);
+  if (!await exists(ctx.fileSystem, dir)) return;
+  await checkPath(ctx, dir);
+  const volume = stackDataVolume(ctx.marker, j.operationId);
+  if (j.working || (j.step === "create-volume" &&
+      await docker(ctx, ["volume", "ls", "--quiet", "--filter", `name=^${volume}$`]) === volume)) {
+    await verifyOriginal(ctx, j);
+    const actual = await volumeIdentity(ctx, j.operationId);
+    requireEvidence(!j.working || actual === j.working);
+    await assertExclusive(ctx, volume);
+    j.working = actual;
+    await persist(ctx, j, "retain-failed");
+    const record = { schemaVersion: 1, operationId: j.operationId, createdAt: j.createdAt, marker: JSON.parse(j.source.raw),
+      volumeFingerprint: actual, keyHash: j.source.keyHash, version: j.toVersion, failed: true, bytes: null, ...j.verified };
+    await publish(ctx, join(dir, "backup.json"), json(record));
+    return;
+  }
+  await persist(ctx, j, "discard-preparation");
+  const path = join(dir, "previous.json");
+  if (await exists(ctx.fileSystem, path)) {
+    await verifyOriginal(ctx, j);
+    await ctx.fileSystem.unlink(path);
+  }
+  await ctx.fileSystem.rmdir(dir);
+  await syncDirectory(ctx, root);
 }
 
 async function reconcile(base) {
@@ -492,14 +511,29 @@ async function reconcile(base) {
     j.restoredId = sourceId;
     await persist(ctx, j, "restored-container");
   }
-  const source = await attestContainer(ctx, j.source.spec, j.source, sourceId);
+  let source = await attestContainer(ctx, j.source.spec, j.source, sourceId);
+  if (j.step === "stop-requested" && source.State.Running) {
+    // A healthy response is not proof that a submitted Docker stop has finished.
+    requireEvidence(sourceId === j.source.id);
+    await verifyOriginal(ctx, j);
+    await docker(ctx, ["stop", "--time", "180", sourceId], undefined, 210000);
+    source = await attestContainer(ctx, j.source.spec, j.source, sourceId);
+    requireEvidence(!source.State.Running && source.State.Status === "exited");
+  }
   if (!source.State.Running) {
-    requireEvidence(["exited", "created"].includes(source.State.Status) && !["prepare", "pull", "helper"].includes(j.step));
+    requireEvidence(["exited", "created"].includes(source.State.Status) && !["prepare", "pull", "helper", "pre-stop"].includes(j.step));
+    if (!j.working && j.step === "create-volume") {
+      const name = stackDataVolume(ctx.marker, j.operationId);
+      if (await docker(ctx, ["volume", "ls", "--quiet", "--filter", `name=^${name}$`]) === name) {
+        j.working = await volumeIdentity(ctx, j.operationId);
+      }
+    }
     if (j.working) await assertExclusive(ctx, stackDataVolume(ctx.marker, j.operationId));
     await persist(ctx, j, "restart-source");
     await docker(ctx, ["start", sourceId]);
   }
   await ready(ctx, j.source, sourceId);
+  await settleFailedCopy(ctx, j);
   return finish(ctx, j, "restored");
 }
 
@@ -567,7 +601,8 @@ export async function deleteLocalN8nStackBackup(options = {}) {
     }
     const previous = JSON.parse(await readPrivate(ctx, join(dir, "previous.json")));
     requireEvidence(digest(previous.key) === record.keyHash && fingerprint(JSON.parse(previous.marker)) === fingerprint(record.marker));
-    requireEvidence(await volumeIdentity(ctx, marker.upgrade?.operationId ?? null) === record.volumeFingerprint);
+    const volumeId = record.failed ? id : marker.upgrade?.operationId ?? null;
+    requireEvidence(await volumeIdentity(ctx, volumeId) === record.volumeFingerprint);
     await assertExclusive(ctx, summary.volume);
     await docker(ctx, ["volume", "rm", summary.volume]);
     await ctx.fileSystem.unlink(join(dir, "previous.json"));
