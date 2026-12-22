@@ -1,10 +1,15 @@
 /* Shared site footer. A hill ridge with the doorway mascot leads into a muted
-   band; a large wordmark closes the page. Kit tokens only. */
+   band; a large wordmark closes the page. Kit tokens, plus one illustration
+   color for the doorway's side. */
 
 .footer {
+  /* 4.5rem of hills and 1rem above them, so the doorway's top is not clipped.
+     The band behind the content starts where the ridge ends. */
+  --ridge-height: 5.5rem;
+
   position: relative;
   isolation: isolate;
-  margin-top: var(--rm-space-16);
+  margin-top: var(--rm-space-12);
   overflow: clip;
   color: var(--rm-ink-muted);
   font-size: var(--rm-text-md);
@@ -12,15 +17,15 @@
 
 .ridge {
   position: relative;
-  height: 4.5rem;
+  height: var(--ridge-height);
 }
 
 .hills {
   position: absolute;
-  inset: 0;
+  inset: auto 0 0;
   display: block;
   width: 100%;
-  height: 100%;
+  height: 4.5rem;
 }
 
 .hillBack {
@@ -32,6 +37,9 @@
 }
 
 .mascot {
+  /* The doorway's side, in the home scene's darker cream. */
+  --footer-cream-shade: light-dark(oklch(83% 0.039 70), oklch(71% 0.043 69));
+
   position: absolute;
   right: max(var(--rm-gutter), 12%);
   bottom: 0.75rem;
@@ -40,11 +48,20 @@
   overflow: visible;
 }
 
-.doorway {
-  fill: var(--rm-brand-cream);
+.doorway,
+.doorwaySide,
+.mascotBody {
   stroke: var(--rm-brand-pine);
   stroke-linejoin: round;
   stroke-width: 6;
+}
+
+.doorway {
+  fill: var(--rm-brand-cream);
+}
+
+.doorwaySide {
+  fill: var(--footer-cream-shade);
 }
 
 .mascotBody {
@@ -72,7 +89,7 @@
 .footer::after {
   position: absolute;
   z-index: -1;
-  inset: calc(4.5rem - 1px) 0 0;
+  inset: calc(var(--ridge-height) - 1px) 0 0;
   background: var(--rm-surface-muted);
   content: "";
 }
@@ -249,22 +266,45 @@
   }
 }
 
+/* Two blinks when the ridge scrolls into view. A scroll-driven animation flips
+   --footer-seen, and the style query then starts the timed blinks. They play
+   again only after the ridge has left the screen below. Without support for
+   both, or with reduced motion, the mascot stays still. */
+@property --footer-seen {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .eyes {
-    /* One blink after the footer renders, then still (WCAG 2.2.2). */
-    animation: footer-blink 4s var(--rm-ease-in-out) 1;
+  @supports (animation-timeline: view()) {
+    .ridge {
+      animation: footer-seen linear both;
+      animation-timeline: view();
+      animation-range: entry 70% entry 100%;
+    }
+  }
+
+  @container style(--footer-seen: 1) {
+    .eyes {
+      animation: footer-blink 420ms var(--rm-ease-in-out) 400ms 2;
+    }
+  }
+}
+
+@keyframes footer-seen {
+  to {
+    --footer-seen: 1;
   }
 }
 
 @keyframes footer-blink {
-  0%,
-  92%,
-  100% {
-    transform: scaleY(1);
+  19% {
+    transform: scaleY(0.2);
   }
 
-  95% {
-    transform: scaleY(0.1);
+  40% {
+    transform: none;
   }
 }
 

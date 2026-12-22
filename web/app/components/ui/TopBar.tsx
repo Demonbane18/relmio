@@ -1,5 +1,5 @@
-import Image from "next/image";
 import Link from "next/link";
+import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
 import { PrimaryNav } from "./PrimaryNav";
 import { RepositoryChip } from "./RepositoryChip";
@@ -8,21 +8,13 @@ import { ThemeSwitch } from "./ThemeSwitch";
 import { TopBarMenu } from "./TopBarMenu";
 
 /** The shared Relmio top bar. The local wizard renders the same markup in
-    src/ui/*.html; see DESIGN.md, Navigation. */
+    src/ui/*.html, with the logo as an image; see DESIGN.md, Navigation. */
 export function TopBar() {
   return (
     <header className="rm-topbar">
       <div className="rm-topbar__inner">
         <Link className="rm-brand" href="/" aria-label="Relmio home">
-          <Image
-            className="rm-brand__logo"
-            src="/relmio-icon-96.png"
-            alt=""
-            width={32}
-            height={32}
-            priority
-            unoptimized
-          />
+          <BrandMark greet />
           <span>Relmio</span>
         </Link>
         <PrimaryNav variant="bar" />
