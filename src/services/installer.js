@@ -27,15 +27,15 @@ import {
   validateSiwcRegistrationId,
 } from "../domain/safety.js";
 import {
-  SIDECAR_HOSTNAME,
   attestVpsSiwcCompose,
   attestVpsSiwcContainer,
   attestVpsSiwcImage,
   createComposeFile,
   createDockerfile,
 } from "../domain/templates.js";
+import { privateBaseUrl } from "../domain/provider-lifecycle.js";
 import { validateDockerName } from "../domain/validation.js";
-import { readCodexImagesCliResult } from "../domain/codex-images.js";
+import { imageActionInput, readCodexImagesCliResult } from "../domain/codex-images.js";
 
 import { VPS_OPERATION_LOCKS, inspectVpsResumeLockCommand } from "../domain/vps-build-state.js";
 import { assertVpsNetworkSupported } from "../domain/vps-network.js";
@@ -693,7 +693,7 @@ export async function installSidecar({
     } catch (error) {
       if (!transferred || !credentialPublicationStarted) throw error;
       return partialFinalization({
-        baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`, clientCredential,
+        baseUrl: privateBaseUrl("n8n-openai-oauth"), clientCredential,
         credentialShownOnce: true, useResponsesApi: true, models: [], account: resumedAccount,
         runtimeState: error?.remoteOutcomeUnknown ? "unknown" : "stopped",
         hostPublication: error?.remoteOutcomeUnknown ? "unknown" : "none",
@@ -826,7 +826,7 @@ async function startTransferredSidecar({
   } catch (error) {
     const stopped = await stopAttestedService(remote, reviewedTarget);
     return {
-      baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`,
+      baseUrl: privateBaseUrl("n8n-openai-oauth"),
       clientCredential, credentialShownOnce: true, useResponsesApi: true,
       models: [], deploymentMode: "partial", account: accepted.account,
       hostPublication: stopped ? "none" : "unknown",
@@ -864,14 +864,14 @@ async function startTransferredSidecar({
       status.account.ownerRuntimeId !== runtimeId ||
       status.account.ownership !== "owned")) {
     return partialFinalization({
-      baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`, clientCredential,
+      baseUrl: privateBaseUrl("n8n-openai-oauth"), clientCredential,
       credentialShownOnce: true, useResponsesApi: true, models: [],
       account, runtimeState: "running", hostPublication: "none",
     }, "The destination account could not be attested. Do not use this credential until recovery is reviewed.");
   }
   if (status) account = status.account;
   return {
-    baseUrl: `http://${SIDECAR_HOSTNAME}:10531/v1`,
+    baseUrl: privateBaseUrl("n8n-openai-oauth"),
     clientCredential, credentialShownOnce: true, useResponsesApi: true,
     models, deploymentMode, account,
     hostPublication: "none",
@@ -1467,7 +1467,9 @@ export async function manageVpsSiwcInstallation({
     if (action === "sign-out") {
       // Use the stopped owner's mounted store without starting its services.
       try {
-        const result = await remote.exec(verification.imagesSignOutStopped, { timeoutMs: 90_000 });
+        const result = await remote.exec(verification.imagesSignOutStopped, {
+          timeoutMs: 90_000, input: imageActionInput({ registrationId, action, confirmed }),
+        });
         const missingModule = result.code === 1 && result.stdout.trim() === "" &&
           /^Error: Cannot find module '\/app\/services\/codex-images\.mjs'\r?$/mu.test(result.stderr ?? "");
         const { state, revocation } = readCodexImagesCliResult(result, { allowUnavailable: missingModule });
@@ -1537,11 +1539,12 @@ export async function manageVpsSiwcInstallation({
 const CODEX_IMAGES_COMMANDS = Object.freeze({
   "login-start": "imagesLoginStart", "login-poll": "imagesLoginPoll",
   "login-cancel": "imagesLoginCancel", "sign-out": "imagesSignOut",
+  "forget-revocation": "imagesForgetRevocation",
 });
 const CODEX_IMAGES_CHANGED = "The installed sidecar changed. Check image sign-in status again.";
 
-async function runCodexImagesCommand(remote, command, options) {
-  return readCodexImagesCliResult(await remote.exec(command, { timeoutMs: 90_000 }), options);
+async function runCodexImagesCommand(remote, command, { input, allowUnavailable } = {}) {
+  return readCodexImagesCliResult(await remote.exec(command, { timeoutMs: 90_000, input }), { allowUnavailable });
 }
 
 export async function getVpsCodexImagesStatus({ remote, networkName, reviewedTarget, registrationId }) {
@@ -1552,17 +1555,17 @@ export async function getVpsCodexImagesStatus({ remote, networkName, reviewedTar
   if (owner.registrationId !== registrationId || !owner.running) {
     throw new Error("The installed SIWC sidecar is not running for the reviewed account.");
   }
-  return { ...await runCodexImagesCommand(remote, verification.imagesStatus, { allowUnavailable: true }),
+  const input = imageActionInput({ registrationId, action: "status" });
+  return { ...await runCodexImagesCommand(remote, verification.imagesStatus, { input, allowUnavailable: true }),
     containerId: owner.containerId };
 }
 
 export async function changeVpsCodexImages({
-  remote, networkName, reviewedTarget, registrationId, action, expectedContainerId, confirmed,
+  remote, networkName, reviewedTarget, registrationId, action, expectedContainerId, confirmed, attemptId, revocationId,
 }) {
   if (!Object.hasOwn(CODEX_IMAGES_COMMANDS, action)) throw new TypeError("The image sign-in action is invalid.");
-  const fullReview = action === "login-start" || action === "sign-out";
-  if (fullReview && confirmed !== true) throw new Error("Confirm the Codex image sign-in change for this server.");
-  validateSiwcRegistrationId(registrationId);
+  const fullReview = action !== "login-poll" && action !== "login-cancel";
+  const input = imageActionInput({ registrationId, action, attemptId, revocationId, confirmed });
   if (!DOCKER_ID.test(expectedContainerId)) throw new TypeError("The reviewed sidecar container is invalid.");
   validateReviewedTarget(remote, reviewedTarget, networkName);
   const verification = createVerificationCommands();
@@ -1573,7 +1576,7 @@ export async function changeVpsCodexImages({
       const owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
       if (owner.registrationId !== registrationId || !owner.running ||
           owner.containerId !== expectedContainerId) throw new Error(CODEX_IMAGES_CHANGED);
-      // Only sign-in start and sign-out reach here, and both checked the final confirmation above.
+      // Sign-in, sign-out and retry credential deletion all checked final confirmation above.
       await tightenSharedFolder(remote);
     } else {
       // Polling stays light: the exact running container of the attested owner image.
@@ -1588,7 +1591,7 @@ export async function changeVpsCodexImages({
           !IMAGE_ID.test(imageId) || container?.Id !== expectedContainerId ||
           container.State?.Running !== true || container.Image !== imageId) throw new Error(CODEX_IMAGES_CHANGED);
     }
-    return { ...await runCodexImagesCommand(remote, command), containerId: expectedContainerId };
+    return { ...await runCodexImagesCommand(remote, command, { input }), containerId: expectedContainerId };
   });
 }
 

@@ -4,7 +4,8 @@ How n8n uses Relmio's ChatGPT plan sidecar: request routes, models, tools, the
 AI Assistant, image generation, and the limits of each.
 
 This guide does not cover an OpenAI Platform API-key connection or the separate
-Codex App Server relay.
+Codex App Server relay. Its last section covers Claude and Gemini with your own
+API key, which need no Relmio companion.
 
 ## Before setup
 
@@ -47,7 +48,7 @@ Which node and credential to use depends on the n8n version:
   **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
 
 These request shapes were checked against the sidecar with the client
-libraries that n8n 2.50.9 and 3.5.6 use, not with a live n8n.
+libraries that n8n 2.50.9, 3.5.6 and 3.6.8 use, not with a live n8n.
 
 ## Supported request paths
 
@@ -87,17 +88,16 @@ Example body:
 The sidecar reads the selected account's catalog from
 `https://api.openai.com/v1/models`. OpenAI documents `client_version` for
 Codex-compatible gateways, but not how it filters the public SIWC catalog
-by version. On the
-owner's account on 2026-10-06, version 0.150.0 listed 3 models, 0.160.0 and
-newer listed 7, and no version listed 4. The sidecar therefore asks as the
-newest stable Codex release:
+by version. On the owner's account on 2026-10-06, version 0.150.0 listed
+3 models, 0.160.0 listed 7 and no version listed 4. That check did not test
+0.179.0. The sidecar asks as the newest stable Codex release:
 
 - It reads `https://registry.npmjs.org/@openai/codex/latest` when it next
   fetches the catalog for n8n or for turning checks on, about every 12 hours.
   Failed attempts count too. The wizard's status check never contacts npm; it
   uses the last version the sidecar read, or the pin. The request carries no
   credentials or account data. npm sees the sidecar host's IP address.
-- It never asks as a version below Relmio's pin (0.160.0) and ignores
+- It never asks as a version below Relmio's pin (0.179.0) and ignores
   prerelease versions. If npm can't be reached, it keeps the last version it
   read, or the pin.
 
@@ -224,22 +224,24 @@ Responses reference documents its shape.
 
 ## AI Assistant requests
 
-n8n's AI Assistant reaches the sidecar's Responses route through the AI SDK.
-Setup and a 2026-10-07 live test are in
-[AI Assistant](ai-assistant.md#optional-chatgpt-plan-sidecar). The rules below
-come from the requests n8n 2.40.7 sends and apply to every client. The sidecar
-adds no logs, so the live test doesn't show whether earlier items were filled
-in from memory.
+For a custom OpenAI-compatible URL and a GPT model, n8n 2.50.9 and 3.5.6
+use Chat Completions. In n8n 3.6, **Automatic** tries Responses first and
+falls back to Chat Completions if the route is missing. Selecting either
+format explicitly disables fallback. The Responses client sends `store:false`
+and full items. See [Assistant setup](ai-assistant.md#optional-chatgpt-plan-sidecar)
+and n8n's [routing](https://github.com/n8n-io/n8n/pull/45703) and
+[format](https://github.com/n8n-io/n8n/pull/46544) changes.
 
-Output-token caps are dropped. n8n's model check sends `max_output_tokens: 16`.
+Output-token caps are dropped. The n8n 2.40.7 model check sends
+`max_output_tokens: 16`. The n8n 3.6 check no longer sets a cap.
 SIWC lists `max_output_tokens` as unsupported
 ([source check](openai-source-check-2026-10-05.md#check-3-model-and-inference-capability-no-tts)),
 so no cap can be honored: the sidecar removes the field and the reply is not
 capped. The Chat Completions route drops `max_completion_tokens` and
 `max_tokens` the same way. Other unsupported fields are still refused.
 
-Earlier output is filled in from memory. In tool steps and follow-up
-messages, the AI SDK sends an `item_reference` that holds only an item ID in
+Earlier output can be filled in from memory. In tool steps and follow-up
+messages, older clients can send an `item_reference` that holds only an item ID in
 place of earlier reasoning and assistant text. A Responses request that sets
 `reasoning`, as the Assistant's do, asks OpenAI for
 `reasoning.encrypted_content`, added to any valid `include` values the client
@@ -388,3 +390,80 @@ retention. See [Security and limits](security.md) and the
 The [2026-09-08 capability audit](experimental-images25-live1.md) records
 historical behavior and tests for the previous credential-copy bridge. It does
 not describe or establish capabilities of the current SIWC implementation.
+
+## Claude or Gemini with your own API key
+
+Relmio has no companion for these routes. Your API key goes into one of n8n's
+own credentials, and Relmio never sees it. Relmio has not tested either route.
+The credential names, address and versions below come from the n8n and Google
+pages listed at the end of this section, checked on 2026-12-11.
+
+### Claude
+
+1. Create an API key in the Anthropic Console.
+2. In n8n, create an **Anthropic** credential and paste the key into
+   **API Key**.
+3. Use the **Anthropic Chat Model** node. n8n's Tools Agent lists it, so an AI
+   Agent can give it tools.
+
+n8n sends requests directly to Anthropic. [API billing and limits](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n)
+apply, not your Claude plan's included usage. Anthropic says it
+[does not train on API inputs or outputs by default](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training).
+If you send feedback, report a bug or opt in, Anthropic may use that data for
+training. Relmio's experimental Claude companion uses your Claude plan
+through Claude Code and is text only.
+
+### Gemini
+
+Create a key in Google AI Studio, then use one of these:
+
+- A **Google Gemini(PaLM)** credential with the **Google Gemini Chat Model**
+  node. Leave **Host** at `https://generativelanguage.googleapis.com`; n8n's
+  credential page says these nodes do not support other hosts.
+- On n8n 2.50.0 or newer in the 2.x line, or 3.4.0 or newer: a **Custom Model
+  Endpoint** credential with **Authentication** set to **Bearer Token** and the
+  key in **API Key**, then the **Custom Endpoint Chat Model** node with
+  **API Format** set to **Chat Completions**. Set **Base URL** to Google's
+  OpenAI-compatible address:
+
+  ```text
+  https://generativelanguage.googleapis.com/v1beta/openai
+  ```
+
+  Google writes this address with a final slash and calls its OpenAI
+  compatibility a beta. n8n's own example base URL has no final slash, and the
+  node adds `/chat/completions` itself. By default this node also sends the
+  workflow ID, workflow name and execution ID to Google.
+
+Before you send workflow data to Gemini:
+
+- On unpaid services, Google generally uses prompts and responses to improve
+  its products. Human reviewers may read them. Do not submit sensitive,
+  confidential or personal information.
+- If you are in the European Economic Area (EEA), Switzerland or the UK,
+  Google's [paid data-use terms](https://aistudio.google.com/docs/terms#data-use-paid)
+  also apply to free AI Studio use and unpaid Gemini API quota. Google does
+  not use those prompts or responses to improve products. It can log them
+  for a limited time for safety and legal reasons.
+- Separately, if you make an API client available to users in the EEA,
+  Switzerland or the UK, [Google requires Paid Services](https://aistudio.google.com/docs/terms#use-restrictions).
+  For the Gemini API this means a Cloud project with active billing.
+- Some models, such as Gemini 4 Neon, are only available on the paid tier.
+
+Relmio offers no Google plan sign-in, because Google's Antigravity terms forbid
+using that sign-in as the model behind another tool or using its tokens outside
+Google's own runtime.
+
+Sources checked 2026-12-11. Google’s Gemini API terms and Anthropic’s API
+data-use page were checked on 2026-12-22:
+
+- n8n: [Anthropic credentials](https://docs.n8n.io/integrations/builtin/credentials/anthropic),
+  [Tools Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent/tools-agent),
+  [Google Gemini(PaLM) credentials](https://docs.n8n.io/integrations/builtin/credentials/googleai),
+  [Custom Model Endpoint credentials](https://docs.n8n.io/integrations/builtin/credentials/custommodelendpoint)
+  and [Custom Endpoint Chat Model](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.lmchatcustomendpoint)
+- Google: [OpenAI compatibility](https://aistudio.google.com/docs/openai),
+  [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing),
+  [Gemini API Additional Terms of Service](https://aistudio.google.com/docs/terms)
+  and the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms/),
+  section 6

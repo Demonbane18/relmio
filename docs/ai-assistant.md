@@ -39,9 +39,11 @@ Checking status, reviewing a plan, sign-in polling and cancelling an image
 sign-in never change it. Relmio then writes its shared mode-0600 Relmio root
 marker. That change does not reset an existing folder's group. The root-owned,
 non-symlink `/docker` parent must already exist without group/other write
-permission. Relmio does not create `/docker`. The Assistant plan warns, and
-does not refuse, when the selected n8n already runs n8n's own `sandbox-api`
-service: the install would add a second privileged runner. Relmio then creates only the `assistant-sandbox` child there. The SSH path does not write existing n8n project files.
+permission. Relmio does not create `/docker`. On a first install, the plan
+warns if n8n already runs its own `sandbox-api` service: installing another
+sandbox adds a second privileged runner. Relmio uses `assistant-sandbox` for
+the companion and `.assistant-operation.lock` to prevent simultaneous
+changes. It does not write existing n8n project files.
 Both paths use an independent Compose project
 identity recorded in a strict, mode-0600 Assistant marker and keep n8n
 configuration operator-owned.
@@ -118,9 +120,33 @@ Compose file, image, or environment; restart or recreate n8n; or execute inside
 n8n. Plan for at least **4 GB RAM** and **2 vCPU** for n8n and the companion.
 Real workflows can need more.
 
+## Update the Assistant on a server
+
+Run `relmio assistant` again and choose the network the sandbox already
+uses. Review shows the installed companion, its network, whether web search
+is on and what will change. A regular update may restart the companion.
+It leaves n8n and the private `.env` file alone. **The sandbox key saved in
+n8n still works.** Relmio does not fetch or display that key.
+
+- To add web search, select **Add SearXNG web search**. With key replacement
+  off, Relmio starts only the search service. Save the SearXNG URL in n8n.
+  If search is already on, it stays on.
+- If you need a new key, select **Replace an existing sandbox key** before
+  review. The box starts unchecked. After you confirm, Relmio sends the new
+  key over SSH to replace only the sandbox key on the server. **The old key
+  stops working.** Copy the new key from the result and update the Sandbox
+  API key in n8n. Relmio cannot do this for you.
+  In the main setup wizard, **Copy settings** includes the new key in
+  `N8N_SANDBOX_SERVICE_API_KEY`. Keep the copied settings private.
+
+If the installation, container or network changes, reconnect and review
+again. Relmio checks Docker IDs, so giving a replacement network the old
+name does not reuse your approval. It cannot move the companion between
+networks.
+
 ## Enter the result values in n8n
 
-Relmio generates four separate local 256-bit secrets: the sandbox API key,
+On first install Relmio generates four separate local 256-bit secrets: the sandbox API key,
 runner registration token, runner API key, and SearXNG secret. It uploads the
 secrets only in the managed mode-0600 `.env` file on the SSH path and writes
 them only to that same owned file on the direct local path. The registration, runner,
@@ -139,20 +165,16 @@ In n8n's AI Assistant settings, enter:
 | Dialog | Value |
 | --- | --- |
 | Sandbox Service URL | The stable generated result URL |
-| Sandbox API key | The one-time result value |
+| Sandbox API key | The new key shown once, or keep the saved key if unchanged |
 | SearXNG Instance URL | The stable generated result URL, only when web search was enabled |
 
 URLs are stable generated result values; only the sandbox API key is
 one-time-displayed. SearXNG has no user-facing key. When enabled, its generated
 settings explicitly enable the JSON response format n8n needs.
 
-The `includeSearxng` choice is an exact boolean in the reviewed plan and final
-confirmation request; missing, string, or otherwise ambiguous values are
-rejected. A managed disabled installation can later enable SearXNG only after
-Relmio re-attests the existing sandbox resources and the missing SearXNG
-resource name, then starts only SearXNG. Disabling an already managed SearXNG
-service would stop or remove it, so Relmio rejects that change and requires a
-separately authorized cleanup path instead.
+The final confirmation must match the reviewed web search and key choices.
+Relmio checks that the sandbox belongs to this installation and the new
+SearXNG name is free before adding search. This wizard cannot remove SearXNG.
 
 ## Immutable companion image pins
 
@@ -274,11 +296,14 @@ nobody else uses this n8n: their Assistant chats would use your ChatGPT plan.
 
 How the sidecar handles the Assistant's requests:
 
-- n8n's model check asks for at most 16 output tokens. Sign in with ChatGPT
-  doesn't accept an output-token cap, so the sidecar drops it and the
-  16-token cap is not enforced.
-- In tool steps and follow-up messages, the Assistant refers to its earlier
-  reasoning and replies by ID instead of sending them again. The sidecar
+- In n8n 3.6, leave **API format** on **Automatic** for a GPT model.
+  It tries Responses first and uses Chat Completions if the endpoint lacks
+  that route. Choosing a specific format turns off fallback.
+- The n8n 3.6 model check no longer sets a token limit. The sidecar drops
+  the 16-token limit older versions request because Sign in with ChatGPT
+  doesn't support it.
+- When the Assistant refers to earlier reasoning and replies by ID instead
+  of sending them again, the sidecar
   keeps them in memory from completed responses and puts them back into the
   request. The memory is never written to disk, holds at most 4,096 items or
   32 MiB, and keeps each item for up to 6 hours. A sidecar restart or update
@@ -342,6 +367,19 @@ Relmio cannot inject per-user safety identifiers or moderation into n8n's
 direct provider path. Configure any controls available in your Platform project
 and n8n instance; this companion cannot make claims about provider enforcement.
 
+### What the server update sends
+
+Checked December 22, 2026 against [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[API authentication](https://developers.openai.com/api/reference/overview#authentication),
+[model access](https://developers.openai.com/api/reference/resources/models/methods/list),
+the [Services Agreement](https://openai.com/policies/services-agreement/) and
+[Privacy Policy](https://openai.com/policies/privacy-policy/). This update
+uses no OpenAI sign-in, OAuth scopes or model requests. It sends no data to
+OpenAI. Relmio reads the installation marker and Docker ownership, network
+and health information over SSH. The wizard shows a newly generated sandbox
+key once and does not log it. This key lets n8n reach the sandbox. It does
+not grant model access or establish provider approval.
+
 ## Verification and failure behavior
 
 Before start, the companion Compose configuration is validated. After start,
@@ -353,13 +391,32 @@ discovery. The selected network must still exist and the allowlisted
 `instance-ai` status must still be enabled and match the reviewed plan; a
 changed result consumes that plan without installing.
 
-For a new companion or a normal managed update, a post-start safety failure
-stops and removes only the companion project. When adding SearXNG to an
-existing managed sandbox, post-start cleanup removes only the optional SearXNG
-service: the existing sandbox remains and must not be used until an
-administrator verifies its state. If cleanup cannot be confirmed, treat the
-installation as unsafe and do not use the companion until an administrator
-verifies the relevant managed state.
+Only a failed first install can remove the whole new project and its volume.
+Before updating, Relmio checks the existing Compose file and saves the files
+it may replace in `assistant-sandbox/.previous` on the server. That folder
+contains a copy of `.env` only during key replacement. Keep it private.
+The image tags and digests must match a complete set released by Relmio.
+Relmio checks the restored Compose file again before starting it.
+
+If an update fails, Relmio restores the old files and checks the running
+services again. It restarts the old companion if the update attempted to
+start it. When adding search it removes only the new search service. It
+never removes the existing TLS volume. If recovery succeeds, keep the old
+key in n8n.
+
+If SSH loses contact, Relmio cannot tell whether the last command finished.
+It leaves the lock in place instead of starting a second change. If recovery
+or cleanup fails, **do not retry until an administrator checks the server**:
+
+1. In `/docker/n8n-openai-oauth`, check `.assistant-operation.lock` and
+   confirm no Assistant operation is still running.
+2. Check the files and services in `assistant-sandbox` against the reviewed
+   installation. If the old files were not restored, recover them from
+   `.previous`. Do not copy an old key over a verified new one after a
+   successful update. Never post file contents in a support request.
+3. Start only the owned Assistant services if needed. Verify sandbox health,
+   the selected network and the absence of published ports. Remove leftover
+   backup files and the idle lock only after verifying the result.
 
 The bounded command allowlist refuses an unmanaged assistant directory, symlinked
 assistant paths, and a symlinked or non-directory `/docker/n8n-openai-oauth`

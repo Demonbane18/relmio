@@ -19,6 +19,7 @@ import { requireSupportedVpsCpu, VPS_OPERATION_LOCKS, createVpsLockCommand, crea
 import { assertVpsNetworkSupported } from "../src/domain/vps-network.js";
 import { PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND } from "../src/domain/safety.js";
 import { withVpsOperationLock } from "../src/services/vps-operation-lock.js";
+import { unverifiedLocalLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { installVpsSuperGrok, reviewVpsSuperGrok } from "../src/services/vps-supergrok.js";
 import { installVpsLocalModel, reviewVpsLocalModel } from "../src/services/vps-local-model.js";
 
@@ -199,7 +200,7 @@ const TYPED_REFUSALS = [
   "vps_prereq_default_builder", "vps_prereq_rootless", "vps_prereq_probe",
   "ssh_root_login_disabled", "ssh_auth_refused", "ssh_not_root", "vps_operation_lock", "vps_network_unsupported",
   "vps_step_compose_config", "vps_step_build", "vps_step_start", "vps_step_image_check", "vps_host_unsupported_cpu",
-  "install_unconfirmed",
+  "install_unconfirmed", "RELMIO_LOCK_UNVERIFIED",
 ];
 // The same rules hold for every connection and discovery outcome in the shared code table.
 const ONE_SENTENCE_CODES = [...new Set([...TYPED_REFUSALS, ...Object.keys(CONNECT_CODES)])];
@@ -479,12 +480,17 @@ async function localGuideStates() {
     localScript("const CLAUDE_REVIEW_KEYS", "\nconst token = readWizardSession"),
     localScript("function hasExactKeys", "\nfunction isSafeAssistantUrl"),
     localScript("function localTime(iso)", "\nfunction isDashboardSnapshotStale"),
+    localScript("const SECURITY_REBUILD_TEXT", "\nfunction normalizeEndpointDashboardSnapshot"),
     localScript("function normalizeN8nClaudeDashboardSnapshot", "\nfunction normalizeDashboardServiceSnapshot"),
     localScript("function readClaudeReview(kind)", "\nfunction isN8nLocalModel(target)"),
     localScript('element("claude-check-sign-in").addEventListener', '\nfor (const action of ["renew"'),
     "({ renderClaudeManagement, renderClaudeInstallResult, setClaudeOneTimeKey });",
   ].join("\n"), context);
+  ui.renderClaudeManagement({ ...claudeSnapshot(), securityRebuild: ["claude-code"] });
+  for (const id of ["claude-terminal", "claude-models-check", "claude-renew"]) assertTipVisible(dom, "local", id, false);
+  assertTipVisible(dom, "local", "claude-sign-out", true);
   ui.renderClaudeManagement(claudeSnapshot());
+  assertTipVisible(dom, "local", "claude-terminal", true);
   assert.equal(element("claude-auth-status").dataset.guideState, "unchecked");
   assert.equal(tipDone(guideTip("local", "claude-check"), dom.probe), false);
   assertTipVisible(dom, "local", "claude-key", false);
@@ -545,7 +551,16 @@ async function vpsGuideStates() {
     relmioGuide: { clearError() {}, error(error) { throw error; } },
   });
   await new Promise(resolve => setImmediate(resolve));
+  const current = status;
+  element("container").value = "n8n";
+  element("network").value = "n8n_default";
+  status = { ...current, installation: { ...current.installation, securityRebuild: ["claude-code"], approvalExpired: true } };
   await ui.refreshStatus();
+  for (const id of ["command", "approval-expired", "renew"]) assertTipVisible(dom, "claude-vps", id, false);
+  assertTipVisible(dom, "claude-vps", "replace-key", true);
+  status = current;
+  await ui.refreshStatus();
+  assertTipVisible(dom, "claude-vps", "command", true);
   assert.equal(element("login-state").dataset.guideState, "unchecked");
   assert.equal(tipDone(guideTip("claude-vps", "auth"), dom.probe), false);
   assertTipVisible(dom, "claude-vps", "key", false);
@@ -586,7 +601,7 @@ async function vpsGuideStates() {
   return dom.snapshots;
 }
 
-async function unconfirmedInstall() {
+async function unconfirmedInstall(failure = new Error("Synthetic Docker failure")) {
   const dom = pageDom("local");
   const state = { plan: { target: "xai-grok-build" }, planId: "fixture-plan", operationBusy: false };
   dom.element("install-confirm").checked = true;
@@ -599,7 +614,7 @@ async function unconfirmedInstall() {
     ...dom, state, clearError() {}, setMessage() {}, showStep() {},
     startInstallProgress: () => true, stopInstallProgress() {}, resetBasicAuthPasswordVisibility() {},
     invalidatePlan() { state.plan = null; state.planId = null; },
-    api: async () => { throw new Error("Synthetic Docker failure"); },
+    api: async () => { throw failure; },
     showError(error) { shown = error; },
   });
   await dom.click("install-button");
@@ -777,5 +792,10 @@ test("typed refusals produced by real failures select their own guide entries", 
     assert.equal(error.errorCode, "install_unconfirmed");
     assert.equal(lookupError(GUIDE_ERRORS, error), GUIDE_ERRORS.codes.install_unconfirmed);
   });
-  assert.deepEqual(new Set([...producers.map(([code]) => code), "install_unconfirmed"]), new Set(TYPED_REFUSALS));
+  await t.test("a lock refusal takes precedence over generic install retry advice", async () => {
+    const error = await unconfirmedInstall(unverifiedLocalLock("local n8n model operation lock"));
+    assert.equal(error.errorCode, "install_unconfirmed");
+    assert.equal(lookupError(GUIDE_ERRORS, error), GUIDE_ERRORS.codes.RELMIO_LOCK_UNVERIFIED);
+  });
+  assert.deepEqual(new Set([...producers.map(([code]) => code), "install_unconfirmed", "RELMIO_LOCK_UNVERIFIED"]), new Set(TYPED_REFUSALS));
 });

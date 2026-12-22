@@ -555,6 +555,7 @@ async function loadNetworks(
 
 function renderNetworks(result) {
   state.network = result;
+  element("rotate-key").checked = false;
   const instanceAiStatus = element("instance-ai-status");
   instanceAiStatus.textContent = formatInstanceAiStatus(result.instanceAi);
   instanceAiStatus.dataset.status = result.instanceAi?.status ?? "unknown";
@@ -704,6 +705,7 @@ element("container-select").addEventListener("change", async (event) => {
 
 element("network-select").addEventListener("change", () => {
   invalidateReviewedPlan();
+  element("rotate-key").checked = false;
   sshSession.refreshHostReport();
   setMessage("Network changed. Review a fresh plan before installing.");
 });
@@ -724,17 +726,21 @@ element("review-button").addEventListener("click", async (event) => {
           containerName: element("container-select").value,
           networkName,
           includeSearxng,
+          rotateKey: element("rotate-key").checked,
         },
       }),
     );
     if (!plan) return;
     const planId = validatePlanId(plan.planId);
     state.reviewedIncludeSearxng = plan.includeSearxng;
-    element("review-network").textContent = networkName;
+    element("include-searxng").checked = plan.includeSearxng;
+    element("review-current").textContent = plan.current;
+    element("review-action").textContent = plan.action;
+    element("review-network").textContent = `${networkName} (${plan.networkId.slice(0, 12)})`;
+    element("review-key").textContent = plan.key;
     element("review-instance-ai").textContent = formatInstanceAiStatus(plan.instanceAi);
-    element("review-web-search").textContent = plan.includeSearxng
-      ? `Attach optional SearXNG web search to ${networkName} with its private alias`
-      : "Web search is off. No SearXNG service, settings file, or URL will be installed.";
+    element("review-web-search").textContent = plan.search;
+    element("install-button").textContent = plan.existingInstallId ? "Update" : "Install";
     // Plain sentences from the server, such as an n8n that already runs its own sandbox.
     const warnings = (Array.isArray(plan.warnings) ? plan.warnings : [])
       .filter((text) => typeof text === "string" && text && text.length <= 240);
@@ -765,6 +771,11 @@ element("include-searxng").addEventListener("change", () => {
   setMessage("Web search choice changed. Review a fresh plan before installing.");
 });
 
+element("rotate-key").addEventListener("change", () => {
+  invalidateReviewedPlan();
+  setMessage("Sandbox key choice changed. Review a fresh plan before installing.");
+});
+
 element("install-button").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   clearError();
@@ -784,6 +795,7 @@ element("install-button").addEventListener("click", async (event) => {
           containerName: element("container-select").value,
           networkName: element("network-select").value,
           includeSearxng: state.reviewedIncludeSearxng,
+          rotateKey: element("rotate-key").checked,
           confirmed: element("install-confirm").checked,
           planId: state.planId,
         },
@@ -796,9 +808,13 @@ element("install-button").addEventListener("click", async (event) => {
     if (!result) return;
     invalidateReviewedPlan();
     element("sandbox-url").textContent = result.sandboxUrl;
-    element("sandbox-api-key").textContent = typeof result.sandboxApiKey === "string"
-      ? result.sandboxApiKey
-      : "Unchanged on this managed update; the key is not redisplayed.";
+    const sandboxKey = result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY;
+    element("sandbox-api-key").textContent = sandboxKey ?? "Unchanged. Keep the saved key.";
+    element("ready-key-note").textContent = sandboxKey === undefined
+      ? "The sandbox key saved in n8n still works. Relmio did not read it back."
+      : result.deploymentMode === "updated"
+        ? "The old key no longer works. Update n8n with this new sandbox key now. It appears only here."
+        : "Save this sandbox key in n8n. It appears only here.";
     if (result.includeSearxng === true && typeof result.searxngUrl === "string") {
       element("searxng-url").textContent = result.searxngUrl;
       element("searxng-note").textContent = "SearXNG keeps its server secret private. There is no SearXNG key for you to enter.";
@@ -807,9 +823,14 @@ element("install-button").addEventListener("click", async (event) => {
       element("searxng-note").textContent = "Web search is off, so no SearXNG service or settings file was installed. Its retained secret stays private.";
     }
     showStep(4);
-    setMessage("Companion verified. Enter these values in n8n’s AI Assistant settings.");
+    setMessage("Companion verified. n8n was not changed.");
+    if (result.operationLockRetained || result.backupRetained) {
+      showError(new Error("Setup finished. Save any new key now. An administrator must check the Assistant lock and .previous backup before the next update."));
+    }
   } catch (error) {
     invalidateReviewedPlan();
+    showStep(1);
+    setMessage("Reconnect and review the Assistant before trying again.");
     showError(error);
   }
 });

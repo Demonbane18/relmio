@@ -931,7 +931,7 @@
                         <li>This computer stores a full Codex sign-in, including a refresh token, in the sidecar's Docker volume. Administrators, Docker users and backups can access it.</li>
                         <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
                         <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
-                        <li>Use the same ChatGPT account as this sidecar. Relmio does not verify that the accounts match.</li>
+                        <li>Use the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match.</li>
                         <li>Image requests send your prompt and any reference images to OpenAI.</li>
                       </ul>
                       <label class="rm-check check-row">
@@ -1264,7 +1264,7 @@
                         <button id="local-siwc-disable" class="rm-button rm-button--sm" type="button" disabled>Pause plan use</button>
                         <button id="local-siwc-logout" class="rm-button rm-button--sm" type="button" disabled>Sign out and revoke</button>
                       </div>
-                      <p id="local-siwc-images-signout-note" class="rm-small rm-muted" hidden>Sign out and revoke: this signs out of images first and asks OpenAI to revoke that sign-in.</p>
+                      <p id="local-siwc-images-signout-note" class="rm-small rm-muted" hidden>Sign out and revoke: this tries to revoke the image sign-in first. If that fails, the refresh token may stay until OpenAI confirms a retry or you remove the bridge. There is no automatic deletion date.</p>
                       <p id="local-siwc-images-pause-note" class="rm-small rm-muted" hidden>Pausing keeps the image sign-in. Sign out of images if you want it gone.</p>
                     </div>
                     <button id="local-siwc-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with a fresh account</button>
@@ -1291,7 +1291,7 @@
                       <li>This computer stores a full Codex sign-in for the account in the sidecar's Docker volume. Anyone with administrator or Docker access on this computer, and any backup of Docker's data, can read it.</li>
                       <li>Anyone who can run workflows in this n8n can make images with this account. Turn this on only if nobody else uses it.</li>
                       <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
-                      <li>Sign in with the same ChatGPT account as this sidecar. In n8n, choose the model gpt-image-2.</li>
+                      <li>Sign in with the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match. In n8n, choose gpt-image-2.</li>
                     </ul>
                     <div id="installed-images-off" hidden>
                       <label class="rm-check check-row">
@@ -1318,7 +1318,7 @@
                     <div id="installed-images-on" hidden>
                       <label class="rm-check check-row">
                         <input id="installed-images-signout-confirm" type="checkbox" />
-                        <span>I approve signing out of images on this computer. Relmio deletes the Codex sign-in here and asks OpenAI to revoke it.</span>
+                        <span>I approve signing out of images on this computer. If revocation fails, Relmio keeps the refresh token only for a retry, with no automatic deletion date. It stays until OpenAI confirms (HTTP 200) or I choose Remove bridge.</span>
                       </label>
                       <button id="installed-images-signout" class="rm-button rm-button--sm" type="button" disabled>Sign out of images</button>
                     </div>
@@ -1511,6 +1511,7 @@
                     <span>I authorize Relmio to remove only this bridge and its private files. Leave n8n and its Docker network unchanged.</span>
                   </label>
                   <p class="rm-small rm-muted">This signs out of images first and asks OpenAI to revoke that sign-in. If the original Docker network is gone, a short-lived helper uses Docker's default network for that request.</p>
+                  <p class="rm-small">Retry image sign-out before removing the bridge. Removal deletes the retry token even if the image sign-in remains valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. If you can no longer retry, contact <a class="rm-link" href="https://help.openai.com/en/articles/6614161-how-can-i-contact-support" target="_blank" rel="noopener noreferrer">OpenAI Support<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
                   <div class="sidecar-removal-actions">
                     <button
                       id="remove-bridge-button"
@@ -1540,13 +1541,13 @@
                     </div>
                     <p id="claude-runtime-status" class="rm-status" role="status" data-tone="success" data-guide-state="running"><span class="rm-status__dot" aria-hidden="true"></span><span id="claude-runtime-text"></span></p>
                     <p id="claude-runtime-help" class="rm-small" hidden>Check its logs with <code>docker logs relmio-claude</code>. If they show <code>account_locked</code>, follow the <a class="rm-link" href="https://github.com/Demonbane18/relmio/blob/main/docs/claude-native-prompt.md#shutdown-and-account-lock-recovery" target="_blank" rel="noopener noreferrer">account-lock recovery guide<span class="rm-visually-hidden"> (opens in a new tab)</span></a> only after everything that uses this Claude account has stopped.</p>
-                    <p class="rm-small">Sign in in your own terminal. This browser never asks for the paste code.</p>
-                    <div class="rm-terminal">
+                    <p class="rm-small" data-claude-current>Sign in in your own terminal. This browser never asks for the paste code.</p>
+                    <div class="rm-terminal" data-claude-current>
                       <div class="rm-terminal__bar"><span>Your terminal</span><div class="rm-terminal__actions"><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-login-command" data-copy-label="Claude sign-in command">Copy command</button></div></div>
                       <pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="claude-login-command">relmio claude companion login</code></pre>
                     </div>
-                    <p class="rm-small">If you use NPX instead of an installed Relmio command, sign in with:</p>
-                    <div class="result-value"><code id="claude-npx-login-command">npx --yes --ignore-scripts relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
+                    <p class="rm-small" data-claude-current>If you use NPX instead of an installed Relmio command, sign in with:</p>
+                    <div class="result-value" data-claude-current><code id="claude-npx-login-command">npx --yes --ignore-scripts relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
                     <div class="claude-card__check">
                       <button id="claude-check-sign-in" class="rm-button rm-button--sm" type="button">Check sign-in</button>
                       <p id="claude-auth-status" class="rm-small" role="status" data-guide-state="unchecked">Sign-in has not been checked.</p>
@@ -1556,12 +1557,12 @@
                   <details id="claude-manage" class="rm-disclosure"><summary>n8n settings and approval</summary><div class="rm-disclosure__body">
                     <p class="rm-small">OpenAI credential: Base URL <code>http://relmio-claude:14502/v1</code>; API Key: the one-time Relmio key. Use Basic LLM Chain + OpenAI Chat Model. Turn Use Responses API off. Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one request at a time. Not AI Agent tools or the n8n AI Assistant.</p>
                     <p id="claude-installed-models" class="rm-small"></p>
-                    <label class="rm-field" for="claude-probe-key"><span class="rm-field__label">Relmio key for model check</span><input id="claude-probe-key" class="rm-input rm-input--mono" type="password" autocomplete="off" maxlength="43" aria-describedby="claude-model-check-note" /></label>
-                    <button id="claude-check-models" class="rm-button rm-button--sm" type="button">Check models</button>
-                    <p id="claude-model-check-note" class="rm-small" role="status">Lists the companion's approved models. It does not send a Claude prompt or prove account access.</p>
+                    <label class="rm-field" for="claude-probe-key" data-claude-current><span class="rm-field__label">Relmio key for model check</span><input id="claude-probe-key" class="rm-input rm-input--mono" type="password" autocomplete="off" maxlength="43" aria-describedby="claude-model-check-note" /></label>
+                    <button id="claude-check-models" class="rm-button rm-button--sm" type="button" data-claude-current>Check models</button>
+                    <p id="claude-model-check-note" class="rm-small" role="status" data-claude-current>Lists the companion's approved models. It does not send a Claude prompt or prove account access.</p>
                     <p class="rm-small">Claude stores its login only in the companion's Docker volume. Host administrators, Docker users and backups can access it. Relmio never reads or transfers that login.</p>
-                    <p class="rm-small">Renewal asks all four review questions again before replacing approval and restarting only the Claude companion.</p>
-                    <div id="claude-renew-review">
+                    <p class="rm-small" data-claude-current>Renewal asks all four review questions again before replacing approval and restarting only the Claude companion.</p>
+                    <div id="claude-renew-review" data-claude-current>
                       <label class="rm-check check-row"><input type="checkbox" data-claude-renew="officialBinaryReviewed" /><span>I checked the official binary and SHA256.</span></label>
                       <label class="rm-check check-row"><input type="checkbox" data-claude-renew="effectivePolicyReviewed" /><span>I reviewed effective policy, settings, hooks and MCP servers; no tools or command changes.</span></label>
                       <label class="rm-check check-row"><input type="checkbox" data-claude-renew="nativeAuthAndBillingReviewed" /><span>My own plan and allowed models remain selected, auth status is claude.ai, and extra usage is off.</span></label>

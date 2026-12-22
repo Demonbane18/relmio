@@ -30,6 +30,7 @@ import {
 import { attestLocalN8nAliases } from "../domain/local-n8n-network.js";
 import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
 import { getLocalDockerStatus } from "./local-installer.js";
+import { MAX_INSTALL_MARKER_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile } from "./bounded-managed-file.js";
 import {
   acquireLocalIntegrationLifecycleLock,
   settleLocalIntegrationLifecycleOperation,
@@ -466,7 +467,7 @@ async function inspectManagedInstall({ fileSystem, installRoot }) {
   }
   try {
     const rootMarker = JSON.parse(
-      await fileSystem.readFile(rootMarkerPath, "utf8"),
+      await readBoundedRegularFile(fileSystem, rootMarkerPath, MAX_ROOT_MARKER_BYTES),
     );
     if (
       rootMarker?.schemaVersion !== ROOT_MARKER_SCHEMA_VERSION ||
@@ -497,7 +498,7 @@ async function inspectManagedInstall({ fileSystem, installRoot }) {
     );
   }
   try {
-    const marker = JSON.parse(await fileSystem.readFile(markerPath, "utf8"));
+    const marker = JSON.parse(await readBoundedRegularFile(fileSystem, markerPath, MAX_INSTALL_MARKER_BYTES));
     validateMarker(marker);
     return { baseExists: true, marker };
   } catch {
@@ -593,7 +594,7 @@ async function readCanonicalPrivateManagedFile({
   }
   let contents;
   try {
-    contents = await fileSystem.readFile(path, "utf8");
+    contents = await readBoundedRegularFile(fileSystem, path, basename(path) === ".env" ? 1024 : undefined);
   } catch {
     throw new Error(`Relmio could not read the local n8n Assistant ${label}.`);
   }

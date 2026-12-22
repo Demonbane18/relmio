@@ -69,6 +69,7 @@ function claudeCard({ reply = () => ({}) } = {}) {
   };
   const api = runInNewContext([
     source("const CLAUDE_REVIEW_KEYS", "\nconst token = readWizardSession"),
+    source("const SECURITY_REBUILD_TEXT", "\nfunction normalizeEndpointDashboardSnapshot"),
     source("function localTime(iso)", "\nfunction isDashboardSnapshotStale"),
     source("function normalizeN8nClaudeDashboardSnapshot", "\nfunction normalizeDashboardServiceSnapshot"),
     source("function readClaudeReview(kind)", "\nfunction isN8nLocalModel(target)"),
@@ -88,6 +89,7 @@ function dashboardViews() {
   };
   const api = runInNewContext([
     source("const CLAUDE_REVIEW_KEYS", "\nconst token = readWizardSession"),
+    source("const SECURITY_REBUILD_TEXT", "\nfunction normalizeEndpointDashboardSnapshot"),
     source("function isCodexChat(target)", "\nfunction assistantModeLabel"),
     source("function renderFooterForTarget(target)", "\nfunction renderTarget"),
     source("function dashboardStateLabel", "\nfunction isDashboardSnapshotStale"),
@@ -323,6 +325,26 @@ test("the dashboard row and detail show the Claude approval and never call a lap
   assert.doesNotMatch(element("dashboard-service-detail-copy").textContent, /logs|recovery/u, "starting needs no advice");
 });
 
+test("Claude rebuild takes precedence over a healthy runtime or expired approval and leaves sign-out available", () => {
+  const { element, api } = dashboardViews();
+  const card = claudeCard();
+  for (const approvalExpired of [false, true]) {
+    const service = claudeService("healthy", { approvalExpired, securityRebuild: ["claude-code"] });
+    const row = api.row(service, { selected: true, stale: false });
+    assert.match(row.textContent, /replace/i);
+    assert.doesNotMatch(row.textContent, /healthy|renew/i);
+    api.detail(service);
+    assert.match(element("dashboard-service-detail-copy").textContent, /Claude Code.*security/i);
+    assert.doesNotMatch(element("dashboard-service-facts").textContent, /renew/i);
+    card.api.renderClaudeManagement(service.snapshot);
+    assert.match(card.element("claude-approval-status").textContent, /replace|reinstall/i);
+    assert.equal(card.element("claude-sign-out").hidden, false);
+    assert.equal(card.element("claude-renew").hidden, true);
+  }
+  card.api.renderClaudeManagement(claudeSnapshot());
+  assert.equal(card.element("claude-renew").hidden, false);
+});
+
 test("Claude removal sends keepLogin only when the person chose to keep the sign-in", async () => {
   const { element } = dom();
   const calls = [];
@@ -386,6 +408,7 @@ test("the Claude removal review shows only the removal section and Manage brings
   const state = { dashboardBusy: false, dashboardSnapshot: {}, installedTarget: null };
   const api = runInNewContext([
     source("const CLAUDE_REVIEW_KEYS", "\nconst token = readWizardSession"),
+    source("const SECURITY_REBUILD_TEXT", "\nfunction normalizeEndpointDashboardSnapshot"),
     source("function localTime(iso)", "\nfunction isDashboardSnapshotStale"),
     source("function normalizeN8nClaudeDashboardSnapshot", "\nfunction normalizeDashboardServiceSnapshot"),
     source("function readClaudeReview(kind)", "\nfunction isN8nLocalModel(target)"),

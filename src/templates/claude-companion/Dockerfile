@@ -4,10 +4,10 @@
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 ARG TARGETARCH
-ARG CLAUDE_VERSION=2.1.317
-# Official checksums from https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json
-ARG CLAUDE_SHA256_AMD64=eb224419e344575faa4a1f39b290b649425a10cd5ee2ef1d003480cd9ae57eb0
-ARG CLAUDE_SHA256_ARM64=563a0d60ad0c223d9415768210997acb0f7134ea51dc3c238e88bc2e18ddeefa
+ARG CLAUDE_VERSION=2.1.352
+# Official checksums from https://downloads.claude.ai/claude-code-releases/2.1.352/manifest.json
+ARG CLAUDE_SHA256_AMD64=8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa
+ARG CLAUDE_SHA256_ARM64=c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588
 
 RUN set -eu; \
     case "${TARGETARCH:-amd64}" in \

@@ -411,8 +411,15 @@
                       <label id="manage-vps-searxng-row" class="rm-check rm-check--boxed" hidden>
                         <input id="manage-vps-searxng" type="checkbox" />
                         <span>
-                          <strong>Include SearXNG JSON web search</strong>
-                          <span class="rm-check__hint">Off by default. It stays on the private network.</span>
+                          <strong>Add SearXNG web search</strong>
+                          <span class="rm-check__hint">If search is already on, it stays on.</span>
+                        </span>
+                      </label>
+                      <label id="manage-vps-rotate-key-row" class="rm-check rm-check--boxed" hidden>
+                        <input id="manage-vps-rotate-key" type="checkbox" autocomplete="off" />
+                        <span>
+                          <strong>Replace an existing sandbox key</strong>
+                          <span class="rm-check__hint">The old key will stop working. You must update n8n with the new key.</span>
                         </span>
                       </label>
                     </div>
@@ -436,7 +443,7 @@
                         <p id="vps-owner-refresh-next" class="rm-small" hidden></p>
                         <label class="rm-check">
                           <input id="vps-owner-confirm" type="checkbox" />
-                          <span>I approve stopping only this owned sidecar to change its ChatGPT session. Sign out also tries to sign out the image add-on when it is set up. Check the result it reports. n8n will not be stopped or restarted.</span>
+                          <span>I approve stopping only this owned sidecar to change its ChatGPT session. Sign-out also tries to revoke image access. If that fails, the image refresh token may stay until OpenAI confirms a retry or I delete it. No automatic deletion date. Check both results. n8n will not be stopped or restarted.</span>
                         </label>
                         <label id="vps-owner-background-row" class="rm-check" hidden>
                           <input id="vps-owner-background-confirm" type="checkbox" />
@@ -479,7 +486,7 @@
                           <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route.</li>
                           <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
                           <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
-                          <li>Sign in with the same ChatGPT account as this sidecar. In n8n, choose the model gpt-image-2.</li>
+                          <li>Sign in with the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match. In n8n, choose gpt-image-2.</li>
                         </ul>
                         <div id="vps-owner-images-off" hidden>
                           <label class="rm-check">
@@ -489,7 +496,7 @@
                           <button id="vps-owner-images-start" class="rm-button rm-button--sm" type="button" disabled>Sign in for images</button>
                         </div>
                         <div id="vps-owner-images-pending" hidden>
-                          <p class="rm-small">Enter this code on the Codex sign-in page: <code id="vps-owner-images-code"></code></p>
+                          <p id="vps-owner-images-code-prompt" class="rm-small">Enter this code on the Codex sign-in page: <code id="vps-owner-images-code"></code></p>
                           <p class="rm-small">Only enter this code at auth.openai.com. Never share it.</p>
                           <div class="rm-cluster">
                             <a id="vps-owner-images-link" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer">Open the Codex sign-in page<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
@@ -500,9 +507,17 @@
                         <div id="vps-owner-images-on" hidden>
                           <label class="rm-check">
                             <input id="vps-owner-images-signout-confirm" type="checkbox" />
-                            <span>I approve signing out of images on this server. Relmio deletes the Codex sign-in here and asks OpenAI to revoke it.</span>
+                            <span>I approve signing out of images on this server. If revocation fails, Relmio keeps the refresh token only for a retry, with no automatic deletion date. It stays until OpenAI confirms (HTTP 200) or I choose Delete retry token.</span>
                           </label>
                           <button id="vps-owner-images-signout" class="rm-button rm-button--sm" type="button" disabled>Sign out of images</button>
+                          <div id="vps-owner-images-forget-row" hidden>
+                            <label class="rm-check">
+                              <input id="vps-owner-images-forget-confirm" type="checkbox" />
+                              <span>Delete the saved retry token without revoking it. The image sign-in may remain valid at OpenAI.</span>
+                            </label>
+                            <p class="rm-small">Retry before deleting. ChatGPT's Active sessions does not manage Codex CLI sessions. If you can no longer retry, contact <a class="rm-link" href="https://help.openai.com/en/articles/6614161-how-can-i-contact-support" target="_blank" rel="noopener noreferrer">OpenAI Support<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
+                            <button id="vps-owner-images-forget" class="rm-button rm-button--danger" type="button" disabled>Delete retry token</button>
+                          </div>
                         </div>
                       </div>
                       <div id="vps-owner-models" hidden>
@@ -611,7 +626,7 @@
                       <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
                       <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
                       <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
-                      <li>Use the same ChatGPT account as this sidecar. Relmio does not verify that the accounts match.</li>
+                      <li>Use the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match.</li>
                       <li>Image requests send your prompt and any reference images to OpenAI.</li>
                     </ul>
                     <label class="rm-check setup-approval">
@@ -651,13 +666,6 @@
                           <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="assistant-result-sandbox-url" data-copy-label="Code Sandbox URL" aria-label="Copy Code Sandbox URL" title="Copy Code Sandbox URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
                         </dd>
                       </div>
-                      <div id="assistant-result-key-row">
-                        <dt>Code Sandbox API key <span class="rm-badge rm-badge--warning">Shown once</span></dt>
-                        <dd class="setup-value">
-                          <code id="assistant-result-sandbox-key"></code>
-                          <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="assistant-result-sandbox-key" data-copy-label="one-time Code Sandbox API key" aria-label="Copy one-time Code Sandbox API key" title="Copy one-time Code Sandbox API key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                        </dd>
-                      </div>
                       <div id="assistant-result-searxng-row" hidden>
                         <dt>SearXNG URL</dt>
                         <dd class="setup-value">
@@ -667,7 +675,10 @@
                       </div>
                     </dl>
                     <div class="setup-settings">
-                      <p class="rm-field__label">n8n environment settings</p>
+                      <div class="rm-cluster">
+                        <p class="rm-field__label">n8n environment settings</p>
+                        <button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="assistant-result-settings" data-copy-label="n8n environment settings">Copy settings</button>
+                      </div>
                       <pre class="setup-code"><code id="assistant-result-settings"></code></pre>
                       <p id="assistant-result-key-note" class="rm-small rm-muted" hidden></p>
                     </div>

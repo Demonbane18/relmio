@@ -792,6 +792,15 @@ export const GUIDE_ERRORS = {
         "Nothing was changed on this server.",
       ],
     },
+    RELMIO_LOCK_UNVERIFIED: {
+      title: "Check who holds the lock",
+      say: "Relmio cannot tell whether another computer is still using this lock.",
+      steps: [
+        "Check every computer sharing your home folder. Wait for any work to finish.",
+        "Only after confirming that all Relmio processes have stopped, ask an administrator to move just this lock aside.",
+        "If you cannot check every computer, leave the lock in place.",
+      ],
+    },
     install_unconfirmed: {
       title: "Install not confirmed",
       say: "The install stopped before Relmio could confirm it, so part of it may be left on this computer.",
@@ -812,9 +821,9 @@ export const GUIDE_ERRORS = {
       ],
     },
     siwc_lock_unavailable: {
-      title: "Account is busy",
-      say: "Another Relmio action held this account's session for too long.",
-      steps: ["Wait a moment, then try again.", "Do not delete lock files by hand."],
+      title: "Account lock unavailable",
+      say: "Another action may still be running, or Relmio cannot verify who holds the lock.",
+      steps: ["Wait a moment, then try again.", "If this persists, ask an administrator to check the account lock. Do not delete lock files by hand."],
     },
     usage_limit: {
       title: "Plan usage is paused",

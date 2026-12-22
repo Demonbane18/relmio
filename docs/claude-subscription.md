@@ -151,8 +151,7 @@ including actions they take "through tools, browsers, or connected systems".
 
 ## Requirements
 
-- Relmio 0.24.0 or newer for the browser wizard (0.23.0 is enough for the
-  commands alone) and Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1
+- The latest Relmio and Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1
   or newer). The browser wizard's VPS route,
   including **Claude on my server**, and **Hosting options** are not limited
   to macOS and Linux. The Claude companion on this computer, and the
@@ -160,10 +159,11 @@ including actions they take "through tools, browsers, or connected systems".
   macOS or Linux only. Relmio refuses those commands on other systems. The
   companion on this computer is unavailable on native Windows. The VPS Claude
   page is untested on Windows.
-- Claude Code 2.1.317 exactly, from Anthropic. For native n8n you install it
+- Claude Code 2.1.352 exactly, from Anthropic. For native n8n you install it
   yourself with Anthropic's
   [installer for a specific version](https://code.claude.com/docs/en/setup#install-a-specific-version).
-  The Docker companion downloads it for you. Relmio refuses any other version.
+  The Docker companion downloads it for you. New setups and renewals require
+  this version.
 - Your own Claude plan that includes Claude Code. Anthropic lists
   [Pro, Max and Ultra](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan)
   as eligible for Claude Code. Relmio has been tested only on Max. Turn extra
@@ -206,6 +206,30 @@ with extra usage off, and that none of these change until approval ends.
 Relmio saves your answers in a private launch file that expires, and the
 adapter refuses to start Claude after that. The answers record your review.
 Relmio does not check policy, login or billing for you.
+[Safe mode](https://code.claude.com/docs/en/debug-your-config#test-against-a-clean-configuration)
+can still run hooks from plugins your organization requires. Check these
+before you approve. Do not continue if they run commands, add tools or change
+your sign-in or models.
+
+## Update an older Claude connection
+
+Updating Relmio alone leaves the old Claude Code binary in place. Version
+2.1.352 includes Anthropic's
+[security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
+You can still check status, sign out of a running companion or remove it.
+Renewing an approval does not update the binary. Give n8n the new key after
+any companion replacement.
+
+- **VPS:** Open **Manage companion and login storage** and choose **Replace
+  companion and key**. This keeps the login volume.
+- **Local Docker:** Before confirming removal, select **Keep my Claude sign-in
+  for a reinstall** if you want to keep the login volume. Then remove the
+  companion and set it up again.
+- **Manual Docker bundle:** Prepare a fresh bundle and rebuild only the Claude
+  companion.
+- **Native n8n:** Stop the adapter. Install the pinned version, verify its
+  checksum and repeat `local prepare` with the new path before restarting
+  `serve`. Use the same private folder to keep your key.
 
 ## Set up in the browser wizard
 
@@ -250,8 +274,12 @@ are not supported on the VPS.
    with `uname -m`: `x86_64` becomes `amd64`, `aarch64` or `arm64` becomes
    `arm64`, and anything else is refused. Choose the models (Sonnet 5.5 is
    preselected; Haiku 5.5 and Opus 5.5 are optional; Fable is refused) and
-   answer the four review questions. The four checkboxes start unchecked and
-   all of them must be checked.
+   complete all four checks. They start unchecked. Review the companion's
+   managed Claude Code settings, hooks, helpers and MCP servers. Stop if any
+   can run commands, add tools or change sign-in or models. Use only your own
+   plan and keep extra usage off. Anthropic has not confirmed this use is
+   allowed and access may stop. Ticking the box records your technical
+   review and awareness of that risk, not permission from Anthropic.
 5. Read the plan and confirm it. The plan lists the install folder, endpoint,
    architecture, models and approval expiry. It states that n8n is not changed
    or restarted and that no port is published. Relmio then writes to
@@ -312,7 +340,7 @@ native Windows. Native n8n uses the command-line setup.
    by default; Fable is refused), then pick the n8n container and its Docker
    network.
 3. Review Claude use, then the plan. The first stage shows Claude Code
-   2.1.317, the architecture that `docker info` reports, the official SHA256
+   2.1.352, the architecture that `docker info` reports, the official SHA256
    and the four review questions. The questions start unchecked. Continue
    only after all four are checked. The plan then lists the models, Claude
    Code version and SHA256, and waits for a separate final confirmation.
@@ -345,8 +373,8 @@ The management panel offers **Renew approval** (four questions again),
 companion's runtime: Running, Starting, Restarting, Unhealthy or Stopped.
 **Starting. The first check takes about a minute.** is normal after an
 install, a renewal or a Docker restart. The row is Healthy only when the
-runtime is running and approval is still current. Restarting or Unhealthy
-points at `docker logs relmio-claude` and, when the logs show
+runtime is running, approval is current and no replacement is needed.
+Restarting or Unhealthy points at `docker logs relmio-claude` and, when the logs show
 `account_locked`, at
 [Shutdown and account-lock recovery](claude-native-prompt.md#shutdown-and-account-lock-recovery).
 Relmio does not clear that lock. Removal deletes the companion, its image
@@ -378,17 +406,17 @@ Use this when n8n runs directly on the computer, not in Docker. The adapter
 listens only on `127.0.0.1`, which a Docker container cannot reach.
 
 1. Install Relmio and create a private folder for the adapter. Point
-   `--claude` at your Claude Code 2.1.317 executable. The path below is where
+   `--claude` at your Claude Code 2.1.352 executable. The path below is where
    Anthropic's native installer puts that version.
 
    ```sh
    npm install --global --ignore-scripts relmio@latest
-   relmio claude local init ~/relmio-claude --claude ~/.local/share/claude/versions/2.1.317
+   relmio claude local init ~/relmio-claude --claude ~/.local/share/claude/versions/2.1.352
    ```
 
    It prints the binary's path and SHA256 and a sign-in command. Compare the
    SHA256 with Anthropic's
-   [2.1.317 manifest](https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json).
+   [2.1.352 manifest](https://downloads.claude.ai/claude-code-releases/2.1.352/manifest.json).
    Relmio does not run Claude Code at this step.
 
 2. Run the printed `auth login` command and sign in with your own Claude
@@ -401,7 +429,7 @@ listens only on `127.0.0.1`, which a Docker container cannot reach.
 3. Answer the review questions in an interactive terminal:
 
    ```sh
-   relmio claude local prepare ~/relmio-claude --claude ~/.local/share/claude/versions/2.1.317
+   relmio claude local prepare ~/relmio-claude --claude ~/.local/share/claude/versions/2.1.352
    ```
 
    Each of the four questions defaults to No, and anything other than yes
@@ -543,9 +571,9 @@ Use a **Basic LLM Chain** with an **OpenAI Chat Model**, not an AI Agent:
 - You confirm the review again when approval expires: after 1 hour by default
   with `relmio claude local prepare`, after 7 days minus 1 hour for the Docker
   companion (wizard or `prepare`), and never more than 7 days.
-- Claude Code is pinned to 2.1.317. A newer version needs a Relmio release
+- Claude Code is pinned to 2.1.352. A newer version needs a Relmio release
   that qualifies it.
-- Claude Code 2.1.317 sends some stream records that Anthropic does not
+- Claude Code 2.1.352 sends some stream records that Anthropic does not
   document. The adapter ignores records it does not use, but stops the request
   if one of them signals a tool, subagent or command.
 - Remaining plan allowance is not reported. The response's `usage` token
@@ -584,6 +612,11 @@ Claude Code can still retry on its own, so one request does not prove one
 upstream call.
 
 ## Status
+
+On 2026-12-22, the official macOS arm64 Claude Code 2.1.352 binary passed
+a signed-out check and a text stream from a simulated local server. No one
+signed in or sent a prompt to Anthropic. The live results below used the
+older binary and do not establish login or model access with this version.
 
 | Setup | Result |
 | --- | --- |

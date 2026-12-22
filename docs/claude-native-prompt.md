@@ -7,7 +7,7 @@ This began as an npm-packaged CLI experiment, separate from existing ChatGPT/Sup
 ## Requirements and disclaimer
 
 - Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer). The `relmio claude` commands, including native serving and `relmio claude companion login`, run on macOS or Linux only. Native Windows serving is not supported. The browser wizard's VPS route and **Hosting options** are not limited to those systems; the VPS Claude page is untested on Windows. A Docker target needs Linux `amd64` or `arm64`, Docker/Compose and an existing trusted n8n Docker network.
-- The official Claude Code executable, pinned to `2.1.317`, installed and logged in by you. Qualify its provenance, SHA256, effective policy, dedicated authentication, exact models and billing before inference. A newer binary needs fresh qualification and adapter compatibility review.
+- The official Claude Code executable, pinned to `2.1.352`, installed and logged in by you. Qualify its provenance, SHA256, effective policy, dedicated authentication, exact models and billing before inference. A newer binary needs fresh qualification and adapter compatibility review.
 
 > [!WARNING]
 > Experimental; not affiliated with or endorsed by Anthropic. Relmio never opens, copies, refreshes or transmits Claude credentials. The official CLI owns login, refresh and provider traffic. Use only your own account for personal, owner-only work. Do not offer access to others or run a shared or hosted subscription service. Anthropic's terms and usage policies apply; Anthropic may change or block this use at any time. Successful inference does not establish provider approval.
@@ -58,7 +58,7 @@ The launch configuration is a private, canonical, regular, singly linked JSON fi
 | `accountRoot` | Canonical absolute private directory outside the installed package/checkout. It must not contain that package or your home directory. Its parent must already exist canonically. Do not reuse personal Claude state. |
 | `executable` | Canonical absolute official executable, not a symlink or shell command; nonempty, singly linked, owned by root/current user, executable and not group/other writable. |
 | `executableSha256` | Reviewed SHA256, 64 lowercase hex characters. |
-| `version` | Exact `2.1.317`. |
+| `version` | Exact `2.1.352`. |
 | `models` | One to eight unique exact IDs matching `^claude-[a-z0-9]+(?:-[a-z0-9]+)*$`, at most 128 characters each. No aliases/context suffixes or IDs containing `fable`. Order controls model discovery and the `/chat` default. Syntax/listing does not establish entitlement. |
 | `port` | Optional integer 1 to 65535; default 14502. |
 | `companionHost` | Optional lowercase DNS label matching `^[a-z][a-z0-9-]{0,62}$`. The companion uses `relmio-claude`; omit for loopback. No arbitrary bind address is accepted. |
@@ -77,7 +77,7 @@ It hashes the executable offline at startup, then rechecks qualification expiry,
 
 Native receives fixed argv with `shell: false`, a detached owned process group, safe mode, disabled slash commands, empty tools/strict empty MCP, no session persistence and one native turn. A filtered child environment excludes inherited API keys, proxies, endpoint overrides and the local bearer. Text goes through one `client_composed: true` stdin JSON message, never argv. Fast mode and refusal fallback are disabled.
 
-Only built-in mods observed in `2.1.317` (`cc-plugin-agents-md`, `cc-plugin-privacy`, `cc-plugin-plugin-authoring`) are allowed by name, each once. That check happens after load. Nonempty auth-helper output, unexpected tool/control activity or a second native command identity fails as `unexpected_tools`. None replaces pre-launch policy review.
+The gateway accepts only the built-in mods observed in `2.1.352`: `cc-plugin-agents-md`, `cc-plugin-privacy`, `cc-plugin-plugin-authoring`, `cc-plugin-flag-gate`, `cc-plugin-flag` and `cc-plugin-verbs`. Each may appear once, with path `builtin` and source `<name>@builtin`. This check happens after load. Nonempty auth-helper output, unexpected tool/control activity or a second native command identity fails as `unexpected_tools`. None replaces pre-launch policy review.
 
 ## Local setup with `relmio claude`
 
@@ -88,11 +88,11 @@ npm install --global --ignore-scripts relmio@latest
 relmio claude --help
 ```
 
-Relmio does not install the local Claude binary or log in for you. Install official Claude Code separately and select the reviewed `2.1.317` executable. `relmio start` and `relmio stop` manage the dashboard, not this foreground adapter.
+Relmio does not install the local Claude binary or log in for you. Install official Claude Code separately and select the reviewed `2.1.352` executable. `relmio start` and `relmio stop` manage the dashboard, not this foreground adapter.
 
 Use the same real `HOME`, `USER`, `LOGNAME`, pinned executable and empty working directory for login, status and serving. `CLAUDE_CONFIG_DIR` separates Claude Code settings and the macOS Keychain entry from your everyday login. Relmio sets `ANTHROPIC_CONFIG_DIR` to the private, empty `account/anthropic` folder so Claude Code does not pick up [Anthropic profiles](https://code.claude.com/docs/en/authentication#anthropic-profiles-and-federation-credentials) from `~/.config/anthropic`. The commands also leave out inherited profile and federation variables.
 
-First review binary provenance and effective policy, then initialize a fresh private folder. Replace the binary example with your installed `2.1.317` path. A usual CLI symlink is accepted here and resolved to the canonical executable before hashing:
+First review binary provenance and effective policy, then initialize a fresh private folder. Replace the binary example with your installed `2.1.352` path. A usual CLI symlink is accepted here and resolved to the canonical executable before hashing:
 
 ```sh
 CLAUDE_DIR="$HOME/relmio-claude-local"
@@ -100,11 +100,11 @@ CLAUDE_BINARY="/absolute/path/to/reviewed/claude"
 relmio claude local init "$CLAUDE_DIR" --claude "$CLAUDE_BINARY"
 ```
 
-`local init` creates the output folder, `account`, `account/config` and `account/anthropic` with mode `0700`, plus `account/empty` with mode `0500`. Its parent must already exist. It needs no existing `.relmio` directory or n8n stack, writes no approval/key, and does not execute Claude. It prints the canonical binary path and offline SHA256; compare that digest with the [official 2.1.317 manifest](https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json) for your platform before running the binary.
+`local init` creates the output folder, `account`, `account/config` and `account/anthropic` with mode `0700`, plus `account/empty` with mode `0500`. Its parent must already exist. It needs no existing `.relmio` directory or n8n stack, writes no approval/key, and does not execute Claude. It prints the canonical binary path and offline SHA256; compare that digest with the [official 2.1.352 manifest](https://downloads.claude.ai/claude-code-releases/2.1.352/manifest.json) for your platform before running the binary.
 
 Run the exact login command printed by `local init` in your own terminal, then repeat it with `auth status` in place of `auth login`. Do not copy personal credentials into these folders or weaken permissions to bypass a refusal.
 
-If you are upgrading from 0.25.1, restart `serve` with a valid approval or renew with `local prepare` first. Relmio adds the missing folder without replacing your login or key. To get the updated terminal command, run `local init` again with the same paths.
+When upgrading, stop `serve`, run `local init` in the same private folder with the new executable and check its SHA256. Check the dedicated login and repeat `local prepare` before restarting `serve`. Relmio adds any missing `account/anthropic` folder without replacing your login or key.
 
 On macOS an isolated HOME caused browser login to succeed without saving credentials, followed by `login_required`. If macOS offers **Reset To Defaults** for a missing Keychain, choose **Cancel**; resetting can detach an existing login Keychain.
 
@@ -202,7 +202,7 @@ Success contains `status: "completed"`, `text`, exact `resolvedModel`, sanitized
 
 Use a separate companion when n8n already runs in Docker. It joins only n8n's selected existing private network, without editing n8n Compose/image or rebuilding/restarting n8n. With the CLI it is an operator-applied bundle; the [browser wizard](#browser-wizard-docker-companion) can instead deploy the same companion after your review and final confirmation. Neither is a permission grant. Never publish its port or mount a Docker socket/personal Claude directory.
 
-The image downloads official Linux Claude Code `2.1.317` for `amd64` or `arm64` and checks the architecture-specific official SHA256. Preparation architecture must match the Docker host. The bundle pins the Compose build and runtime platform to that architecture. A checksum mismatch requires provenance review, not an edited expected hash to force a pass.
+The image downloads official Linux Claude Code `2.1.352` for `amd64` or `arm64` and checks the architecture-specific official SHA256. Preparation architecture must match the Docker host. The bundle pins the Compose build and runtime platform to that architecture. A checksum mismatch requires provenance review, not an edited expected hash to force a pass.
 
 Compose uses alias `relmio-claude` on external `${N8N_DOCKER_NETWORK}`, no published ports, UID/GID `10001:10001`, read-only root filesystem, dropped capabilities, no-new-privileges, tmpfs `/tmp` and `/home/claude`, read-only `launch.json` and a persistent account volume. Container mode binds `0.0.0.0` internally but accepts only Host `relmio-claude:14502`, rejects Origin and requires the local bearer on every route. Host matching does not authenticate peer containers. Trust every network member; HTTP bearer traffic is unencrypted. The image's TCP healthcheck proves neither HTTP auth nor provider readiness.
 
@@ -261,11 +261,13 @@ Sign-in stays in your own terminal. The VPS wizard shows `ssh -t root@<host> sh 
 
 **Check sign-in** runs `auth status --json` inside the companion with the login script's environment. The raw output reaches Relmio's local server (over SSH for a VPS) and can hold more account details than three fields. The server forwards only `loggedIn`, `authMethod` and `subscriptionType` to the browser, and does not store or log the rest. Ready needs `loggedIn: true` and `authMethod: "claude.ai"`. **Check models** passes the one-time key to a probe inside the container on standard input and returns only the approved model IDs. It sends no Claude prompt, so neither check proves entitlement.
 
-Ownership: a wizard install writes `.managed-by-relmio.json` into the companion folder (schema 1, kind `relmio-claude-companion`, install ID, network, architecture, models, the key's SHA256 and file hashes). The folder is `/docker/n8n-openai-oauth/claude` on a VPS, with the operation lock `/docker/n8n-openai-oauth/.claude-operation.lock`, and `~/.relmio/local/n8n-claude-oauth` locally. The marker goes first, so an interrupted install stays owned and can be replaced or removed. Before each action Relmio checks entries, owners, modes and hashes, and the container: labels, key hash, image `relmio-claude:2.1.317`, user `10001:10001`, read-only root filesystem, all capabilities dropped, no-new-privileges, one network with the `relmio-claude` alias, no published ports, and only the login volume and the read-only `launch.json` bind. On a VPS the hashes leave out `launch.json`, because renewals rewrite it; it is compared with the expected companion configuration instead. Anything unrecognized is refused and nothing is adopted or deleted. Only one `relmio-claude` companion can exist per Docker host.
+Ownership: a wizard install writes `.managed-by-relmio.json` into the companion folder (schema 1, kind `relmio-claude-companion`, install ID, network, architecture, models, the key's SHA256 and file hashes). The folder is `/docker/n8n-openai-oauth/claude` on a VPS, with the operation lock `/docker/n8n-openai-oauth/.claude-operation.lock`, and `~/.relmio/local/n8n-claude-oauth` locally. The marker goes first, so an interrupted install stays owned and can be replaced or removed. Before each action Relmio checks entries, owners, modes and hashes, and the container: labels, key hash, image `relmio-claude:2.1.352` for new installs, user `10001:10001`, read-only root filesystem, all capabilities dropped, no-new-privileges, one network with the `relmio-claude` alias, no published ports, and only the login volume and the read-only `launch.json` bind. On a VPS the hashes leave out `launch.json`, because renewals rewrite it; it is compared with the expected companion configuration instead. Anything unrecognized is refused and nothing is adopted or deleted. Only one `relmio-claude` companion can exist per Docker host.
+
+Older wizard companions keep the image and binary they were built with. Status, sign-out and removal still work. Before running Claude, Relmio checks the launch approval against the version, checksums and image tag in the marker-protected Dockerfile and Compose file. New installations also record the image ID in the marker. Older VPS markers lack that ID, so Relmio checks the running container's image ID against Docker's local tag and the Compose image label when present. A sign-out review does not carry over to a different image. Before signing in, checking models or renewing approval, [replace the companion](claude-subscription.md#update-an-older-claude-connection).
 
 A VPS folder without a marker but with a `relmio-claude` container labeled `com.relmio.managed=claude-companion` counts as a manual installation made with the CLI. The only action allowed on it is **Replace companion and key**, which keeps the login volume and issues a new key. The local wizard does not take over a manual companion; it refuses and asks you to remove it first.
 
-Renewal needs all four review answers again. On a VPS it replaces `launch.json` the way `renew.sh` does (exclusive `launch.json.next`, owner `10001:10001`, mode `0600`, one link, sync, atomic rename) and restarts only `relmio-claude`. Locally it rewrites `launch.json` and restarts only that container. Sign-out runs `auth logout` inside the companion and checks status afterward. VPS removal deletes the container, the `relmio-claude_claude-account` login volume and the exact bundle files. Local removal runs `docker compose down --volumes`, removes the owned image and the managed files, unless you tick **Keep my Claude sign-in for a reinstall**. That option leaves the login volume, including any account lock in it. It is retention, not lock recovery. Unlike `docker compose down` above, wizard removal without that option deletes the login volume. It never touches n8n or its network. Replacing the companion while keeping the login also keeps the lock. Relmio does not clear `.relmio-claude.lock` automatically.
+Renewal needs all four review answers again. On a VPS it replaces `launch.json` the way `renew.sh` does (exclusive `launch.json.next`, owner `10001:10001`, mode `0600`, one link, sync, atomic rename) and restarts only `relmio-claude`. Locally it rewrites `launch.json` and restarts only that container. Sign-out runs `auth logout` inside the companion. The VPS wizard also checks status afterward. VPS removal deletes the container, the `relmio-claude_claude-account` login volume and the exact bundle files. Local removal runs `docker compose down --volumes`, removes the owned image and the managed files, unless you tick **Keep my Claude sign-in for a reinstall**. That option leaves the login volume, including any account lock in it. It is retention, not lock recovery. Unlike `docker compose down` above, wizard removal without that option deletes the login volume. It never touches n8n or its network. Replacing the companion while keeping the login also keeps the lock. Relmio does not clear `.relmio-claude.lock` automatically.
 
 ## Text API and streaming contract
 
@@ -361,6 +363,26 @@ The launcher never clears this lock for you. Keeping the login for a reinstall, 
 To retire a companion, review and stop/remove only its Compose project with `docker compose down` in its exact folder; the external n8n network and named account volume remain. Removing the volume, including `--volumes`, deletes native login/account state and needs separate explicit deletion approval. Bundle-folder removal neither removes that volume nor revokes provider login. Remove the retired n8n connection separately in its UI; never delete sibling deployments or restart n8n.
 
 ## Verification record
+
+### Claude Code 2.1.352, 2026-12-22
+
+The [npm stable tag](https://registry.npmjs.org/-/package/@anthropic-ai%2fclaude-code/dist-tags) was `2.1.352`. Anthropic's [release manifest](https://downloads.claude.ai/claude-code-releases/2.1.352/manifest.json) lists build commit `123a529f7471a9db5873bcac0e7d7b3e5e95eb5f` and these SHA256 values:
+
+| Platform | SHA256 |
+| --- | --- |
+| Linux amd64 (`linux-x64`) | `8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa` |
+| Linux arm64 | `c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588` |
+| macOS arm64 | `366bea1a9845844a54b928f99fb746a1c1924c3eaceac684b9f601e7a65d5148` |
+
+We reviewed [changes since 2.1.317](https://github.com/anthropics/claude-code/blob/v2.1.352/CHANGELOG.md), including the [2.1.325 zstd decoding security fix](https://github.com/anthropics/claude-code/releases/tag/v2.1.325) and [2.1.352 fixes for partial answers and login renewal](https://github.com/anthropics/claude-code/releases/tag/v2.1.352). The [CLI flags](https://code.claude.com/docs/en/cli-reference) still worked together. We kept safe mode: [bare mode](https://code.claude.com/docs/en/headless) does not use a claude.ai login. Since 2.1.326, [safe mode](https://code.claude.com/docs/en/debug-your-config) can run organization mods and hooks from force-enabled plugins despite caller [hook settings](https://code.claude.com/docs/en/settings-reference#disableallhooks). Review them before startup. Since 2.1.347, setting `CLAUDE_CONFIG_DIR` also excludes ordinary home instructions.
+
+The macOS arm64 download matched the manifest and passed signature verification (Anthropic PBC). We ran it with empty working and profile folders, isolated home and config, no Keychain access and network restricted to loopback. `auth status --json` returned signed out (exit 1), including a `loginExpiresAt` field that Relmio does not forward. `auth logout` with no login returned 0. We checked `auth login --help` only.
+
+With the gateway's exact arguments and stdin, the signed-out request returned HTTP 401 `login_required`. A simulated Messages API on loopback supplied a Sonnet 5.5 text stream to the real binary. Its init reported the six built-ins above, no tools, skills or MCP servers and fast mode off. The text delta, assistant snapshot, stop events and single completed result agreed. The gateway returned HTTP 200 with the expected text and model. Linux digests came from the manifest only. Docker, VPS and browser checks used fakes. No provider login, live inference, account policy, billing or OAuth scopes were verified.
+
+The [Consumer Terms](https://www.anthropic.com/legal/consumer-terms), [Usage Policy](https://www.anthropic.com/legal/aup), [Claude Code terms](https://code.claude.com/docs/en/legal-and-compliance) and [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) do not establish permission for this automation. The [data flow above](#topology-and-credential-custody) is unchanged. Anthropic's [privacy policy](https://www.anthropic.com/legal/privacy) and [Claude Code data usage](https://code.claude.com/docs/en/data-usage) still apply. The [Sign in with ChatGPT article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt) describes identity and separate permissions. This path requests no OpenAI scopes or capabilities.
+
+### Earlier checks
 
 On 2026-12-22 we checked Anthropic's [authentication order](https://code.claude.com/docs/en/authentication#authentication-precedence) and [profile directory setting](https://code.claude.com/docs/en/env-vars#variables). A federation profile can take priority over a working login. After [login expiry](https://code.claude.com/docs/en/authentication#after-the-login-expires), Claude Code can use another saved profile and bill its organization. We tested isolation with synthetic processes, not a real expired login.
 

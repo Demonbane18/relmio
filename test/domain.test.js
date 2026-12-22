@@ -65,8 +65,8 @@ test("only fixed sidecar commands are permitted; protected owner mutation stops 
 test("sidecar CLI commands exec only the live sidecar's fixed module; variants are refused", () => {
   const commands = createVerificationCommands();
   for (const [module, subcommands] of Object.entries({
-    "codex-images.mjs": { imagesStatus: "status", imagesLoginStart: "login-start", imagesLoginPoll: "login-poll",
-      imagesLoginCancel: "login-cancel", imagesSignOut: "sign-out" },
+    "codex-images.mjs": { imagesStatus: "v2 status", imagesLoginStart: "v2 login-start", imagesLoginPoll: "v2 login-poll",
+      imagesLoginCancel: "v2 login-cancel", imagesSignOut: "v2 sign-out", imagesForgetRevocation: "v2 forget-revocation" },
     "model-discovery.mjs": { modelsDiscoveryStatus: "status", modelChecksOn: "checks-on", modelChecksOff: "checks-off",
       usageStatus: "usage" },
   })) for (const [key, subcommand] of Object.entries(subcommands)) {

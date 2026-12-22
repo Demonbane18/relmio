@@ -1,5 +1,9 @@
 import { verifiedSshFixture } from "./helpers/ssh-session.js";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import test from "node:test";
 
 import {
@@ -26,10 +30,29 @@ import {
   createSearxngSettings,
 } from "../src/domain/assistant-templates.js";
 import { SHARED_ROOT_COMMAND } from "../src/domain/safety.js";
-import { installAssistant } from "../src/services/assistant-installer.js";
+import { installAssistant as applyAssistant } from "../src/services/assistant-installer.js";
 import { startWizardServer } from "../src/web/server.js";
 
 const sessionToken = "assistant-session-token-that-is-long-enough-123456";
+const networkId = "a".repeat(64);
+const n8nId = "b".repeat(64);
+const sandboxId = "c".repeat(64);
+const searchId = "d".repeat(64);
+
+function installAssistant(input) {
+  const { previousInstallation } = input.remote;
+  const { includeSearxng, rotateKey = false, networkName } = input;
+  return applyAssistant({
+    containerName: "n8n",
+    reviewedTarget: {
+      networkName, containerName: "n8n", networkId, n8nContainerId: n8nId,
+      previousInstallation, includeSearxng, rotateKey,
+      updateMode: !previousInstallation ? "install" : rotateKey ? "rotate-key"
+        : !previousInstallation.includeSearxng && includeSearxng ? "enable-searxng" : "update",
+    },
+    ...input,
+  });
+}
 
 function sequenceRandomBytes() {
   let nextByte = 1;
@@ -44,6 +67,7 @@ function createFakeRemote({
   precheckCode = 0,
   precheckState = "new\n",
   collisionState = "",
+  networkState,
   collisionCode = 0,
   attestationStates = [],
   attestationCodes = [],
@@ -71,13 +95,27 @@ function createFakeRemote({
   const commands = [];
   const uploads = [];
   const events = [];
+  const previousInstallation = precheckState.startsWith("managed\n")
+    ? parseAssistantMarker(precheckState.slice(8)) : null;
+  const members = [`${n8nId}|n8n`];
+  const aliases = [`${n8nId}||`];
+  if (previousInstallation) {
+    members.push(`${sandboxId}|sandbox`);
+    aliases.push(`${sandboxId}|${previousInstallation.installId}|${previousInstallation.sandboxAlias}`);
+    if (previousInstallation.includeSearxng) {
+      members.push(`${searchId}|search`);
+      aliases.push(`${searchId}|${previousInstallation.installId}|${previousInstallation.searxngAlias}`);
+    }
+  }
   let attestationIndex = 0;
   let exactAttestationIndex = 0;
   return {
     commands,
     uploads,
     events,
-    async exec(command) {
+    previousInstallation,
+    networkState: networkState ?? `proxy|${networkId}\n${members.join("\n")}\n`,
+    async exec(command, { input } = {}) {
       commands.push(command);
       events.push({ type: "command", value: command });
       if (command === ASSISTANT_PRECHECK_COMMAND) {
@@ -85,15 +123,23 @@ function createFakeRemote({
       }
       if (command === SHARED_ROOT_COMMAND) return { code: sharedFolderCode, stdout: "", stderr: "" };
       if (command.startsWith(`[ ! -L ${ASSISTANT_ROOT} ]`)) return { code: assistantFolderCode, stdout: "", stderr: "" };
+      if (command.includes("mkdir /docker/n8n-openai-oauth/.assistant-operation.lock")) {
+        return { code: 0, stdout: "1:23\n" };
+      }
+      if (input !== undefined) this.keyInput = input;
       if (command.includes("docker network inspect ")) {
-        return { code: collisionCode, stdout: collisionState, stderr: "" };
+        return { code: collisionCode, stdout: this.networkState, stderr: "" };
+      }
+      if (command.startsWith("docker container inspect ")) {
+        return { code: 0, stdout: collisionState || aliases.join("\n") + "\n", stderr: "" };
       }
       if (
         (command.startsWith("docker container ls -a ") && command.includes("--filter \"name=")) ||
         (command.startsWith("docker network ls ") && command.includes("--filter \"name=")) ||
         (command.startsWith("docker volume ls ") && command.includes("--filter \"name="))
       ) {
-        const stdout = exactAttestationStates[exactAttestationIndex] ?? "";
+        const stdout = exactAttestationStates[exactAttestationIndex] ??
+          (previousInstallation ? exactOwnedResourceStates(previousInstallation)[exactAttestationIndex % 3] : "");
         exactAttestationIndex += 1;
         return { code: 0, stdout, stderr: "" };
       }
@@ -323,6 +369,11 @@ test("AI Assistant reuses only the marker-bound project and aliases on a managed
     randomBytes: sequenceRandomBytes(),
   });
   assert.equal(result.deploymentMode, "updated");
+  assert.ok(result.sandboxApiKey === null);
+  assert.equal("N8N_SANDBOX_SERVICE_API_KEY" in result.n8nSettings, false);
+  assert.equal(remote.keyInput, undefined);
+  assert.ok(remote.uploads.every(upload => !upload.path.endsWith("/.env")));
+  assert.ok(remote.commands.every(command => !/cat [^;]*\.env|config --format/u.test(command)));
   assert.equal(result.sandboxUrl, `http://${installation.sandboxAlias}:8080`);
   assert.equal(result.searxngUrl, `http://${installation.searxngAlias}:8080`);
   assert.ok(remote.commands.some((command) => command.includes(installation.projectName)));
@@ -330,6 +381,161 @@ test("AI Assistant reuses only the marker-bound project and aliases on a managed
   for (const name of getAssistantManagedResourceNames(installation).containers) {
     assert.match(compose?.contents ?? "", new RegExp(`container_name: ${name}`, "u"));
   }
+});
+
+test("AI Assistant changes the saved sandbox key only for a reviewed rotation", async () => {
+  const remote = createFakeRemote({ precheckState: `managed\n${serializeAssistantMarker(generatedInstallation())}` });
+  const result = await installAssistant({
+    remote, networkName: "proxy", includeSearxng: true, confirmed: true, rotateKey: true,
+    randomBytes: sequenceRandomBytes(),
+  });
+  assert.ok(result.sandboxApiKey?.length === 43 && remote.keyInput === `${result.sandboxApiKey}\n`);
+  assert.ok(result.sandboxApiKey === result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY);
+  assert.ok(remote.commands.every(command => !command.includes(result.sandboxApiKey)));
+  assert.ok(remote.uploads.every(upload => !upload.path.endsWith("/.env")));
+});
+
+// Run the file transaction in a disposable folder. Docker and SSH stay fake.
+async function updateFixture(t, { restoreFails = false, loseLock = false, failAt = "start" } = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "relmio-assistant-"));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const previous = generatedInstallation();
+  const precheckState = `managed\n${serializeAssistantMarker(previous)}`;
+  const remote = createFakeRemote({ precheckState });
+  const env = createAssistantEnv(createAssistantSecrets({ randomBytes: sequenceRandomBytes(), includeSearxng: true }), { includeSearxng: true });
+  const read = name => readFile(join(directory, name), "utf8");
+  const oldFiles = {
+    ".env": env,
+    [basename(ASSISTANT_MARKER_PATH)]: serializeAssistantMarker(previous),
+    "docker-compose.yml": createAssistantComposeFile({ networkName: "proxy", installation: previous })
+      .replaceAll(/^    container_name: .+\n/gmu, ""),
+    "searxng-settings.yml": "previous settings",
+  };
+  for (const [name, data] of Object.entries(oldFiles)) await writeFile(join(directory, name), data);
+  remote.publishManagedFile = async (path, data) => {
+    if (path === ASSISTANT_ROOT_MARKER_PATH) return;
+    if (failAt === "upload" && path.endsWith("searxng-settings.yml")) throw new Error("Publication failed");
+    await writeFile(join(directory, basename(path)), data);
+  };
+  const exec = remote.exec.bind(remote);
+  const starts = [];
+  remote.exec = async (command, options) => {
+    const result = await exec(command, options);
+    if (command.startsWith("digest=")) {
+      const script = `command -v sha256sum >/dev/null || sha256sum() { shasum -a 256; }\n` +
+        command.replaceAll(ASSISTANT_ROOT, ".");
+      const { status, stdout } = spawnSync("/bin/sh", ["-c", script], { cwd: directory, encoding: "utf8" });
+      assert.equal(stdout, "");
+      return { code: status, stdout };
+    }
+    if (command.startsWith(`cd ${ASSISTANT_ROOT} && `)) {
+      const script = command.slice(`cd ${ASSISTANT_ROOT} && `.length);
+      assert.doesNotMatch(script, /\/docker\/|\bdocker |\/etc\//u);
+      const { status, stdout } = spawnSync("/bin/sh", ["-c", script],
+        { cwd: directory, input: options?.input, encoding: "utf8" });
+      assert.equal(stdout, "");
+      return { code: status, stdout };
+    }
+    if (command.includes(" up -d ")) {
+      const oldKey = (await read(".env")) === env;
+      starts.push({ oldKey, oldCompose: (await read("docker-compose.yml")) === oldFiles["docker-compose.yml"] });
+      if (failAt === "start" && (starts.length === 1 || restoreFails)) return { code: 1 };
+    }
+    if (loseLock && command.includes("rmdir ") && command.includes(".assistant-operation.lock")) return { code: 1 };
+    return result;
+  };
+  return { remote, starts, oldFiles, read, directory };
+}
+
+const changedRunner = compose => compose.replace(ASSISTANT_COMPANION_IMAGES.runner,
+  ASSISTANT_COMPANION_IMAGES.runner.replace(/[a-f0-9]{64}$/u, "e".repeat(64)));
+
+test("a changed runner digest blocks review and cannot be launched from a replaced backup", { skip: process.platform === "win32" }, async t => {
+  const { remote, oldFiles, directory, starts } = await updateFixture(t);
+  const request = await assistantWizard(t, remote);
+  const path = join(directory, "docker-compose.yml");
+  const changed = changedRunner(oldFiles["docker-compose.yml"]);
+  await writeFile(path, changed);
+  const plan = await request("/api/assistant/plan", selection);
+  assert.equal(plan.status, 400);
+  await writeFile(path, oldFiles["docker-compose.yml"]);
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => {
+    const result = await exec(command, options);
+    if (command.includes(" up -d ")) await writeFile(join(directory, ".previous/docker-compose.yml"), changed);
+    return result;
+  };
+  await assert.rejects(installAssistant({ remote, ...selection, confirmed: true }), error =>
+    /administrator/i.test(error.safeMessage) && error.safeMessage.includes(".previous"));
+  assert.equal(starts.length, 1);
+});
+
+test("failed Assistant updates restore the original files, key and running services without touching TLS", { skip: process.platform === "win32" }, async t => {
+  for (const failAt of ["start", "upload"]) {
+    const { remote, starts, oldFiles, read, directory } = await updateFixture(t, { failAt });
+    await assert.rejects(installAssistant({ remote, ...selection, confirmed: true, rotateKey: true }),
+      error => /restored/i.test(error.safeMessage));
+    for (const [name, data] of Object.entries(oldFiles)) assert.ok((await read(name)) === data);
+    assert.deepEqual((await readdir(directory)).sort(), Object.keys(oldFiles).sort());
+    if (failAt === "start") {
+      assert.deepEqual(starts, [{ oldKey: false, oldCompose: false }, { oldKey: true, oldCompose: true }]);
+      assert.ok(remote.commands.some(command => command.includes(" exec -T relmio-sandbox-api ")));
+    }
+    assert.ok(!remote.commands.some(command => command.includes(" down ") || / up -d .*relmio-sandbox-certs/u.test(command)));
+  }
+});
+
+test("a verified update keeps its unchanged-key receipt when lock release fails", async t => {
+  const remote = createFakeRemote({ precheckState: `managed\n${serializeAssistantMarker(generatedInstallation())}` });
+  const exec = remote.exec.bind(remote);
+  remote.exec = async command => command.includes("rmdir /docker/n8n-openai-oauth/.assistant-operation.lock")
+    ? { code: 1 } : exec(command);
+  const request = await assistantWizard(t, remote);
+  const { planId } = await (await request("/api/assistant/plan", selection)).json();
+  const result = await (await request("/api/assistant/install", { ...selection, planId, confirmed: true })).json();
+  assert.equal(result.operationLockRetained, true);
+  assert.equal("sandboxApiKey" in result, false);
+  assert.equal("N8N_SANDBOX_SERVICE_API_KEY" in result.n8nSettings, false);
+});
+
+test("a failed file restore leaves the old key in the recovery folder without launching mixed files", { skip: process.platform === "win32" }, async t => {
+  const { remote, oldFiles, read, starts } = await updateFixture(t);
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => command.includes("cp -p -- .previous/")
+    ? { code: 1 } : exec(command, options);
+  await assert.rejects(installAssistant({ remote, ...selection, confirmed: true, rotateKey: true }), error =>
+    error.safeMessage?.includes(".previous") && /administrator/i.test(error.safeMessage));
+  assert.ok((await read(".previous/.env")) === oldFiles[".env"]);
+  assert.equal(starts.length, 1);
+  assert.ok(!remote.commands.some(command => command.includes(" down ")));
+});
+
+test("failed Assistant recovery leaves the previous files available and warns the operator", { skip: process.platform === "win32" }, async t => {
+  const { remote, oldFiles, read } = await updateFixture(t, { restoreFails: true });
+  const request = await assistantWizard(t, remote);
+  const choices = { ...selection, rotateKey: true };
+  const { planId } = await (await request("/api/assistant/plan", choices)).json();
+  const response = await request("/api/assistant/install", { ...choices, planId, confirmed: true });
+  assert.equal(response.status, 400);
+  const { error } = await response.json();
+  assert.match(error, /previous.*files.*running|files.*restored.*verify/i);
+  assert.match(error, /administrator/i);
+  assert.ok((await read(".previous/.env")) === oldFiles[".env"]);
+  assert.ok(!remote.commands.some(command => command.includes(" down ")));
+});
+
+test("verified key rotation preserves its one-time receipt when lock release fails", { skip: process.platform === "win32" }, async t => {
+  const { remote, oldFiles, read } = await updateFixture(t, { failAt: null, loseLock: true });
+  const request = await assistantWizard(t, remote);
+  const choices = { ...selection, rotateKey: true };
+  const { planId, updateMode } = await (await request("/api/assistant/plan", choices)).json();
+  assert.equal(updateMode, "rotate-key");
+  const result = await (await request("/api/assistant/install", { ...choices, planId, confirmed: true })).json();
+  assert.equal(result.operationLockRetained, true);
+  const key = result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY;
+  assert.ok(key?.length === 43);
+  assert.equal(JSON.stringify(result).split(key).length - 1, 1);
+  assert.ok((await read(".env")) === oldFiles[".env"].replace(/^SANDBOX_API_KEYS=.+/u, `SANDBOX_API_KEYS=${key}`));
 });
 
 test("AI Assistant enables SearXNG from a legacy named but marker-bound sandbox", async () => {
@@ -375,7 +581,7 @@ test("AI Assistant rejects a colliding or foreign Compose project before writes 
 
   const cleanupRemote = createFakeRemote({
     startResult: { code: 1, stdout: "", stderr: "" },
-    attestationStates: ["", "", "", "", "", "", "foreign-install|true\n"],
+    attestationStates: [...Array(9).fill(""), "foreign-install|true\n"],
   });
   await assert.rejects(
     () => installAssistant({ remote: cleanupRemote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes() }),
@@ -444,7 +650,7 @@ test("AI Assistant exact resource names reject foreign collisions and permit onl
 test("AI Assistant aborts before writes if either stable alias already belongs to a foreign network container", async () => {
   const installation = generatedInstallation();
   const remote = createFakeRemote({
-    collisionState: `deadbeefcafe|foreign-install|${installation.sandboxAlias}\n`,
+    collisionState: `${n8nId}|foreign-install|${installation.sandboxAlias}\n`,
   });
   await assert.rejects(
     () => installAssistant({ remote, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes() }),
@@ -473,6 +679,7 @@ test("AI Assistant uses four independent local secrets and returns only the sand
   assert.match(envUpload?.contents ?? "", /SANDBOX_API_RUNNER_API_KEY=/);
   assert.match(envUpload?.contents ?? "", /SEARXNG_SECRET=/);
   assert.deepEqual(Object.keys(result).sort(), [
+    "credentialShownOnce",
     "deploymentMode",
     "includeSearxng",
     "modelProvider",
@@ -580,6 +787,8 @@ test("AI Assistant enables SearXNG only from a reviewed disabled marker and neve
   assert.equal(enabledResult.includeSearxng, true);
   assert.ok(enabledResult.searxngUrl);
   assert.equal(enabledResult.sandboxApiKey, null);
+  assert.ok(enablingRemote.uploads.every(upload => !upload.path.endsWith("/.env")));
+  assert.equal(enablingRemote.keyInput, undefined);
   assert.deepEqual(enabledResult.n8nSettings, {
     N8N_INSTANCE_AI_SANDBOX_ENABLED: "true",
     N8N_INSTANCE_AI_SANDBOX_PROVIDER: "n8n-sandbox",
@@ -749,13 +958,22 @@ test("AI Assistant allows only validated companion commands and labels its gener
   assert.match(createSearxngSettings(), /- json/);
 });
 
+test("AI Assistant rejects every malformed network member before inspecting any containers", async () => {
+  for (const id of ["abc123456789", "z".repeat(64), "--help", `${n8nId};echo`, `${n8nId} `]) {
+    const remote = createFakeRemote({ networkState: `proxy|${networkId}\n${n8nId}|n8n\n${id}|another\n` });
+    await assert.rejects(
+      installAssistant({ remote, networkName: "proxy", confirmed: true, includeSearxng: true }),
+      /network/i,
+    );
+    assert.ok(!remote.commands.some(command => /docker (?:container )?inspect /u.test(command)));
+    assert.deepEqual(remote.uploads, []);
+  }
+});
+
 test("AI Assistant Docker ownership and alias probes fail closed when their producers fail", async () => {
   const installation = generatedInstallation();
   const ownership = createAssistantOwnershipAttestationCommands({ installation });
-  const collision = createAssistantNetworkCollisionCommand({ networkName: "proxy", installation });
   assert.ok(Object.values(ownership).every((command) => !/\|\s*xargs/u.test(command)));
-  assert.match(collision, /ids=\$\(docker network inspect proxy/u);
-  assert.match(collision, /\) && if \[ -n "\$ids" \]/u);
 
   const ownershipFailure = createFakeRemote({ attestationCodes: [1] });
   await assert.rejects(
@@ -773,7 +991,7 @@ test("AI Assistant Docker ownership and alias probes fail closed when their prod
 
   const cleanupOwnershipFailure = createFakeRemote({
     startResult: { code: 1, stdout: "", stderr: "" },
-    attestationCodes: [0, 0, 0, 0, 0, 0, 1],
+    attestationCodes: [...Array(9).fill(0), 1],
   });
   await assert.rejects(
     () => installAssistant({ remote: cleanupOwnershipFailure, networkName: "proxy", confirmed: true, includeSearxng: true, randomBytes: sequenceRandomBytes() }),
@@ -910,9 +1128,8 @@ test("AI Assistant retains the startup failure and re-attestation uncertainty wi
   assert.ok(!remote.commands.some(command => command.endsWith(" down --volumes")));
 });
 
-test("assistant route requires a fresh discovered network plan before installation", async (t) => {
-  const calls = [];
-  const remote = { close() {} };
+async function assistantWizard(t, remote) {
+  remote.close = () => {};
   const wizard = await startWizardServer({
     sessionToken,
     uiFiles: { "/assistant": "assistant", "/assistant.js": "", "/styles.css": "" },
@@ -924,27 +1141,6 @@ test("assistant route requires a fresh discovered network plan before installati
       },
       async discoverNetworks() {
         return { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "enabled" }, support: { proxy: { supported: true } } };
-      },
-      async installAssistant(input) {
-        calls.push(input);
-        const sandboxUrl = `http://relmio-ai-sandbox-${"c".repeat(32)}:8080`;
-        const searxngUrl = `http://relmio-ai-searxng-${"d".repeat(32)}:8080`;
-        const sandboxApiKey = "s".repeat(43);
-        return {
-          sandboxUrl,
-          sandboxApiKey,
-          includeSearxng: true,
-          searxngUrl,
-          n8nSettings: {
-            N8N_INSTANCE_AI_SANDBOX_ENABLED: "true",
-            N8N_INSTANCE_AI_SANDBOX_PROVIDER: "n8n-sandbox",
-            N8N_INSTANCE_AI_SANDBOX_IMAGE: ASSISTANT_COMPANION_IMAGES.sandbox,
-            N8N_SANDBOX_SERVICE_URL: sandboxUrl,
-            N8N_SANDBOX_SERVICE_API_KEY: sandboxApiKey,
-            N8N_INSTANCE_AI_SEARXNG_URL: searxngUrl,
-          },
-          deploymentMode: "installed",
-        };
       },
     },
   });
@@ -958,14 +1154,124 @@ test("assistant route requires a fresh discovered network plan before installati
   await request("/api/ssh/connect", { host: "vps.example.test", port: 22, username: "root", useAgent: false, privilege: "root", password: "x".repeat(32), expectedFingerprint: `SHA256:${"a".repeat(43)}` });
   await request("/api/discover");
   await request("/api/networks", { containerName: "n8n" });
+  return request;
+}
+
+const selection = { containerName: "n8n", networkName: "proxy", includeSearxng: true };
+
+test("Assistant review identifies the installed sandbox and binds key rotation to approval", async t => {
+  const previous = generatedInstallation();
+  const remote = createFakeRemote({ precheckState: `managed\n${serializeAssistantMarker(previous)}` });
+  const request = await assistantWizard(t, remote);
+  const review = await (await request("/api/assistant/plan", selection)).json();
+  assert.equal(review.existingInstallId, previous.installId);
+  assert.equal(review.existingIncludeSearxng, true);
+  assert.equal(review.networkId, networkId);
+  assert.equal(review.updateMode, "update");
+  assert.equal(remote.uploads.length, 0);
+  const body = { ...selection, planId: review.planId, confirmed: true };
+  for (const rotateKey of [true, "false", 1, null]) {
+    assert.equal((await request("/api/assistant/install", { ...body, rotateKey })).status, 400);
+  }
+  assert.equal((await request("/api/assistant/install", { ...body, updateMode: "rotate-key" })).status, 400);
+  assert.equal(remote.uploads.length, 0);
+  const result = await (await request("/api/assistant/install", body)).json();
+  assert.equal("sandboxApiKey" in result, false);
+  assert.equal("N8N_SANDBOX_SERVICE_API_KEY" in result.n8nSettings, false);
+});
+
+test("Assistant review keeps previously enabled search, but refuses to turn it off at apply", async t => {
+  const remote = createFakeRemote({ precheckState: `managed\n${serializeAssistantMarker(generatedInstallation())}` });
+  const request = await assistantWizard(t, remote);
+  const unchecked = { ...selection, includeSearxng: false };
+  const review = await (await request("/api/assistant/plan", unchecked)).json();
+  assert.equal(review.includeSearxng, true);
+  assert.equal(review.existingIncludeSearxng, true);
+  assert.equal(review.updateMode, "update");
+  const refused = await request("/api/assistant/install", { ...unchecked, confirmed: true, planId: review.planId });
+  assert.equal(refused.status, 400);
+  assert.equal(remote.uploads.length, 0);
+});
+
+test("Assistant cannot add search on a network without the existing sandbox", async t => {
+  const previous = { ...generatedInstallation(), includeSearxng: false };
+  const remote = createFakeRemote({ precheckState: `managed\n${serializeAssistantMarker(previous)}`,
+    networkState: `proxy|${networkId}\n${n8nId}|n8n\n`, collisionState: `${n8nId}||\n` });
+  const request = await assistantWizard(t, remote);
+  assert.equal((await request("/api/assistant/plan", selection)).status, 400);
+  assert.equal(remote.uploads.length, 0);
+  assert.ok(!remote.commands.some(command => / up -d | down | rm -sf |^chmod /u.test(command)));
+});
+
+test("Assistant refuses to rely on edited Compose files for recovery", { skip: process.platform === "win32" }, async t => {
+  const { remote, oldFiles, directory } = await updateFixture(t);
+  const request = await assistantWizard(t, remote);
+  await writeFile(join(directory, "docker-compose.yml"), oldFiles["docker-compose.yml"].replace("relmio-sandbox-api:", "unmanaged:"));
+  assert.equal((await request("/api/assistant/plan", selection)).status, 400);
+  assert.ok(!remote.commands.some(command => / up -d | down | rm -sf |^chmod /u.test(command)));
+});
+
+test("an unreviewed first install cannot overwrite a companion that appeared later", async t => {
+  const remote = createFakeRemote();
+  const request = await assistantWizard(t, remote);
+  const review = await (await request("/api/assistant/plan", selection)).json();
+  const exec = remote.exec.bind(remote);
+  remote.exec = async command => command === ASSISTANT_PRECHECK_COMMAND
+    ? { code: 0, stdout: `managed\n${serializeAssistantMarker(generatedInstallation())}` } : exec(command);
+  const response = await request("/api/assistant/install", { ...selection, planId: review.planId, confirmed: true });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /review/i);
+  assert.equal(remote.uploads.length, 0);
+});
+
+test("Assistant rechecks same-name replacements while holding the server lock", async t => {
+  for (const change of ["installation", "network", "container", "search"]) {
+    const previous = { ...generatedInstallation(), includeSearxng: false };
+    const remote = createFakeRemote({ precheckState: `managed\n${serializeAssistantMarker(previous)}` });
+    const request = await assistantWizard(t, remote);
+    const review = await (await request("/api/assistant/plan", selection)).json();
+    assert.equal(review.existingIncludeSearxng, false);
+    assert.equal(review.updateMode, "enable-searxng");
+    const exec = remote.exec.bind(remote);
+    let locked = false;
+    remote.exec = async command => {
+      const result = await exec(command);
+      if (command.includes("mkdir /docker/n8n-openai-oauth/.assistant-operation.lock")) locked = true;
+      if (locked && command === ASSISTANT_PRECHECK_COMMAND && ["installation", "search"].includes(change)) {
+        result.stdout = `managed\n${serializeAssistantMarker({ ...previous,
+          ...(change === "search" ? { includeSearxng: true } : { installId: "e".repeat(32) }) })}`;
+      }
+      if (locked && command.includes("docker network inspect ")) {
+        if (change === "network") result.stdout = result.stdout.replace(networkId, "f".repeat(64));
+        if (change === "container") result.stdout = result.stdout.replace(n8nId, "f".repeat(64));
+      }
+      return result;
+    };
+    const refused = await request("/api/assistant/install", { ...selection, confirmed: true, planId: review.planId });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /review/i);
+    assert.equal(remote.uploads.length, 0);
+    assert.ok(!remote.commands.some(command => / up -d | down | rm -sf /u.test(command)));
+  }
+});
+
+test("assistant route requires a fresh discovered network plan before installation", async (t) => {
+  const remote = createFakeRemote();
+  const request = await assistantWizard(t, remote);
   const stale = await request("/api/assistant/install", { containerName: "n8n", networkName: "proxy", includeSearxng: true, confirmed: true });
   assert.equal(stale.status, 400);
   const plan = await request("/api/assistant/plan", { containerName: "n8n", networkName: "proxy", includeSearxng: true });
   assert.equal(plan.status, 200);
-  const { planId } = await plan.json();
-  const installed = await request("/api/assistant/install", { containerName: "n8n", networkName: "proxy", includeSearxng: true, confirmed: true, planId });
+  const { planId, networkId: reviewedId, existingInstallId, updateMode } = await plan.json();
+  assert.equal(reviewedId, networkId);
+  assert.equal(existingInstallId, null);
+  assert.equal(updateMode, "install");
+  assert.equal(remote.uploads.length, 0);
+  const installed = await request("/api/assistant/install", { ...selection, confirmed: true, planId });
   assert.equal(installed.status, 200);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].networkName, "proxy");
-  assert.equal(calls[0].includeSearxng, true);
+  const result = await installed.json();
+  const key = result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY;
+  assert.ok(key?.length === 43);
+  assert.equal(JSON.stringify(result).split(key).length - 1, 1);
+  assert.equal(result.includeSearxng, true);
 });

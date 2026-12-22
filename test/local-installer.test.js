@@ -461,21 +461,21 @@ async function grokFromRelease(t, release) {
 test("managed file comparison rejects excessive size before reading its contents", async t => {
   const { root, dependencies } = await grokFromRelease(t, "0.22.2");
   const path = join(root, "Dockerfile");
-  let contentReads = 0;
+  let opens = 0;
   const fileSystem = { ...fs,
-    async lstat(candidate) {
-      const result = await fs.lstat(candidate);
+    async lstat(candidate, options) {
+      const result = await fs.lstat(candidate, options);
       if (candidate === path) result.size = 512 * 1024 + 1;
       return result;
     },
-    async readFile(candidate, ...args) {
-      if (candidate === path) contentReads++;
-      return fs.readFile(candidate, ...args);
+    async open(candidate, ...args) {
+      if (candidate === path) opens++;
+      return fs.open(candidate, ...args);
     },
   };
   await assert.rejects(() => attestLocalGrokBuildInstallation({ installDirectory: root },
     { ...dependencies, fileSystem }));
-  assert.equal(contentReads, 0);
+  assert.equal(opens, 0);
 });
 
 test("missing-tag Codex recovery pauses, inspects and signs out without building old files", async t => {
@@ -695,6 +695,39 @@ async function useEarlierCodexRuntime(root, target, release) {
   await writeFile(path, (await readFile(path, "utf8")).replace(NODE_24_IMAGE, "node:24-bookworm-slim"), { mode: 0o600 });
 }
 
+test("Codex 0.160.0 on the 0.25.2 base keeps key rotation and account controls without a security rebuild", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const runner = fakeDocker({ target, destinationRoot });
+    const dependencies = deps(homeDirectory, runner);
+    await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+    const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+    const dockerfile = join(root, "Dockerfile");
+    const fresh = await readFile(dockerfile, "utf8");
+    const prior = fresh.replace("@openai/codex@0.179.0 ", "@openai/codex@0.160.0 ");
+    assert.notEqual(prior, fresh);
+    await writeFile(dockerfile, prior);
+    const compose = join(root, "docker-compose.yml");
+    await writeFile(compose, (await readFile(compose, "utf8")).replace(/RELMIO_PACKAGE_VERSION: ".+"/u, 'RELMIO_PACKAGE_VERSION: "0.25.2"'));
+    const before = runner.calls.length;
+    const status = await getManagedLocalEndpointStatus({ target }, dependencies);
+    assert.equal(status.state, "healthy");
+    assert.equal(status.snapshot.securityRebuild, undefined);
+    const staged = await prepareLocalClientCredentialRotation({ target }, dependencies);
+    await activateLocalClientCredentialRotation(staged, dependencies);
+    const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
+      target, registrationId, action, expectedGeneration, confirmed: true,
+    }, dependencies);
+    const paused = await manage("disable-plan", status.snapshot.auth.account.generation);
+    assert.equal(paused.account.planEnabled, false);
+    const resumed = await manage("enable-plan", paused.account.generation);
+    assert.equal(resumed.account.planEnabled, true);
+    assert.equal((await manage("sign-out", resumed.account.generation)).account.session, "signed-out");
+    assert.equal(await readFile(dockerfile, "utf8"), prior);
+    assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("build") || args.includes("pull")), false);
+  }
+});
+
 test("a Codex runtime an earlier release built needs a security rebuild and is not resumed", async t => {
   for (const target of ["codex-chat", "codex-chatgpt"]) {
     const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
@@ -792,6 +825,7 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
   assert.equal(markerWrites, 2);
   assert.deepEqual(await files(), before);
   let dockerfileReplaced = false;
+  const readFailure = new Error("read failed");
   await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
     ...dependencies, randomBytes: () => Buffer.alloc(32, 0xab),
     fileSystem: { ...fs,
@@ -799,12 +833,12 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
         dockerfileReplaced ||= to === join(root, "Dockerfile");
         return fs.rename(from, to);
       },
-      readFile: async (path, ...rest) => {
-        if (dockerfileReplaced && path === join(root, "docker-compose.yml")) throw new Error("read failed");
-        return fs.readFile(path, ...rest);
+      open: async (path, ...rest) => {
+        if (dockerfileReplaced && path === join(root, "docker-compose.yml")) throw readFailure;
+        return fs.open(path, ...rest);
       },
     },
-  }), /read failed/u);
+  }), error => error.cause === readFailure);
   assert.equal(dockerfileReplaced, true);
   assert.deepEqual(await files(), before);
   assert.deepEqual((await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.securityRebuild, ["node-base"]);
@@ -1665,17 +1699,47 @@ test("foreign namespace lease recovery is opt-in and uses boot-bound monotonic a
   }
 });
 
-test("opt-in lease recovery reclaims an old boot despite a reset monotonic counter", async t => {
+test("only a leased caller can recover a 0.25.2 owner from a previous boot after a reset monotonic counter", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "relmio-lease-upgrade-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const lockPath = join(root, "operation.lock");
+  const ownerPath = join(lockPath, ".owner.json");
+  await mkdir(lockPath, { mode: 0o700 });
+  const previousBoot = "11111111-1111-4111-8111-111111111111";
+  const publishedAtMs = 1_700_000_000_000;
+  const record = JSON.stringify({
+    schemaVersion: 3, pid: 703, processStartIdentity: `linux:${previousBoot}:42`,
+    processNamespaceIdentity: `linux:${previousBoot}:pid:42`, acquiredAt: 1_000_000_000,
+    token: randomUUID(), publishedAtMs,
+  });
+  await writeFile(ownerPath, record, { mode: 0o600 });
+  let probes = 0;
+  const options = { fileSystem: fs, lockPath, lockDownPath: async () => {}, reclaimIncomplete: false,
+    now: () => publishedAtMs + 86_400_000, leaseNow: () => 100,
+    getPidNamespaceIdentity: async () => "linux:22222222-2222-4222-8222-222222222222:pid:43",
+    getProcessIdentity: async () => { probes++; return { state: "active", startIdentity: "current-start" }; } };
+  await assert.rejects(() => acquireLocalIntegrationLifecycleLock(options), { code: "RELMIO_LOCK_UNVERIFIED" });
+  assert.equal(await readFile(ownerPath, "utf8"), record);
+  const release = await acquireLocalIntegrationLifecycleLock({ ...options, leaseMs: 600_000 });
+  assert.equal(probes, 1, "a previous boot's PID must not be probed");
+  assert.equal(JSON.parse(await readFile(ownerPath, "utf8")).acquiredAt, 100);
+  await release();
+});
+
+test("opt-in lease recovery reclaims only this machine's old boot despite a reset monotonic counter",
+  { skip: process.platform === "win32" && "Linux owner-mode checks require POSIX permissions" }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "relmio-lease-reboot-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const lockPath = join(root, "operation.lock");
   const beforeBoot = "11111111-1111-4111-8111-111111111111";
   const afterBoot = "22222222-2222-4222-8222-222222222222";
-  const common = { fileSystem: fs, lockPath, platform: process.platform, lockDownPath: async () => {},
+  const machineFs = id => ({ ...fs, readFile: (path, ...args) =>
+    path === "/etc/machine-id" ? Promise.resolve(id) : readFile(path, ...args) });
+  const common = { fileSystem: machineFs("a".repeat(32)), lockPath, platform: "linux", lockDownPath: async () => {},
     reclaimIncomplete: false, getProcessIdentity: async () => ({ state: "active", startIdentity: "current-start" }) };
   await acquireLocalIntegrationLifecycleLock({ ...common,
     getPidNamespaceIdentity: async () => `linux:${beforeBoot}:pid:42`, leaseNow: () => 1_000_000_000 });
-  await assert.rejects(() => acquireLocalIntegrationLifecycleLock({ ...common,
+  await assert.rejects(() => acquireLocalIntegrationLifecycleLock({ ...common, leaseMs: 600_000, fileSystem: machineFs("b".repeat(32)),
     getPidNamespaceIdentity: async () => `linux:${afterBoot}:pid:43`, leaseNow: () => 100 }));
   let probes = 0;
   const release = await acquireLocalIntegrationLifecycleLock({ ...common, leaseMs: 600_000,

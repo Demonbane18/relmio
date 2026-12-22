@@ -38,6 +38,8 @@ import {
   resolveLocalN8nStackInstallRoot,
   resumeLocalN8nStack as resumeLocalN8nStackService,
 } from "../src/services/local-n8n-stack-installer.js";
+import { runDoctor } from "../src/services/doctor.js";
+import { getLocalDashboardStatus } from "../src/services/local-dashboard.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
 import {
   LEGACY_STACK_COMPOSE,
@@ -162,6 +164,7 @@ test("generated compose publishes only n8n on loopback, keeps the ngrok agent AP
   const ngrokService = compose.split(/^  ngrok:\n/mu)[1].split(/^ {0,2}\S/mu)[0];
   assert.doesNotMatch(ngrokService, /^\s+ports:/mu);
   assert.match(ngrokService, /"--inspect=false"\]/u);
+  assert.match(ngrokService, /^      NGROK_OPTIONAL_TELEMETRY: "false"$/mu);
   assert.match(ngrokService, /"http:\/\/127\.0\.0\.1:4040\/api\/tunnels"/u);
   assert.match(createNgrokConfig(), /^  web_addr: 127\.0\.0\.1:4040$/mu);
   assert.doesNotMatch(createNgrokConfig(), /0\.0\.0\.0/u);
@@ -318,6 +321,8 @@ test("every local n8n production image is pinned by immutable digest", () => {
   const compose = createLocalN8nStackComposeFile({ installation });
   assert.equal(compose.match(/^  n8n:\n    image: (.+)$/mu)?.[1],
     "docker.io/n8nio/n8n:2.50.17@sha256:8848c925e55a12bbaef741ed0b78d05d3423da9738a5202a7e9e971142f997eb");
+  assert.equal(compose.match(/^  ngrok:\n    image: (.+)$/mu)?.[1],
+    "docker.io/ngrok/ngrok:3.39.17-alpine-43aad0a@sha256:1b0b5f85e2e51e032888706fc1fd414c71366fa8ca238c2c749d1dcd7a10083e");
 });
 
 test("generated Compose healthchecks stay coupled to the installer readiness contract", () => {
@@ -772,6 +777,7 @@ function createStackRunner({
   attachedContainers = [],
   n8nPublishedPort = 5678,
   n8nImage = LOCAL_N8N_STACK_IMAGES.n8n,
+  ngrokImage = LOCAL_N8N_STACK_IMAGES.ngrok,
   // The pinned ngrok image declares port 4040; Docker lists it unbound when nothing publishes it.
   ngrokPublishers = [{ URL: "", PublishedPort: 0, TargetPort: 4040, Protocol: "tcp" }],
 } = {}) {
@@ -873,7 +879,7 @@ function createStackRunner({
         stdout: JSON.stringify({
           ...resourceSnapshot().find((row) => row.Service === service),
           Service: service,
-          Image: service === "n8n" ? n8nImage : undefined,
+          Image: service === "n8n" ? n8nImage : service === "ngrok" ? ngrokImage : undefined,
           State: state,
           Health: Object.hasOwn(serviceHealth, service)
             ? serviceHealth[service]
@@ -3739,9 +3745,55 @@ test("legacy schema-one stack remains resumable and removable without marker mig
 const LEGACY_RUNTIME = {
   initialResources: true,
   n8nImage: LEGACY_STACK_COMPOSE.match(/^    image: (.+)$/mu)[1],
+  ngrokImage: LEGACY_STACK_COMPOSE.match(/^  ngrok:\n    image: (.+)$/mu)[1],
   n8nPublishedPort: LEGACY_STACK_N8N_PORT,
   ngrokPublishers: [{ URL: "127.0.0.1", PublishedPort: LEGACY_STACK_INSPECTOR_PORT, TargetPort: 4040, Protocol: "tcp" }],
 };
+
+test("doctor checks the published inspector against the owned stack generation", async t => {
+  for (const legacy of [false, true]) {
+    const homeDirectory = await testHome(t);
+    if (legacy) await writeLegacyStack(homeDirectory);
+    else await writeManagedStackMarker(homeDirectory, { n8nPort: LEGACY_STACK_N8N_PORT });
+    const { runner } = createStackRunner({
+      ...LEGACY_RUNTIME, initialServiceStates: { n8n: "running", ngrok: "running" },
+    });
+    const report = await runDoctor({
+      relmioVersion: "0.26.0", nodeVersion: process.versions.node, nodePatched: true, homeDirectory, env: {},
+      getDockerStatus: async () => ({ dockerAvailable: true, dockerHost: DOCKER_HOST }),
+      getDashboardStatus: options => getLocalDashboardStatus({ ...options, inspectLocalN8nStack: getLocalN8nStackStatus }),
+      runProcess: spec => {
+        if (spec.args[0] !== "ps" || spec.args[1] !== "--filter") return runner(spec);
+        const stdout = spec.args.includes("label=io.relmio.managed=true") ? [
+          `local-n8n-stack|n8n|127.0.0.1:${LEGACY_STACK_N8N_PORT}->5678/tcp`,
+          `local-n8n-stack|ngrok|127.0.0.1:${LEGACY_STACK_INSPECTOR_PORT}->4040/tcp`,
+        ].join("\n") : "";
+        return { code: 0, stdout };
+      },
+    });
+    const codes = report.findings.map(finding => finding.code);
+    assert.ok(codes.includes("n8n_update_available"));
+    assert.ok(!codes.includes("published_ports_unchecked"));
+    assert.equal(codes.includes("published_port_unexpected"), !legacy);
+  }
+});
+
+test("a stack with the prior ngrok agent and no published inspector resumes and removes without an upgrade", async t => {
+  const homeDirectory = await testHome(t);
+  const { installRoot, marker } = await writeManagedStackMarker(homeDirectory);
+  const path = join(installRoot, "docker-compose.yml");
+  const prior = createLocalN8nStackComposeFile({ installation: marker })
+    .replace(LOCAL_N8N_STACK_IMAGES.ngrok, LEGACY_RUNTIME.ngrokImage)
+    .replace('      NGROK_OPTIONAL_TELEMETRY: "false"\n', "");
+  await nodeFileSystem.writeFile(path, prior);
+  const { calls, runner: runProcess } = createStackRunner({ initialResources: true, ngrokImage: LEGACY_RUNTIME.ngrokImage });
+  assert.equal((await getLocalN8nStackStatus({ homeDirectory, runProcess })).snapshot.canResume, true);
+  assert.equal((await resumeLocalN8nStack({ homeDirectory, runProcess, confirmed: true })).resumed, true);
+  assert.equal((await getLocalN8nStackStatus({ homeDirectory, runProcess })).state, "healthy");
+  assert.equal(await nodeFileSystem.readFile(path, "utf8"), prior);
+  assert.equal((await removeLocalN8nStack({ homeDirectory, runProcess, confirmation: "REMOVE_LOCAL_N8N_STACK" })).removed, true);
+  assert.equal(calls.some(({ args }) => args.includes("pull") || args.includes("up")), false);
+});
 
 test("a running 0.24.0 stack with its published inspector stays healthy and removable", async t => {
   const homeDirectory = await testHome(t);

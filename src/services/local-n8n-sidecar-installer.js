@@ -18,7 +18,7 @@ import {
   validateSiwcAuthBinding, validateSiwcRegistrationId,
 } from "../domain/safety.js";
 import { validateDockerName } from "../domain/validation.js";
-import { readCodexImagesCliResult } from "../domain/codex-images.js";
+import { imageActionInput, readCodexImagesCliResult } from "../domain/codex-images.js";
 import { connectError } from "../domain/connect-codes.js";
 import { firstDockerName, isN8nLookalike } from "../domain/n8n-probe.js";
 import {
@@ -41,6 +41,10 @@ import {
   assertNoLocalSiwcOneOffContainers,
 } from "./local-integration-lifecycle-lock.js";
 import { usageRecordFromCli } from "./model-discovery.mjs";
+import {
+  MAX_INSTALL_MARKER_BYTES, MAX_MIGRATION_JOURNAL_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile,
+} from "./bounded-managed-file.js";
+import { getLocalSiwcStagingStatus } from "./local-installer.js";
 import { LOCAL_IMAGE_MISSING, needsWsSecurityRebuild } from "../domain/local-endpoints.js";
 import { acceptLocalAuthHandoff, inspectLocalServiceImage, withLocalMaintenanceCompose } from "./local-maintenance.js";
 
@@ -256,6 +260,7 @@ export async function getLocalN8nSidecarStatus({
   runProcess = runLocalProcess,
   platform = process.platform,
   lockDownPath = lockDownLocalPath,
+  readLiveAccounts = true,
 } = {}) {
   const absent = {
     target: LOCAL_N8N_SIDECAR_TARGET,
@@ -274,13 +279,8 @@ export async function getLocalN8nSidecarStatus({
       fileSystem,
       platform,
     });
-    const staged = await readLocalSiwcStaging({ fileSystem, installRoot, platform, lockDownPath });
-    if (staged && staged.checkpoint.stage !== "completed") {
-      await fingerprintLocalSiwcFiles({ fileSystem, installRoot, platform, lockDownPath });
-      const { installId, registrationId, stage } = staged.checkpoint;
-      return { target: LOCAL_N8N_SIDECAR_TARGET, managed: true, state: "staged",
-        staging: { installId, registrationId, stage } };
-    }
+    const staging = await getLocalSiwcStagingStatus({ fileSystem, installRoot, platform, lockDownPath });
+    if (staging) return { target: LOCAL_N8N_SIDECAR_TARGET, managed: true, state: "staged", staging };
     if (await lstatIfExists(fileSystem, installRoot)) {
       await verifyWindowsSidecarStatusPathSecurity({
         fileSystem,
@@ -412,7 +412,7 @@ export async function getLocalN8nSidecarStatus({
       marker,
     });
     let account = null;
-    if (runtime?.running && !runtime.paused &&
+    if (readLiveAccounts !== false && runtime?.running && !runtime.paused &&
         statusRecord.State === "running") {
       try {
         account = (await runSiwcCli({
@@ -948,7 +948,7 @@ async function inspectManagedInstall({ fileSystem, installRoot, staging }) {
   let rootMarker;
   try {
     rootMarker = JSON.parse(
-      await fileSystem.readFile(join(relmioHome, ROOT_MARKER), "utf8"),
+      await readBoundedRegularFile(fileSystem, join(relmioHome, ROOT_MARKER), MAX_ROOT_MARKER_BYTES),
     );
   } catch {
     throw new Error("The Relmio local managed-root marker is invalid.");
@@ -988,7 +988,7 @@ async function inspectManagedInstall({ fileSystem, installRoot, staging }) {
   let marker;
   try {
     marker = JSON.parse(
-      await fileSystem.readFile(join(installRoot, MANAGED_MARKER), "utf8"),
+      await readBoundedRegularFile(fileSystem, join(installRoot, MANAGED_MARKER), MAX_INSTALL_MARKER_BYTES),
     );
     validateMarker(marker);
   } catch {
@@ -1050,11 +1050,11 @@ async function readLegacyN8nMigrationState(fileSystem, installRoot, installId) {
   const journalPath = join(archive, "migration.json");
   const journal = await lstatIfExists(fileSystem, journalPath);
   if (!journal) return "incomplete";
-  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > 4096) {
+  if (!journal.isFile() || journal.isSymbolicLink() || journal.size > MAX_MIGRATION_JOURNAL_BYTES) {
     throw new Error("The local n8n migration journal is unsafe.");
   }
   let record;
-  try { record = JSON.parse(await fileSystem.readFile(journalPath, "utf8")); }
+  try { record = JSON.parse(await readBoundedRegularFile(fileSystem, journalPath, MAX_MIGRATION_JOURNAL_BYTES)); }
   catch { throw new Error("The local n8n migration journal is invalid."); }
   if (record?.schemaVersion !== 1 ||
       record?.reviewedLegacy?.installId !== installId ||
@@ -1065,17 +1065,12 @@ async function readLegacyN8nMigrationState(fileSystem, installRoot, installId) {
 }
 
 async function readSidecarSecurityRebuild(fileSystem, installRoot, marker) {
-  const read = async name => {
-    const path = join(installRoot, name);
-    const metadata = await lstatIfExists(fileSystem, path);
-    if (!metadata?.isFile?.() || metadata.isSymbolicLink() || metadata.size > 512 * 1024) return null;
-    return fileSystem.readFile(path, "utf8");
-  };
+  const read = name => readBoundedRegularFile(fileSystem, join(installRoot, name)).catch(() => null);
   const reasons = [];
-  if (await read("Dockerfile").catch(() => null) !== createLocalN8nSidecarDockerfile({ installId: marker.installId })) {
+  if (await read("Dockerfile") !== createLocalN8nSidecarDockerfile({ installId: marker.installId })) {
     reasons.push("node-base");
   }
-  if (needsWsSecurityRebuild(await read("package-lock.json").catch(() => null))) reasons.push("codex-ws");
+  if (needsWsSecurityRebuild(await read("package-lock.json"))) reasons.push("codex-ws");
   return reasons;
 }
 
@@ -1084,17 +1079,14 @@ async function assertManagedSiwcCompose(fileSystem, installRoot, marker) {
     throw new Error("The legacy bridge needs a fresh SIWC sign-in and reviewed migration.");
   }
   const path = join(installRoot, COMPOSE_FILENAME);
-  const metadata = await lstatIfExists(fileSystem, path);
-  if (!metadata?.isFile?.() || metadata.isSymbolicLink()) {
-    throw new Error("The installed SIWC Compose file is missing or unsafe.");
-  }
   const expected = createLocalN8nSidecarComposeFile({
     installId: marker.installId,
     networkName: marker.networkName,
     registrationId: marker.registrationId,
     tokenSha256: marker.tokenSha256,
   });
-  if (await fileSystem.readFile(path, "utf8") !== expected) {
+  const contents = await readBoundedRegularFile(fileSystem, path);
+  if (contents !== expected) {
     throw new Error("The installed SIWC Compose file changed; the owned service was not mutated.");
   }
 }
@@ -2849,13 +2841,16 @@ async function signOutLocalCodexImages({ runProcess, installRoot, marker, runnin
       }
     }
     const args = ["/app/services/codex-images.mjs", "sign-out"];
+    const input = imageActionInput({ registrationId: marker.registrationId, action: "sign-out", confirmed: true });
     const { revocation } = readCodexImagesCliResult(running
       ? await runProcess({
           file: "docker", args: createComposeArgs(marker.projectName, ["exec", "-T", SERVICE_NAME, "node", ...args]),
-          cwd: installRoot, dockerHost: marker.dockerHost,
+          cwd: installRoot, dockerHost: marker.dockerHost, input,
         })
       : await runSidecarOneOff({ runProcess, installRoot, marker, fileSystem, platform, lockDownPath,
-          command: "images-sign-out", removalNetworkMode, args: ["--entrypoint", "node", SERVICE_NAME, ...args] }));
+          command: "images-sign-out", removalNetworkMode, input, args: [
+            "--env", `RELMIO_REGISTRATION_ID=${marker.registrationId}`, "--entrypoint", "node", SERVICE_NAME, ...args,
+          ] }));
     return ["confirmed", "unconfirmed", "not-applicable"].includes(revocation) ? revocation : "unknown";
   } catch {
     return "unknown";
@@ -2869,7 +2864,7 @@ const CODEX_IMAGES_NOT_RUNNING = "The installed SIWC sidecar is not running for 
 // Status, sign-in start and sign-out re-attest the whole owned project; polling and cancelling a
 // pending sign-in check only that the container from the status check still runs.
 async function runLocalCodexImages(
-  { registrationId, action, expectedContainerId },
+  { registrationId, action, expectedContainerId, input },
   {
     fileSystem = defaultFileSystem, env = process.env,
     homeDirectory = homedir(), runProcess = runLocalProcess,
@@ -2908,9 +2903,9 @@ async function runLocalCodexImages(
       const result = await runProcess({
         file: "docker",
         args: createComposeArgs(marker.projectName, [
-          "exec", "-T", SERVICE_NAME, "node", "/app/services/codex-images.mjs", action,
+          "exec", "-T", SERVICE_NAME, "node", "/app/services/codex-images.mjs", "v2", action,
         ]),
-        cwd: installRoot, dockerHost: marker.dockerHost,
+        cwd: installRoot, dockerHost: marker.dockerHost, input,
       });
       return {
         ...readCodexImagesCliResult(result, { allowUnavailable: action === "status" }),
@@ -2922,18 +2917,17 @@ async function runLocalCodexImages(
 
 // "unavailable" means the running sidecar predates the image add-on.
 export function getLocalN8nCodexImagesStatus({ registrationId }, deps = {}) {
-  return runLocalCodexImages({ registrationId, action: "status" }, deps);
+  const input = imageActionInput({ registrationId, action: "status" });
+  return runLocalCodexImages({ registrationId, action: "status", input }, deps);
 }
 
 export async function changeLocalN8nCodexImages(
-  { registrationId, action, expectedContainerId, confirmed }, deps = {},
+  { registrationId, action, expectedContainerId, confirmed, attemptId, revocationId }, deps = {},
 ) {
   if (!CODEX_IMAGES_ACTIONS.has(action)) throw new TypeError("The image sign-in action is invalid.");
-  if ((action === "login-start" || action === "sign-out") && confirmed !== true) {
-    throw new Error("Confirm the Codex image sign-in change for this computer.");
-  }
+  const input = imageActionInput({ registrationId, action, attemptId, revocationId, confirmed });
   validateDockerObjectId(expectedContainerId, "reviewed sidecar container");
-  return runLocalCodexImages({ registrationId, action, expectedContainerId }, deps);
+  return runLocalCodexImages({ registrationId, action, expectedContainerId, input }, deps);
 }
 
 export async function removeLocalN8nSidecar(

@@ -5,6 +5,7 @@ export const VPS_OPERATION_LOCKS = Object.freeze({
   supergrok: `${INSTALL_ROOT}/.supergrok-operation.lock`,
   claude: `${INSTALL_ROOT}/.claude-operation.lock`,
   oauth: `${INSTALL_ROOT}/.openai-oauth-operation.lock`,
+  assistant: `${INSTALL_ROOT}/.assistant-operation.lock`,
 });
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 

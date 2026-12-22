@@ -2,12 +2,13 @@ import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateSiwcAuthBinding, validateSiwcRegistrationId, validateSiwcRuntimeId } from "./safety.js";
 import { validateDockerName } from "./validation.js";
 import { NODE_24_IMAGE, validateInstallId, validateSha256Verifier } from "./local-endpoints.js";
+import { getProviderTargetBinding, privateBaseUrl } from "./provider-lifecycle.js";
 
 export const LOCAL_N8N_SIDECAR_TARGET = "n8n-openai-oauth";
-export const LOCAL_N8N_SIDECAR_HOSTNAME = "n8n-openai-oauth";
-export const LOCAL_N8N_SIDECAR_PORT = 10_531;
-export const LOCAL_N8N_SIDECAR_ENDPOINT =
-  "http://n8n-openai-oauth:10531/v1";
+const BINDING = getProviderTargetBinding(LOCAL_N8N_SIDECAR_TARGET);
+export const LOCAL_N8N_SIDECAR_HOSTNAME = BINDING.address.host;
+export const LOCAL_N8N_SIDECAR_PORT = BINDING.address.port;
+export const LOCAL_N8N_SIDECAR_ENDPOINT = privateBaseUrl(LOCAL_N8N_SIDECAR_TARGET);
 
 const DOCKER_OBJECT_ID_PATTERN = /^[a-f0-9]{64}$/u;
 const AUTH_GENERATION_MAX_BYTES = 128;
@@ -31,11 +32,12 @@ export function createLocalN8nSidecarPlan({
   return {
     kind: "n8n-sidecar",
     target: LOCAL_N8N_SIDECAR_TARGET,
+    // Staged installs record their plan, so this older label stays as it is.
     label: "Self-hosted n8n bridge",
     endpoint: LOCAL_N8N_SIDECAR_ENDPOINT,
     baseUrl: LOCAL_N8N_SIDECAR_ENDPOINT,
-    protocol: "openai-v1",
-    upstreamAuth: "chatgpt-oauth",
+    protocol: BINDING.protocol,
+    upstreamAuth: BINDING.upstreamAuth,
     dockerHost: validateLocalDockerHost(dockerHost),
     n8nContainerId: validateDockerObjectId(
       n8nContainerId,

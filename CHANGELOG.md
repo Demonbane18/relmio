@@ -24,12 +24,47 @@ checks the registry separately after publication.
   n8n and check it before an agent builds on it. They name a credential and
   hold no keys, credential IDs or addresses. Their node versions were
   checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
+- `relmio doctor` checks Node.js, Docker and the Relmio connections on this
+  computer without changing anything. It flags missing security fixes, older
+  n8n stacks and unfinished, failed or withdrawn model downloads. It
+  also reports installs made by another Relmio version and tells you how to
+  secure an unexpected open port. It warns when Docker may expose local
+  ports to other computers on your network. If an interrupted setup left no
+  plan, doctor marks a local port as unchecked. `relmio doctor --json` prints a
+  versioned object (`schema: 1`) with fixed finding codes for scripts and
+  agents. It exits with 0 whenever the check ran. The codes are in the
+  troubleshooting guide.
+- The n8n configuration guide covers Claude and Gemini with your own API key in
+  n8n's own credentials, including API billing, data use and Google's regional
+  limits.
+  Relmio runs nothing for these routes and never sees the key. The guide also
+  says why Relmio offers no Google plan sign-in.
 
 ### Changed
 
 - The npm package now includes the agent skill and the example workflows.
 - The repository's own maintenance skills in `.agents/skills` are marked
   internal, so skill installers no longer offer them.
+- New local Codex endpoints use Codex CLI 0.179.0. Existing 0.160.0
+  endpoints keep their version and account controls. Model lists now use
+  0.179.0 as the minimum client version. Which models appear still depends
+  on your account.
+- New public n8n stacks use ngrok 3.39.17 with optional telemetry off.
+  Existing stacks keep their image.
+- The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
+  Assistant guide explains when a custom endpoint uses Responses or Chat
+  Completions.
+- One provider registry now describes every connection Relmio ships, including
+  the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
+  the label, hosts, private address, health path, wire protocols, model source,
+  sign-in and who keeps the credentials. Capabilities are true, false or
+  unknown, and each known one names its source. The checked digests are not a
+  literal byte comparison: version values are removed and CRLF becomes LF
+  before hashing, the inputs are fixed, and some generated files are left out.
+  Installs still compare exact file contents.
+- Claude setup on a VPS now asks you to review Claude Code settings and use
+  only your own plan. Anthropic has not confirmed this use is allowed, and
+  access may stop. All four checks and final confirmation are still required.
 - Server connections now say why they stopped, each with its own code and
   Help entry: an address that does not resolve, a closed SSH port, a server
   that does not answer, a changed host key, a missing SSH agent, a sudo that
@@ -69,6 +104,26 @@ checks the registry separately after publication.
 
 ### Fixed
 
+- The native Codex 0.179.0 client can start a session through the relay
+  without a second sign-in. Account changes and provider overrides remain
+  blocked.
+- Signing out of images no longer deletes the saved image sign-in when its
+  ownership or permissions are wrong. Relmio refuses and keeps it, so you can
+  fix them and try again.
+- Signing out of images now works at once after a sign-in that was interrupted
+  just after it was saved, instead of refusing until the device code expired.
+- After a power loss on Linux, the dashboard and local companion actions
+  can recover locks from an earlier boot of the same computer. Relmio leaves
+  locks from other or unknown computers in place and explains how to recover.
+- After a Linux reboot, ChatGPT sign-in can recover a session lock left by
+  0.25.2 once it is more than 20 minutes old. A lock that identifies another
+  computer stays in place.
+- Running Assistant setup again on a server keeps the sandbox key saved in
+  n8n unless you choose to replace it. Review shows the existing network and
+  web search setting. If an update fails, Relmio tries to restore the
+  previous companion instead of removing it.
+  The server wizard now shows a new sandbox key only once, in the settings
+  you can copy into n8n.
 - Servers with more than 200 running containers get a shorter Docker listing
   before discovery gives up. n8n can have more than 32 networks within the
   same 64 KiB limit. Paused and restarting containers are not treated as
@@ -89,6 +144,35 @@ checks the registry separately after publication.
 - A failed Docker inspection no longer implies that n8n was replaced. After
   a failed discovery refresh, the wizard requires a fresh network check
   before you can review a plan for that selection.
+
+### Security
+
+- New Codex App Server endpoints filter thread receipts and notifications by
+  account and refuse positional parameters, skill changes and new commands
+  that write files or settings. Existing 0.160.0 endpoints keep the old
+  relay. [Replace the endpoint](docs/local-endpoints.md#codex-app-server-relay)
+  to get these checks.
+- New Claude companions use Claude Code 2.1.352, which includes Anthropic's
+  [security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
+  The dashboard and VPS page flag older companions for replacement. You can
+  still check status, sign out and remove them. On a VPS, choose **Replace
+  companion and key**. On this computer, remove and reinstall the companion.
+  You can keep your Claude sign-in. Give n8n the new key. For native n8n,
+  install 2.1.352 and repeat the review with `relmio claude local prepare`.
+- Assistant setup checks the reviewed installation and Docker network again
+  under a server lock. It rejects malformed container IDs before inspecting
+  any network members. It checks that the Assistant images match a released
+  set before updating or restarting the previous companion.
+- A replacement ChatGPT sidecar can no longer use the previous connection's
+  image sign-in. Update the installed sidecar to get this protection. If
+  Relmio cannot tell which connection owns an older sign-in, images stay off
+  until you sign in again. A failed image revocation leaves only a refresh
+  token for a retry, with no automatic deletion date. Relmio keeps it until
+  OpenAI returns HTTP 200 or you delete it.
+- Checking image status no longer changes saved sign-ins. A review in
+  another tab invalidates older approvals. Cancelling needs confirmation
+  and only affects the code you reviewed. A clock change cannot interrupt
+  a live refresh, and temporary read errors no longer erase the sign-in.
 
 ## [0.25.2] - 2026-12-22
 

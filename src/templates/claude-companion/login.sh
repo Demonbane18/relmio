@@ -5,7 +5,7 @@ set -eu
 run() {
   docker exec -it -w /data/account/empty relmio-claude env -i TERM="${TERM:-xterm-256color}" \
     HOME=/home/claude USER=claude LOGNAME=claude CLAUDE_CONFIG_DIR=/data/account/config \
-    PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp /opt/claude/2.1.317/claude "$@"
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp /opt/claude/2.1.352/claude "$@"
 }
 run auth login
 echo

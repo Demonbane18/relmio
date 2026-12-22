@@ -83,9 +83,13 @@ browser cookies.
 Granted scopes come from the token response. Refresh runs under a per-account
 lock and verifies refreshed identity before issuing a lease. The lock owner
 record binds the holder process, its PID namespace, and on Linux the boot ID.
-A lock from an earlier boot is reclaimed at once. A lock held by a process in
-another container or PID namespace on the same boot is reclaimed only after a
-10-minute lease. In the same namespace, a lock is reclaimed when its process
+Relmio immediately reclaims a lock from an earlier Linux boot if the machine
+fingerprint matches. A lock with another machine's fingerprint stays in place.
+Without a fingerprint, a session lock must be older than its 10-minute lease
+plus 10 minutes for clock skew, measured from its recorded publication time.
+A lock held by a process in another container or PID namespace on the same
+boot is reclaimed only after a 10-minute lease. In the same namespace, a
+lock is reclaimed when its process
 has exited or its PID now belongs to another process. A holder stops without
 further writes once its 2-minute operation deadline passes and returns HTTP
 `503` `siwc_lock_deadline`. A waiting caller retries for up to 2.5 minutes,
@@ -168,7 +172,7 @@ The sidecar requires a generated Relmio bearer and serves:
   contain `image`, in provider order with display names and slugs (at most
   256). The catalog's `client_version` is the newest stable
   `@openai/codex` version from `registry.npmjs.org`, checked about every 12
-  hours with no credentials, and never below `CODEX_CLI_VERSION` (0.160.0).
+  hours with no credentials, and never below `CODEX_CLI_VERSION` (0.179.0).
   OpenAI documents `client_version` for Codex-compatible gateways, but not
   how it filters the public SIWC catalog by version. The
   catalog is cached for 5 minutes. When a refresh fails, a list up to 1 hour
@@ -307,9 +311,10 @@ requires a local Relmio bearer. A `ws` relay connects to the official App Server
 child over stdio. The child uses the selected SIWC access token as `ACCESS_TOKEN`
 and a public Responses provider; there is no Codex device-code sign-in. The
 raw route is high trust for a trusted native client owned by the same person,
-not for browser JavaScript or public/hosted use. The relay forwards every
-client JSON-RPC call except a short deny-list to the official App Server,
-which runs as the same user that owns the SIWC store. Connect only trusted
+not for browser JavaScript or public/hosted use. The relay answers a non-refreshing
+`account/read` locally with `account: null` and `requiresOpenaiAuth: false`.
+It blocks a short list of JSON-RPC calls. The official App Server runs as
+the same user that owns the SIWC store. Connect only trusted
 local clients. After install, Relmio checks the selected account's live model
 catalog inside the running container with `docker compose exec`, not in a
 one-off helper container.
@@ -323,7 +328,7 @@ Interrupted turns are never replayed.
 
 The generated configuration disables agent spawning and sets native request
 and stream retries to zero. The RPC boundary rejects deferred tool search
-(`tool_search`), hosted connector/MCP OAuth, account/auth RPCs,
+(`tool_search`), hosted connector/MCP OAuth, all other account/auth RPCs,
 marketplace/plugin/configuration mutations, per-thread provider/model/fallback
 overrides, and path/history/rollout selectors on thread resume/fork. Supported
 inline function/custom tools and local direct tools remain inside the

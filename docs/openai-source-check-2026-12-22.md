@@ -198,3 +198,78 @@ findings are fixed in this release.
 Live access, image permissions and charges, provider retention and training,
 downstream workflow recipients, OpenAI approval and Terms compliance remain
 unverified.
+
+## Addendum: 0.26.0 repairs
+
+Checked December 22, 2026. No material change was found in the relevant
+guidance. [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+now says 21 days ago instead of 20. [Codex](https://help.openai.com/articles/11369540)
+and [usage limits](https://help.openai.com/articles/20001516) say yesterday
+instead of 18 hours ago. [Active sessions](https://help.openai.com/articles/20001257)
+still says 10 days ago. The [SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[Terms of Use](https://openai.com/policies/terms-of-use/) and
+[Privacy Policy](https://openai.com/policies/privacy-policy/) keep their
+recorded dates.
+
+- **Read and stored.** Relmio reads the registration record before it keeps an
+  older image session, and binds new sessions and pending codes to one
+  registration. Checking the status only reads. Cancelling needs confirmation.
+- **Failed revocation.** The image helper keeps the refresh token and retry
+  details with no automatic deletion date. A retry sends the token to OpenAI.
+  HTTP 200 clears it, but an earlier unrecorded token rotation can leave the
+  revocation unconfirmed.
+- **Unchanged.** No new recipient, scope or credential logging.
+- **Official guidance.** [Codex authentication](https://developers.openai.com/codex/auth.md)
+  describes clearing the CLI's own credentials. ChatGPT's Active sessions does
+  not manage Codex CLI sessions, and
+  [SIWC revocation](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions.md)
+  describes a different connection. The guides and wizard now say so and point
+  to OpenAI Support when no retry remains.
+
+Registration binding does not verify that both accounts match, and an identity
+sign-in does not grant image access. [Codex pricing](https://developers.openai.com/codex/pricing.md)
+does not settle whether this route is available or what it costs. Remote
+recovery after the token is deleted, token lifetime, client reuse and Terms
+compliance remain unresolved.
+
+## Addendum: 0.26.0 version updates
+
+Checked December 22, 2026, against the move to Codex CLI 0.179.0, Claude Code
+2.1.352 and ngrok 3.39.17. No relevant policy or guidance change was found
+since the review above. The
+[sign-in article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+now says it was updated 21 days ago. The other displayed dates moved by hours
+or match the [source table](#sources-and-dates).
+
+**Identity.** Identity verification, OAuth scopes and token storage did not
+change.
+
+**Plan permission.** The
+[App Server protocol](https://developers.openai.com/codex/app-server.md) shows
+`account: null, requiresOpenaiAuth: false` as a valid reply. Relmio gives that
+fixed reply to a native client that asks for account state without a refresh,
+and does not look up the account for it. This does not mean offline or free:
+[OpenAI receives the requests](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server.md)
+and they use the selected user's separately authorized plan or eligible
+credits. The [SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+and [Usage Policies](https://openai.com/policies/usage-policies/) still
+restrict general-purpose and third-party access. No approval is established.
+
+**Capability.** New local endpoints pin Codex CLI 0.179.0 instead of 0.160.0.
+The sidecar still reads npm release metadata, saves that version and a
+timestamp, and sends OpenAI the newer of that version and the pin when it asks
+for the model list. OpenAI's
+[gateway guide](https://learn.chatgpt.com/docs/enterprise/roll-out-a-gateway.md)
+describes CLI compatibility, not model filtering for plan access. No ban on
+pinned clients was found. A listed model proves neither access nor speech
+support.
+
+**Data.** Codex includes Relmio's name and package version in its User-Agent.
+The [Codex changelog](https://developers.openai.com/codex/changelog) adds
+installation ID headers, originator metadata, tool history and analytics.
+Relmio's generated settings turn off analytics, Statsig and feedback uploads,
+and the relay also refuses the feedback methods. Relmio adds no log and no new
+recipient.
+
+**Unknown.** The headers and history the installed CLI really sends, its
+telemetry traffic and the models an account gets were not observed.

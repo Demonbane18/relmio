@@ -7,11 +7,12 @@ import {
   validateClaudeReview, createSafeLocalN8nClaudeSnapshot,
 } from "../domain/local-n8n-claude.js";
 import { CANDIDATE_VERSION, validModels } from "../claude/launcher.js";
-import { buildClaudeCompanionBundle, claudeArchFromMachine, parseClaudeAuthStatus, renewClaudeLaunchConfig } from "../claude/companion.js";
+import { buildClaudeCompanionBundle, claudeArchFromMachine, claudeBuildPin, claudeCompanionPin, parseClaudeAuthStatus, renewClaudeLaunchConfig } from "../claude/companion.js";
 import { validateDockerName } from "../domain/validation.js";
 import { runLocalProcess, validateLocalDockerHost, lockDownLocalPath } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
+import { MAX_INSTALL_MARKER_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile } from "./bounded-managed-file.js";
 import { attestLocalN8nAliases } from "../domain/local-n8n-network.js";
 
 const ALIAS = "relmio-claude";
@@ -20,6 +21,7 @@ const imageOf = marker => `relmio-claude:${marker.launchConfig.version}`;
 const VOLUME = "relmio-claude_claude-account";
 const MARKER = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";
+const MAX_CLAUDE_FILE_BYTES = 1024 * 1024;
 const ID = /^[a-f0-9]{64}$/u;
 const SHA = /^[a-f0-9]{64}$/u;
 const FILES = ["Dockerfile", "compose.yml", "login.sh", "renew.sh", "app/src/gateway/claude-chat.js", "app/src/claude/launcher.js", "app/package.json", ".env", "launch.json"];
@@ -69,7 +71,7 @@ async function inspect(deps, root, host, kind, name) {
 function options(deps = {}) {
   return { fileSystem: defaultFileSystem, env: process.env, homeDirectory: homedir(), runProcess: runLocalProcess,
     platform: process.platform, lockDownPath: lockDownLocalPath, getProcessIdentity: getLocalProcessIdentity,
-    now: () => new Date(), claudeVersion: CANDIDATE_VERSION, ...deps };
+    now: () => new Date(), ...deps };
 }
 // Owner decision: local Claude is macOS/Linux only. The refusal runs before any Docker call, lock or write.
 export const LOCAL_CLAUDE_UNSUPPORTED_MESSAGE = "Claude on this computer needs macOS or Linux. It is not available on Windows.";
@@ -102,7 +104,7 @@ async function readMarker(deps, root) {
   directory(homeEntry);
   const entry = await stat(fs, join(home, ROOT_MARKER));
   if (!entry?.isFile?.() || entry.isSymbolicLink()) throw new Error("The Relmio local storage directory is not an owned managed root.");
-  const rootMarker = json(await fs.readFile(join(home, ROOT_MARKER), "utf8"));
+  const rootMarker = json(await readBoundedRegularFile(fs, join(home, ROOT_MARKER), MAX_ROOT_MARKER_BYTES));
   if (rootMarker?.schemaVersion !== 1 || rootMarker.kind !== "relmio-local-root") throw new Error("The Relmio root marker is invalid.");
   const local = await stat(fs, dirname(root));
   if (!local) return null;
@@ -111,8 +113,8 @@ async function readMarker(deps, root) {
   if (!found) return null;
   directory(found);
   const markerFile = await stat(fs, join(root, MARKER));
-  if (!markerFile?.isFile?.() || markerFile.isSymbolicLink() || markerFile.size > 16384) throw new Error("The local Claude directory is unmanaged. Remove it yourself before wizard setup.");
-  const marker = json(await fs.readFile(join(root, MARKER), "utf8"));
+  if (!markerFile?.isFile?.() || markerFile.isSymbolicLink() || markerFile.size > MAX_INSTALL_MARKER_BYTES) throw new Error("The local Claude directory is unmanaged. Remove it yourself before wizard setup.");
+  const marker = json(await readBoundedRegularFile(fs, join(root, MARKER), MAX_INSTALL_MARKER_BYTES));
   if (marker?.schemaVersion !== 1 || marker.kind !== "relmio-claude-companion" || !/^[a-f0-9]{32}$/u.test(marker.installId ?? "") ||
       marker.target !== LOCAL_N8N_CLAUDE_TARGET || !SHA.test(marker.tokenSha256 ?? "") ||
       !["arm64", "amd64"].includes(marker.arch) || !validModels(marker.models) || !ID.test(marker.n8nContainerId ?? "") ||
@@ -121,17 +123,18 @@ async function readMarker(deps, root) {
   validateLocalDockerHost(marker.dockerHost, { platform: deps.platform });
   validateDockerName(marker.network); validateDockerName(marker.n8nContainerName);
   // An approval Relmio wrote for any Claude Code release it pinned, so a later pin cannot lock the companion out.
-  renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime(), marker.launchConfig?.version);
-  if (JSON.stringify(marker.launchConfig.models) !== JSON.stringify(marker.models) ||
+  const pin = claudeCompanionPin(marker.arch, marker.launchConfig?.version);
+  renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime(), pin.version);
+  if (marker.launchConfig.executableSha256 !== pin.executableSha256 ||
+      JSON.stringify(marker.launchConfig.models) !== JSON.stringify(marker.models) ||
       marker.expiresAt !== marker.launchConfig.qualification.expiresAt ||
       marker.files["launch.json"] !== sha(`${JSON.stringify(marker.launchConfig, null, 2)}\n`)) throw new Error("The local Claude approval marker is invalid.");
   return marker;
 }
-// Renewal, sign-in and model checks start Claude Code, so they need the release this Relmio pins.
-// Status, sign-out and removal work with the release the companion was built with.
-function requireCurrentPin(deps, marker) {
-  if (marker.launchConfig.version !== deps.claudeVersion) {
-    throw new Error(`This Claude companion uses Claude Code ${marker.launchConfig.version}, but Relmio now uses ${deps.claudeVersion}. Remove it with Keep my Claude sign-in for a reinstall, then set it up again.`);
+// Only status, sign-out and removal may use an earlier release.
+function requireCurrentPin(marker) {
+  if (marker.launchConfig.version !== CANDIDATE_VERSION) {
+    throw new Error(`This Claude companion uses Claude Code ${marker.launchConfig.version}, but Relmio now uses ${CANDIDATE_VERSION}. Remove it with Keep my Claude sign-in for a reinstall, then set it up again.`);
   }
 }
 function owned(container, marker) {
@@ -209,12 +212,20 @@ async function launchHash(deps, root, marker, path = join(root, "launch.json"), 
 }
 async function attestFiles(deps, root, marker, { skipLaunch = false } = {}) {
   const fs = deps.fileSystem;
+  let dockerfile;
+  let composeFile;
   for (const name of FILES) {
     for (let parent = dirname(join(root, name)); parent !== dirname(root); parent = dirname(parent)) directory(await stat(fs, parent));
     const entry = await stat(fs, join(root, name));
-    if (!entry?.isFile?.() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size > 1024 * 1024) throw new Error("The managed Claude files are unsafe.");
-    if (name !== "launch.json" && sha(await fs.readFile(join(root, name))) !== marker.files[name]) throw new Error("The managed Claude files changed. Nothing was changed.");
+    if (!entry?.isFile?.() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size > MAX_CLAUDE_FILE_BYTES) throw new Error("The managed Claude files are unsafe.");
+    if (name === "launch.json") continue;
+    const bytes = await readBoundedRegularFile(fs, join(root, name), MAX_CLAUDE_FILE_BYTES, { encoding: null });
+    if (sha(bytes) !== marker.files[name]) throw new Error("The managed Claude files changed. Nothing was changed.");
+    if (name === "Dockerfile") dockerfile = bytes.toString("utf8");
+    if (name === "compose.yml") composeFile = bytes.toString("utf8");
   }
+  const pin = claudeBuildPin(marker.arch, dockerfile, composeFile);
+  if (marker.launchConfig.version !== pin.version) throw new Error("The Claude approval does not match its build.");
   if (!skipLaunch) await launchHash(deps, root, marker);
 }
 // Docker keeps State.Running true while a container restarts, so the reported runtime reads Status, Restarting and Health.
@@ -374,16 +385,20 @@ export async function installLocalN8nClaude({ plan, confirmed, review }, depende
 }
 
 export async function attestLocalN8nClaudeInstallation({ installDirectory }, dependencies = {}) {
-  const deps = options(dependencies); const root = rootPath(installDirectory);
+  return attestInstallation(options(dependencies), rootPath(installDirectory));
+}
+
+async function attestInstallation(deps, root, { authStatus = false } = {}) {
   const marker = await readMarker(deps, root);
   if (!marker) throw new Error("The wizard-managed local Claude companion is not installed.");
-  requireCurrentPin(deps, marker);
+  if (!authStatus) requireCurrentPin(marker);
   if (await dockerHost(deps, root) !== marker.dockerHost) throw new Error("The selected local Docker context changed.");
   await ownedImage(deps, root, marker);
   await attestFiles(deps, root, marker);
   const container = await attestContainer(deps, root, marker);
   await boundary(deps, root, marker, { container });
-  return { installDirectory: root, projectName: ALIAS, dockerHost: marker.dockerHost, serviceName: ALIAS, containerId: container.Id };
+  return { installDirectory: root, projectName: ALIAS, dockerHost: marker.dockerHost, serviceName: ALIAS,
+    containerId: container.Id, version: marker.launchConfig.version };
 }
 
 export async function getLocalN8nClaudeStatus(dependencies = {}) {
@@ -400,7 +415,8 @@ export async function getLocalN8nClaudeStatus(dependencies = {}) {
     const runtime = containerRuntime(container);
     const snapshot = createSafeLocalN8nClaudeSnapshot({ target: LOCAL_N8N_CLAUDE_TARGET, endpoint: LOCAL_N8N_CLAUDE_ENDPOINT,
       auth: { configured: true, disclosure: "one-time" }, canRemove: true, models: marker.models,
-      expiresAt: marker.expiresAt, approvalExpired: Date.parse(marker.expiresAt) <= deps.now().getTime(), runtime });
+      expiresAt: marker.expiresAt, approvalExpired: Date.parse(marker.expiresAt) <= deps.now().getTime(), runtime,
+      ...(marker.launchConfig.version !== CANDIDATE_VERSION ? { securityRebuild: ["claude-code"] } : {}) });
     let healthy = false;
     try {
       await ownedImage(deps, root, marker);
@@ -414,8 +430,8 @@ export async function getLocalN8nClaudeStatus(dependencies = {}) {
 export async function getLocalN8nClaudeAuthStatus(_request = {}, dependencies = {}) {
   const deps = options(dependencies);
   const root = await resolveLocalN8nClaudeInstallRoot(deps);
-  const installed = await attestLocalN8nClaudeInstallation({ installDirectory: root }, deps);
-  const result = await docker(deps, { args: ["exec", "-w", "/data/account/empty", installed.containerId, ...authArgs(deps.claudeVersion), "status", "--json"],
+  const installed = await attestInstallation(deps, root, { authStatus: true });
+  const result = await docker(deps, { args: ["exec", "-w", "/data/account/empty", installed.containerId, ...authArgs(installed.version), "status", "--json"],
     cwd: root, dockerHost: installed.dockerHost, maxOutputBytes: 64 * 1024, timeoutMs: 60_000 });
   if (![0, 1].includes(result?.code)) throw dockerFailure(new Error("The Claude sign-in status check failed."));
   return parseClaudeAuthStatus(result.stdout);
@@ -491,7 +507,7 @@ export async function changeLocalN8nClaude({ action, confirmed, review, keepLogi
   return withChange(dependencies, async (deps, root) => {
     const marker = await readMarker(deps, root);
     if (!marker) throw new Error("The wizard-managed local Claude companion is not installed.");
-    if (action === "renew") requireCurrentPin(deps, marker);
+    if (action === "renew") requireCurrentPin(marker);
     if (await dockerHost(deps, root) !== marker.dockerHost) throw new Error("The selected Docker context changed.");
     const launchImageMissing = action === "remove" && !(await ownedImage(deps, root, marker, { absentAllowed: true, recorded: true }));
     await attestFiles(deps, root, marker, { skipLaunch: launchImageMissing });
@@ -505,7 +521,7 @@ export async function changeLocalN8nClaude({ action, confirmed, review, keepLogi
       await boundary(deps, root, marker, { container });
       // The host may not read launch.json once it is 10001-owned; readMarker proved this text hashes to the marker.
       const previous = { contents: `${JSON.stringify(marker.launchConfig, null, 2)}\n`, hash: marker.files["launch.json"] };
-      marker.launchConfig = renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime(), deps.claudeVersion);
+      marker.launchConfig = renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime());
       marker.expiresAt = marker.launchConfig.qualification.expiresAt;
       const contents = `${JSON.stringify(marker.launchConfig, null, 2)}\n`;
       marker.files["launch.json"] = sha(contents);
