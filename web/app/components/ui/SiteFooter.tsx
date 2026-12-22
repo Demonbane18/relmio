@@ -26,7 +26,7 @@ export const creatorLinks: ReadonlyArray<{ href: string; network: string; handle
 ];
 
 // Drawn twice: the front of the doorway, and its side as a copy behind.
-const doorway = "M0 220V112A112 112 0 0 1 224 112V220H178V112A66 66 0 0 0 46 112V220Z";
+export const doorway = "M0 220V112A112 112 0 0 1 224 112V220H178V112A66 66 0 0 0 46 112V220Z";
 
 function NewTabNote() {
   return <span className="rm-visually-hidden"> (opens in a new tab)</span>;

@@ -85,6 +85,10 @@
   stroke-width: 5;
 }
 
+.doorwaySide {
+  fill: var(--rm-brand-cream-shade);
+}
+
 .copy {
   display: grid;
   justify-items: start;

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "./components/ui/Icon";
+import { doorway } from "./components/ui/SiteFooter";
 import styles from "./site.module.css";
 
 export const metadata: Metadata = {
@@ -15,12 +16,10 @@ export default function NotFound() {
     <main id="main-content" className="rm-app__main" tabIndex={-1}>
       <div className={`rm-container ${styles.page}`}>
         {/* The home scene's doorway, empty: the mascot is elsewhere. */}
-        <svg className={styles.art} viewBox="-12 -12 248 260" aria-hidden="true">
-          <ellipse className={styles.shadow} cx="112" cy="226" rx="128" ry="12" />
-          <path
-            className={styles.doorway}
-            d="M0 220V102C0 39 42 0 112 0s112 39 112 102v118h-46V108c0-40-22-63-66-63s-66 23-66 63v112z"
-          />
+        <svg className={styles.art} viewBox="-12 -12 266 260" aria-hidden="true">
+          <ellipse className={styles.shadow} cx="121" cy="226" rx="132" ry="12" />
+          <path className={`${styles.doorway} ${styles.doorwaySide}`} transform="translate(18 -6)" d={doorway} />
+          <path className={styles.doorway} d={doorway} />
         </svg>
         <div className={styles.copy}>
           <p className="rm-eyebrow">404</p>
