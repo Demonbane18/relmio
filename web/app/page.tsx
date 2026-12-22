@@ -82,8 +82,8 @@ export default async function Home() {
             </h1>
             <p className={`rm-lede ${styles.lede}`}>
               Use your own ChatGPT, Claude or SuperGrok plan, or a local model, in your
-              self-hosted n8n. Relmio sets up a private companion next to n8n and changes
-              nothing until you approve.
+              self-hosted n8n. Relmio sets up a private companion next to n8n after you
+              approve the plan.
             </p>
             <div className={styles.actions}>
               <Link className={`rm-button rm-button--primary ${styles.cta}`} href="/install">

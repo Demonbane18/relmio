@@ -10,7 +10,7 @@ import styles from "./install.module.css";
 
 export const metadata = pageMetadata(
   "Install Relmio for self-hosted n8n",
-  "Install the local Relmio wizard with Homebrew, macOS/Linux, PowerShell, Command Prompt, or NPX. It changes nothing until you approve the exact plan.",
+  "Install the local Relmio wizard with Homebrew, macOS/Linux, PowerShell, Command Prompt, or NPX. Review the plan before Relmio writes to your server.",
   "/install",
 );
 
@@ -40,7 +40,7 @@ export default function InstallPage() {
             </h1>
             <p className={styles.lede}>
               Connect a compatible self-hosted n8n setup from your own computer. Relmio
-              inspects the target first and changes nothing until you approve the exact plan.
+              inspects the target first. You approve the exact plan before it writes to your server.
             </p>
           </div>
         </section>
@@ -85,7 +85,7 @@ export default function InstallPage() {
                 <span className={classNames(styles.frameBar, styles.frameBarShort)} />
               </div>
               <strong>Relmio starts in your terminal</strong>
-              <span>Keep that window open while you use the wizard.</span>
+              <span>With Homebrew, run <code>relmio</code> after installation. Keep the terminal open while you use the wizard.</span>
             </li>
             <li>
               <div className={styles.frame} aria-hidden="true">
@@ -111,7 +111,7 @@ export default function InstallPage() {
                 ))}
               </div>
               <strong>Choose your setup</strong>
-              <span>Pick where n8n runs. Nothing changes until you approve the plan.</span>
+              <span>Pick where n8n runs. Review the plan and confirm before Relmio writes to your server.</span>
             </li>
           </ol>
         </section>
@@ -168,12 +168,17 @@ export default function InstallPage() {
               <summary>Runtime and Node.js</summary>
               <div className="rm-disclosure__body">
                 <p>
-                  Direct installers reuse Node.js 24 or newer when it is installed.
-                  Otherwise they download and verify a temporary official runtime, run
-                  the one-shot wizard in the foreground and remove that runtime
-                  afterward.
+                  Direct installers reuse an installed Node.js 24 (24.24.0 or newer) or
+                  Node.js 26 (26.15.1 or newer) when npx is in the same folder. They
+                  check only the node your shell runs. Otherwise they say why, download
+                  and verify a temporary official runtime, run the one-shot wizard in
+                  the foreground and remove that runtime afterward.
                 </p>
-                <p>NPX needs Node.js 24 or newer.</p>
+                <p>
+                  NPX needs Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or
+                  newer). These versions carry the Node.js security fixes of December
+                  2026; Relmio warns on any other version.
+                </p>
               </div>
             </details>
             <details className="rm-disclosure">
@@ -198,8 +203,8 @@ export default function InstallPage() {
                   credential.
                 </p>
                 <p>
-                  ChatGPT/Codex sign-in tokens expire. The Codex authentication guide describes automatic
-                  refresh but gives no fixed lifetime, and Relmio&apos;s bridge refreshes its own copy.{" "}
+                  Signing in with ChatGPT and allowing plan use are separate steps. Tokens expire.
+                  Relmio refreshes its own registration and does not import your personal Codex login.{" "}
                   <a
                     className="rm-link"
                     href="https://learn.chatgpt.com/docs/auth"

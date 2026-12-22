@@ -15,6 +15,8 @@ import {
   resolveLocalN8nModelInstallRoot,
 } from "../src/services/local-n8n-model-installer.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { getLocalDashboardStatus } from "../src/services/local-dashboard.js";
+import { startIsolatedWizard } from "./helpers/siwc-wizard.js";
 
 const HOST = process.platform === "win32" ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
 const DRIFTED_UNIX_HOST = "unix:///another/docker.sock";
@@ -25,6 +27,8 @@ const PROJECT = `relmio-n8n-local-model-${INSTALL}`;
 const VOLUME = `${PROJECT}_model-cache`;
 const RESOURCE = { memoryBytes: 8 * 1024 ** 3, cpus: 4, diskAvailableBytes: 50 * 1024 ** 3 };
 const MODEL = "qwen3:0.6b";
+const PUBLISHED_OLLAMA = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
+const PUBLISHED_HELPER = "node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6";
 const DIGEST = "sha256:7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435";
 const safe = (extra = {}) => withTestLocalSecurity({ env: {}, randomBytes: () => Buffer.from(extra.nextOperation ? RETRY : INSTALL, "hex"), ...extra });
 const plan = (overrides = {}) => createLocalN8nModelPlan({ dockerHost: HOST, n8nContainerId: N8N, n8nContainerName: "fixture-n8n", dockerNetworkId: NETWORK, networkName: "fixture-net", modelId: MODEL, hostResources: RESOURCE, ...overrides });
@@ -37,10 +41,12 @@ function status(operation, state, changes = {}) {
     inferenceVerified: state === "model-ready", errorCode: state === "model-error" ? "download-failed" : null,
     writerMayBeActive: state === "downloading", updatedAt: "2026-09-26T00:00:00.000Z", ...changes }) + "\n";
 }
-function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false, foreignVolume = false, published = false, imageDrift = false, failStart = false, failImagePull = false, failHelperBuild = false, failHelperRun = false, failHelperStop = false, changedContext = false, pruneEnvironment = "1", dockerHost = HOST, diskAvailableBytes = RESOURCE.diskAvailableBytes } = {}) {
+function runner({ modelId = MODEL, networkOptions = {}, networkFlags = {}, aliasCollision = false, foreignVolume = false, published = false, imageDrift = false, failStart = false, failImagePull = false, failHelperBuild = false, failHelperRun = false, failHelperStop = false, changedContext = false, pruneEnvironment = "1", dockerHost = HOST, diskAvailableBytes = RESOURCE.diskAvailableBytes } = {}) {
   const calls = [];
+  const budget = plan({ modelId });
   let runtime = false, volume = false, helper = false, helperRunning = false, helperState = "downloading", operation = OPERATION, helperExpectedDigest = null, helperImage = false, runtimeImage = false, logChanges = {}, n8nAvailable = true, logsVisible = true, logsFail = false, restartHealthChecks = 0, pendingHealthChecks = 0, runtimeBudgetDrift = {}, helperBudgetDrift = {};
   const projectLabels = { "com.docker.compose.project": PROJECT, "io.relmio.managed": "true", "io.relmio.target": "n8n-local-model", "io.relmio.install": INSTALL };
+  let n8nId = N8N, n8nName = "fixture-n8n";
   const result = async spec => {
     calls.push(spec);
     assert.equal(spec.file, "docker");
@@ -61,21 +67,21 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
     if (args[0] === "version") return ok("29.0.0\n");
     if (args[0] === "info") return ok({ MemTotal: RESOURCE.memoryBytes, NCPU: RESOURCE.cpus });
     if (args[0] === "run") return ok({ bytes: diskAvailableBytes });
-    if (args[0] === "ps" && args.includes("status=running")) return ok({ ID: N8N, Image: "docker.n8n.io/n8nio/n8n:latest" });
+    if (args[0] === "ps" && args.includes("status=running")) return ok(n8nAvailable ? { ID: n8nId, Image: "docker.n8n.io/n8nio/n8n:latest" } : "");
     if (args[0] === "ps" && args.includes(`label=com.docker.compose.project=${PROJECT}`)) return ok([...(runtime ? [{ ID: RUNTIME }] : []), ...(helper ? [{ ID: HELPER }] : [])].map(JSON.stringify).join("\n"));
     if (args[0] === "volume" && args[1] === "ls") return ok(volume ? { Name: VOLUME } : "");
     if (args[0] === "container" && args[1] === "inspect") {
-      if (at === N8N) return n8nAvailable ? ok({ Id: N8N, Image: IMAGE, Name: "/fixture-n8n", Config: { Image: "docker.n8n.io/n8nio/n8n:latest" }, State: { Running: true }, NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: ["fixture-n8n"] } } } }) : absent();
+      if (at === n8nId) return n8nAvailable ? ok({ Id: n8nId, Image: IMAGE, Name: `/${n8nName}`, Config: { Image: "docker.n8n.io/n8nio/n8n:latest" }, State: { Running: true }, NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [n8nName] } } } }) : absent();
       if (at === "8".repeat(64)) return ok({ Id: at, Name: "/foreign-model", Config: { Labels: {} }, NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: ["n8n-local-model"] } } } });
       if ((at === RUNTIME || at === `${PROJECT}-local-model-1`) && runtime) return ok({
         Id: RUNTIME, Image: imageDrift ? HELPER_IMAGE : IMAGE, Name: `/${PROJECT}-local-model-1`,
         Config: {
-          Image: LOCAL_MODEL_RUNTIME_IMAGE,
+          Image: result.runtimePin,
           Labels: { ...projectLabels, "com.docker.compose.service": "local-model" },
           Env: [
             "OLLAMA_HOST=0.0.0.0:11434", "OLLAMA_NO_CLOUD=1",
             ...(pruneEnvironment === null ? [] : [`OLLAMA_NOPRUNE=${pruneEnvironment}`]),
-            "OLLAMA_MODELS=/root/.ollama/models", `OLLAMA_CONTEXT_LENGTH=${plan().contextTokens}`,
+            "OLLAMA_MODELS=/root/.ollama/models", `OLLAMA_CONTEXT_LENGTH=${budget.contextTokens}`,
             "OLLAMA_NUM_PARALLEL=1", "OLLAMA_MAX_LOADED_MODELS=1",
             "NVIDIA_VISIBLE_DEVICES=void", "CUDA_VISIBLE_DEVICES=-1",
           ],
@@ -84,30 +90,30 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
         HostConfig: {
           PortBindings: published ? { "11434/tcp": [{ HostPort: "11434" }] } : {},
           Privileged: false, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ReadonlyRootfs: true, RestartPolicy: { Name: "unless-stopped" }, PidsLimit: 256,
-          Memory: plan().memoryBytes, MemorySwap: plan().memoryBytes, NanoCpus: Math.round(plan().cpus * 1e9), ...runtimeBudgetDrift,
+          Memory: budget.memoryBytes, MemorySwap: budget.memoryBytes, NanoCpus: Math.round(budget.cpus * 1e9), ...runtimeBudgetDrift,
         },
         Mounts: [{ Type: "volume", Name: VOLUME, Destination: "/root/.ollama", RW: true }],
         NetworkSettings: {
-          Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: ["n8n-local-model", "local-model"] } },
+          Networks: networkFlags.Id && runtime === "stopped" ? {} : { "fixture-net": { NetworkID: NETWORK, Aliases: ["n8n-local-model", "local-model"] } },
           Ports: { "11434/tcp": published ? [{ HostIp: "0.0.0.0", HostPort: "11434" }] : null },
         },
       });
-      if ((at === HELPER || at === `${PROJECT}-model-pull-${operation}`) && helper) return ok({ Id: HELPER, Image: HELPER_IMAGE, Name: `/${PROJECT}-model-pull-${operation}`, Config: { Image: `relmio-n8n-local-model-acquisition-${INSTALL}:local`, Cmd: [MODEL, operation, ...(helperExpectedDigest ? [helperExpectedDigest] : [])], Labels: { ...projectLabels, "com.docker.compose.service": "acquisition", "com.docker.compose.oneoff": "True", "io.relmio.operation": operation } }, State: { Running: helperRunning, Status: helperRunning ? "running" : "exited", ExitCode: helperState === "model-ready" ? 0 : 1 }, HostConfig: { PortBindings: {}, Privileged: false, ReadonlyRootfs: true, RestartPolicy: { Name: "no" }, PidsLimit: 64, Memory: 268_435_456, MemorySwap: 268_435_456, NanoCpus: 500_000_000, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ...helperBudgetDrift }, Mounts: [], NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [] } }, Ports: {} } });
+      if ((at === HELPER || at === `${PROJECT}-model-pull-${operation}`) && helper) return ok({ Id: HELPER, Image: HELPER_IMAGE, Name: `/${PROJECT}-model-pull-${operation}`, Config: { Image: `relmio-n8n-local-model-acquisition-${INSTALL}:local`, Cmd: [modelId, operation, ...(helperExpectedDigest ? [helperExpectedDigest] : [])], Labels: { ...projectLabels, "com.docker.compose.service": "acquisition", "com.docker.compose.oneoff": "True", "io.relmio.operation": operation } }, State: { Running: helperRunning, Status: helperRunning ? "running" : "exited", ExitCode: helperState === "model-ready" ? 0 : 1 }, HostConfig: { PortBindings: {}, Privileged: false, ReadonlyRootfs: true, RestartPolicy: { Name: "no" }, PidsLimit: 64, Memory: 268_435_456, MemorySwap: 268_435_456, NanoCpus: 500_000_000, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ...helperBudgetDrift }, Mounts: [], NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [] } }, Ports: {} } });
       return absent();
     }
-    if (args[0] === "network") return ok({ Id: NETWORK, Name: "fixture-net", Driver: "bridge", Scope: "local", Internal: false, Options: networkOptions, ...networkFlags, Containers: { ...(n8nAvailable ? { [N8N]: { Name: "fixture-n8n" } } : {}), ...(runtime ? { [RUNTIME]: { Name: `${PROJECT}-local-model-1` } } : {}), ...(aliasCollision ? { ["8".repeat(64)]: { Name: "n8n-local-model" } } : {}) } });
+    if (args[0] === "network") return ok({ Id: NETWORK, Name: "fixture-net", Driver: "bridge", Scope: "local", Internal: false, Options: networkOptions, ...networkFlags, Containers: { ...(n8nAvailable ? { [n8nId]: { Name: n8nName } } : {}), ...(runtime ? { [RUNTIME]: { Name: `${PROJECT}-local-model-1` } } : {}), ...(aliasCollision ? { ["8".repeat(64)]: { Name: "foreign-model" } } : {}) } });
     if (args[0] === "volume" && args[1] === "inspect") {
       if (!volume && at === VOLUME) return foreignVolume ? ok({ Name: VOLUME, Labels: {} }) : absent();
       return ok({ Name: VOLUME, Labels: { ...projectLabels } });
     }
     if (args[0] === "image" && args[1] === "pull") { runtimeImage = !failImagePull; return failImagePull ? absent() : ok(); }
     if (args[0] === "image" && args[1] === "inspect") {
-      if (at === LOCAL_MODEL_RUNTIME_IMAGE) return runtimeImage ? ok({ Id: IMAGE }) : absent();
+      if (at === result.runtimePin) return runtimeImage ? ok({ Id: IMAGE }) : absent();
       if (at === `relmio-n8n-local-model-acquisition-${INSTALL}:local`) return helperImage ? ok({ Id: HELPER_IMAGE, Config: { Labels: { "io.relmio.managed": "true", "io.relmio.target": "n8n-local-model", "io.relmio.install": INSTALL } } }) : absent();
       return absent();
     }
     if (args[0] === "image" && args[1] === "rm") { helperImage = false; return ok(); }
-    if (args[0] === "logs") return logsFail ? absent() : ok(logsVisible ? status(operation, helperState, { ...(helperState === "downloading" ? { completedBytes: 1024, totalBytes: 2048 } : {}), ...logChanges }) : "");
+    if (args[0] === "logs") return logsFail ? absent() : ok(logsVisible ? status(operation, helperState, { modelId, ...(helperState === "downloading" ? { completedBytes: 1024, totalBytes: 2048 } : {}), ...logChanges }) : "");
     if (args[0] === "container" && args[1] === "stop") { if (args.includes(HELPER)) { if (failHelperStop) return absent(); helperRunning = false; } else runtime = "stopped"; return ok(at); }
     if (args[0] === "container" && args[1] === "start") { runtime = "running"; pendingHealthChecks = restartHealthChecks; return ok(RUNTIME); }
     if (args[0] === "container" && args[1] === "rm") { if (args.includes(HELPER)) helper = false; else if (args.includes(RUNTIME)) runtime = false; return ok(); }
@@ -129,9 +135,13 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
     throw new Error(`Unexpected fake Docker call ${args.join(" ")}`);
   };
   result.calls = calls;
+  result.runtimePin = LOCAL_MODEL_RUNTIME_IMAGE;
   result.complete = (phase = "model-ready", changes = {}) => { helperRunning = false; helperState = phase; logChanges = changes; };
   result.state = () => ({ runtime, volume, helper, helperImage });
   result.setN8nAvailable = value => { n8nAvailable = value; };
+  result.recreateN8n = () => { n8nId = "9".repeat(64); n8nName = "new-n8n"; };
+  result.changeNetwork = () => { networkFlags.Id = "7".repeat(64); };
+  result.claimAlias = () => { aliasCollision = true; };
   result.setLogsVisible = value => { logsVisible = value; };
   result.setLogsFail = value => { logsFail = value; };
   result.setFailImagePull = value => { failImagePull = value; };
@@ -141,6 +151,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
   result.setFailHelperStop = value => { failHelperStop = value; };
   result.setRuntimeStopped = () => { runtime = "stopped"; };
   result.setRestartHealthChecks = value => { restartHealthChecks = value; };
+  result.setPendingHealthChecks = value => { pendingHealthChecks = value; };
   result.setRuntimeBudgetDrift = value => { runtimeBudgetDrift = value; };
   result.setHelperBudgetDrift = value => { helperBudgetDrift = value; };
   return result;
@@ -337,7 +348,162 @@ test("confirmed install retains a private cache during download, then verifies r
   assert.equal(ready.status, "model-ready");
   assert.equal(ready.modelDigest, DIGEST.slice(7));
   assert.equal(ready.endpoint, "http://n8n-local-model:11434/v1");
+  assert.equal(ready.runtimeWarning, undefined);
+  assert.notEqual(plan().runtimeImage, PUBLISHED_OLLAMA);
   assert.equal(runProcess.calls.every(item => item.args[0] !== "exec"), true);
+});
+
+// Recreate the files and Docker image recorded by 0.25.1, including its helper base.
+async function recordedRuntime(deps, image, approvedModelDigest) {
+  const root = await resolveLocalN8nModelInstallRoot(deps);
+  const path = join(root, ".managed-by-relmio.json");
+  const marker = JSON.parse(await fs.readFile(path, "utf8"));
+  marker.runtimeImage = image;
+  if (approvedModelDigest) marker.approvedModelDigest = approvedModelDigest;
+  const catalog = await fs.readFile(new URL("../src/local-model/catalog-2026-09-26.mjs", import.meta.url), "utf8");
+  await fs.writeFile(join(root, "catalog.mjs"), catalog);
+  marker.fileHashes["catalog.mjs"] = createHash("sha256").update(catalog).digest("hex");
+  for (const [file, pattern, replacement] of [
+    ["compose.yaml", LOCAL_MODEL_RUNTIME_IMAGE, image],
+    ["Dockerfile.acquisition", /^FROM .+$/mu, `FROM ${PUBLISHED_HELPER}`],
+  ]) {
+    const text = (await fs.readFile(join(root, file), "utf8")).replace(pattern, replacement);
+    await fs.writeFile(join(root, file), text);
+    marker.fileHashes[file] = createHash("sha256").update(text).digest("hex");
+  }
+  await fs.writeFile(path, `${JSON.stringify(marker)}\n`);
+  deps.runProcess.runtimePin = image;
+}
+
+test("published local Ollama keeps its verified model, warns on retry and allows reviewed removal", async t => {
+  const runProcess = runner();
+  const deps = safe({ homeDirectory: await home(t), runProcess });
+  await installLocalN8nModel({ plan: plan(), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA);
+  runProcess.complete();
+  const status = await getLocalN8nModelStatus(deps);
+  assert.equal(status.status, "model-ready");
+  assert.equal(status.modelDigest, DIGEST.slice(7));
+  assert.match(status.runtimeWarning, /0\.34\.4/u);
+  runProcess.complete("model-error");
+  const retry = await reviewLocalN8nModelAction({ action: "retry" }, deps);
+  const before = runProcess.calls.length;
+  const resumed = await applyLocalN8nModelAction({ review: retry, confirmed: true }, { ...deps, randomBytes: () => Buffer.from(RETRY, "hex") });
+  assert.equal(resumed.status, "downloading");
+  assert.equal(resumed.runtimeWarning, status.runtimeWarning);
+  assert.ok(runProcess.calls.slice(before).every(call => !call.args.includes("pull") && !call.args.includes("up")));
+  runProcess.complete();
+  const remove = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, deps);
+  assert.equal((await applyLocalN8nModelAction({ review: remove, confirmed: true }, deps)).cacheRetained, false);
+});
+
+test("local model status and dashboard keep the security warning without hiding the verified model", async t => {
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner() });
+  await installLocalN8nModel({ plan: plan(), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA);
+  deps.runProcess.complete();
+  const sessionToken = "m".repeat(43);
+  const absent = async () => ({ managed: false, state: "absent" });
+  const wizard = await startIsolatedWizard({ sessionToken, services: {
+    getLocalN8nModelStatus: () => getLocalN8nModelStatus(deps),
+    getLocalDashboardStatus: ({ inspectLocalN8nModel }) => getLocalDashboardStatus({
+      inspectLocalN8nModel, getDockerStatus: async () => ({ dockerAvailable: false }),
+      inspectLocalEndpoint: absent, inspectLocalN8nStack: absent, inspectLocalN8nSidecar: absent,
+      inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent, inspectLocalN8nClaude: absent,
+    }),
+  } });
+  t.after(() => wizard.close());
+  const get = async path => (await fetch(wizard.origin + path, { headers: { "X-Setup-Token": sessionToken } })).json();
+  const runtime = await fetch(`${wizard.origin}/local-model/runtime.js`);
+  assert.equal(runtime.status, 200);
+  assert.match(runtime.headers.get("content-type"), /^text\/javascript/u);
+  const status = await get("/api/local/model/status");
+  assert.match(status.runtimeWarning, /0\.34\.4/u);
+  const dashboard = await get("/api/local/dashboard");
+  const service = dashboard.services.find(item => item.target === status.target);
+  assert.equal(service.snapshot.runtimeWarning, status.runtimeWarning);
+  assert.equal(service.snapshot.model.digest, status.modelDigest);
+  assert.deepEqual(service.actions, ["remove"]);
+});
+
+test("published local Ollama interrupted before pull resumes only its recorded bootstrap", async t => {
+  const runProcess = runner({ failImagePull: true });
+  const deps = safe({ homeDirectory: await home(t), runProcess });
+  await assert.rejects(() => installLocalN8nModel({ plan: plan(), confirmed: true }, deps));
+  await recordedRuntime(deps, PUBLISHED_OLLAMA);
+  runProcess.setFailImagePull(false);
+  const review = await reviewLocalN8nModelAction({ action: "retry" }, deps);
+  const resumed = await applyLocalN8nModelAction({ review, confirmed: true }, deps);
+  assert.equal(resumed.status, "downloading");
+  assert.match(resumed.runtimeWarning, /0\.34\.4/u);
+  assert.equal(runProcess.calls.filter(call => call.args.includes("pull")).at(-1).args.at(-1), PUBLISHED_OLLAMA);
+});
+
+test("local Qwen3.5 retains verified old weights but a retired download needs fresh setup", async t => {
+  const modelId = "qwen3.5:2b";
+  const previous = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner({ modelId }) });
+  await installLocalN8nModel({ plan: plan({ modelId }), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA, previous);
+  deps.runProcess.complete("model-ready", { modelDigest: previous });
+  const ready = await getLocalN8nModelStatus(deps);
+  assert.equal(ready.status, "model-ready");
+  assert.equal(ready.modelDigest, previous.slice(7));
+  deps.runProcess.complete("model-error", { errorCode: "model-identity-changed" });
+  const failed = await getLocalN8nModelStatus(deps);
+  assert.equal(failed.downloadUnavailable, true);
+  await assert.rejects(() => reviewLocalN8nModelAction({ action: "retry" }, deps));
+  const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, deps);
+  assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, deps)).cacheRetained, false);
+});
+
+test("a legacy Qwen3.5 runtime that is still starting does not ask to delete its verified cache", async t => {
+  const modelId = "qwen3.5:2b";
+  const previous = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner({ modelId }) });
+  await installLocalN8nModel({ plan: plan({ modelId }), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA, previous);
+  deps.runProcess.complete("model-ready", { modelDigest: previous });
+  deps.runProcess.setPendingHealthChecks(100);
+  const starting = await getLocalN8nModelStatus(deps);
+  assert.equal(starting.status, "partial");
+  assert.equal(starting.downloadUnavailable, undefined);
+  deps.runProcess.setPendingHealthChecks(0);
+  assert.equal((await getLocalN8nModelStatus(deps)).status, "model-ready");
+});
+
+test("a stopped legacy Qwen3.5 runtime can still retry its verified cache", async t => {
+  const modelId = "qwen3.5:2b";
+  const previous = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner({ modelId }) });
+  await installLocalN8nModel({ plan: plan({ modelId }), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA, previous);
+  deps.runProcess.complete("model-ready", { modelDigest: previous });
+  deps.runProcess.setRuntimeStopped();
+  const status = await getLocalN8nModelStatus(deps);
+  assert.equal(status.status, "partial");
+  assert.equal(status.downloadUnavailable, undefined);
+  const review = await reviewLocalN8nModelAction({ action: "retry" }, deps);
+  assert.equal(review.modelDigest, previous.slice(7));
+  const resumed = await applyLocalN8nModelAction({ review, confirmed: true }, { ...deps, randomBytes: () => Buffer.from(RETRY, "hex") });
+  assert.equal(resumed.status, "downloading");
+  assert.equal(deps.runProcess.calls.findLast(call => call.args.includes("run") && call.args.includes("acquisition")).args.at(-1), previous);
+});
+
+test("local Ollama refuses a swapped pin or an unknown digest even if recorded", async t => {
+  const runProcess = runner();
+  const deps = safe({ homeDirectory: await home(t), runProcess });
+  await installLocalN8nModel({ plan: plan(), confirmed: true }, deps);
+  runProcess.complete();
+  for (const image of [PUBLISHED_OLLAMA, "ollama/ollama:latest"]) {
+    runProcess.runtimePin = image;
+    assert.equal((await getLocalN8nModelStatus(deps)).status, "unavailable");
+    await assert.rejects(() => reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, deps));
+  }
+  await recordedRuntime(deps, PUBLISHED_OLLAMA.replace(/.$/u, "0"));
+  assert.equal((await getLocalN8nModelStatus(deps)).status, "unavailable");
+  await assert.rejects(() => reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, deps));
+  assert.equal(runProcess.state().volume, true);
 });
 
 test("local model status accepts Docker's enabled security-option forms for runtime and helper", async t => {
@@ -472,6 +638,36 @@ test("an inference-only retry binds the installed digest and refuses a mutable m
   const operation = runProcess.calls.findLast(item => item.args[0] === "compose" && item.args.includes("run"));
   assert.deepEqual(operation.args.slice(-3), [MODEL, RETRY, DIGEST]);
 });
+
+test("local model stays manageable after Compose recreates n8n", async t => {
+  const runProcess = runner();
+  const dependencies = safe({ homeDirectory: await home(t), runProcess });
+  await installLocalN8nModel({ plan: plan(), confirmed: true }, dependencies);
+  runProcess.complete();
+  runProcess.recreateN8n();
+  assert.equal((await getLocalN8nModelStatus(dependencies)).status, "model-ready");
+  const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
+  assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, dependencies)).removed, true);
+  assert.equal(runProcess.state().volume, false);
+});
+
+for (const fault of ["changeNetwork", "claimAlias"]) {
+  test(`local model refuses retry but keeps reviewed cache removal: ${fault}`, async t => {
+    const runProcess = runner();
+    const dependencies = safe({ homeDirectory: await home(t), runProcess });
+    await installLocalN8nModel({ plan: plan(), confirmed: true }, dependencies);
+    runProcess.complete("model-error");
+    const retry = await reviewLocalN8nModelAction({ action: "retry" }, dependencies);
+    runProcess[fault]();
+    await assert.rejects(() => applyLocalN8nModelAction({ review: retry, confirmed: true }, dependencies));
+    assert.equal(runProcess.state().runtime, "running");
+    runProcess.setRuntimeStopped();
+    assert.equal((await getLocalN8nModelStatus(dependencies)).managed, true);
+    const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
+    assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, dependencies)).removed, true);
+    assert.equal(runProcess.state().volume, false);
+  });
+}
 
 test("full removal needs cache-specific review, rejects stale identity and removes only attested owned resources", async t => {
   const directory = await home(t), runProcess = runner();

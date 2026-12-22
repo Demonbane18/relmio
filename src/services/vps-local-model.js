@@ -6,7 +6,8 @@ import { validateDockerObjectId } from "../domain/local-n8n-sidecar.js";
 import { validateInstallId } from "../domain/local-endpoints.js";
 import { INSTALL_ROOT, PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND, SHARED_ROOT_MARKER_PATH, SHARED_ROOT_MARKER_CONTENT } from "../domain/safety.js";
 import { requireSupportedVpsCpu } from "../domain/vps-build-state.js";
-import { createLocalN8nModelPlan, createLocalN8nModelComposeFile, createLocalN8nModelAcquisitionDockerfile, createLocalN8nModelDockerignore, getLocalModelDefinition, hasEnabledNoNewPrivileges, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_N8N_MODEL_TARGET, LOCAL_MODEL_RUNTIME_IMAGE } from "../domain/local-n8n-model.js";
+import { createLocalN8nModelPlan, createLocalN8nModelComposeFile, createLocalN8nModelAcquisitionDockerfile, createLocalN8nModelDockerignore, getLocalModelDefinition, hasEnabledNoNewPrivileges, identifyLocalModelRuntime, installedModelNotice, modelForRuntime, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_N8N_MODEL_TARGET } from "../domain/local-n8n-model.js";
+import { isModelRuntimeForAction, modelRuntimeNotice } from "../local-model/runtime.js";
 import { parseLocalModelOperationStatus } from "../local-model/acquisition.mjs";
 import { assertLocalModelNetworkEligibility } from "../domain/local-model-network.js";
 import { assertVpsNetworkSupported } from "../domain/vps-network.js";
@@ -90,21 +91,22 @@ function validateMarker(marker) {
         marker.modelDigest !== marker.approvedModelDigest)) ||
       !DIGEST_PATTERN.test(marker.approvedModelDigest)) throw fail();
   identity(marker);
-  if (planFor(marker.containerName, marker.networkName, marker.containerId, marker.networkId, marker.modelId,
-    marker.hostResources).approvedModelDigest !== marker.approvedModelDigest) throw fail();
+  const image = identifyLocalModelRuntime(marker, compose => hash(compose) === marker.files["compose.yaml"]);
+  if (!image || (marker.runtimeImage !== undefined && marker.runtimeImage !== image) ||
+      modelForRuntime(marker.modelId, image).manifestDigest !== marker.approvedModelDigest) throw fail();
+  marker.runtimeImage = image;
   return marker;
 }
 
-function planFor(containerName, networkName, containerId, networkId, modelId, hostResources) {
+function planFor(containerName, networkName, containerId, networkId, modelId, hostResources, runtimeImage) {
   return createLocalN8nModelPlan({
     dockerHost: "unix:///var/run/docker.sock",
     n8nContainerId: validateDockerObjectId(containerId, "n8n container"),
     n8nContainerName: validateDockerName(containerName),
     dockerNetworkId: validateDockerObjectId(networkId, "network"),
     networkName: validateDockerName(networkName),
-    modelId: getLocalModelDefinition(modelId).id,
-    hostResources,
-  });
+    modelId, hostResources,
+  }, runtimeImage);
 }
 
 async function readMarker(remote) {
@@ -162,12 +164,13 @@ function attestContainer(item, marker, helper) {
   if (!owned(item.Config?.Labels, marker) ||
       item.Config.Labels["com.docker.compose.service"] !== (helper ? "acquisition" : "local-model") ||
       item.Name !== `/${helper ? names.operation : names.container}` || item.Id === marker.containerId ||
-      item.Config.Image !== (helper ? marker.helperImageId : LOCAL_MODEL_RUNTIME_IMAGE) ||
+      item.Config.Image !== (helper ? marker.helperImageId : marker.runtimeImage) ||
       (helper ? marker.helperImageId && item.Image !== marker.helperImageId : marker.runtimeImageId && item.Image !== marker.runtimeImageId) ||
       !noPublication(item) || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 ||
       item.NetworkSettings.Networks[marker.networkName]?.NetworkID !== marker.networkId ||
       host?.ReadonlyRootfs !== true || !host.CapDrop?.includes("ALL") ||
-      !hasEnabledNoNewPrivileges(host.SecurityOpt) || host.RestartPolicy?.Name !== "no" ||
+      !hasEnabledNoNewPrivileges(host.SecurityOpt) ||
+      (host.RestartPolicy?.Name !== "no" && (helper || host.RestartPolicy?.Name !== "unless-stopped")) ||
       host.Memory !== (helper ? 268435456 : budget.memoryBytes) ||
       host.MemorySwap !== (helper ? 268435456 : budget.memoryBytes) ||
       host.NanoCpus !== (helper ? 500000000 : Math.round(budget.cpus * 1e9)) ||
@@ -254,12 +257,12 @@ function checkPresentCapacity(marker, measured, cachedRetry = false) {
   }
   const required = cachedRetry
     ? Math.max(measured.diskAvailableBytes, planFor(marker.containerName, marker.networkName,
-      marker.containerId, marker.networkId, marker.modelId, marker.hostResources).requiredDiskBytes)
+      marker.containerId, marker.networkId, marker.modelId, marker.hostResources, marker.runtimeImage).requiredDiskBytes)
     : measured.diskAvailableBytes;
   // A verified cached inference retry does not re-download weights, but still
   // needs current memory/CPU capacity and free disk for logs and temporary data.
   planFor(marker.containerName, marker.networkName, marker.containerId, marker.networkId,
-    marker.modelId, { ...measured, diskAvailableBytes: required });
+    marker.modelId, { ...measured, diskAvailableBytes: required }, marker.runtimeImage);
 }
 
 function isCachedRetry(marker, status) {
@@ -297,7 +300,9 @@ async function inspectInstalled(remote, marker) {
     state = !operation ? "runtime-ready" : operation.state === "model-ready" && (!marker.modelDigest || operation.modelDigest === marker.modelDigest) ? "model-ready" : operation.state === "model-error" ? "model-error" : operation.state === "partial" ? "partial" : "downloading";
   }
   return { state, containerId: marker.containerId, networkId: marker.networkId, installId: marker.installId,
-    endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId: marker.modelId, operation };
+    endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId: marker.modelId, operation,
+    ...installedModelNotice(marker, state !== "downloading" && !operation?.modelDigest &&
+      (!marker.modelDigest || operation?.errorCode === "model-identity-changed")) };
 }
 
 export async function inspectVpsLocalModel({ remote, containerName, networkName }) {
@@ -322,7 +327,7 @@ export async function inspectVpsLocalModel({ remote, containerName, networkName 
 
 function reviewShape(action, marker, selected, modelId, hostResources, clearModelCache) {
   const domain = planFor(marker?.containerName ?? selected.containerName, marker?.networkName ?? selected.networkName,
-    selected.containerId, selected.networkId, modelId, hostResources);
+    selected.containerId, selected.networkId, modelId, hostResources, marker?.runtimeImage);
   return { action, containerName: domain.n8nContainerName, networkName: domain.networkName,
     containerId: domain.n8nContainerId, networkId: domain.dockerNetworkId, installId: marker?.installId ?? null,
     installDirectory: ROOT, operationLockPath: LOCK,
@@ -358,6 +363,7 @@ export async function reviewVpsLocalModel({ remote, containerName, networkName, 
   let status = null;
   if (marker) {
     status = await inspectInstalled(remote, marker);
+    if (action === "retry" && status.downloadUnavailable) throw new Error(status.runtimeWarning);
     if (action === "retry" && !["model-error", "runtime-ready"].includes(status.state)) {
       if (status.state !== "partial") {
         throw new Error("The model is not ready for this action. Refresh its status.");
@@ -376,12 +382,13 @@ export async function reviewVpsLocalModel({ remote, containerName, networkName, 
 
 function validatePlan(plan, action) {
   if (!plan || plan.action !== action || plan.installDirectory !== ROOT || plan.endpoint !== LOCAL_N8N_MODEL_ENDPOINT ||
+      !isModelRuntimeForAction(plan.runtimeImage, action, plan.catalogRevision) ||
       plan.clearModelCache !== (action === "remove") || !Array.isArray(plan.publishedPorts) || plan.publishedPorts.length ||
       !Array.isArray(plan.existingN8nChanges) || plan.existingN8nChanges.length || plan.existingN8nRestarts !== 0 ||
       (action === "install" ? plan.installId !== null : (validateInstallId(plan.installId), false))) throw fail();
   const selected = { containerName: plan.containerName, networkName: plan.networkName,
     containerId: plan.containerId, networkId: plan.networkId };
-  const expected = reviewShape(action, action === "install" ? null : { ...selected, installId: plan.installId },
+  const expected = reviewShape(action, action === "install" ? null : plan,
     selected, plan.modelId, plan.hostResources, action === "remove");
   if (!isDeepStrictEqual(plan, expected)) throw fail();
   return plan;
@@ -435,7 +442,7 @@ async function beginAcquisition(remote, marker, entropy) {
   if (!item) throw fail();
   return { state: "downloading", containerId: marker.containerId, networkId: marker.networkId,
     installId: marker.installId, endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId: marker.modelId,
-    operation: await operationStatus(remote, marker, item) };
+    operation: await operationStatus(remote, marker, item), ...modelRuntimeNotice(marker.runtimeImage) };
 }
 
 async function recoverRuntimeBootstrap(remote, marker, found, entropy, build) {
@@ -513,7 +520,7 @@ export async function installVpsLocalModel({ remote, plan, confirmed }, { entrop
       projectName: `relmio-n8n-local-model-${installId}`, containerName: plan.containerName,
       networkName: plan.networkName, ...current, modelId: plan.modelId,
       approvedModelDigest: plan.approvedModelDigest, hostResources: plan.hostResources,
-      runtimeImageId: null, helperImageId: null, operationId: null, modelDigest: null,
+      runtimeImage: plan.runtimeImage, runtimeImageId: null, helperImageId: null, operationId: null, modelDigest: null,
       files: Object.fromEntries(FILES.map(name => [name, hash(files[name])])) };
     const existing = await attestResources(remote, marker);
     if (existing.container || existing.operation || existing.volume) throw fail();
@@ -570,7 +577,7 @@ export async function changeVpsLocalModel({ remote, plan, confirmed }, { entropy
     if (!marker || marker.installId !== plan.installId || marker.containerId !== plan.containerId ||
         marker.networkId !== plan.networkId || marker.containerName !== plan.containerName ||
         marker.networkName !== plan.networkName || marker.modelId !== plan.modelId ||
-        marker.approvedModelDigest !== plan.approvedModelDigest ||
+        marker.approvedModelDigest !== plan.approvedModelDigest || marker.runtimeImage !== plan.runtimeImage ||
         !isDeepStrictEqual(marker.hostResources, plan.hostResources)) throw fail();
     await attestFiles(remote, marker, { partial: plan.action === "remove" });
     const found = await attestResources(remote, marker);
@@ -578,6 +585,7 @@ export async function changeVpsLocalModel({ remote, plan, confirmed }, { entropy
     if (plan.action === "retry") {
       await boundary(remote, plan.containerName, plan.networkName, marker);
       const status = await inspectInstalled(remote, marker);
+      if (status.downloadUnavailable) throw new Error(status.runtimeWarning);
       if (!["model-error", "runtime-ready", "partial"].includes(status.state)) throw fail();
       if (status.state === "partial") await attestFiles(remote, marker);
       checkPresentCapacity(marker, await resources(remote, marker.modelId), isCachedRetry(marker, status));

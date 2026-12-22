@@ -11,9 +11,9 @@ import {
   wizardApiError,
 } from "../src/ui/session.js";
 import { formatAuthUpdatedAt } from "../src/ui/time.js";
-import { clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "../src/ui/ssh-form.js";
+import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "../src/ui/ssh-form.js";
 import { siwcAccount, siwcInstallResult } from "./helpers/siwc-wizard.js";
-import { accountUiState, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "../src/ui/siwc-controls.js";
+import { accountUiState, createSiwcControls, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "../src/ui/siwc-controls.js";
 import { startIsolatedWizard } from "./helpers/siwc-wizard.js";
 import { verifiedSshFixture } from "./helpers/ssh-session.js";
 
@@ -2131,12 +2131,221 @@ test("step 3 opens recovery, the stopped owner or the refresh sign-out instead o
   assert.deepEqual(replace.calls, [["api", "/api/plan"], ["step", 4]]);
 
   const expired = await sidecarRouter({ selected: freshAccount, checks: [{ state: "stopped", registrationId: installedId }],
-    owner: { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now() - 5 * 60_000,
+    owner: { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now() - 15 * 60_000,
       checkedAt: Date.now(), account: { ...installedAccount, session: "signed-out", planEnabled: false } } });
   await expired.next();
   assert.deepEqual(expired.calls, [["check", false], ["focus", "vps-owner-inspect-confirm"]],
     "an expired sign-out review is inspected again before replacement");
 });
+
+// Run the page's own navigation, sign-in, SSH guard, destination checks and review handlers.
+async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
+  const script = (await readFile("src/ui/app.js", "utf8")).replace(/^import .*;$/gmu, "");
+  const nodes = new Map();
+  const node = () => ({
+    value: "", hidden: false, disabled: false, checked: false, textContent: "", dataset: {},
+    listeners: new Map(), classList: { toggle() {} },
+    addEventListener(type, handler) { this.listeners.set(type, handler); },
+    fire(type) { return this.listeners.get(type)({ currentTarget: this, preventDefault() {} }); },
+    click() { return this.fire("click"); },
+    checkValidity: () => true, focus() { document.activeElement = this; },
+    closest(selector) { return selector === "[hidden]" && this.hidden ? this : null; },
+    querySelector: selector => element(selector), setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    add() {}, append(option) { if (option.selected) this.value = option.value; },
+    replaceChildren() { this.value = ""; },
+  });
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, node());
+    return nodes.get(id);
+  };
+  element("back").dataset.back = "1";
+  const document = { body: node(), getElementById: element, createElement: node, addEventListener() {},
+    querySelector: () => null, querySelectorAll: selector => selector === ".back-button" ? [element("back")] : [] };
+  let connected = null;
+  let generation = 0;
+  let selected = siwcAccount;
+  let installed = installedAccount;
+  let now = Date.now();
+  const requests = [];
+  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
+  const reply = (path, body) => {
+    if (path.startsWith("/api/ssh/host-report")) return {};
+    switch (path) {
+      case "/api/ssh/capabilities": return { agent: { status: "configured" } };
+      case "/api/ssh/connection": return connected ?? { connected: false };
+      case "/api/ssh/fingerprint": return { fingerprint: rootIdentity.fingerprint };
+      case "/api/ssh/connect":
+        connected = { ...rootIdentity, generation: ++generation, host: body.host };
+        return { connected: true, identity: connected };
+      case "/api/discover": return { containers: ["default", "chosen", "other"].map(name => ({ name, image: "n8nio/n8n" })) };
+      case "/api/networks": return { networks: ["default", "private", "other"], recommended: "default" };
+      case "/api/siwc/vps/status":
+        if (body.containerName === "default") return { state: "absent", destination };
+        if (installed.planEnabled) return { state: "owned", account: installed, registrationId: installedId, destination };
+        return { state: "stopped", registrationId: changed === "registration" ? "other_registration" : installedId,
+          destination: { ...destination, ...(["n8nContainerId", "networkId"].includes(changed) ? { [changed]: "c".repeat(64) } : {}) } };
+      case "/api/siwc/vps/images/status": return { state: "off" };
+      case "/api/siwc/vps/models/status": return { state: "unavailable" };
+      case "/api/siwc/vps/inspect-stopped":
+        connected = null;
+        installed = { ...installed, generation: "inspected_generation" };
+        return { account: installed };
+      case "/api/siwc/vps/manage":
+        installed = { ...installed, generation: `${body.action}_generation`,
+          session: body.action === "sign-out" ? "signed-out" : "connected",
+          planEnabled: body.action === "enable-plan" };
+        connected = null;
+        return { account: installed, runtimeStopped: !installed.planEnabled, revocation: "confirmed" };
+      case "/api/disconnect": connected = null; return { disconnected: true };
+      case "/api/oauth/login":
+        selected = freshAccount;
+        now += (changed === "expired" ? 15 : 10) * 60_000;
+        return { launchMode: "system-browser", attemptId: VPS_OAUTH_ATTEMPT_ID };
+      case "/api/oauth/status": return { status: selected === freshAccount ? "success" : "idle", attemptId: VPS_OAUTH_ATTEMPT_ID };
+      case "/api/siwc/accounts": return { accounts: [selected], pendingRegistrations: [], selectedRegistrationId: selected.registrationId };
+      case "/api/siwc/models": return { account: selected, models: [{ slug: "listed-model" }] };
+      case "/api/plan": return { ...body, ...destination, account: selected, planId: "replacement",
+        replacementRequired: true, oldSessionSignedOut: true, oldHistoryRetained: true, requiresReplacementConsent: true,
+        operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
+        temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx" };
+      default: throw new Error(`Unexpected request: ${path}`);
+    }
+  };
+  const fetch = async (path, { body } = {}) => {
+    const input = body && JSON.parse(body);
+    requests.push({ path, input });
+    const result = reply(path, input);
+    return { ok: true, json: async () => result };
+  };
+  const previous = { document: globalThis.document, fetch: globalThis.fetch, Option: globalThis.Option };
+  Object.assign(globalThis, { document, fetch, Option: class {} });
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  });
+  vm.runInNewContext(`${script}\nasync function renderVpsUsage() {}`, {
+    document, fetch, queueMicrotask, Date: class extends Date { static now() { return now; } },
+    window: { addEventListener() {}, setInterval() {}, clearInterval() {}, clearTimeout() {} },
+    readWizardSession: () => "fixture", bindWizardNavigation() {}, initWizardTopbar() {}, createSiwcRecovery() {},
+    flashCopied, bindSshAuthentication, createCredentialSshGuard, clearFieldError, markRejectedField, sameSshIdentity,
+    createSiwcControls, accountUiState, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText,
+  });
+  // Handlers that start a task with void finish in microtasks with this transport.
+  const settle = async () => {
+    await new Promise(setImmediate);
+    assert.equal(element("global-error-text").textContent, "");
+  };
+  const fire = async (id, type = "click", value) => {
+    const control = element(id);
+    assert.equal(control.disabled, false, id);
+    if (value === true) control.checked = true;
+    else if (value) control.value = value;
+    await control.fire(type);
+    await settle();
+  };
+  const connect = async (host = rootIdentity.host, container = "chosen", network = "private") => {
+    assert.equal(document.body.dataset.currentStep, "2");
+    element("host").value = host;
+    element("port").value = "22";
+    await fire("fingerprint-button");
+    await fire("fingerprint-confirm", "change", true);
+    element("username").value = "root";
+    await fire("ssh-authentication", "change", "agent");
+    await fire("vps-form", "submit");
+    assert.equal(element("container-select").value, "default");
+    await fire("container-select", "change", container);
+    assert.equal(element("network-select").value, "default");
+    await fire("network-select", "change", network);
+    await fire("manage-vps-integration");
+  };
+  await settle();
+  await fire("openai-vps-route");
+  await fire("signin-next");
+  await connect();
+  await fire("vps-owner-confirm", "change", true);
+  await fire(pause ? "vps-owner-disable" : "vps-owner-logout");
+  assert.equal(installed.planEnabled, false);
+  assert.equal(installed.session, pause ? "connected" : "signed-out");
+  assert.equal(requests.at(-1).path, "/api/disconnect");
+  if (pause) {
+    now += (changed === "expired" ? 4 : 3) * 60_000;
+  } else {
+    await fire("back");
+    assert.equal(document.body.dataset.currentStep, "1");
+    await fire('[data-siwc="new"]');
+    assert.equal(selected, freshAccount);
+    await fire("signin-next");
+  }
+  await connect(changed === "server" ? "another.example" : rootIdentity.host,
+    changed === "container" ? "other" : "chosen", changed === "network" ? "other" : "private");
+  return { element, fire, requests, document, connect };
+}
+
+for (const action of ["enable-plan", "sign-out"]) {
+  test(`VPS pause allows ${action} after reconnect to the same non-default n8n and network`, async t => {
+    const { element, fire, requests } = await stoppedVpsOwnerPage(t, { pause: true });
+    assert.equal(element("vps-owner-inspect").hidden, true);
+    assert.equal(element("vps-owner-actions").hidden, false);
+    assert.equal(element("vps-owner-replace").hidden, true);
+    assert.equal(element("vps-owner-update").hidden, true);
+    await fire("vps-owner-confirm", "change", true);
+    assert.equal(element("vps-owner-enable").disabled, true, "resume needs background consent");
+    if (action === "enable-plan") await fire("vps-owner-background-confirm", "change", true);
+    await fire(action === "enable-plan" ? "vps-owner-enable" : "vps-owner-logout");
+    assert.deepEqual(requests.filter(r => r.path === "/api/siwc/vps/manage").at(-1).input, {
+      containerName: "chosen", networkName: "private", action, confirmed: true, registrationId: installedId,
+      expectedGeneration: "disable-plan_generation", ...(action === "enable-plan" ? { backgroundConsent: true } : {}),
+    });
+  });
+}
+
+test("an expired VPS pause can be inspected once and managed on the next non-default reconnect", async t => {
+  const { fire, element, connect, requests } = await stoppedVpsOwnerPage(t, { pause: true, changed: "expired" });
+  assert.equal(element("vps-owner-inspect").hidden, false);
+  element("vps-owner-inspect-confirm").checked = true;
+  await fire("vps-owner-inspect");
+  await connect();
+  assert.equal(element("vps-owner-inspect").hidden, true);
+  assert.equal(element("vps-owner-enable").hidden, false);
+  assert.equal(element("vps-owner-logout").hidden, false);
+  await fire("vps-owner-confirm", "change", true);
+  await fire("vps-owner-logout");
+  assert.deepEqual(requests.filter(r => r.path === "/api/siwc/vps/manage").at(-1).input, {
+    containerName: "chosen", networkName: "private", action: "sign-out", confirmed: true,
+    registrationId: installedId, expectedGeneration: "inspected_generation",
+  });
+});
+
+test("VPS replacement survives Back, fresh sign-in and reconnect to the same non-default n8n and network", async t => {
+  const { element, fire, requests, document } = await stoppedVpsOwnerPage(t);
+  assert.equal(element("vps-owner-replace").hidden, false);
+  assert.equal(element("vps-owner-actions").hidden, true);
+  assert.equal(element("vps-owner-update").hidden, true);
+  for (const id of ["vps-owner-enable", "vps-owner-disable", "vps-owner-logout"]) {
+    assert.equal(element(id).disabled, true);
+  }
+  await fire("review-button");
+  assert.deepEqual(requests.find(r => r.path === "/api/plan")?.input, { containerName: "chosen", networkName: "private" });
+  assert.equal(document.body.dataset.currentStep, "4");
+  assert.equal(element("vps-replacement-row").hidden, false);
+  assert.equal(element("install-button").disabled, true);
+});
+
+for (const pause of [false, true]) {
+  test(`VPS ${pause ? "pause" : "replacement"} requires another inspection for a changed destination, registration or expired review`, async t => {
+    for (const changed of ["server", "container", "network", "n8nContainerId", "networkId", "registration", "expired"]) {
+      await t.test(changed, async subtest => {
+        const { element, fire, requests, document } = await stoppedVpsOwnerPage(subtest, { changed, pause });
+        assert.equal(element("vps-owner-replace").hidden, true);
+        assert.equal(element("vps-owner-actions").hidden, true);
+        await fire("review-button");
+        assert.equal(document.activeElement, element("vps-owner-inspect-confirm"));
+        assert.equal(requests.some(r => r.path === "/api/plan"), false);
+      });
+    }
+  });
+}
 
 test("a sign-in refresh replaces the installed sign-in only with the registration it just made", async () => {
   const signedOut = { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now(),

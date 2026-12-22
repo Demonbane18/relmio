@@ -8,9 +8,10 @@ sidecar if the official provider interfaces support it. The previous API-key sid
 No xAI API key may be requested, stored, or used as a fallback.
 
 The selected route uses fresh official `grok login --device-auth` inside a new
-Relmio-owned private volume and the provider-documented direct HTTP endpoint.
-It reads only that runtime's marked session, with no host credential discovery,
-token import, bespoke OAuth registration, or client-ID reuse.
+Relmio-owned private volume and the direct HTTP endpoint the Grok CLI uses for
+inference. It reads only that runtime's marked session, with no host credential
+discovery, token import or bespoke OAuth registration. No client ID is copied
+into Relmio; requests use the CLI's own session token.
 
 On 2026-09-05 the live direct route passed fresh login, Chat Completions tool
 calls, independent tool-result consumption, and stream cancellation followed

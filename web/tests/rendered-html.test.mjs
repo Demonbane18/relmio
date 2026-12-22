@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import test from "node:test";
 import { changelogContent, documentationBySlug } from "../app/docs/generated-content.ts";
@@ -155,11 +156,10 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
     assert.match(how, new RegExp(`<h4[^>]*>${route}(?:<|$)`, "u"), route);
   }
   assert.equal((how.match(/>Experimental<\/span>/gu) ?? []).length, 5);
+  assert.match(how.replaceAll("<!-- -->", ""), /<h4[^>]*>Claude for n8n\s*<span[^>]*>Experimental<\/span>/u);
   assert.equal((how.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
-  const claudeHref = how.match(/href="([^"]+)"[^>]*>Read the Claude guide/u)?.[1];
-  assert.equal(claudeHref, "/docs/claude-subscription");
-  assert.ok(documentationBySlug.has(claudeHref.slice("/docs/".length)), "Claude guide slug exists");
-  assert.equal((await requestApp(claudeHref)).status, 200);
+  assert.match(how, /unauthorized means, including services that route requests through consumer subscriptions/u);
+  assert.ok(how.includes('href="/docs/claude-subscription#policy-risk"'));
   // The connect figure is inline, so the theme recolors it; a text alternative names it.
   const figure = how.match(/<div class="rm-figure__art" role="img" aria-label="How the pieces connect: [^"]+">([\s\S]*?)<\/div>/u)?.[1] ?? "";
   assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
@@ -231,6 +231,26 @@ test("public pages use their own canonical and social URL despite tracking param
     assert.match(html, /property="og:image" content="https?:\/\/[^"]+\/og\.png"/u);
     assert.match(html, /name="twitter:image" content="https?:\/\/[^"]+\/og\.png"/u);
   }
+});
+
+test("every fragment link in the docs and every home guide link has a rendered target", async () => {
+  const targets = new Map();
+  const links = [];
+  for (const path of ["/", "/docs", ...Array.from(documentationBySlug.keys(), (slug) => `/docs/${slug}`)]) {
+    const response = await requestApp(path);
+    assert.equal(response.status, 200, path);
+    const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gu, "");
+    targets.set(path, new Set(Array.from(html.matchAll(/\sid="([^"]+)"/gu), ([, id]) => id)));
+    for (const [, href] of html.matchAll(/<a\b[^>]*\shref="([^"]*#[^"]+)"/gu)) {
+      if (href.startsWith("#") || href.startsWith("/docs/")) links.push({ path, href });
+    }
+  }
+  assert.ok(links.some(({ href }) => href === "#check-for-a-leftover-image-sign-in"));
+  const missing = links.filter(({ path, href }) => {
+    const [page, id] = href.split("#");
+    return !targets.get(page || path)?.has(decodeURIComponent(id));
+  });
+  assert.deepEqual(missing, []);
 });
 
 test("robots and sitemap expose all published guide URLs", async () => {
@@ -381,6 +401,7 @@ async function buttonFixture(path, component, browser, props) {
     require(name) {
       if (name === "react") return {
         useEffect() {},
+        useMemo(create) { return create(); },
         useRef(initial) { return slots[slot++] ??= { current: initial }; },
         useState(initial) {
           const index = slot++;
@@ -389,6 +410,8 @@ async function buttonFixture(path, component, browser, props) {
         },
       };
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "fragment" };
+      if (name === "../docs/useActiveSection") return { useActiveSection: () => browser.location.hash.slice(1) };
+      if (name === "../docs/docs.module.css") return { default: {} };
       if (name === "./classNames") return { classNames: (...names) => names.join(" ") };
       if (name === "./Icon") return { Icon: () => null };
       throw new Error(`Unexpected import: ${name}`);
@@ -399,6 +422,32 @@ async function buttonFixture(path, component, browser, props) {
     return exports[component](props).props.children;
   };
 }
+
+test("activating the current release again reopens its closed notes without a hash change", async () => {
+  const release = changelogReleases(changelogContent).flatMap((group) => group.releases)[3];
+  class HTMLDetailsElement { open = false; }
+  const notes = new HTMLDetailsElement();
+  const browser = {
+    location: { hash: `#${release.id}` },
+    HTMLDetailsElement,
+    document: { getElementById: (id) => id === release.id ? { nextElementSibling: notes } : null },
+  };
+  const render = await buttonFixture("../app/changelog/ReleaseNavigation.tsx", "ReleaseNavigation", browser, {
+    groups: [{ series: "older", releases: [release] }], track: true,
+  });
+  function findChip(element) {
+    if (element?.props?.href === browser.location.hash) return element;
+    for (const child of [element?.props?.children].flat()) {
+      if (!child?.props) continue;
+      const match = findChip(child);
+      if (match) return match;
+    }
+  }
+  const chip = findChip(render());
+  assert.ok(chip);
+  chip.props.onClick?.();
+  assert.equal(notes.open, true);
+});
 
 test("saved sign-in cleanup confirms removal only when both stores are clear", async () => {
   const removed = new Set();
@@ -625,7 +674,7 @@ test("renders a command-first self-hosted n8n install page", async () => {
   );
   assert.match(html, /For Command Prompt, not PowerShell/);
   assert.match(html, /non-admin bootstrap verifies a temporary runtime/);
-  assert.match(html, /already has Node\.js 24 or newer/);
+  assert.match(html, /already has Node\.js 24 \(24\.24\.0 or newer\) or Node\.js 26 \(26\.15\.1 or newer\)/);
   assert.match(html, /WinGet remains hidden until Microsoft accepts[^<]*catalog pull request/);
   assert.match(html, /Copy macOS \/ Linux installation command/);
   assert.match(html, /title="Copy macOS \/ Linux installation command"/);
@@ -685,7 +734,7 @@ test("guides inline their shared figures with the Markdown alt text, outside par
     const alt = documentationBySlug.get(slug).content.match(new RegExp(`!\\[([^\\]]+)\\]\\(/figures/${figure}\\.svg\\)`, "u"))?.[1];
     assert.ok(alt, `${slug} shows ${figure}`);
     const art = html.match(/<figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="([^"]+)">([\s\S]*?)<\/div><\/figure>/u);
-    assert.equal(art?.[1], alt, slug);
+    assert.equal(art?.[1], renderToStaticMarkup(alt), slug);
     assert.match(art[2], /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
     assert.match(art[2], /<svg[^>]*class="rm-fig rm-fig--narrow"[^>]*aria-hidden="true"/u);
     assert.doesNotMatch(html, /<p>\s*<figure/u, slug);

@@ -49,6 +49,7 @@ export function ReleaseNavigation({ groups, track }: ReleaseNavigationProps) {
                   <a
                     className={styles.releaseChip}
                     href={`#${release.id}`}
+                    onClick={() => openReleaseNotes(release.id)}
                     title={release.date ? `${release.version}, ${release.date}` : release.version}
                     aria-current={release.id === activeId ? "true" : undefined}
                   >

@@ -33,13 +33,31 @@ Chat Model node version 1.3, turn **Use Responses API** on. The wizard's model
 catalog belongs to the selected account; a listed model is not proof of
 entitlement or host admission.
 
+Which node and credential to use depends on the n8n version:
+
+- On any n8n version: an OpenAI credential with **Base URL**
+  `http://n8n-openai-oauth:10531/v1` and the Relmio key, used by the OpenAI
+  Chat Model node.
+- From n8n 2.50.0 or 3.4.0 you can instead use a **Custom Model Endpoint**
+  credential with **Bearer Token** authentication, the same Base URL and key,
+  and the **Custom Endpoint Chat Model** node in either API format. By default
+  that node also sends the headers `x-n8n-workflow-id`, `x-n8n-workflow-name`
+  and `x-n8n-execution-id`. The sidecar ignores them: it does not forward, log
+  or store them.
+- On n8n 3.x, AI Agent node versions 1 to 2.3 (2 to 2.3 on n8n 2.50.9) send an
+  OpenAI Chat Model on a custom Base URL to `/v1/chat/completions`, even with
+  **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
+
+These request shapes were checked against the sidecar with the client
+libraries that n8n 2.50.9 and 3.5.6 use, not with a live n8n.
+
 ## Supported request paths
 
 | Route | Behavior |
 | --- | --- |
 | `GET /v1/models` | Returns the selected account's text models in OpenAI's order, with IDs and display names. See [Model discovery and checks](#model-discovery-and-checks). While the image add-on is on, requests without n8n's `openai-platform` header also get `gpt-image-2`. |
 | `POST /v1/responses` | Sends supported Responses requests to OpenAI. Relmio sets `store:false`, even when the client asks for `store:true` as n8n's OpenAI node does by default, requests streaming and, when the request sets `reasoning`, asks for `reasoning.encrypted_content`; only a completed response counts as success. It drops `max_output_tokens` and fills in `item_reference` items from memory; see [AI Assistant requests](#ai-assistant-requests). Streamed events, including `phase`, pass through unchanged, except failure events, which carry a safe error. |
-| `POST /v1/chat/completions` | Compatibility route translated into a Responses request. It accepts `model`, `messages`, `tools`, `tool_choice` (`auto`, `none`, or `required`), `parallel_tool_calls`, `stream`, `stream_options.include_usage`, and `reasoning_effort`, which is sent as `reasoning.effort`. It drops `max_completion_tokens` and `max_tokens`. Messages are text `user`, `assistant`, or `developer` messages, assistant tool calls, and `tool` results. Only final-answer text is returned. |
+| `POST /v1/chat/completions` | Compatibility route translated into a Responses request. It accepts `model`, `messages`, `tools`, `tool_choice` (`auto`, `none`, or `required`), `parallel_tool_calls`, `stream`, `stream_options.include_usage`, and `reasoning_effort`, which is sent as `reasoning.effort`. It drops `max_completion_tokens` and `max_tokens`. Messages are text `user`, `assistant`, `developer`, or `system` messages, assistant tool calls, and `tool` results. System messages are sent as developer messages. Only final-answer text is returned. |
 | `POST /v1/images/generations` and `POST /v1/images/edits` | Image add-on only, on a VPS or on this computer. See [Generate and edit images](#generate-and-edit-images). Without it, these return `404 images_off`. |
 
 For a basic OpenAI Chat Model workflow, select a catalog model and begin with
@@ -69,8 +87,9 @@ Example body:
 ## Model discovery and checks
 
 The sidecar reads the selected account's catalog from
-`https://api.openai.com/v1/models`. OpenAI filters that catalog by an
-undocumented `client_version` parameter, and OpenAI could change this. On the
+`https://api.openai.com/v1/models`. OpenAI documents `client_version` for
+Codex-compatible gateways, but not how it filters the public SIWC catalog
+by version. On the
 owner's account on 2026-10-06, version 0.150.0 listed 3 models, 0.160.0 and
 newer listed 7, and no version listed 4. The sidecar therefore asks as the
 newest stable Codex release:
@@ -99,8 +118,10 @@ When OpenAI rejects a request through the sidecar because of the model (HTTP
 400 or 404 with error parameter `model`, or code `model_not_found` or
 `invalid_model`), the sidecar hides that model from n8n for 24 hours. A request
 that completes marks the model as working. If the catalog can't be read, the
-sidecar serves its last list for up to an hour. After that, or when OpenAI
-rejects the sign-in, n8n gets `catalog_unavailable`. See
+sidecar can serve its last list for up to an hour, even after a 403 or 429.
+An upstream 401 bypasses the cache and returns `catalog_unavailable` with
+`reauthorize`. Without a usable list, other failures return 503 with
+`retry-later`, including denials and invalid responses. See
 [Troubleshooting](troubleshooting.md#symptom-table).
 
 A listed or working model is not an entitlement promise. A completed test or
@@ -114,10 +135,11 @@ The wizard shows this notice before you confirm:
 
 > When on, the sidecar sends one short test request ('Reply with OK') to
 > models in your catalog: now for up to 12 of them, then for each new model,
-> and again once a day for a model that failed. A test that gets no answer is
-> tried again after an hour. n8n lists a model only after it answers; until any
-> model has answered, n8n shows the full catalog except models that recently
-> failed. Each test uses a small amount of your plan.
+> and again once a day for a model that failed. If a test gets no answer,
+> background checks pause for an hour. Turning checks on again or restarting
+> the sidecar can start them sooner. n8n lists a model only after it answers;
+> until any model has answered, n8n shows the full catalog except models that
+> recently failed. Each test uses a small amount of your plan.
 
 How the checks run:
 
@@ -129,12 +151,15 @@ How the checks run:
 - After that, when n8n asks for models and some are untested, or failed more
   than a day ago, the sidecar tests up to 8 of them in the background, 5
   seconds apart. n8n gets its list without waiting.
-- A run stops when the plan's usage is unavailable, ChatGPT sign-in is needed,
-  the ChatGPT session isn't available for plan use, OpenAI refuses the test
-  request, or checks were turned off. Timeouts, network errors and server
-  errors record nothing, so those models are tested again later. After a run
-  that stopped early or left a model unrecorded, the next background run waits
-  60 minutes.
+- A run stops on a recognized usage limit, a sign-in or plan permission
+  failure, a rejected test or when checks are turned off. Timeouts, network
+  errors and HTTP 5xx responses leave no result. A run can continue after a
+  503 even when OpenAI cannot check usage. A workflow's usage error does not
+  stop later requests or checks.
+- If a background run stops early or leaves a model unanswered, the running
+  sidecar pauses background checks for an hour in memory. Restarting it clears
+  the pause. Enabling checks runs separately, so n8n's next model lookup can
+  retry an unanswered initial check immediately.
 - A failed test hides the model while checks are on, for 24 hours. A failure
   in a real request hides it with checks on or off.
 - Turning checks off makes no network call and removes your consent. A
@@ -171,16 +196,25 @@ matching call ID.
 
 Limits:
 
-- At most 128 tools in one list, and at most 32 tool calls in one Chat
-  Completions message or response.
+- At most 128 tools per list, including each Responses namespace and
+  `additional_tools` list. Chat Completions allows at most 32 tool calls per
+  message or response.
 - At most 128 KiB of arguments for one call.
 - At most 2 MiB of streamed tool-call arguments in one Chat Completions
   response.
 - Every Chat Completions assistant tool call needs exactly one `tool` result.
 
-The Chat Completions route rejects a named `tool_choice`, tool namespaces,
-custom tools in streamed requests, and system messages. Responses requests
-can use namespaces and `additional_tools` items directly. On the Chat
+The Chat Completions route rejects a named `tool_choice`, tool namespaces, and
+custom tools in streamed requests. Both routes send system messages upstream
+as developer messages: Sign in with ChatGPT accepts `instructions` or
+developer messages and rejects explicit system-role message items, and
+OpenAI documents both roles as developer-provided instructions. On Responses,
+a `system` message accepts `role`, `content` and optionally `type: "message"`.
+Use a text string or a nonempty list of `{"type":"input_text","text":"..."}`.
+The sidecar rejects extra fields such as `name` or `tool_calls` before
+sending anything to OpenAI. Chat Completions requires a string here.
+
+Responses requests can use namespaces and `additional_tools` items directly. On the Chat
 Completions route, reasoning items and `commentary` text are skipped; clients
 receive only message text with phase `final_answer` or no phase.
 
@@ -230,15 +264,14 @@ and the model no longer sees that earlier reasoning and those replies; start a
 new conversation. Data handling is in
 [Security](security.md#remembered-responses-items).
 
-Stream failures use OpenAI's event format. On `/v1/responses`, an error the
-sidecar adds to a stream, such as `stream_interrupted`, is an `error` event
-with `type`, `sequence_number`, `code`, `message` and `param`. Rewritten
-`response.failed` and `response.incomplete` events keep their
-`sequence_number`. AI SDK clients then see the error, or the reason a response
-was incomplete, instead of a type-validation error or an empty answer. The
-Chat Completions route keeps its own error body.
+On `/v1/responses`, an `error` event ends the stream. The sidecar sends the
+error once, with `type`, `sequence_number`, `code`, `message` and `param`.
+It reports `stream_interrupted` if the stream breaks without a final event.
+Rewritten `response.failed` and `response.incomplete` events keep their
+`sequence_number`. Chat Completions uses its own error body. On either route,
+an error after the first text still means the request failed.
 
-A request can list up to 128 tools; see [Function tools](#function-tools). The
+Each list can contain up to 128 tools; see [Function tools](#function-tools). The
 Assistant sends its own tools plus any from connected MCP servers.
 
 ## Generate and edit images
@@ -301,9 +334,13 @@ See the
 
 The gateway rejects fields and tool types it cannot preserve, `background:true`,
 a `store` value that is not `true` or `false`, stored response/conversation
-IDs, system messages, audio/video
-input, and invalid input shapes. The Responses `image_generation` tool is
-one of the rejected tool types. Audio, video, Files API upload/list/delete,
+IDs and invalid input shapes. It rejects audio and video input, including
+video references, before sending the request to OpenAI. This also applies to
+history from video reads, image generation, file search, Code Interpreter,
+computer use, hosted MCP, tool search and programmatic tool calling.
+Client function and custom tool calls can still carry their results. The
+Responses `image_generation` tool is one of the rejected tool types.
+Audio, video, Files API upload/list/delete,
 stored conversation, moderation, Live, and Realtime routes are not forwarded.
 Image routes work only through the
 [image add-on](#generate-and-edit-images). Image or
@@ -319,10 +356,13 @@ and sent as `store:false`, so the gateway never asks OpenAI to keep a
 retrievable Responses object, and a later request that names a stored response
 (`previous_response_id`) is still refused. The gateway does not switch
 registrations, replay a partially received inference, or fall back to
-separately billed API access. A usage-limit error on the text
-routes directs you to [Manage usage](https://chatgpt.com/settings/usage).
-Other request, permission, connection, and provider failures require the
-recovery shown by the wizard.
+separately billed API access. A usage limit on either text route returns
+`429` with `manage-usage`. Open [Manage usage](https://chatgpt.com/settings/usage)
+to check the limit. If OpenAI temporarily cannot check usage or account
+details, the status is `503` with `retry-later`. Once streaming has started,
+the response stays `200`, and the status and recovery appear in the error
+event. On `/v1/responses`, an interrupted stream (`stream_interrupted`) has
+neither.
 
 A successful identity sign-in, installed container, health response, or model
 list is not proof that a model request will be admitted or complete. ChatGPT

@@ -1,10 +1,11 @@
 import {
+  LOCAL_N8N_VERSION,
   getLocalN8nStackLabels,
   validateLocalN8nStackMarker,
 } from "../../domain/local-n8n-stack.js";
 
 export const LOCAL_N8N_STACK_IMAGES = Object.freeze({
-  n8n: "docker.io/n8nio/n8n:2.42.5@sha256:f6dc0d15bc9620baf5ba1df834ef81ae4e969f778c09300e567217be88f04a96",
+  n8n: `docker.io/n8nio/n8n:${LOCAL_N8N_VERSION}@sha256:8848c925e55a12bbaef741ed0b78d05d3423da9738a5202a7e9e971142f997eb`,
   ngrok: "docker.io/ngrok/ngrok:3.39.11-alpine-6a536c4@sha256:187e588f6c4efe3b29cd3eea9fcd768a1afa7342319e3cee9aeb5af6a9cf64fd",
   sandboxApi: "ghcr.io/n8n-io/n8n-sandbox-service-api:1.1.1@sha256:21672029fee08495e2398cff7fc370ff60ce0e7c461610732bf2f5265cb75704",
   sandboxRunner: "ghcr.io/n8n-io/n8n-sandbox-service-runner-dind:1.1.1@sha256:9de7a8aad7f0d2293716daff40206be60577a59a2c2dae641dd9a425c18bf6fd",

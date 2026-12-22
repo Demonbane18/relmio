@@ -51,6 +51,7 @@ import {
 } from "../domain/assistant.js";
 import { ASSISTANT_COMPANION_IMAGES } from "../domain/assistant-templates.js";
 import {
+  copySecurityRebuild,
   createLocalDeploymentPlan,
   validateLocalTarget,
 } from "../domain/local-endpoints.js";
@@ -73,8 +74,9 @@ import {
   createSafeLocalN8nClaudePlan, createSafeLocalN8nClaudeInstallResult,
   createSafeLocalN8nClaudeSnapshot, createSafeLocalN8nClaudeStatus, createSafeLocalN8nClaudeChangeResult,
 } from "../domain/local-n8n-claude.js";
-import { LOCAL_N8N_MODEL_TARGET, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_MODEL_CATALOG, LOCAL_MODEL_RUNTIME_IMAGE, getLocalModelDefinition, createLocalN8nModelPlan } from "../domain/local-n8n-model.js";
+import { LOCAL_N8N_MODEL_TARGET, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_MODEL_CATALOG, LOCAL_MODEL_RUNTIME_IMAGE, getLocalModelDefinition, modelForRuntime, createLocalN8nModelPlan } from "../domain/local-n8n-model.js";
 import { LOCAL_MODEL_CATALOG_REVISION } from "../local-model/catalog.mjs";
+import { copyModelRuntimeNotice, isModelRuntimeForAction } from "../local-model/runtime.js";
 import { HOSTING_PROVIDERS } from "../domain/hosting-providers.js";
 import { createHostingDeploymentPlan, getHostingDeploymentProfiles } from "../domain/hosting-deployment.js";
 import {
@@ -444,12 +446,32 @@ async function requireRecoveryBinding(state, binding, options) {
   return account;
 }
 
-function invalidateSiwcWork(state) {
+// A replacement can take the full ten-minute OAuth window in addition to the
+// five-minute owner review. This never extends permission to manage a session.
+function matchesSignedOutOwner(review, installedId, selectedId) {
+  const account = review?.account;
+  return account?.session === "signed-out" && account.planEnabled === false &&
+    account.ownership === "owned" && account.registrationId === installedId &&
+    installedId !== selectedId && review.expiresAt + 10 * 60_000 > Date.now();
+}
+
+function confirmedStoppedOwner(action, account, registrationId) {
+  return account.registrationId === registrationId && account.ownership === "owned" &&
+    account.planEnabled === false && (action === "sign-out" ? account.session === "signed-out"
+      : action === "disable-plan" && account.session !== "signed-out");
+}
+
+function invalidateSiwcWork(state, { keepSignedOutOwners = false } = {}) {
   state.sidecarPlan = null;
   state.localPlan = null;
-  state.localStoppedOwnerReview = null;
+  // A new source registration invalidates plans, not the stopped destination's sign-out.
+  if (!keepSignedOutOwners || state.localStoppedOwnerReview?.account.session !== "signed-out") {
+    state.localStoppedOwnerReview = null;
+  }
   state.vpsOwnerTargetReview = null;
-  state.vpsStoppedOwnerReview = null;
+  if (!keepSignedOutOwners || state.vpsStoppedOwnerReview?.account.session !== "signed-out") {
+    state.vpsStoppedOwnerReview = null;
+  }
   state.localDashboardGeneration += 1;
   state.siwcRecoveryReview = null;
   state.vpsRuntimeUpdateReview = null;
@@ -1692,6 +1714,7 @@ const UI_FILE_SOURCES = Object.freeze({
   "/supergrok-vps.js": ["../ui/supergrok-vps.js", "utf8"],
   "/claude-vps.js": ["../ui/claude-vps.js", "utf8"],
   "/local-model-vps.js": ["../ui/local-model-vps.js", "utf8"],
+  "/local-model/runtime.js": ["../local-model/runtime.js", "utf8"],
   "/hosting.js": ["../ui/hosting.js", "utf8"],
   "/chat-tester-feedback.js": ["../ui/chat-tester-feedback.js", "utf8"],
   "/session.js": ["../ui/session.js", "utf8"],
@@ -2070,6 +2093,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
         ...(snapshot.migrationState ? { migrationState: snapshot.migrationState,
           legacyResourcesPreserved: true } : {}) } : {}),
       canRotateCredential: snapshot.canRotateCredential,
+      ...copySecurityRebuild(snapshot.securityRebuild),
     };
   }
   if (target === "n8n-openai-oauth") {
@@ -2103,6 +2127,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       ...(snapshot.migrationState ? { migrationState: snapshot.migrationState,
         legacyResourcesPreserved: true } : {}),
       canRefreshCredential: false, canRemove: snapshot.canRemove,
+      ...copySecurityRebuild(snapshot.securityRebuild),
       ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
     };
   }
@@ -2143,6 +2168,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       endpoint: LOCAL_N8N_SUPERGROK_ENDPOINT,
       auth: { configured: true, disclosure: "one-time" },
       canRemove: true,
+      ...copySecurityRebuild(snapshot.securityRebuild),
     };
   }
   if (target === "n8n-local-model") {
@@ -2152,7 +2178,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       !["missing", "downloading", "ready", "failed", "partial"].includes(snapshot.model?.state) ||
       !["qwen3:0.6b", "qwen3:1.7b", "qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b"].includes(snapshot.model?.id) ||
       (snapshot.model.digest !== null && !/^[a-f0-9]{64}$/u.test(snapshot.model.digest)) ||
-      snapshot.canRetry !== ["missing", "failed"].includes(snapshot.model.state) ||
+      snapshot.canRetry !== (!snapshot.downloadUnavailable && ["missing", "failed"].includes(snapshot.model.state)) ||
       snapshot.canRemove !== (snapshot.model.state !== "downloading") ||
       (snapshot.model.state === "ready" && snapshot.model.digest === null)
     ) throw new TypeError("The local dashboard model snapshot is invalid.");
@@ -2160,6 +2186,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       target,
       endpoint: snapshot.endpoint,
       model: { state: snapshot.model.state, id: snapshot.model.id, digest: snapshot.model.digest },
+      ...copyModelRuntimeNotice(snapshot),
       canRetry: snapshot.canRetry,
       canRemove: snapshot.canRemove,
     };
@@ -2202,6 +2229,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
         codeSandbox: snapshot.components.codeSandbox,
         searxng: snapshot.components.searxng,
       },
+      ...(snapshot.n8nUpdateAvailable === true ? { n8nUpdateAvailable: true } : {}),
       canResume: snapshot.canResume,
       canRemove: true,
     };
@@ -2707,9 +2735,8 @@ function createSafeVpsLocalModelPlan(plan) {
         plan.sharedRootBootstrap.directoryMode !== "0700"
       : plan.sharedRootBootstrap !== null) ||
     plan.endpoint !== LOCAL_N8N_MODEL_ENDPOINT ||
-    plan.catalogRevision !== LOCAL_MODEL_CATALOG_REVISION ||
-    plan.runtimeImage !== LOCAL_MODEL_RUNTIME_IMAGE ||
-    plan.approvedModelDigest !== getLocalModelDefinition(requireCatalogModel(plan.modelId)).manifestDigest ||
+    !isModelRuntimeForAction(plan.runtimeImage, plan.action, plan.catalogRevision) ||
+    plan.approvedModelDigest !== modelForRuntime(requireCatalogModel(plan.modelId), plan.runtimeImage).manifestDigest ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan.approvedModelDigest) ||
     plan.clearModelCache !== (plan.action === "remove") ||
     !Array.isArray(plan.publishedPorts) || plan.publishedPorts.length !== 0 ||
@@ -2743,8 +2770,8 @@ function createSafeVpsLocalModelPlan(plan) {
       : null,
     endpoint: LOCAL_N8N_MODEL_ENDPOINT,
     modelId: requireCatalogModel(plan.modelId),
-    catalogRevision: LOCAL_MODEL_CATALOG_REVISION,
-    runtimeImage: LOCAL_MODEL_RUNTIME_IMAGE, approvedModelDigest: plan.approvedModelDigest,
+    catalogRevision: plan.catalogRevision,
+    runtimeImage: plan.runtimeImage, approvedModelDigest: plan.approvedModelDigest,
     contextTokens: budget.contextTokens, memoryBytes: budget.memoryBytes, cpus: budget.cpus,
     expectedDownloadBytes: safeModelBytes(plan.expectedDownloadBytes),
     requiredDiskBytes: safeModelBytes(plan.requiredDiskBytes),
@@ -3503,6 +3530,7 @@ function createSafeLocalModelStatus(result) {
   }
   const base = {
     target: LOCAL_N8N_MODEL_TARGET, managed: result.managed, status: result.status,
+    ...copyModelRuntimeNotice(result),
     installId: null, modelId: null, modelDigest: null, endpoint: null,
     networkName: null, containerName: null, resourceBudget: null,
     operationId: null, progress: null, reason: null,
@@ -3544,6 +3572,7 @@ function createSafeVpsLocalModelStatus(result) {
   }
   if (result.state === "absent" || result.state === "unavailable") {
     return { state: result.state, installId: null, modelId: null, endpoint: null, operation: null,
+      ...copyModelRuntimeNotice(result),
       ...(result.removed === true && result.modelCacheDeleted === true ? { removed: true, modelCacheDeleted: true } : {}) };
   }
   if (!/^[a-f0-9-]{16,64}$/iu.test(result.installId) ||
@@ -3577,6 +3606,7 @@ function createSafeVpsLocalModelStatus(result) {
   return {
     state: result.state, installId: result.installId, modelId: requireCatalogModel(result.modelId),
     endpoint: LOCAL_N8N_MODEL_ENDPOINT, operation: safeOperation,
+    ...copyModelRuntimeNotice(result),
   };
 }
 
@@ -4150,7 +4180,7 @@ async function handleApi(request, response, path, state) {
               storageRoot: state.storageRoot, registrationId: account.registrationId,
             });
             if (state.oauthLogin === login && login.status === "pending" && !state.closing) {
-              invalidateSiwcWork(state);
+              invalidateSiwcWork(state, { keepSignedOutOwners: true });
               login.account = account;
               login.status = "success";
             }
@@ -4241,7 +4271,7 @@ async function handleApi(request, response, path, state) {
         }
       }
       await state.services.selectRegistration(registration);
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       sendJson(response, 200, { account: copySiwcAccountView(account), selectedRegistrationId: registrationId });
       return;
     }
@@ -4255,7 +4285,7 @@ async function handleApi(request, response, path, state) {
       const updated = await state.services.setPlanEnabled(registration, {
         enabled: body.enabled, expectedGeneration: body.expectedGeneration,
       });
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       sendJson(response, 200, { account: copySiwcAccountView(updated) });
       return;
     }
@@ -4270,7 +4300,7 @@ async function handleApi(request, response, path, state) {
       const updated = await state.services.acknowledgePlanUse(registration, {
         expectedGeneration: body.expectedGeneration,
       });
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       sendJson(response, 200, { account: copySiwcAccountView(updated) });
       return;
     }
@@ -4281,7 +4311,7 @@ async function handleApi(request, response, path, state) {
         throw Object.assign(new Error("The selected account changed. Choose it again."), { statusCode: 409 });
       }
       const result = await state.services.signOut(registration, { runtimeId: state.runtimeId });
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       if (!["confirmed", "unconfirmed", "not-applicable"].includes(result?.revocation)) {
         throw Object.assign(new Error("Provider revocation could not be verified."), { statusCode: 502 });
       }
@@ -4529,23 +4559,29 @@ async function handleApi(request, response, path, state) {
           { statusCode: 409, recovery: "review-again" });
       }
       state.localStoppedOwnerReview = null;
-      const result = sidecar
-        ? await state.services.manageLocalN8nSiwcInstallation({
-            registrationId, expectedGeneration: body.expectedGeneration, action: body.action, confirmed: true,
-            ...(body.action === "enable-plan" ? { backgroundConsent: true } : {}),
-          })
-        : await state.services.manageLocalSiwcInstallation({
-            target, registrationId, expectedGeneration: body.expectedGeneration,
-            action: body.action, confirmed: true,
-          });
+      let result;
+      try {
+        result = sidecar
+          ? await state.services.manageLocalN8nSiwcInstallation({
+              registrationId, expectedGeneration: body.expectedGeneration, action: body.action, confirmed: true,
+              ...(body.action === "enable-plan" ? { backgroundConsent: true } : {}),
+            })
+          : await state.services.manageLocalSiwcInstallation({
+              target, registrationId, expectedGeneration: body.expectedGeneration,
+              action: body.action, confirmed: true,
+            });
+      } catch (error) {
+        // This refusal changes nothing, so the owner just reviewed can still be signed out.
+        if (error?.code === "local_security_rebuild_required") state.localStoppedOwnerReview = review;
+        throw error;
+      }
       invalidateSiwcWork(state);
       if (result.runtimeStopped !== (body.action !== "enable-plan") ||
           !["confirmed", "unconfirmed", "not-applicable"].includes(result.revocation)) {
         throw Object.assign(new Error("The installed owner result was not confirmed."), { statusCode: 502 });
       }
       const updated = copySiwcAccountView(result.account);
-      if (body.action === "sign-out" && updated.session === "signed-out" &&
-          updated.planEnabled === false) {
+      if (confirmedStoppedOwner(body.action, updated, registrationId)) {
         state.localStoppedOwnerReview = { target, account: updated, expiresAt: Date.now() + 5 * 60_000 };
       }
       sendJson(response, 200, {
@@ -4911,15 +4947,13 @@ async function handleApi(request, response, path, state) {
         } else if (installed?.state === "stopped" && installed.managed === true) {
           const prior = state.localStoppedOwnerReview;
           if (prior?.target !== LOCAL_N8N_SIDECAR_TARGET ||
-              installed.snapshot?.registrationId !== prior.account?.registrationId ||
-              prior.account.session !== "signed-out" || prior.account.planEnabled !== false ||
-              prior.account.registrationId === account.registrationId || prior.expiresAt <= Date.now()) {
+              !matchesSignedOutOwner(prior, installed.snapshot?.registrationId, account.registrationId)) {
             throw Object.assign(new Error("Inspect the signed-out old sidecar owner before reviewing replacement."),
               { statusCode: 409, recovery: "review-again" });
           }
           const bound = await state.services.reviewLocalN8nSiwcReplacement({ plan });
-          if (bound.registrationId !== prior.account.registrationId ||
-              bound.ownerHostId !== prior.account.ownerHostId) {
+          if (bound.running !== false || bound.registrationId !== prior.account.registrationId ||
+              bound.ownerHostId !== prior.account.ownerHostId || bound.installId !== prior.account.ownerRuntimeId) {
             throw Object.assign(new Error("The old n8n sidecar owner changed."), { statusCode: 409 });
           }
           existingBinding = Object.freeze({ ...bound, expectedGeneration: prior.account.generation });
@@ -4951,15 +4985,13 @@ async function handleApi(request, response, path, state) {
         } else if (installed?.state === "stopped" && installed.managed === true) {
           const prior = state.localStoppedOwnerReview;
           if (prior?.target !== target ||
-              installed.snapshot?.registrationId !== prior.account?.registrationId ||
-              prior.account.session !== "signed-out" || prior.account.planEnabled !== false ||
-              prior.account.registrationId === account.registrationId || prior.expiresAt <= Date.now()) {
+              !matchesSignedOutOwner(prior, installed.snapshot?.registrationId, account.registrationId)) {
             throw Object.assign(new Error("Inspect the signed-out Codex owner before reviewing replacement."),
               { statusCode: 409, recovery: "review-again" });
           }
           const bound = await state.services.reviewLocalCodexSiwcReplacement({ target });
-          if (bound.registrationId !== prior.account.registrationId ||
-              bound.ownerHostId !== prior.account.ownerHostId) {
+          if (bound.running !== false || bound.registrationId !== prior.account.registrationId ||
+              bound.ownerHostId !== prior.account.ownerHostId || bound.installId !== prior.account.ownerRuntimeId) {
             throw Object.assign(new Error("The old Codex owner changed."), { statusCode: 409 });
           }
           existingBinding = Object.freeze({ ...bound, expectedGeneration: prior.account.generation });
@@ -5253,7 +5285,7 @@ async function handleApi(request, response, path, state) {
         ...(pending.review.action === "remove" ? { removeModelData: true } : {}),
       });
       requireCurrentLocalDashboardGeneration(state, pending.generation);
-      for (const key of ["action", "installId", "modelId", "modelDigest", "endpoint", "removeModelData", "networkName", "containerName", "operationId"]) {
+      for (const key of ["action", "installId", "modelId", "modelDigest", "endpoint", "removeModelData", "networkName", "containerName", "operationId", "runtimeWarning"]) {
         if (fresh[key] !== pending.review[key]) throw new Error("The model state changed after review. Review again.");
       }
       const result = await state.services.applyLocalN8nModelAction({ review: pending.review, confirmed: true });
@@ -6159,7 +6191,7 @@ async function handleApi(request, response, path, state) {
         throw Object.assign(new Error("The VPS owner result was not confirmed."), { statusCode: 502 });
       }
       const updated = copySiwcAccountView(result.account);
-      if (body.action === "sign-out" && updated.session === "signed-out" && updated.planEnabled === false) {
+      if (confirmedStoppedOwner(body.action, updated, body.registrationId)) {
         state.vpsStoppedOwnerReview = { account: updated, reviewedTarget,
           expiresAt: Date.now() + 5 * 60_000 };
       }
@@ -6434,9 +6466,7 @@ async function handleApi(request, response, path, state) {
         });
       } else if (installed?.state === "stopped") {
         const previous = state.vpsStoppedOwnerReview;
-        if (installed.registrationId !== previous?.account?.registrationId ||
-            previous.account.session !== "signed-out" || previous.account.planEnabled !== false ||
-            previous.expiresAt <= Date.now() ||
+        if (!matchesSignedOutOwner(previous, installed.registrationId, account.registrationId) ||
             !["host", "port", "fingerprint", "username", "authentication", "privilege",
               "loginUid", "effectiveUid", "containerName", "networkName", "n8nContainerId", "networkId"].every(
               (key) => previous.reviewedTarget[key] === reviewedTarget[key])) {
@@ -6446,8 +6476,7 @@ async function handleApi(request, response, path, state) {
         const bound = await state.services.reviewVpsSiwcReplacement({
           remote: connectionUse.connection, networkName: body.networkName, reviewedTarget,
         });
-        if (bound.registrationId !== previous.account.registrationId ||
-            bound.registrationId === account.registrationId) {
+        if (bound.running !== false || bound.registrationId !== previous.account.registrationId) {
           throw Object.assign(new Error("The installed owner or selected new account changed."), { statusCode: 409 });
         }
         existingBinding = Object.freeze({ ...bound, ownerHostId: previous.account.ownerHostId,

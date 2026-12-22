@@ -21,8 +21,8 @@ const n8nRoutes: Route[] = [
   {
     label: "n8n with ChatGPT sign-in",
     icon: "server",
-    text: "Use your ChatGPT plan in n8n. Sign in with ChatGPT on this computer, then allow plan use as a separate step. A private sidecar next to n8n keeps the sign-in.",
-    note: "This option is unofficial, private and policy-uncertain. It does not turn ChatGPT sign-in into a Platform API key.",
+    text: "Sign in with ChatGPT on this computer. Plan use and background workflows need separate approval. A private sidecar next to n8n keeps the sign-in.",
+    note: "This unofficial preview does not create a Platform API key or guarantee model access. Whether OpenAI permits this use remains unresolved.",
     href: "/docs/n8n-configuration",
     linkLabel: "Read the n8n setup guide",
   },
@@ -31,7 +31,7 @@ const n8nRoutes: Route[] = [
     icon: "box",
     experimental: true,
     text: "Use your SuperGrok plan in n8n through a private companion. It has its own official sign-in and never reads ChatGPT credentials.",
-    note: "A listed model may not support every tool.",
+    note: "SpaceXSI (xAI) has not approved this use. A listed model may not support every tool.",
     href: "/docs/vps-supergrok",
     linkLabel: "Read the SuperGrok for n8n guide",
   },
@@ -55,7 +55,8 @@ const n8nRoutes: Route[] = [
   {
     label: "n8n Code Sandbox",
     icon: "terminal",
-    text: "A private code sandbox for the n8n AI Assistant, with optional SearXNG search. Model credentials stay in n8n.",
+    text: "A private code sandbox for the n8n AI Assistant preview, with optional SearXNG search. You enter model credentials in n8n.",
+    note: "The sandbox runner has root-level access to its host.",
     href: "/docs/ai-assistant#what-the-wizard-changes",
     linkLabel: "Read the AI Assistant guide",
   },
@@ -66,7 +67,8 @@ const developerRoutes: Route[] = [
     label: "SuperGrok OAuth",
     icon: "box",
     experimental: true,
-    text: "A private loopback Chat Completions route for a local app or SDK. Official OAuth stays inside the Grok runtime.",
+    text: "A private Chat Completions endpoint for a trusted local backend. The official Grok CLI signs you in. The adapter sends its access token to the Grok CLI proxy.",
+    note: "Proxy billing is unconfirmed. Requests may use prepaid credit.",
     href: "/docs/local-endpoints#supergrok-development-backends",
     linkLabel: "Read the SuperGrok OAuth guide",
   },
@@ -83,8 +85,8 @@ const developerRoutes: Route[] = [
     label: "Codex App Server",
     icon: "network",
     experimental: true,
-    text: "A local WebSocket relay for a trusted native Codex client. A local Relmio credential protects your ChatGPT sign-in.",
-    note: "The client must own the App Server lifecycle. Relmio does not make this a shared or public service.",
+    text: "A local WebSocket relay for a trusted native Codex client you control. The client manages the App Server session.",
+    note: "Its Relmio key grants access to local tools. Never share the key or expose the relay publicly.",
     href: "/docs/local-endpoints#codex-app-server-relay",
     linkLabel: "Read the App Server guide",
   },
@@ -132,15 +134,14 @@ export function HowItWorks({ className }: { className?: string }) {
             One private door between your plan and n8n.
           </h2>
           <p className="rm-lede">
-            You sign in to your AI plan. Relmio keeps that sign-in in a private companion next
-            to your n8n, and n8n reaches it with a Relmio key. Relmio does not change your
-            existing n8n.
+            You sign in to your AI plan. A private companion runs alongside n8n,
+            which uses a Relmio key to reach it. Your existing n8n stays unchanged.
           </p>
         </header>
         <WhatYouNeed headingLevel={3} className={classNames(styles.needs, site.reveal)} />
         <Figure
           name="connect"
-          label="How the pieces connect: your AI plan signs in to the Relmio companion on your server. The companion sits on a private network with no public port. Your n8n, unchanged, reaches it with the Relmio key."
+          label="How the pieces connect: the private companion on your server keeps your sign-in and publishes no host port. Your existing n8n uses a Relmio key to reach it over the Docker network."
           className={styles.figure}
         />
         <div className={styles.groups}>
@@ -150,6 +151,9 @@ export function HowItWorks({ className }: { className?: string }) {
         <p className={classNames(styles.claudeNotice, "rm-small", "rm-muted")}>
           Claude is experimental. Not affiliated with or endorsed by Anthropic. For your own
           personal use only. Permission for this use remains unresolved.
+          Since November 12, 2026, Anthropic&apos;s Usage Policy has prohibited providing access to Claude
+          through unauthorized means, including services that route requests through consumer subscriptions.{" "}
+          <Link className="rm-link" href="/docs/claude-subscription#policy-risk">Read about the policy risk</Link>
         </p>
       </div>
     </section>

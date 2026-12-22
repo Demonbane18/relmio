@@ -10,12 +10,12 @@ const needs = [
     hint: "Relmio can also set up a new one on this computer.",
   },
   {
-    text: "Root SSH sign-in, for setups on your server",
-    hint: "A local model can use passwordless sudo instead.",
+    text: "Existing root SSH access for server setup",
+    hint: "Only local models can use passwordless sudo instead. Do not enable root login for Relmio.",
   },
   {
     text: "Docker on this computer, for local setups",
-    hint: "Docker Desktop, or Docker Engine with Compose.",
+    hint: "Docker Desktop or Docker Engine with Compose v2.",
   },
   {
     text: "Your own ChatGPT, Claude or SuperGrok plan",

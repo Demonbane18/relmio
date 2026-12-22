@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { bindSshAuthentication, clearHostReport, createCredentialSshGuard, describeHostReport, readSshIdentity, renderHostReport, sameSshIdentity, validateSshIdentity } from "../src/ui/ssh-form.js";
 import { wizardApiError } from "../src/ui/session.js";
-import { siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
+import { normalizeSiwcAccount, siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
+import { siwcInstallResult } from "./helpers/siwc-wizard.js";
 import { getHostingProvider } from "../src/domain/hosting-providers.js";
 import { buildVpsHostReport } from "../src/domain/vps-host-report.js";
 
@@ -217,6 +218,77 @@ for (const page of [
     const reviewed = await invoke(page.review, boundary);
     assert.equal(reviewed.planId, "reviewed");
     assert.match(element("ssh-review-identity").textContent, /root@b\.example/u);
+  });
+}
+
+for (const failure of ["before install", "after install", "while polling", "while cancelling"]) {
+  test(`VPS install with images handles an SSH identity failure ${failure}`, async t => {
+    const element = browserFixture(t);
+    const result = siwcInstallResult({ images: { state: "pending", pending: {
+      userCode: "ABCD-1234", verificationUrl: "https://auth.openai.com/codex/device", expiresAt: "2026-10-08T12:15:00Z",
+    } } });
+    let unavailable = failure === "before install";
+    const posts = [];
+    globalThis.fetch = async (path, options) => {
+      if (path === "/api/ssh/connection") {
+        if (unavailable) throw new Error("SSH identity unavailable");
+        return { ok: true, json: async () => rootSession };
+      }
+      if (path === "/api/ssh/host-report") return { ok: true, json: async () => null };
+      posts.push([path, JSON.parse(options.body)]);
+      unavailable = failure === "after install";
+      return { ok: true, json: async () => result };
+    };
+    document.querySelector = () => null;
+    element("vps-siwc").querySelector = element;
+    element("review-button").dataset = {};
+    element("sidecar-ready-content").toggleAttribute = () => {};
+    element("result-model-picker").append = () => {};
+    const timers = new Set();
+    Object.assign(window, {
+      setInterval() {}, clearInterval() {},
+      setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+    });
+
+    // Run the page's guard, request helper and click handler together, without startup sign-in.
+    const script = await readFile("src/ui/app.js", "utf8");
+    const page = script.slice(script.indexOf("const token = readWizardSession()"), script.indexOf("initializeVpsWizard().catch"));
+    const { state, sshSession, pollVpsOwnerImages, changeVpsOwnerImages } = runInNewContext(
+      `${page}\n({ state, sshSession, pollVpsOwnerImages, changeVpsOwnerImages })`, {
+        window, document, fetch, createCredentialSshGuard, sameSshIdentity, normalizeSiwcAccount, siwcErrorFromResponse,
+        readWizardSession: () => "fixture", bindWizardNavigation() {}, initWizardTopbar() {}, flashCopied() {},
+        bindSshAuthentication: () => ({ sync() {} }), markRejectedField: text => text,
+        createSiwcControls: () => ({ selected: () => result.account }), createSiwcRecovery() {},
+      });
+    await sshSession.after("/api/ssh/connect", { identity: rootSession });
+    Object.assign(state, { step: 4, planId: "reviewed", reviewedIdentity: rootSession });
+    for (const id of ["install-confirm", "background-consent", "install-images-consent"]) element(id).checked = true;
+    const button = element("install-button");
+    await button.handlers.get("click")[0]({ currentTarget: button });
+
+    if (failure === "before install") {
+      assert.deepEqual(posts, []);
+      assert.equal(state.step, 2);
+      assert.match(element("global-message-text").textContent, /No installation request was sent/u);
+      assert.equal(element("result-key").textContent, "");
+      return;
+    }
+    unavailable = true;
+    if (failure === "while polling") await pollVpsOwnerImages(state.vpsImagesGeneration);
+    if (failure === "while cancelling") await changeVpsOwnerImages("login-cancel", element("result-images-cancel"));
+    assert.deepEqual(posts.map(([path]) => path), ["/api/install"]);
+    assert.equal(posts[0][1].imagesConsent, true);
+    assert.equal(state.step, 5, element("global-message-text").textContent);
+    assert.equal(element("sidecar-ready-content").hidden, false);
+    assert.equal(element("result-key").textContent, result.clientCredential);
+    assert.ok(element("result-account").textContent.includes(result.account.label));
+    assert.match(element("result-readiness").textContent, /model list was checked/u);
+    assert.doesNotMatch(element("global-message-text").textContent, /No installation request was sent/u);
+    assert.equal(element("result-images").hidden, false);
+    assert.match(element("result-images-status").textContent, /SSH.*reconnect/iu);
+    assert.equal(element("result-images-pending").hidden, true);
+    assert.equal(timers.size, 0);
+    assert.equal(sshSession.adoptedIdentity(), null);
   });
 }
 
