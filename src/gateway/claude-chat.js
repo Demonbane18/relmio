@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { userInfo } from "node:os";
-import { isAbsolute, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 
 const MAX_HEADER_BYTES = 16 * 1024;
 const MAX_BODY_BYTES = 16 * 1024;
@@ -686,6 +686,12 @@ function launchArguments(model) {
   ];
 }
 
+// Claude Code checks Anthropic profiles separately from CLAUDE_CONFIG_DIR. Derive their
+// location from the approved config path, never from HOME or another launch-file setting.
+export function anthropicConfigDir(configDir) {
+  return join(dirname(configDir), "anthropic");
+}
+
 function childEnvironment(runtime) {
   return {
     HOME: runtime.home,
@@ -693,6 +699,7 @@ function childEnvironment(runtime) {
     USER: userInfo().username,
     LOGNAME: userInfo().username,
     CLAUDE_CONFIG_DIR: runtime.configDir,
+    ANTHROPIC_CONFIG_DIR: anthropicConfigDir(runtime.configDir),
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
     TMPDIR: "/tmp",
     CLAUDE_CODE_DISABLE_FAST_MODE: "1",

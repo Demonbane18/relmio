@@ -71,9 +71,9 @@ The launch configuration is a private, canonical, regular, singly linked JSON fi
 - `officialBinaryReviewed`, `effectivePolicyReviewed`, `nativeAuthAndBillingReviewed`, `policyChangesControlled`: boolean `true`, representing actual review.
 - `runtime`: exact `executable`, `executableSha256`, `version`, ordered `models`, `home`, `configDir`, `cwd`. First four match the top level; `home` is your canonical real home; `configDir` is `accountRoot/config`; `cwd` is `accountRoot/empty`.
 
-The launcher creates private account/config directories with mode `0700` and an empty read-only working directory with mode `0500`. Existing paths must already meet ownership/privacy/canonical checks. Parent directories must be owned by root/current user and not group/other writable; root-owned sticky temp directories are the exception. Relmio never creates or changes your home directory. These checks do not prevent same-user/root filesystem races or native Keychain access.
+The launcher creates the account root, `config` and `anthropic` with mode `0700` and an empty read-only working directory with mode `0500`. Existing paths must already meet ownership/privacy/canonical checks. Parent directories must be owned by root/current user and not group/other writable; root-owned sticky temp directories are the exception. Relmio never creates or changes your home directory. These checks do not prevent same-user/root filesystem races or native Keychain access.
 
-It hashes the executable offline at startup, then rechecks qualification expiry, held lock, launch-file metadata/path, executable identity, directory identities and empty cwd before each spawn. It does not inspect native credential/config contents or automatically attest managed policy, account or billing. Changing launch JSON blocks later spawns. Restart after requalification.
+It hashes the executable offline at startup, then rechecks qualification expiry, held lock, launch-file metadata/path, executable identity and directory identities before each spawn. Both `empty` and `anthropic` must stay empty. Relmio does not read native credential files or automatically attest managed policy, account or billing. Changing launch JSON blocks later spawns. Restart after requalification.
 
 Native receives fixed argv with `shell: false`, a detached owned process group, safe mode, disabled slash commands, empty tools/strict empty MCP, no session persistence and one native turn. A filtered child environment excludes inherited API keys, proxies, endpoint overrides and the local bearer. Text goes through one `client_composed: true` stdin JSON message, never argv. Fast mode and refusal fallback are disabled.
 
@@ -81,16 +81,16 @@ Only built-in mods observed in `2.1.317` (`cc-plugin-agents-md`, `cc-plugin-priv
 
 ## Local setup with `relmio claude`
 
-These instructions target Relmio 0.23.0. Once that version is published, install the npm command as below; during release-candidate QA, use the reviewed candidate tarball instead. This draft is not evidence of npm publication. The earlier 0.22.2 package has no Claude commands.
+Install the latest Relmio CLI:
 
 ```sh
-npm install --global --ignore-scripts relmio@0.23.0
+npm install --global --ignore-scripts relmio@latest
 relmio claude --help
 ```
 
 Relmio does not install the local Claude binary or log in for you. Install official Claude Code separately and select the reviewed `2.1.317` executable. `relmio start` and `relmio stop` manage the dashboard, not this foreground adapter.
 
-Use the same real `HOME`, `USER`, `LOGNAME`, dedicated `CLAUDE_CONFIG_DIR`, pinned executable and empty cwd for native login/status as for serving. `CLAUDE_CONFIG_DIR` separates config/state and macOS Keychain identity from everyday Claude; it does not give native a separate HOME.
+Use the same real `HOME`, `USER`, `LOGNAME`, pinned executable and empty working directory for login, status and serving. `CLAUDE_CONFIG_DIR` separates Claude Code settings and the macOS Keychain entry from your everyday login. Relmio sets `ANTHROPIC_CONFIG_DIR` to the private, empty `account/anthropic` folder so Claude Code does not pick up [Anthropic profiles](https://code.claude.com/docs/en/authentication#anthropic-profiles-and-federation-credentials) from `~/.config/anthropic`. The commands also leave out inherited profile and federation variables.
 
 First review binary provenance and effective policy, then initialize a fresh private folder. Replace the binary example with your installed `2.1.317` path. A usual CLI symlink is accepted here and resolved to the canonical executable before hashing:
 
@@ -100,9 +100,11 @@ CLAUDE_BINARY="/absolute/path/to/reviewed/claude"
 relmio claude local init "$CLAUDE_DIR" --claude "$CLAUDE_BINARY"
 ```
 
-`local init` creates the output folder, `account` and `account/config` with mode `0700`, plus `account/empty` with mode `0500`. Its parent must already exist. It needs no existing `.relmio` directory or n8n stack, writes no approval/key, and does not execute Claude. It prints the canonical binary path and offline SHA256; compare that digest with the [official 2.1.317 manifest](https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json) for your platform before running the binary.
+`local init` creates the output folder, `account`, `account/config` and `account/anthropic` with mode `0700`, plus `account/empty` with mode `0500`. Its parent must already exist. It needs no existing `.relmio` directory or n8n stack, writes no approval/key, and does not execute Claude. It prints the canonical binary path and offline SHA256; compare that digest with the [official 2.1.317 manifest](https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json) for your platform before running the binary.
 
-Follow the exact official login command printed by `local init`, then its instruction to repeat it with `auth status`. Those commands use the dedicated `account/config`, empty cwd and literal real HOME/USER/LOGNAME values. Keep them in your own terminal. Existing directories must already meet privacy/canonical-path checks; do not copy personal credentials into them or weaken permissions to bypass a refusal.
+Run the exact login command printed by `local init` in your own terminal, then repeat it with `auth status` in place of `auth login`. Do not copy personal credentials into these folders or weaken permissions to bypass a refusal.
+
+If you are upgrading from 0.25.1, restart `serve` with a valid approval or renew with `local prepare` first. Relmio adds the missing folder without replacing your login or key. To get the updated terminal command, run `local init` again with the same paths.
 
 On macOS an isolated HOME caused browser login to succeed without saving credentials, followed by `login_required`. If macOS offers **Reset To Defaults** for a missing Keychain, choose **Cancel**; resetting can detach an existing login Keychain.
 
@@ -359,6 +361,8 @@ The launcher never clears this lock for you. Keeping the login for a reinstall, 
 To retire a companion, review and stop/remove only its Compose project with `docker compose down` in its exact folder; the external n8n network and named account volume remain. Removing the volume, including `--volumes`, deletes native login/account state and needs separate explicit deletion approval. Bundle-folder removal neither removes that volume nor revokes provider login. Remove the retired n8n connection separately in its UI; never delete sibling deployments or restart n8n.
 
 ## Verification record
+
+On 2026-12-22 we checked Anthropic's [authentication order](https://code.claude.com/docs/en/authentication#authentication-precedence) and [profile directory setting](https://code.claude.com/docs/en/env-vars#variables). A federation profile can take priority over a working login. After [login expiry](https://code.claude.com/docs/en/authentication#after-the-login-expires), Claude Code can use another saved profile and bill its organization. We tested isolation with synthetic processes, not a real expired login.
 
 These are sanitized, parent/owner-reported records from the original experiment, not checks run while porting this guide and not blanket acceptance of 0.23.0's packaged CLI. No private paths, addresses, account identifiers or credentials are retained here.
 

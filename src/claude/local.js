@@ -46,7 +46,7 @@ async function accountPaths(root) {
   }
   return { home, accountRoot };
 }
-async function requirePrivateDirectory(path, { create = false, readOnly = false } = {}) {
+async function requirePrivateDirectory(path, { create = false, readOnly = false, optional = false, empty = false } = {}) {
   if (create) {
     try {
       await mkdir(path, { mode: readOnly ? 0o500 : 0o700 });
@@ -58,6 +58,7 @@ async function requirePrivateDirectory(path, { create = false, readOnly = false 
   try {
     metadata = await lstat(path);
   } catch (error) {
+    if (optional && error?.code === "ENOENT") return;
     if (error?.code === "ENOENT") throw new Error(`Run relmio claude local init and sign in before using ${path}.`);
     throw error;
   }
@@ -65,14 +66,16 @@ async function requirePrivateDirectory(path, { create = false, readOnly = false 
   if (!privateDirectory(metadata, readOnly) || await realpath(path) !== path) {
     throw new Error(`${path} must be a private${readOnly ? " read-only" : ""} folder you own, not a link.`);
   }
+  if (empty && (await readdir(path)).length) throw new Error(`${path} must be empty.`);
 }
 
-async function requireAccountLayout(accountRoot, { create }) {
+async function requireAccountLayout(accountRoot, { create, approved = false }) {
   await requirePrivateDirectory(accountRoot, { create });
-  const empty = join(accountRoot, "empty");
   await requirePrivateDirectory(join(accountRoot, "config"), { create });
-  await requirePrivateDirectory(empty, { create, readOnly: true });
-  if ((await readdir(empty)).length !== 0) throw new Error(`${empty} must be empty.`);
+  await requirePrivateDirectory(join(accountRoot, "empty"), { create, readOnly: true, empty: true });
+  // Older accounts lack this directory. A declined review must leave them untouched.
+  const createProfiles = create || approved;
+  await requirePrivateDirectory(join(accountRoot, "anthropic"), { create: createProfiles, optional: !createProfiles, empty: true });
 }
 
 
@@ -118,7 +121,7 @@ export async function prepareLocalClaude({
     });
   }
   if (await confirm({ directory: root, ...binary, version: CANDIDATE_VERSION, models, hours }) !== true) return null;
-  await requireAccountLayout(accountRoot, { create: false });
+  await requireAccountLayout(accountRoot, { create: false, approved: true });
 
   const secret = { mode: 0o600, flag: "wx" };
   let keyPath = null;
