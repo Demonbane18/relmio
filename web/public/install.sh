@@ -41,9 +41,19 @@ download() {
 }
 
 cleanup() {
+  cleanup_status=$?
   if [ -n "$temporary_directory" ] && [ -d "$temporary_directory" ]; then
-    rm -rf -- "$temporary_directory"
+    for attempt in 1 2 3; do
+      if rm -rf -- "$temporary_directory" 2>/dev/null; then
+        return "$cleanup_status"
+      fi
+      if [ "$attempt" -lt 3 ]; then
+        sleep 1 2>/dev/null || break
+      fi
+    done
+    say "Temporary installer files remain at \"$temporary_directory\"; you can delete this directory." >&2 || :
   fi
+  return "$cleanup_status"
 }
 
 # Node.js floors from the security release of 2026-12-09

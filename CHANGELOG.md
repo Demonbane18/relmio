@@ -26,6 +26,9 @@ checks the registry separately after publication.
   sign-in and model checks ask you to remove it with **Keep my Claude sign-in
   for a reinstall** and set it up again. Before, every local Claude action,
   including removal, would have refused.
+- The curl, PowerShell and Command Prompt installers keep the wizard's result
+  when temporary files are still busy. They try removal up to three times.
+  If files remain, they print the exact directory you can delete.
 
 ### Security
 

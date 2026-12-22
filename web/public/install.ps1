@@ -223,7 +223,18 @@
     }
     try {
       if ($null -ne $temporaryDirectory -and (Test-Path -LiteralPath $temporaryDirectory)) {
-        Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          try {
+            Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force -ErrorAction Stop
+            break
+          } catch {
+            if ($attempt -eq 3) {
+              Write-RelmioInstallerMessage "Temporary installer files remain at `"$temporaryDirectory`"; you can delete this directory."
+            } else {
+              Start-Sleep -Seconds 1
+            }
+          }
+        }
       }
     } finally {
       try {

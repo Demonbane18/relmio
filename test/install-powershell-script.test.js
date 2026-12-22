@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -619,17 +619,27 @@ test(
 );
 
 test(
-  "Windows PowerShell 5 executes the verified portable runtime fallback",
-  { skip: process.platform !== "win32" },
+  "PowerShell installer preserves wizard results through portable runtime cleanup",
   async (t) => {
-    const powershell = nativeWindowsPowerShell();
-    assert.ok(powershell);
+    const powershell = nativeWindowsPowerShell() || await findPowerShell();
+    if (!powershell) {
+      t.skip("PowerShell is not installed");
+      return;
+    }
     const nodeArchitecture = process.arch === "arm64" ? "arm64" : "x64";
 
-    for (const scenario of ["verified archive", "child failure", "checksum rejection"]) {
+    for (const [scenario, wizardStatus, cleanupFailures] of [
+      ["verified archive", 0, 0],
+      ["child failure", 7, 0],
+      ["checksum rejection", 0, 0],
+      ["busy cleanup succeeds", 0, 2],
+      ["busy cleanup succeeds after child failure", 7, 2],
+      ["busy cleanup never succeeds", 0, 100],
+      ["busy cleanup never succeeds after child failure", 7, 100],
+    ]) {
       const validChecksum = scenario !== "checksum rejection";
       await t.test(scenario, async (subtest) => {
-        const root = await mkdtemp(join(tmpdir(), "relmio-windows-powershell-fallback-"));
+        const root = await realpath(await mkdtemp(join(tmpdir(), "relmio-windows-powershell-fallback-")));
         subtest.after(() => rm(root, { recursive: true, force: true }));
         const archive = join(root, "node.zip");
         const manifest = join(root, "SHASUMS256.txt");
@@ -637,6 +647,11 @@ test(
         const restorationLog = join(root, "environment-restoration.txt");
         const temporaryPathLog = join(root, "temporary-path.txt");
         const wrapper = join(root, "invoke-portable-installer.ps1");
+        const removalLog = join(root, "removal.log");
+        const delayLog = join(root, "delay.log");
+        const temporaryRoot = join(root, "tmp");
+        await mkdir(temporaryRoot);
+        await writeFile(join(temporaryRoot, "keep.txt"), "unrelated file\n");
         const filename = `node-v24.99.0-win-${nodeArchitecture}.zip`;
         const archiveContents = Buffer.from("relmio verified portable fixture\n");
         await writeFile(archive, archiveContents);
@@ -648,13 +663,14 @@ test(
         );
         const npxFixture = [
           'const fs = require("node:fs");',
-          "fs.writeFileSync(process.env.RELMIO_TEST_LOG, JSON.stringify({ args: process.argv.slice(2), execPath: process.execPath, firstPathEntry: process.env.PATH.split(';')[0], foregroundWizard: process.env.RELMIO_FOREGROUND_WIZARD }));",
+          "fs.writeFileSync(process.env.RELMIO_TEST_LOG, JSON.stringify({ args: process.argv.slice(2), execPath: process.execPath, firstPathEntry: (process.env.Path || process.env.PATH).split(require('node:path').delimiter)[0], foregroundWizard: process.env.RELMIO_FOREGROUND_WIZARD }));",
           "process.exitCode = Number(process.env.RELMIO_CHILD_EXIT_CODE);",
           "",
         ].join("\n");
         await writeFile(
           wrapper,
           [
+            '$ErrorActionPreference = "Stop"',
             'function Get-Command {',
             '  param([string]$Name,[object]$CommandType,[object]$ErrorAction)',
             '  if ($Name -in @("node", "npx", "npx.cmd")) { return $null }',
@@ -685,6 +701,19 @@ test(
             '  Copy-Item -LiteralPath $env:RELMIO_NODE_EXE -Destination (Join-Path $runtimeRoot "node.exe")',
             '  Set-Content -LiteralPath (Join-Path $npxDirectory "npx-cli.js") -Value $env:RELMIO_NPX_FIXTURE -Encoding UTF8',
             '}',
+            '$removalState = @{ Attempts = 0 }',
+            'function Remove-Item {',
+            '  param([string]$LiteralPath,[switch]$Recurse,[switch]$Force,[object]$ErrorAction)',
+            '  $removalState.Attempts += 1',
+            '  Add-Content -LiteralPath $env:RELMIO_REMOVE_LOG -Value $LiteralPath',
+            '  if ($removalState.Attempts -le [int]$env:RELMIO_REMOVE_FAILURES) { throw "Device or resource busy" }',
+            '  Microsoft.PowerShell.Management\\Remove-Item @PSBoundParameters',
+            '}',
+            'function Start-Sleep {',
+            '  param([int]$Seconds)',
+            '  Add-Content -LiteralPath $env:RELMIO_DELAY_LOG -Value $Seconds',
+            '  Microsoft.PowerShell.Utility\\Start-Sleep @PSBoundParameters',
+            '}',
             '$pathBefore = $env:Path',
             'try { & $env:RELMIO_INSTALL_SCRIPT } finally {',
             '  Set-Content -LiteralPath $env:RELMIO_RESTORATION_LOG -Value ((Test-Path Env:RELMIO_FOREGROUND_WIZARD).ToString() + ":" + $env:RELMIO_FOREGROUND_WIZARD + ":" + ($env:Path -ceq $pathBefore).ToString())',
@@ -699,8 +728,15 @@ test(
           cwd: root,
           env: {
             ...process.env,
+            ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: nodeArchitecture === "arm64" ? "ARM64" : "AMD64" }),
+            TEMP: temporaryRoot,
+            TMP: temporaryRoot,
+            TMPDIR: temporaryRoot,
+            RELMIO_REMOVE_FAILURES: String(cleanupFailures),
+            RELMIO_REMOVE_LOG: removalLog,
+            RELMIO_DELAY_LOG: delayLog,
             RELMIO_ARCHIVE: archive,
-            RELMIO_CHILD_EXIT_CODE: scenario === "child failure" ? "7" : "0",
+            RELMIO_CHILD_EXIT_CODE: String(wizardStatus),
             RELMIO_ARCHIVE_ROOT: filename.slice(0, -4),
             RELMIO_INSTALL_SCRIPT: resolve(installScript),
             RELMIO_MANIFEST: manifest,
@@ -719,29 +755,25 @@ test(
           options,
         );
 
-        if (scenario === "verified archive") {
-          const { stdout } = await run();
-          assert.match(stdout, /Verified Node\.js download/u);
-          assert.match(stdout, /Starting the newest Relmio wizard/u);
+        const result = await run().catch((error) => error);
+        const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+        if (validChecksum && wizardStatus === 0) {
+          assert.equal(result.code ?? 0, 0, output);
+          assert.match(output, /Verified Node\.js download/u);
+          assert.match(output, /Starting the newest Relmio wizard/u);
           const invocation = JSON.parse(await readFile(invocationLog, "utf8"));
           assert.deepEqual(invocation.args, ["--yes", "--ignore-scripts", "relmio@latest"]);
           assert.equal(invocation.foregroundWizard, "1");
           assert.match(invocation.execPath, /relmio-[a-f0-9]+[\\/]node-v24\.99\.0-win-(?:x64|arm64)[\\/]node\.exe$/iu);
           // npm's .cmd bin shims resolve `node` from PATH; the portable runtime must come first.
           assert.equal(invocation.firstPathEntry.toLowerCase(), dirname(invocation.execPath).toLowerCase());
-        } else if (scenario === "child failure") {
-          await assert.rejects(run(), (error) => {
-            const output = `${error?.stdout ?? ""}\n${error?.stderr ?? ""}`;
-            assert.match(output, /Relmio finished with status 7/u);
-            return true;
-          });
+        } else if (wizardStatus !== 0) {
+          assert.notEqual(result.code ?? 0, 0);
+          assert.match(output, /Relmio finished with status 7/u);
           JSON.parse(await readFile(invocationLog, "utf8"));
         } else {
-          await assert.rejects(run(), (error) => {
-            const output = `${error?.stdout ?? ""}\n${error?.stderr ?? ""}`;
-            assert.match(output, /checksum did not match/u);
-            return true;
-          });
+          assert.notEqual(result.code ?? 0, 0);
+          assert.match(output, /checksum did not match/u);
           await assert.rejects(() => readFile(invocationLog, "utf8"), { code: "ENOENT" });
         }
         const [environment, location] = (await readFile(restorationLog, "utf8")).trim().split(/\r?\n/u);
@@ -749,7 +781,27 @@ test(
         assert.equal(await realpath(location), await realpath(root));
 
         const manifestDestination = (await readFile(temporaryPathLog, "utf8")).trim();
-        await assert.rejects(() => lstat(resolve(manifestDestination, "..")), { code: "ENOENT" });
+        const temporaryDirectory = dirname(manifestDestination);
+        const removals = (await readFile(removalLog, "utf8")).trim().split(/\r?\n/u);
+        assert.ok(removals.every((path) => path === temporaryDirectory));
+        assert.equal(await readFile(join(temporaryRoot, "keep.txt"), "utf8"), "unrelated file\n");
+        assert.doesNotMatch(output, /Device or resource busy/u);
+        if (cleanupFailures) {
+          assert.equal(removals.length, 3);
+          assert.deepEqual((await readFile(delayLog, "utf8")).trim().split(/\r?\n/u), ["1", "1"]);
+        }
+        const warnings = result.stdout.split(/\r?\n/u).filter((line) => line.includes("Temporary installer files"));
+        if (cleanupFailures >= 3) {
+          assert.deepEqual(warnings, [
+            `Relmio installer: Temporary installer files remain at "${temporaryDirectory}"; you can delete this directory.`,
+          ]);
+          assert.deepEqual((await readdir(temporaryDirectory)).sort(), [
+            "SHASUMS256.txt", filename, filename.slice(0, -4),
+          ].sort());
+        } else {
+          await assert.rejects(() => lstat(temporaryDirectory), { code: "ENOENT" });
+          assert.deepEqual(warnings, []);
+        }
       });
     }
   },

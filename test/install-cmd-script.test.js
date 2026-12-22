@@ -30,6 +30,8 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /Node\.js download checksum did not match; nothing was executed/u);
   assert.doesNotMatch(script, /\bcall[ \t]+:(?:remove_temporary_directory|download)[ \t]+\S/iu);
   assert.match(script, /if %RELMIO_REMOVE_ATTEMPTS% GEQ 3/u);
+  assert.doesNotMatch(script, /if "%RELMIO_EXIT_CODE%"=="0" set "RELMIO_EXIT_CODE=1"/u);
+  assert.match(script, /echo Relmio installer: Temporary installer files remain at "%RELMIO_TEMPORARY_DIRECTORY%"; you can delete this directory\./u);
   assert.match(script, /--yes --ignore-scripts relmio@latest/u);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD=1"/gu)?.length, 2);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD="/gu)?.length, 2);
@@ -249,6 +251,7 @@ if (releaseFile || (Number.isSafeInteger(runtimeHoldMs) && runtimeHoldMs > 0)) {
   while (!existsSync(readyFile) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   if (!existsSync(readyFile)) process.exit(97);
 }
+process.exitCode = Number(process.env.RELMIO_TEST_WIZARD_STATUS || 0);
 `,
     "utf8",
   );
@@ -722,46 +725,64 @@ test(
   },
 );
 
-test(
-  "CMD installer retries cleanup while the temporary runtime is still locked",
-  { skip: process.platform !== "win32" },
-  async (t) => {
-    const setup = await createPortableEnvironment({ runtimeHoldMs: 750 });
-    t.after(async () => {
-      await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
-      await rm(setup.root, { recursive: true, force: true });
-    });
+for (const wizardStatus of [0, 7]) {
+  test(
+    `CMD installer preserves wizard status ${wizardStatus} when busy runtime cleanup eventually succeeds`,
+    { skip: process.platform !== "win32" },
+    async (t) => {
+      const setup = await createPortableEnvironment({ runtimeHoldMs: 750 });
+      t.after(async () => {
+        await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
+        await rm(setup.root, { recursive: true, force: true });
+      });
 
-    await runCmdInstaller(setup.env, setup.fixtureInstallScript);
+      const result = await runCmdInstaller(
+        { ...setup.env, RELMIO_TEST_WIZARD_STATUS: String(wizardStatus) },
+        setup.fixtureInstallScript,
+      ).catch((error) => error);
+      assert.equal(result.code ?? 0, wizardStatus, result.stderr);
+      assert.doesNotMatch(result.stderr, /Temporary installer files/u);
+      assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+    },
+  );
 
-    assert.deepEqual(await readdir(setup.temporaryDirectory), []);
-  },
-);
-
-test(
-  "CMD installer reports when a temporary runtime cannot be removed",
-  { skip: process.platform !== "win32" },
-  async (t) => {
-    const setup = await createPortableEnvironment({ runtimeHoldUntilRelease: true });
-    t.after(async () => {
-      await writeFile(setup.runtimeReleaseFile, "release\n");
-      const deadline = Date.now() + 10_000;
-      for (;;) {
-        try { await access(setup.runtimeDoneFile); break; }
-        catch (error) {
-          if (error.code !== "ENOENT" || Date.now() >= deadline) throw error;
-          await new Promise(resolveWait => setTimeout(resolveWait, 20));
+  test(
+    `CMD installer preserves wizard status ${wizardStatus} when busy runtime cleanup never succeeds`,
+    { skip: process.platform !== "win32" },
+    async (t) => {
+      const setup = await createPortableEnvironment({ runtimeHoldUntilRelease: true });
+      t.after(async () => {
+        await writeFile(setup.runtimeReleaseFile, "release\n");
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          try { await access(setup.runtimeDoneFile); break; }
+          catch (error) {
+            if (error.code !== "ENOENT" || Date.now() >= deadline) throw error;
+            await new Promise(resolveWait => setTimeout(resolveWait, 20));
+          }
         }
-      }
-      await rm(setup.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    });
+        await rm(setup.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      });
+      const sentinel = join(setup.temporaryDirectory, "keep.txt");
+      await writeFile(sentinel, "unrelated file\n");
 
-    await assert.rejects(
-      runCmdInstaller(setup.env, setup.fixtureInstallScript),
-      /Could not remove the temporary Node\.js runtime/u,
-    );
-  },
-);
+      const result = await runCmdInstaller(
+        { ...setup.env, RELMIO_TEST_WIZARD_STATUS: String(wizardStatus) },
+        setup.fixtureInstallScript,
+      ).catch((error) => error);
+      assert.equal(result.code ?? 0, wizardStatus, result.stderr);
+      const remaining = (await readdir(setup.temporaryDirectory)).filter((name) => name !== "keep.txt");
+      assert.equal(remaining.length, 1);
+      const temporaryDirectory = join(setup.temporaryDirectory, remaining[0]);
+      assert.equal(
+        result.stderr.trim(),
+        `Relmio installer: Temporary installer files remain at "${temporaryDirectory}"; you can delete this directory.`,
+      );
+      await access(join(temporaryDirectory, "node-v24.24.0-win-x64", "node.exe"));
+      assert.equal(await readFile(sentinel, "utf8"), "unrelated file\n");
+    },
+  );
+}
 
 test(
   "CMD installer rejects a bad checksum before extraction or Relmio execution",

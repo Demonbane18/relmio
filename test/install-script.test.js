@@ -311,7 +311,7 @@ if (
 appendFileSync(log, "child-node-ok\\n");
 appendFileSync(log, "foreground=" + (process.env.RELMIO_FOREGROUND_WIZARD ?? "unset") + "\\n");
 appendFileSync(log, process.stdin.isTTY ? "stdin-is-a-tty\\n" : "stdin-is-not-a-tty\\n");
-process.exit(0);
+process.exit(Number(process.env.RELMIO_TEST_WIZARD_STATUS || 0));
 `,
     "utf8",
   );
@@ -1035,6 +1035,79 @@ test(
     assert.deepEqual(await readdir(setup.bootstrapTemp), []);
   },
 );
+
+for (const cleanupSucceeds of [true, false]) {
+  for (const wizardStatus of [0, 7]) {
+    test(
+      `curl installer preserves wizard status ${wizardStatus} when busy runtime cleanup ${cleanupSucceeds ? "eventually succeeds" : "never succeeds"}`,
+      { skip: !supportsPortableFixture || !pseudoTerminal },
+      async (t) => {
+        const setup = await createGitBashBootstrapEnvironment();
+        t.after(() => rm(setup.root, { recursive: true, force: true }));
+        const removalLog = join(setup.root, "removal.log");
+        const delayLog = join(setup.root, "delay.log");
+        const counter = join(setup.root, "attempts");
+        const sentinel = join(setup.bootstrapTemp, "keep.txt");
+        await writeFile(sentinel, "unrelated file\n");
+        await writeExecutable(
+          join(setup.root, "bin", "rm"),
+          `#!/bin/sh
+attempt=0
+if [ -f "$RELMIO_TEST_REMOVE_COUNTER" ]; then read -r attempt < "$RELMIO_TEST_REMOVE_COUNTER"; fi
+attempt=$((attempt + 1))
+printf "%s\\n" "$attempt" > "$RELMIO_TEST_REMOVE_COUNTER"
+printf "%s\\n" "$@" >> "$RELMIO_TEST_REMOVE_LOG"
+if [ "$attempt" -le "$RELMIO_TEST_REMOVE_FAILURES" ]; then
+  printf "rm: cannot remove '%s/node.exe': Device or resource busy\\n" "$3" >&2
+  exit 1
+fi
+exec /bin/rm "$@"
+`,
+        );
+        await writeExecutable(
+          join(setup.root, "bin", "sleep"),
+          '#!/bin/sh\nprintf "%s\\n" "$@" >> "$RELMIO_TEST_DELAY_LOG"\n',
+        );
+
+        const result = await runPipedInstallerInPseudoTerminal({
+          ...setup.env,
+          RELMIO_TEST_WIZARD_STATUS: String(wizardStatus),
+          RELMIO_TEST_REMOVE_COUNTER: counter,
+          RELMIO_TEST_REMOVE_LOG: removalLog,
+          RELMIO_TEST_REMOVE_FAILURES: cleanupSucceeds ? "2" : "100",
+          RELMIO_TEST_DELAY_LOG: delayLog,
+        }).catch((error) => error);
+        const invocation = (await readFile(setup.log, "utf8")).trim().split("\n");
+        assert.ok(invocation.includes("child-node-ok"));
+        assert.equal(result.code ?? 0, wizardStatus, result.stdout);
+        const removalArguments = (await readFile(removalLog, "utf8")).trim().split("\n");
+        const temporaryDirectory = removalArguments[2];
+        assert.equal(await realpath(resolve(temporaryDirectory, "..")), await realpath(setup.bootstrapTemp));
+        assert.match(temporaryDirectory, /\/relmio\.[A-Za-z0-9]+$/u);
+        assert.ok(invocation[0].startsWith(`${temporaryDirectory}/${setup.fixture.basename}/`));
+        assert.deepEqual(removalArguments, Array(3).fill(["-rf", "--", temporaryDirectory]).flat());
+        assert.equal(await readFile(delayLog, "utf8"), "1\n1\n");
+        assert.equal(await readFile(sentinel, "utf8"), "unrelated file\n");
+        assert.doesNotMatch(result.stdout, /Device or resource busy/u);
+        const warnings = result.stdout.split(/\r?\n/u).filter((line) => line.includes("Temporary installer files"));
+        if (cleanupSucceeds) {
+          assert.deepEqual(await readdir(setup.bootstrapTemp), ["keep.txt"]);
+          assert.deepEqual(warnings, []);
+        } else {
+          assert.deepEqual(warnings, [
+            `Relmio installer: Temporary installer files remain at "${temporaryDirectory}"; you can delete this directory.`,
+          ]);
+          assert.deepEqual((await readdir(temporaryDirectory)).sort(), [
+            "SHASUMS256.txt",
+            setup.fixture.basename,
+            `${setup.fixture.basename}.zip`,
+            "relmio-path.cjs",
+          ].sort());
+        }
+      },
+    );
+  }
+}
 
 test(
   "curl installer refuses a temporary Node runtime with the wrong checksum",
