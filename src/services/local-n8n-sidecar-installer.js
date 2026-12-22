@@ -18,7 +18,7 @@ import {
   validateSiwcAuthBinding, validateSiwcRegistrationId,
 } from "../domain/safety.js";
 import { validateDockerName } from "../domain/validation.js";
-import { readCodexImagesCliResult } from "../domain/codex-images.js";
+import { imageActionInput, readCodexImagesCliResult } from "../domain/codex-images.js";
 import {
   runLocalProcess,
   lockDownLocalPath,
@@ -2787,13 +2787,16 @@ async function signOutLocalCodexImages({ runProcess, installRoot, marker, runnin
       }
     }
     const args = ["/app/services/codex-images.mjs", "sign-out"];
+    const input = imageActionInput({ registrationId: marker.registrationId, action: "sign-out", confirmed: true });
     const { revocation } = readCodexImagesCliResult(running
       ? await runProcess({
           file: "docker", args: createComposeArgs(marker.projectName, ["exec", "-T", SERVICE_NAME, "node", ...args]),
-          cwd: installRoot, dockerHost: marker.dockerHost,
+          cwd: installRoot, dockerHost: marker.dockerHost, input,
         })
       : await runSidecarOneOff({ runProcess, installRoot, marker, fileSystem, platform, lockDownPath,
-          command: "images-sign-out", removalNetworkMode, args: ["--entrypoint", "node", SERVICE_NAME, ...args] }));
+          command: "images-sign-out", removalNetworkMode, input, args: [
+            "--env", `RELMIO_REGISTRATION_ID=${marker.registrationId}`, "--entrypoint", "node", SERVICE_NAME, ...args,
+          ] }));
     return ["confirmed", "unconfirmed", "not-applicable"].includes(revocation) ? revocation : "unknown";
   } catch {
     return "unknown";
@@ -2807,7 +2810,7 @@ const CODEX_IMAGES_NOT_RUNNING = "The installed SIWC sidecar is not running for 
 // Status, sign-in start and sign-out re-attest the whole owned project; polling and cancelling a
 // pending sign-in check only that the container from the status check still runs.
 async function runLocalCodexImages(
-  { registrationId, action, expectedContainerId },
+  { registrationId, action, expectedContainerId, input },
   {
     fileSystem = defaultFileSystem, env = process.env,
     homeDirectory = homedir(), runProcess = runLocalProcess,
@@ -2846,9 +2849,9 @@ async function runLocalCodexImages(
       const result = await runProcess({
         file: "docker",
         args: createComposeArgs(marker.projectName, [
-          "exec", "-T", SERVICE_NAME, "node", "/app/services/codex-images.mjs", action,
+          "exec", "-T", SERVICE_NAME, "node", "/app/services/codex-images.mjs", "v2", action,
         ]),
-        cwd: installRoot, dockerHost: marker.dockerHost,
+        cwd: installRoot, dockerHost: marker.dockerHost, input,
       });
       return {
         ...readCodexImagesCliResult(result, { allowUnavailable: action === "status" }),
@@ -2860,18 +2863,17 @@ async function runLocalCodexImages(
 
 // "unavailable" means the running sidecar predates the image add-on.
 export function getLocalN8nCodexImagesStatus({ registrationId }, deps = {}) {
-  return runLocalCodexImages({ registrationId, action: "status" }, deps);
+  const input = imageActionInput({ registrationId, action: "status" });
+  return runLocalCodexImages({ registrationId, action: "status", input }, deps);
 }
 
 export async function changeLocalN8nCodexImages(
-  { registrationId, action, expectedContainerId, confirmed }, deps = {},
+  { registrationId, action, expectedContainerId, confirmed, attemptId, revocationId }, deps = {},
 ) {
   if (!CODEX_IMAGES_ACTIONS.has(action)) throw new TypeError("The image sign-in action is invalid.");
-  if ((action === "login-start" || action === "sign-out") && confirmed !== true) {
-    throw new Error("Confirm the Codex image sign-in change for this computer.");
-  }
+  const input = imageActionInput({ registrationId, action, attemptId, revocationId, confirmed });
   validateDockerObjectId(expectedContainerId, "reviewed sidecar container");
-  return runLocalCodexImages({ registrationId, action, expectedContainerId }, deps);
+  return runLocalCodexImages({ registrationId, action, expectedContainerId, input }, deps);
 }
 
 export async function removeLocalN8nSidecar(

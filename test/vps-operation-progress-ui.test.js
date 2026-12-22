@@ -826,6 +826,54 @@ test("reviewed plan IDs stay opaque, gate installation, and invalidate on edits"
   }
 });
 
+test("Assistant key choice needs a fresh review before the wizard can apply it", async () => {
+  const script = await readFile("src/ui/assistant.js", "utf8");
+  const controls = new Map();
+  function element(id) {
+    if (!controls.has(id)) controls.set(id, {
+      checked: false, replaceChildren() {},
+      addEventListener(name, fn) { this[name] = () => fn({ currentTarget: this }); },
+    });
+    return controls.get(id);
+  }
+  const requests = [];
+  const state = {};
+  const current = "Installed on test-network";
+  const context = {
+    element, state, clearError() {}, setMessage() {}, showStep() {}, formatInstanceAiStatus() {},
+    showError(error) { throw error; },
+    runOperation: (_button, _label, work) => work(),
+    async api(path, { body }) {
+      requests.push({ path, ...body });
+      return path.endsWith("/plan")
+        ? { planId: `review-${requests.length}`, networkId: "a".repeat(64), includeSearxng: false, current, key: body.rotateKey ? "replace" : "keep" }
+        : { sandboxUrl: "http://sandbox", n8nSettings: { N8N_SANDBOX_SERVICE_API_KEY: "new sandbox credential" }, deploymentMode: "updated" };
+    },
+  };
+  runInNewContext(script.slice(script.indexOf("function validatePlanId("), script.indexOf("const OPERATION_INTERACTIVE_SELECTOR")) +
+    script.slice(script.indexOf('element("review-button").addEventListener'), script.indexOf('bindWizardNavigation(element("setup-another-assistant")')), context);
+  const confirm = element("install-confirm");
+  const rotate = element("rotate-key");
+  await element("review-button").click();
+  assert.equal(requests[0].rotateKey, false);
+  assert.equal(element("review-current").textContent, current);
+  assert.equal(element("review-key").textContent, "keep");
+  confirm.checked = true;
+  confirm.change();
+  rotate.checked = true;
+  rotate.change();
+  assert.equal(confirm.checked, false);
+  assert.equal(element("install-button").disabled, true);
+  await element("review-button").click();
+  assert.equal(element("review-key").textContent, "replace");
+  confirm.checked = true;
+  confirm.change();
+  await element("install-button").click();
+  assert.equal(requests[2].rotateKey, true);
+  assert.equal(requests[2].planId, "review-2");
+  assert.equal(element("sandbox-api-key").textContent, "new sandbox credential");
+});
+
 test("Assistant Back from Review withdraws the plan and its approval", async () => {
   const script = await readFile("src/ui/assistant.js", "utf8");
   const start = script.indexOf("function invalidateReviewedPlan()");

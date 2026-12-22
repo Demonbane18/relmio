@@ -24,6 +24,7 @@ import {
 } from "../src/services/installer.js";
 import { collectSiwcRuntimeAssets } from "../src/services/siwc-runtime-assets.js";
 import { runSiwcHandoffCli } from "../src/services/siwc-handoff.mjs";
+import { CODEX_IMAGES_CLIENT_ID, getCodexImagesLease, runCodexImagesCli } from "../src/services/codex-images.mjs";
 import { CODEX_CLI_VERSION, createModelDiscovery, runModelDiscoveryCli } from "../src/services/model-discovery.mjs";
 import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
@@ -233,7 +234,7 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
       };
       if (command === verification.account || command === verification.accountLive) return cli("account");
       if (command.includes("/app/services/codex-images.mjs ")) {
-        return faults.images?.(command) ?? { code: 0, stdout: JSON.stringify({ state: "off" }) };
+        return faults.images?.(command, selected, input) ?? { code: 0, stdout: JSON.stringify({ state: "off" }) };
       }
       if (command.includes("/app/services/model-discovery.mjs ")) {
         return faults.models?.(command) ?? (command === verification.modelChecksOff
@@ -486,7 +487,7 @@ test("VPS consent rejects an unknown or local notice before any SSH command", as
   assert.equal(remote.uploads.length, 0);
 });
 
-test("reviewed VPS account replacement preserves host identity and signed-out mapping", async t => {
+test("reviewed VPS replacement preserves signed-out mapping and isolates failed image revocation for retry", async t => {
   const { registration, destinationRoot, authBinding } = await fixture(t);
   const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
   await installSidecar({
@@ -496,6 +497,32 @@ test("reviewed VPS account replacement preserves host identity and signed-out ma
   const oldStatus = await getVpsSiwcInstallationStatus({
     remote, networkName: "proxy", reviewedTarget,
   });
+  const images = join(destinationRoot, "codex-images");
+  const revocations = [];
+  if (process.platform !== "win32") {
+    await mkdir(images, { mode: 0o700 });
+    const now = new Date().toISOString();
+    await writeFile(join(images, "session.json"), JSON.stringify({
+      schemaVersion: 1, clientId: CODEX_IMAGES_CLIENT_ID, accountId: "test-account", email: "same@example.test",
+      accessToken: "old-image-access", refreshToken: "old-image-refresh", accessExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      obtainedAt: now, updatedAt: now, refreshState: "ok",
+    }), { mode: 0o600 });
+    remote.faults.images = async (command, selected, input) => {
+      let stdout = "";
+      const code = await runCodexImagesCli({
+        command: command.split(" ").at(-1), storageRoot: destinationRoot, registrationId: selected, input: input ? [input] : [],
+        output: { write: chunk => { stdout += chunk; } },
+        deps: { fetchImpl: async (url, options) => {
+          revocations.push([new URL(url).pathname, JSON.parse(options.body).token]);
+          return new Response(null, { status: revocations.length === 1 ? 503 : 200 });
+        } },
+      });
+      assert.ok(![destinationRoot, "old-image", "test-account"].some(secret => stdout.includes(secret)));
+      return { code, stdout };
+    };
+    const current = { remote, networkName: "proxy", reviewedTarget, registrationId };
+    assert.equal((await getVpsCodexImagesStatus(current)).state, "signed-in");
+  }
   const signedOut = await manageVpsSiwcInstallation({
     remote, networkName: "proxy", reviewedTarget, registrationId,
     action: "sign-out", expectedGeneration: oldStatus.account.generation,
@@ -545,6 +572,21 @@ test("reviewed VPS account replacement preserves host identity and signed-out ma
   assert.equal(destinationAccounts.find(account => account.registrationId === registrationId).session, "signed-out");
   assert.equal(destinationAccounts.find(account => account.registrationId === fresh.registrationId).ownership, "owned");
   assert.equal(remote.uploads.some(item => item.path.endsWith("auth.json")), false);
+  if (process.platform !== "win32") {
+    assert.equal(signedOut.imagesRevocation, "unconfirmed");
+    const replacement = { remote, networkName: "proxy", reviewedTarget, registrationId: fresh.registrationId };
+    const after = await getVpsCodexImagesStatus(replacement);
+    assert.equal(after.revocation, "unconfirmed");
+    assert.equal(after.state, "reauthorize");
+    assert.equal(after.account, undefined);
+    await assert.rejects(getCodexImagesLease({ storageRoot: destinationRoot, registrationId: fresh.registrationId },
+      { fetchImpl: async () => assert.fail("must not refresh") }), { code: "images_reauthorize" });
+    const retry = await changeVpsCodexImages({ ...replacement, expectedContainerId: after.containerId,
+      revocationId: after.revocationId, action: "sign-out", confirmed: true });
+    assert.equal(retry.revocation, "confirmed");
+    assert.deepEqual(revocations, [["/oauth/revoke", "old-image-refresh"], ["/oauth/revoke", "old-image-refresh"]]);
+    assert.equal((await getVpsCodexImagesStatus(replacement)).state, "off");
+  }
 });
 
 test("reviewed self-hosted VM migration preserves old credential file offline and transfers only fresh SIWC", async t => {
@@ -1399,17 +1441,23 @@ test("Codex image status attests the running owner, keeps only known fields and 
   const verification = createVerificationCommands();
   const { containerId } = await reviewVpsSiwcReplacement(scope);
   remote.faults.images = command => command === verification.imagesStatus
-    ? { code: 0, stdout: JSON.stringify({ state: "signed-in", account: { accountIdSuffix: "abc123" },
-      accessToken: "fake-images-access" }) }
+    ? { code: 0, stdout: JSON.stringify({ state: "signed-in", account: { accountId: "test-account", planType: "plus",
+      refreshToken: "fake-images-access", path: "/private/credential" }, accessToken: "fake-images-access" }) }
     : { code: 1, stdout: "" };
   const status = await getVpsCodexImagesStatus(scope);
-  assert.deepEqual(status, { state: "signed-in", account: { accountIdSuffix: "abc123" }, containerId });
+  assert.deepEqual(status, { state: "signed-in", account: { planType: "plus" }, containerId });
   assert.equal(JSON.stringify(status).includes("fake-images-access"), false);
   remote.faults.images = () => ({ code: 1, stdout: "" });
   assert.deepEqual(await getVpsCodexImagesStatus(scope), { state: "unavailable", containerId });
+  remote.faults.images = command => command.endsWith(" v2 status")
+    ? { code: 1, stdout: JSON.stringify({ error: "invalid_command" }) }
+    : assert.fail("the pre-binding status command changes the store");
+  assert.deepEqual(await getVpsCodexImagesStatus(scope), { state: "unavailable", containerId });
   remote.faults.images = () => ({ code: 1, stdout: JSON.stringify({ error: "images_unavailable", message: "busy" }) });
   await assert.rejects(getVpsCodexImagesStatus(scope), { code: "images_unavailable" });
-  for (const stdout of ["not json", JSON.stringify({ state: "unavailable" }), JSON.stringify({ error: "images_off" })]) {
+  for (const stdout of ["not json", JSON.stringify({ state: "unavailable" }), JSON.stringify({ error: "images_off" }),
+    JSON.stringify({ state: "pending", pending: { userCode: "CODE-1234", attemptId: "untrusted" } }),
+    JSON.stringify({ state: "signed-in", account: { email: "/private/credential" } })]) {
     remote.faults.images = () => ({ code: 0, stdout });
     await assert.rejects(getVpsCodexImagesStatus(scope));
   }
@@ -1424,11 +1472,25 @@ test("Codex image status attests the running owner, keeps only known fields and 
   assert.equal(imageRuns(remote).length, runs);
 });
 
+test("a replaced service cannot answer image status for its predecessor", async t => {
+  const { remote, scope } = await installedOwner(t);
+  let reads = 0;
+  remote.faults.images = async (command, selected, input) => {
+    let stdout = "";
+    const code = await runCodexImagesCli({ command: command.split(" ").at(-1), storageRoot: "/private/test",
+      registrationId: "other_registration", input: input ? [input] : [], output: { write: chunk => { stdout += chunk; } },
+      deps: { fileSystem: { lstat: async () => { reads++; throw Object.assign(new Error(), { code: "ENOENT" }); } } } });
+    return { code, stdout };
+  };
+  await assert.rejects(getVpsCodexImagesStatus(scope), { code: "images_registration_changed" });
+  assert.equal(reads, 0);
+});
+
 test("Codex image actions run only their fixed command while holding the OAuth operation lock", async t => {
   const { remote, scope } = await installedOwner(t);
   const verification = createVerificationCommands();
   const { containerId } = await reviewVpsSiwcReplacement(scope);
-  const pending = { userCode: "ABCD-EFGH", verificationUrl: "https://auth.openai.com/codex/device",
+  const pending = { attemptId: randomUUID(), userCode: "ABCD-EFGH", verificationUrl: "https://auth.openai.com/codex/device",
     expiresAt: "2026-10-06T12:15:00.000Z" };
   const outputs = {
     [verification.imagesLoginStart]: { state: "pending", pending, deviceAuthId: "fake-device-auth" },
@@ -1438,9 +1500,14 @@ test("Codex image actions run only their fixed command while holding the OAuth o
   };
   remote.faults.images = command => ({ code: 0, stdout: JSON.stringify(outputs[command]) });
   for (const [action, key, confirmed] of [["login-start", "imagesLoginStart", true],
-    ["login-poll", "imagesLoginPoll"], ["login-cancel", "imagesLoginCancel"], ["sign-out", "imagesSignOut", true]]) {
+    ["login-poll", "imagesLoginPoll"], ["login-cancel", "imagesLoginCancel", true], ["sign-out", "imagesSignOut", true]]) {
     const start = remote.commands.length;
-    const result = await changeVpsCodexImages({ ...scope, action, expectedContainerId: containerId, confirmed });
+    const result = await changeVpsCodexImages({ ...scope, action, expectedContainerId: containerId, confirmed, attemptId: pending.attemptId });
+    const call = remote.commands.slice(start).find(item => item.command === verification[key]);
+    assert.equal(JSON.parse(call.input).registrationId, scope.registrationId);
+    if (["login-poll", "login-cancel"].includes(action)) {
+      assert.equal(JSON.parse(call.input).attemptId, pending.attemptId);
+    }
     const expected = { ...outputs[verification[key]], containerId };
     delete expected.deviceAuthId;
     assert.deepEqual(result, expected);
@@ -1457,11 +1524,14 @@ test("Codex image changes refuse missing confirmation, a changed sidecar or a he
   const { remote, scope } = await installedOwner(t);
   const verification = createVerificationCommands();
   const { containerId } = await reviewVpsSiwcReplacement(scope);
-  const change = fields => changeVpsCodexImages({ ...scope, expectedContainerId: containerId, confirmed: true, ...fields });
+  const change = fields => changeVpsCodexImages({ ...scope, expectedContainerId: containerId, confirmed: true, attemptId: randomUUID(), ...fields });
   const actions = ["login-start", "login-poll", "login-cancel", "sign-out"];
   const before = remote.commands.length;
   for (const fields of [
     { action: "login-start", confirmed: false }, { action: "sign-out", confirmed: "yes" },
+    { action: "login-cancel", confirmed: false, attemptId: randomUUID() },
+    { action: "login-cancel", confirmed: true, attemptId: undefined },
+    { action: "login-poll", attemptId: "bad; id" },
     { action: "status" }, { action: "login-start; docker stop n8n" }, { action: "toString" },
     { action: "login-poll", expectedContainerId: "short" },
     { action: "login-poll", reviewedTarget: { ...scope.reviewedTarget, fingerprint: "SHA256:other" } },
@@ -1891,30 +1961,27 @@ async function existingSharedFolder(t, remote) {
   return { lock: join(root, ".openai-oauth-operation.lock"), mode: async () => (await lstat(root)).mode & 0o7777 };
 }
 
-test("a pending image sign-in status, its unconfirmed poll and an unconfirmed cancel leave an existing 0755 shared folder alone", {
+test("image status, polling and confirmed cancellation leave an existing 0755 shared folder alone", {
   skip: process.platform === "win32" && "the lock is a remote Linux /bin/sh script over Linux paths",
 }, async t => {
   const { remote, scope } = await installedOwner(t);
   const verification = createVerificationCommands();
   const { containerId } = await reviewVpsSiwcReplacement(scope);
-  const pending = { userCode: "ABCD-EFGH", verificationUrl: "https://auth.openai.com/codex/device",
+  const pending = { attemptId: randomUUID(), userCode: "ABCD-EFGH", verificationUrl: "https://auth.openai.com/codex/device",
     expiresAt: "2026-10-06T12:15:00.000Z" };
   remote.faults.images = command => ({ code: 0, stdout: JSON.stringify(
     [verification.imagesLoginCancel, verification.imagesSignOut].includes(command) ? { state: "off" } : { state: "pending", pending }) });
   const folder = await existingSharedFolder(t, remote);
-  const change = fields => changeVpsCodexImages({ ...scope, expectedContainerId: containerId, ...fields });
+  const change = fields => changeVpsCodexImages({ ...scope, expectedContainerId: containerId, attemptId: pending.attemptId, ...fields });
 
   const start = remote.commands.length;
-  // A status read is how the wizard adopts a sign-in that is already pending.
   assert.equal((await getVpsCodexImagesStatus(scope)).state, "pending");
   assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "owned");
-  // The page then polls on its own, and a cancel needs no confirmation either.
   assert.equal((await change({ action: "login-poll", confirmed: false })).state, "pending");
-  assert.equal((await change({ action: "login-cancel", confirmed: false })).state, "off");
-  // The owner page sends confirmed: true with a cancel without asking, so that is no final confirmation.
+  await assert.rejects(change({ action: "login-cancel", confirmed: false }));
   assert.equal((await change({ action: "login-cancel", confirmed: true })).state, "off");
   const unconfirmed = remote.commands.slice(start).map(item => item.command);
-  assert.equal(unconfirmed.filter(command => command.includes(LOCK_ACQUIRE)).length, 3, "poll and both cancels took the lock");
+  assert.equal(unconfirmed.filter(command => command.includes(LOCK_ACQUIRE)).length, 2, "only poll and confirmed cancel took the lock");
   assert.deepEqual(unconfirmed.filter(setsSharedFolderMode), []);
   assert.equal(await folder.mode(), 0o755);
   await assert.rejects(lstat(folder.lock), { code: "ENOENT" });
@@ -1949,8 +2016,8 @@ test("only confirmed bridge changes set the shared folder mode, once, after thei
     () => getVpsSiwcInstallationStatus(scope), () => reviewVpsSiwcReplacement(scope),
     () => getVpsCodexImagesStatus(scope), () => getVpsModelDiscovery(scope), () => getVpsUsageStatus(scope),
     () => reviewVpsSiwcRuntimeUpdate(scope, changed),
-    () => changeVpsCodexImages({ ...scope, action: "login-poll", expectedContainerId: containerId }),
-    () => changeVpsCodexImages({ ...scope, action: "login-cancel", expectedContainerId: containerId, confirmed: true }),
+    () => changeVpsCodexImages({ ...scope, action: "login-poll", expectedContainerId: containerId, attemptId: randomUUID() }),
+    () => changeVpsCodexImages({ ...scope, action: "login-cancel", expectedContainerId: containerId, confirmed: true, attemptId: randomUUID() }),
   ]) assert.deepEqual(await modeCommands(read), []);
 
   // A confirmed request that fails its own re-attestation changes nothing.

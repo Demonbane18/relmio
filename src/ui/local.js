@@ -2546,41 +2546,56 @@ function renderInstalledImages(images, visible = true) {
   const account = images?.account;
   element("installed-images").hidden = !visible;
   element("installed-images-check").hidden = false;
-  element("installed-images-off").hidden = view !== "off" && view !== "reauthorize";
+  const polling = view === "pending" && images.pending.polling !== false;
+  const retry = Boolean(images?.revocationId);
+  const blocked = retry || (view === "reauthorize" && images.revocation === "unconfirmed");
+  element("installed-images-off").hidden = blocked || (view !== "off" && view !== "reauthorize");
   element("installed-images-pending").hidden = view !== "pending";
-  element("installed-images-on").hidden = view !== "signed-in" && view !== "reauthorize";
+  element("installed-images-on").hidden = !retry && view !== "signed-in" && view !== "reauthorize";
+  element("installed-images-signout").textContent = retry ? "Retry image sign-out" : "Sign out of images";
   for (const id of ["installed-images-confirm", "installed-images-signout-confirm"]) element(id).checked = false;
   for (const id of ["installed-images-start", "installed-images-signout"]) element(id).disabled = true;
-  installedImageCode.render(view === "pending" ? images.pending.userCode : "");
-  element("installed-images-install-instruction").hidden = !state.installImagesReady || view !== "pending";
-  element("installed-images-code-prompt").hidden = state.installImagesReady && view === "pending";
+  installedImageCode.render(polling ? images.pending.userCode : "");
+  element("installed-images-install-instruction").hidden = !state.installImagesReady || !polling;
+  element("installed-images-code-prompt").hidden = state.installImagesReady || !polling;
   element("installed-images-safety").hidden = state.installImagesReady && view === "pending";
   const link = element("installed-images-link");
-  if (view === "pending") link.href = CODEX_IMAGES_VERIFICATION_URL;
+  link.hidden = !polling;
+  if (polling) link.href = CODEX_IMAGES_VERIFICATION_URL;
   else link.removeAttribute("href");
-  element("installed-images-expiry").textContent = view === "pending"
+  element("installed-images-expiry").textContent = polling
     ? `${state.installImagesReady ? "Code" : "The code"} expires at ${new Date(images.pending.expiresAt).toLocaleTimeString()}. Relmio checks every 5 seconds.`
     : "";
   const who = account
-    ? ` for ${account.email ?? `account …${account.accountIdSuffix}`}${account.planType ? ` (${account.planType})` : ""}`
+    ? ` for ${account.email ?? "this account"}${account.planType ? ` (${account.planType})` : ""}`
     : "";
+  if (blocked) {
+    setImagesStatus(retry
+      ? "Images are off. OpenAI did not confirm sign-out. Relmio keeps the refresh token only for a retry, with no automatic deletion date. Retry image sign-out before choosing Remove bridge."
+      : "Images are off. The saved sign-in could not be matched to this connection. Revocation is unconfirmed. Sign out of images, then sign in again.");
+    return;
+  }
+  if (view === "pending" && !polling) {
+    setImagesStatus("Finish the sign-in where you started it, or cancel it here before starting again.");
+    return;
+  }
   setImagesStatus(state.installImagesReady
     ? view === "signed-in"
-      ? `Codex image sign-in complete for ${account?.email ?? (account?.accountIdSuffix ? `account …${account.accountIdSuffix}` : "this account")}. In n8n, choose gpt-image-2. Image generation has not been tested.`
+      ? `Codex image sign-in complete for ${account?.email ?? "this account"}. In n8n, choose gpt-image-2. Image generation has not been tested.`
       : view === "pending" ? "Sidecar installed. Image sign-in pending."
         : view === "reauthorize" || ["cancelled", "declined", "expired"].includes(images?.outcome)
           ? "Sidecar installed. Image generation is off. You can sign in for images later."
           : "Sidecar installed. Image sign-in status is unknown. Check image generation before trying again."
     : view === "signed-in" ? `Images on${who}.`
       : view === "pending" ? "Open the Codex sign-in page and enter the code below. Image generation turns on when you approve it."
-        : view === "reauthorize" ? "The Codex image sign-in expired. Sign in for images again."
+        : view === "reauthorize" ? "Sign in again for images on this ChatGPT connection."
           : view === "unavailable"
-            ? "Update the sidecar first to add image generation. An older Relmio version built this sidecar. Under Installed ChatGPT account, choose Sign out and revoke, then Review replacement with a fresh account. Removing the bridge and setting it up again also works."
+            ? "Update the sidecar first. Older sidecars can use a previous account’s image sign-in. Under Installed ChatGPT account, choose Sign out and revoke, then Review replacement with a fresh account."
             : images?.outcome === "declined" ? "The Codex sign-in was declined. Image generation is off."
               : images?.outcome === "expired" ? "The sign-in code expired before it was used. Image generation is off."
                 : view === "off" ? "Image generation is off."
                   : "Open this section to check image generation.");
-  if (view === "pending") scheduleInstalledImagesPoll(state.imagesGeneration);
+  if (polling) scheduleInstalledImagesPoll(state.imagesGeneration);
 }
 
 // After an install the block stays closed, so its summary repeats the status and says where the code is.
@@ -2613,7 +2628,8 @@ async function pollInstalledImages(generation) {
   }
   let result;
   try {
-    result = await api("/api/local/n8n/siwc/images/login-status", { method: "POST", body: {} });
+    result = await api("/api/local/n8n/siwc/images/login-status", { method: "POST",
+      body: { targetId: state.installedImages.targetId, attemptId: state.installedImages.pending.attemptId } });
   } catch {
     if (generation !== state.imagesGeneration) return;
     setImagesStatus(state.installImagesReady
@@ -2658,9 +2674,12 @@ async function changeInstalledImages(action, button, confirmId) {
     showError(new Error("Confirm this image sign-in change first."));
     return;
   }
+  const { targetId, pending, revocationId } = state.installedImages ?? {};
+  if (action === "login-cancel" && (!pending || !window.confirm("Cancel this image sign-in on this computer?"))) return;
   const result = await runInstalledImagesRequest(button, action === "login-start" ? "Starting image sign-in…"
     : action === "sign-out" ? "Signing out of images…" : "Cancelling image sign-in…",
-  "/api/local/n8n/siwc/images/action", { action, confirmed: true });
+  "/api/local/n8n/siwc/images/action", { targetId, action, confirmed: true,
+    ...(action === "login-cancel" && { attemptId: pending.attemptId }), ...(revocationId && { revocationId }) });
   if (!result) return;
   renderInstalledImages(result);
   if (action === "login-start" && result.state === "pending") element("installed-images-link").focus();
@@ -2668,9 +2687,9 @@ async function changeInstalledImages(action, button, confirmId) {
   if (action === "login-cancel" && state.installImagesReady) {
     setImagesStatus("Sidecar installed. Image generation is off. You can sign in for images later.");
   }
-  if (action === "sign-out") {
+  if (action === "sign-out" && !result.revocationId) {
     const message = result.revocation === "unconfirmed"
-      ? "The Codex image sign-in was removed from this computer's sidecar, but OpenAI did not confirm the revocation."
+      ? "OpenAI did not confirm the revocation. The image sign-in may remain valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. Contact OpenAI Support at help.openai.com."
       : "Signed out of images. The Codex image sign-in was removed from this computer's sidecar.";
     setImagesStatus(message);
     setMessage(message);
@@ -2696,11 +2715,13 @@ async function startInstallImages(result) {
   const owner = state.installedOwner;
   const generation = state.imagesGeneration;
   try {
-    await api("/api/local/n8n/siwc/images/status", { method: "POST",
+    const status = await api("/api/local/n8n/siwc/images/status", { method: "POST",
       body: { registrationId: owner.account.registrationId } });
     if (generation !== state.imagesGeneration || state.installedOwner !== owner) return;
+    if (status.revocation === "unconfirmed" || status.state === "signed-in") return renderInstalledImages(status);
+    if (status.state === "unavailable" || status.state === "pending") return setImagesStatus(later);
     const images = await api("/api/local/n8n/siwc/images/action", { method: "POST",
-      body: { action: "login-start", confirmed: true } });
+      body: { targetId: status.targetId, action: "login-start", confirmed: true } });
     if (generation !== state.imagesGeneration || state.installedOwner !== owner) return;
     if (!["pending", "signed-in"].includes(images.state)) throw new Error("Image sign-in did not start.");
     renderInstalledImages(images);
@@ -2736,7 +2757,7 @@ function initializeInstalledImages() {
 // The image sign-out that sidecar sign-out and removal run first, before the account or volume goes.
 function imagesRevocationText(revocation) {
   return revocation === "confirmed" ? " The image sign-in was signed out too, and OpenAI confirmed its revocation."
-    : revocation === "unconfirmed" ? " The image sign-in was removed too, but OpenAI did not confirm its revocation."
+    : revocation === "unconfirmed" ? " The image sign-in may remain valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. If no retry remains, contact OpenAI Support at help.openai.com."
       : revocation === "unknown"
         ? " Relmio could not confirm the image sign-out. The saved image sign-in or its OpenAI authorization may still be active."
         : "";

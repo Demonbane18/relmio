@@ -540,6 +540,34 @@ test('young foreign PID namespaces keep an absent or reused-looking owner frozen
   }
 });
 
+test('after a reboot the sign-in store waits out a 0.25.2 session lock and its publication guard', { skip: linuxNamespaceSkip }, async t => {
+  const storageRoot = await root(t);
+  const first = await registration(storageRoot);
+  const source = { storageRoot, registrationId: first.registrationId };
+  const lockPath = join(storageRoot, 'registrations', `${first.registrationId}.lock`);
+  const oldBoot = '11111111-1111-4111-8111-111111111111';
+  const publishedAtMs = 1_700_000_000_000;
+  const owner = {
+    schemaVersion: 3, pid: 701, processStartIdentity: `linux:${oldBoot}:123`,
+    processNamespaceIdentity: `linux:${oldBoot}:pid:42`, acquiredAt: 9_000_000, publishedAtMs,
+  };
+  for (const path of [lockPath, `${lockPath}.publication-lock`]) {
+    await fs.writeFile(path, JSON.stringify({ ...owner, token: randomUUID() }), { mode: 0o600 });
+  }
+  let clock = 100;
+  const enable = age => setPlanEnabled(source, { enabled: true, expectedGeneration: first.generation }, {
+    platform: 'linux', now: () => publishedAtMs + age, monotonicNow: () => clock,
+    waitForLock: async () => { clock += SIWC_LOCK_WAIT_TIMEOUT_MS; },
+    getPidNamespaceIdentity: async () => 'linux:22222222-2222-4222-8222-222222222222:pid:43',
+    getProcessIdentity: async () => ({ state: 'active', startIdentity: 'fixture-self' }),
+  });
+  await assert.rejects(enable(-1), { status: 503, code: 'siwc_lock_unavailable' });
+  assert.equal((await readRegistration(source)).generation, first.generation);
+  const enabled = await enable(1_200_001);
+  assert.equal(enabled.planEnabled, true);
+  for (const path of [lockPath, `${lockPath}.publication-lock`]) await assert.rejects(fs.access(path), { code: 'ENOENT' });
+});
+
 test('an expired foreign namespace lease is reclaimed before a healthy refresh', { skip: linuxNamespaceSkip }, async t => {
   const storageRoot = await root(t);
   const first = await registration(storageRoot);

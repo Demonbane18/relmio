@@ -1,13 +1,13 @@
 // Opt-in, images-only Codex sign-in for the VPS and local ChatGPT sidecars. It uses the Codex CLI
 // device flow, as Hermes Agent's "OpenAI (Codex auth)" provider does. OpenAI does not
-// document this route for other apps, so it can stop working. Built-ins only: this file
-// ships alone inside the sidecar image.
+// document this route for other apps, so it can stop working.
 import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { acquireLocalIntegrationLifecycleLock } from './local-integration-lifecycle-lock.js';
 
 export const CODEX_IMAGES_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
 export const CODEX_IMAGES_VERIFICATION_URL = 'https://auth.openai.com/codex/device';
@@ -25,7 +25,6 @@ const PENDING_MS = 15 * 60_000;
 const REFRESH_MARGIN_MS = 5 * 60_000;
 const MAX_ACCESS_LIFETIME_MS = 366 * 24 * 3600_000;
 const MAX_FILE = 64 * 1024;
-const LOCK_STALE_MS = 120_000;
 const LOCK_RETRY_MS = 100;
 // Longer than the slowest holder (poll + exchange, 2 x 20 s), shorter than the installer's 90 s exec.
 const LOCK_ATTEMPTS = 450;
@@ -35,6 +34,8 @@ const USER_CODE = /^[A-Z0-9]{2,16}(?:-[A-Z0-9]{2,16}){0,3}$/u;
 const OPAQUE = /^[!-~]{1,4096}$/u;
 const TOKEN = /^[!-~]{1,16384}$/u;
 const ACCOUNT = /^[A-Za-z0-9_-]{6,128}$/u;
+const REGISTRATION = /^[A-Za-z0-9_-]{8,64}$/u;
+const ATTEMPT = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const PLAN = /^[A-Za-z0-9_.-]{1,32}$/u;
 const RESIDENCY = /^[a-z-]{1,16}$/u;
 const EMAIL = /^[^\p{C}\s@]+@[^\p{C}\s@]+$/u;
@@ -50,22 +51,30 @@ class CodexImagesError extends Error {
 }
 // Messages are fixed text, so no token, code, verifier or upstream body can reach them.
 const off = () => new CodexImagesError('images_off', 'Image generation is off. Sign in to Codex for images first.');
-const reauthorize = () => new CodexImagesError('images_reauthorize', 'The Codex image sign-in expired. Sign in for images again.');
+const reauthorize = () => new CodexImagesError('images_reauthorize', 'Sign in for images again for this ChatGPT connection.');
 const unsafeStorage = () => new CodexImagesError('images_unavailable', 'Codex image sign-in storage is unsafe or invalid.');
+const invalidRecord = () => Object.assign(unsafeStorage(), { invalidRecord: true });
+// Not an invalid record: the credential may be good, so nothing may clear it.
+const unsafePermissions = () => new CodexImagesError('images_unavailable',
+  'Codex image sign-in storage has unsafe ownership or permissions. Nothing was removed. Fix them, then try again.');
 const busy = () => new CodexImagesError('images_unavailable', 'Codex image sign-in is busy. Try again shortly.');
 const refreshFailed = () => new CodexImagesError('images_unavailable', 'Codex image sign-in could not be refreshed. Try again later.');
 const loginFailed = () => new CodexImagesError('images_login_failed', 'The Codex sign-in request failed. Try again.');
+const changed = () => new CodexImagesError('images_attempt_changed', 'Check the pending image sign-in again.');
 const startFailed = () => new CodexImagesError('images_login_failed',
   'The Codex sign-in request failed. Try again. If it keeps failing, check that device code sign-in is on in ChatGPT security settings.');
 const deviceLoginDisabled = () => new CodexImagesError('images_device_login_disabled',
   'Codex device code sign-in is off for this account. Turn it on in ChatGPT security settings, or ask your workspace admin, then try again.');
 
-const settings = (deps) => ({
+const settings = (deps, registrationId) => ({
+  registrationId,
   fetchImpl: deps?.fetchImpl ?? fetch,
   now: deps?.now ?? Date.now,
   fileSystem: deps?.fileSystem ?? fs,
   randomUUID: deps?.randomUUID ?? randomUUID,
   sleep: deps?.sleep ?? pause,
+  getProcessIdentity: deps?.getProcessIdentity,
+  getPidNamespaceIdentity: deps?.getPidNamespaceIdentity,
 });
 const iso = (ms) => new Date(ms).toISOString();
 const isIso = (value) => typeof value === 'string' && value.length <= 32 && Number.isFinite(Date.parse(value));
@@ -101,13 +110,15 @@ async function storeDirectory(storageRoot, cfg, create = false) {
     assertOwned(await cfg.fileSystem.lstat(directory), 'directory');
   } catch (error) {
     if (!create && error?.code === 'ENOENT') return null;
+    if (error instanceof CodexImagesError) throw error;
     throw unsafeStorage();
   }
   return directory;
 }
 function assertOwned(stat, kind) {
-  if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() || stat.nlink !== 1 : !stat.isDirectory()) ||
-      (uid !== undefined && stat.uid !== uid) || (stat.mode & 0o077) !== 0) throw unsafeStorage();
+  if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() || stat.nlink !== 1 : !stat.isDirectory()))
+    throw invalidRecord();
+  if ((uid !== undefined && stat.uid !== uid) || (stat.mode & 0o077) !== 0) throw unsafePermissions();
   return stat;
 }
 async function readRecord(path, cfg) {
@@ -116,18 +127,23 @@ async function readRecord(path, cfg) {
     try { stat = await cfg.fileSystem.lstat(path); }
     catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
     assertOwned(stat, 'file');
-    if (stat.size === 0 || stat.size > MAX_FILE) throw unsafeStorage();
+    if (stat.size === 0 || stat.size > MAX_FILE) throw invalidRecord();
     const handle = await cfg.fileSystem.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const opened = await handle.stat();
       if (opened.ino !== stat.ino || opened.dev !== stat.dev) throw unsafeStorage();
       const bytes = await handle.readFile();
-      if (bytes.length > MAX_FILE) throw unsafeStorage();
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      if (bytes.length !== stat.size || bytes.length > MAX_FILE) throw unsafeStorage();
+      try {
+        const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        if (value === null) throw invalidRecord();
+        return value;
+      } catch { throw invalidRecord(); }
     } finally {
       await handle.close();
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof CodexImagesError) throw error;
     throw unsafeStorage();
   }
 }
@@ -136,13 +152,16 @@ async function writeRecord(path, value, cfg) {
   if (bytes.length > MAX_FILE) throw unsafeStorage();
   const temp = `${path}.${cfg.randomUUID()}.tmp`;
   try {
+    await cfg.assertHeld();
     const handle = await cfg.fileSystem.open(temp, 'wx', 0o600);
     try {
+      await cfg.assertHeld();
       await handle.writeFile(bytes);
       await handle.sync();
     } finally {
       await handle.close();
     }
+    await cfg.assertHeld();
     await cfg.fileSystem.rename(temp, path);
     const directory = await cfg.fileSystem.open(dirname(path), 'r');
     try { await directory.sync(); } finally { await directory.close(); }
@@ -152,10 +171,17 @@ async function writeRecord(path, value, cfg) {
     await cfg.fileSystem.rm(temp, { force: true }).catch(() => {});
   }
 }
-const removeRecord = (path, cfg) => cfg.fileSystem.rm(path, { force: true }).catch(() => { throw unsafeStorage(); });
+async function removeRecord(path, cfg) {
+  await cfg.assertHeld();
+  await cfg.fileSystem.rm(path, { force: true }).catch(() => { throw unsafeStorage(); });
+}
 
 function validSession(value) {
-  return Boolean(value && typeof value === 'object' && value.schemaVersion === 1 &&
+  if (value?.revocationOnly === true) return value.schemaVersion === 2 && matches(value.revocationId, ATTEMPT) &&
+    typeof value.rotationUncertain === 'boolean' && matches(value.refreshToken, TOKEN);
+  return Boolean(value && typeof value === 'object' &&
+    (value.schemaVersion === 1 && value.registrationId === undefined ||
+      value.schemaVersion === 2 && matches(value.registrationId, REGISTRATION)) &&
     value.clientId === CODEX_IMAGES_CLIENT_ID && matches(value.accountId, ACCOUNT) &&
     (value.email === undefined || isEmail(value.email)) && (value.planType === undefined || matches(value.planType, PLAN)) &&
     matches(value.accessToken, TOKEN) && matches(value.refreshToken, TOKEN) &&
@@ -163,101 +189,108 @@ function validSession(value) {
     ['ok', 'in-flight', 'reauthorize'].includes(value.refreshState));
 }
 function validPending(value) {
-  return Boolean(value && typeof value === 'object' && value.schemaVersion === 1 &&
+  return Boolean(value && typeof value === 'object' && value.schemaVersion === 2 &&
+    matches(value.registrationId, REGISTRATION) && matches(value.attemptId, ATTEMPT) &&
     matches(value.deviceAuthId, OPAQUE) && matches(value.userCode, USER_CODE) &&
     Number.isSafeInteger(value.intervalSeconds) && value.intervalSeconds >= 5 && value.intervalSeconds <= 900 &&
     isIso(value.expiresAt) && isIso(value.createdAt) && isIso(value.nextPollAt));
 }
 async function readSession(directory, cfg) {
   const session = await readRecord(join(directory, 'session.json'), cfg);
-  if (session !== null && !validSession(session)) throw unsafeStorage();
+  if (session !== null && !validSession(session)) throw invalidRecord();
   return session;
+}
+
+// A replacement keeps the old signed-out registration. A single active mapping is
+// the only unambiguous upgrade from v1; matching email alone cannot identify a workspace.
+async function belongsToOwner(session, directory, cfg) {
+  const { registrationId, fileSystem } = cfg;
+  if (session.revocationOnly || !matches(registrationId, REGISTRATION)) return false;
+  if (session.schemaVersion === 2) return session.registrationId === registrationId;
+  const registrations = join(dirname(directory), 'registrations');
+  try {
+    assertOwned(await fileSystem.lstat(registrations), 'directory');
+    const name = `${registrationId}.json`;
+    const entries = await fileSystem.readdir(registrations);
+    if (entries.some(entry => entry.endsWith('.json') && entry !== name)) return false;
+    const owner = await readRecord(join(registrations, name), cfg);
+    return owner?.schemaVersion === 1 && owner.registrationId === registrationId &&
+      owner.handoff?.state === 'owned' && owner.planEnabled === true && matches(owner.session?.accessToken, TOKEN) &&
+      !owner.session.refreshUncertain && owner.identity?.issuer === ISSUER &&
+      typeof owner.identity.subject === 'string' && owner.identity.subject.length > 0 &&
+      (!session.email || !owner.identity.email || session.email === owner.identity.email);
+  } catch {
+    return false;
+  }
 }
 
 // The lock holder keeps "in-flight" only while it holds the lock, so a holder that
 // finds it left over knows a refresh crashed with an unknown rotation outcome.
 async function lockedSession(directory, cfg) {
   const session = await readSession(directory, cfg);
-  if (session?.refreshState !== 'in-flight') return session;
-  const next = { ...session, refreshState: 'reauthorize', updatedAt: iso(cfg.now()) };
+  if (!session) throw off();
+  if (!await belongsToOwner(session, directory, cfg) || session.refreshState === 'reauthorize') throw reauthorize();
+  if (session.schemaVersion === 2 && session.refreshState === 'ok') return session;
+  const next = { ...session, schemaVersion: 2, registrationId: cfg.registrationId,
+    refreshState: session.refreshState === 'in-flight' ? 'reauthorize' : 'ok', updatedAt: iso(cfg.now()) };
   await writeRecord(join(directory, 'session.json'), next, cfg);
   return next;
 }
-async function load(directory, cfg) {
-  const session = await lockedSession(directory, cfg);
-  const pendingPath = join(directory, 'pending.json');
-  let pending = await readRecord(pendingPath, cfg);
-  if (pending !== null && !validPending(pending)) throw unsafeStorage();
-  let expired = false;
-  if (pending && cfg.now() >= Date.parse(pending.expiresAt)) {
-    await removeRecord(pendingPath, cfg);
-    pending = null;
-    expired = true;
-  }
-  return { session, pending, expired };
+async function readPending(directory, cfg) {
+  const record = await readRecord(join(directory, 'pending.json'), cfg);
+  // A pre-binding code carries no proof of which registration approved the exchange.
+  if (record === null || record.schemaVersion === 1) return null;
+  if (!validPending(record)) throw unsafeStorage();
+  return record.registrationId === cfg.registrationId ? record : null;
 }
-function statusOf({ session, pending }) {
-  const account = session && {
+async function load(directory, cfg) {
+  const session = await readSession(directory, cfg);
+  const foreign = session && !await belongsToOwner(session, directory, cfg);
+  const pending = foreign ? null : await readPending(directory, cfg);
+  return { session, foreign, pending, expired: pending && cfg.now() >= Date.parse(pending.expiresAt) };
+}
+function statusOf({ session, foreign, pending, expired }) {
+  if (foreign) return { state: 'reauthorize', revocation: 'unconfirmed',
+    ...(session.revocationOnly && { revocationId: session.revocationId }) };
+  if (session?.refreshState === 'ok') return { state: 'signed-in', account: {
     ...(session.email ? { email: session.email } : {}),
     ...(session.planType ? { planType: session.planType } : {}),
-    accountIdSuffix: session.accountId.slice(-6),
-  };
-  if (session?.refreshState === 'ok') return { state: 'signed-in', account };
-  if (pending) return { state: 'pending', pending: { userCode: pending.userCode, verificationUrl: CODEX_IMAGES_VERIFICATION_URL, expiresAt: pending.expiresAt } };
-  if (session) return { state: 'reauthorize', account };
+  } };
+  if (pending && !expired) return { state: 'pending', pending: { attemptId: pending.attemptId,
+    userCode: pending.userCode, verificationUrl: CODEX_IMAGES_VERIFICATION_URL, expiresAt: pending.expiresAt } };
+  if (session) return { state: 'reauthorize' };
   return { state: 'off' };
 }
 
-async function lockAge(path, cfg) {
-  let stat;
-  try { stat = await cfg.fileSystem.lstat(path); }
-  catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
-  let createdAt = Number.NaN;
-  if (stat.isFile() && stat.size <= 1024) {
-    try { createdAt = Date.parse(JSON.parse(await cfg.fileSystem.readFile(path, 'utf8')).createdAt); }
-    catch { /* A holder that crashed before writing falls back to the file time. */ }
-  }
-  if (!Number.isFinite(createdAt)) createdAt = stat.isFile() ? stat.mtimeMs : 0;
-  return { ino: stat.ino, age: Math.abs(cfg.now() - createdAt) };
-}
+// Use the old helper's exact pathname. Its unverified claim blocks an upgrade
+// rather than being stolen by age. A different PID namespace cannot prove death.
 async function locked(directory, cfg, operation) {
-  const path = join(directory, 'lock');
-  let ino;
-  for (let attempt = 0; ino === undefined; attempt++) {
-    if (attempt > LOCK_ATTEMPTS) throw busy();
-    let handle;
-    try { handle = await cfg.fileSystem.open(path, 'wx', 0o600); }
-    catch (error) {
-      if (error?.code !== 'EEXIST') throw unsafeStorage();
-      const held = await lockAge(path, cfg).catch(() => { throw unsafeStorage(); });
-      if (held && held.age > LOCK_STALE_MS) {
-        // ponytail: lstat-then-unlink can race a second stale taker by microseconds; stale locks only follow a crash.
-        if ((await cfg.fileSystem.lstat(path).catch(() => null))?.ino === held.ino) await removeRecord(path, cfg);
-      } else if (held) await cfg.sleep(LOCK_RETRY_MS);
-      continue;
-    }
+  const lockPath = join(directory, 'lock');
+  let release;
+  for (let attempt = 0; ; attempt++) {
     try {
-      await handle.writeFile(JSON.stringify({ pid: process.pid, createdAt: iso(cfg.now()) }));
-      ino = (await handle.stat()).ino;
-    } catch {
-      await cfg.fileSystem.rm(path, { force: true }).catch(() => {});
-      throw unsafeStorage();
-    } finally {
-      await handle.close();
+      release = await acquireLocalIntegrationLifecycleLock({
+        lockPath, fileSystem: cfg.fileSystem, atomicPublication: true,
+        getProcessIdentity: cfg.getProcessIdentity, getPidNamespaceIdentity: cfg.getPidNamespaceIdentity,
+        label: 'image sign-in lock',
+      });
+      break;
+    } catch (error) {
+      if (attempt >= LOCK_ATTEMPTS || !['RELMIO_LOCK_BUSY', 'RELMIO_LOCK_CHANGED'].includes(error?.code)) throw busy();
+      await cfg.sleep(LOCK_RETRY_MS);
     }
   }
+  cfg.assertHeld = () => release.assertHeld().catch(() => { throw busy(); });
   try {
     return await operation();
   } finally {
-    // A lock replaced as stale belongs to its new holder.
-    if ((await cfg.fileSystem.lstat(path).catch(() => null))?.ino === ino)
-      await cfg.fileSystem.rm(path, { force: true }).catch(() => {});
+    await release().catch(() => { throw busy(); });
   }
 }
 
 // --- auth.openai.com ---
 
-function post(cfg, url, body, { form = false, timeoutMs = AUTH_TIMEOUT_MS } = {}) {
+async function post(cfg, url, body, { form = false, timeoutMs = AUTH_TIMEOUT_MS } = {}) {
   return cfg.fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json', accept: 'application/json' },
@@ -298,7 +331,8 @@ async function errorCode(response) {
 }
 // Builds a session from a token response. A refresh keeps the stored account and
 // refresh token unless the response rotates them.
-function sessionFrom(tokens, now, previous) {
+function sessionFrom(tokens, { now: clock, registrationId }, previous) {
+  const now = clock();
   if (!tokens || typeof tokens !== 'object' || !matches(tokens.access_token, TOKEN) ||
       (tokens.refresh_token !== undefined || !previous) && !matches(tokens.refresh_token, TOKEN) ||
       tokens.id_token !== undefined && !matches(tokens.id_token, TOKEN)) throw new Error('Invalid token response.');
@@ -312,7 +346,7 @@ function sessionFrom(tokens, now, previous) {
     : Number.isSafeInteger(tokens.expires_in) ? now + tokens.expires_in * 1000 : Number.NaN;
   if (!accountId || !(expiresAt > now && expiresAt <= now + MAX_ACCESS_LIFETIME_MS)) throw new Error('Invalid token response.');
   return {
-    schemaVersion: 1, clientId: CODEX_IMAGES_CLIENT_ID, accountId,
+    schemaVersion: 2, registrationId, clientId: CODEX_IMAGES_CLIENT_ID, accountId,
     ...(email ? { email } : {}), ...(planType ? { planType } : {}),
     accessToken: tokens.access_token, refreshToken: tokens.refresh_token ?? previous.refreshToken,
     accessExpiresAt: iso(expiresAt), obtainedAt: iso(now), refreshState: 'ok', updatedAt: iso(now),
@@ -326,7 +360,7 @@ async function exchange(grant, cfg) {
       redirect_uri: REDIRECT_URI, code_verifier: grant.code_verifier,
     }, { form: true });
     if (!response.ok) throw loginFailed();
-    return sessionFrom(await readJson(response), cfg.now());
+    return sessionFrom(await readJson(response), cfg);
   } catch {
     throw loginFailed();
   }
@@ -336,6 +370,8 @@ async function exchange(grant, cfg) {
 async function refresh(directory, session, cfg) {
   const path = join(directory, 'session.json');
   const settle = (refreshState) => writeRecord(path, { ...session, refreshState, updatedAt: iso(cfg.now()) }, cfg);
+  // A code left beside a signed-in session was already used; drop it before the session can end.
+  await removeRecord(join(directory, 'pending.json'), cfg);
   await settle('in-flight');
   let response;
   try {
@@ -356,7 +392,7 @@ async function refresh(directory, session, cfg) {
     throw refreshFailed();
   }
   let next;
-  try { next = sessionFrom(await readJson(response), cfg.now(), session); }
+  try { next = sessionFrom(await readJson(response), cfg, session); }
   catch {
     await settle('reauthorize');
     throw reauthorize();
@@ -375,19 +411,23 @@ function leaseOf(session) {
 
 // --- Public operations ---
 
-export async function codexImagesStatus({ storageRoot } = {}, deps) {
-  const cfg = settings(deps);
+export async function codexImagesStatus({ storageRoot, registrationId } = {}, deps) {
+  const cfg = settings(deps, registrationId);
   const directory = await storeDirectory(storageRoot, cfg);
   if (!directory) return { state: 'off' };
-  return locked(directory, cfg, async () => statusOf(await load(directory, cfg)));
+  return statusOf(await load(directory, cfg));
 }
 
-export async function startCodexImagesLogin({ storageRoot } = {}, deps) {
-  const cfg = settings(deps);
+export async function startCodexImagesLogin({ storageRoot, registrationId } = {}, deps) {
+  const cfg = settings(deps, registrationId);
+  if (!matches(registrationId, REGISTRATION)) throw unsafeStorage();
   const directory = await storeDirectory(storageRoot, cfg, true);
   return locked(directory, cfg, async () => {
-    const { session } = await load(directory, cfg);
-    if (session?.refreshState === 'ok')
+    const current = await load(directory, cfg);
+    if (current.pending && !current.expired) throw changed();
+    if (current.foreign)
+      throw new CodexImagesError('images_revocation_pending', 'Sign out of images to retry revocation before signing in again.');
+    if (current.session?.refreshState === 'ok')
       throw new CodexImagesError('images_signed_in', 'Codex image sign-in is already on. Sign out of images first.');
     let response;
     try { response = await post(cfg, USER_CODE_URL, { client_id: CODEX_IMAGES_CLIENT_ID }); }
@@ -406,24 +446,35 @@ export async function startCodexImagesLogin({ storageRoot } = {}, deps) {
     const intervalSeconds = Math.min(900, Math.max(5, Number.parseInt(String(body.interval ?? '5'), 10) || 5));
     const now = cfg.now();
     const pending = {
-      schemaVersion: 1, deviceAuthId: body.device_auth_id, userCode, intervalSeconds,
+      schemaVersion: 2, registrationId, attemptId: cfg.randomUUID(), deviceAuthId: body.device_auth_id, userCode, intervalSeconds,
       expiresAt: iso(now + PENDING_MS), createdAt: iso(now), nextPollAt: iso(now + intervalSeconds * 1000),
     };
     await writeRecord(join(directory, 'pending.json'), pending, cfg);
-    return statusOf({ session, pending });
+    return statusOf({ pending });
   });
 }
 
-export async function pollCodexImagesLogin({ storageRoot } = {}, deps) {
-  const cfg = settings(deps);
+async function withAttempt({ storageRoot, registrationId, attemptId }, deps, operation) {
+  if (!matches(attemptId, ATTEMPT) || !matches(registrationId, REGISTRATION)) throw changed();
+  const cfg = settings(deps, registrationId);
   const directory = await storeDirectory(storageRoot, cfg);
-  if (!directory) return { state: 'off' };
+  if (!directory) throw changed();
   return locked(directory, cfg, async () => {
     const current = await load(directory, cfg);
-    if (current.expired) return { ...statusOf(current), outcome: 'expired' };
-    const { pending } = current;
-    if (!pending || cfg.now() < Date.parse(pending.nextPollAt)) return statusOf(current);
+    if (current.pending?.attemptId !== attemptId || current.session?.refreshState === 'ok') throw changed();
+    return operation(current, directory, cfg);
+  });
+}
+
+export async function pollCodexImagesLogin(scope, deps) {
+  return withAttempt(scope, deps, async (current, directory, cfg) => {
     const pendingPath = join(directory, 'pending.json');
+    if (current.expired) {
+      await removeRecord(pendingPath, cfg);
+      return { ...statusOf(current), outcome: 'expired' };
+    }
+    const { pending } = current;
+    if (cfg.now() < Date.parse(pending.nextPollAt)) return statusOf(current);
     await writeRecord(pendingPath, { ...pending, nextPollAt: iso(cfg.now() + pending.intervalSeconds * 1000) }, cfg);
     let response;
     try { response = await post(cfg, DEVICE_TOKEN_URL, { device_auth_id: pending.deviceAuthId, user_code: pending.userCode }); }
@@ -446,60 +497,94 @@ export async function pollCodexImagesLogin({ storageRoot } = {}, deps) {
   });
 }
 
-export async function cancelCodexImagesLogin({ storageRoot } = {}, deps) {
-  const cfg = settings(deps);
-  const directory = await storeDirectory(storageRoot, cfg);
-  if (!directory) return { state: 'off' };
-  return locked(directory, cfg, async () => {
+export async function cancelCodexImagesLogin(scope, deps) {
+  if (scope?.confirmed !== true) throw changed();
+  return withAttempt(scope, deps, async (current, directory, cfg) => {
+    if (current.expired) throw changed();
     await removeRecord(join(directory, 'pending.json'), cfg);
-    return statusOf(await load(directory, cfg));
+    return statusOf({ session: current.session });
   });
 }
 
-export async function signOutCodexImages({ storageRoot } = {}, deps) {
+async function forgetRevocation({ storageRoot, revocationId, confirmed }, deps) {
+  if (confirmed !== true || !matches(revocationId, ATTEMPT)) throw changed();
   const cfg = settings(deps);
+  const directory = await storeDirectory(storageRoot, cfg);
+  if (!directory) throw changed();
+  return locked(directory, cfg, async () => {
+    const retry = await readSession(directory, cfg);
+    if (!retry?.revocationOnly || retry.revocationId !== revocationId) throw changed();
+    await removeRecord(join(directory, 'session.json'), cfg);
+    return { state: 'off', revocation: 'unconfirmed' };
+  });
+}
+
+export async function signOutCodexImages({ storageRoot, registrationId, revocationId } = {}, deps) {
+  const cfg = settings(deps, registrationId);
   const directory = await storeDirectory(storageRoot, cfg);
   if (!directory) return { state: 'off', revocation: 'not-applicable' };
   return locked(directory, cfg, async () => {
     let session = null;
     let revocation = 'not-applicable';
     try { session = await readSession(directory, cfg); }
-    catch { revocation = 'unconfirmed'; }
-    if (session) {
+    catch (error) {
+      if (!error.invalidRecord) throw error;
       revocation = 'unconfirmed';
-      try {
-        const response = await post(cfg, REVOKE_URL, {
-          token: session.refreshToken, token_type_hint: 'refresh_token', client_id: CODEX_IMAGES_CLIENT_ID,
-        }, { timeoutMs: REVOKE_TIMEOUT_MS });
-        // After an unknown rotation a newer refresh token may exist that this cannot revoke.
-        if (response.ok && session.refreshState === 'ok') revocation = 'confirmed';
-      } catch { /* Local sign-out still happens. */ }
     }
-    await removeRecord(join(directory, 'session.json'), cfg);
-    await removeRecord(join(directory, 'pending.json'), cfg);
+    // A pending attempt has a separate confirmed cancel. Sign-out must never
+    // discard a newer code that arrived since the owner reviewed this action.
+    const pending = await readPending(directory, cfg);
+    if (pending && cfg.now() < Date.parse(pending.expiresAt)) {
+      // This registration's saved session means the login finished but was
+      // interrupted before it removed the code.
+      if (session?.refreshState !== 'ok' || session.registrationId !== registrationId) throw changed();
+      await removeRecord(join(directory, 'pending.json'), cfg);
+    }
+    if (revocationId !== undefined && (!session?.revocationOnly || session.revocationId !== revocationId)) throw changed();
+    const path = join(directory, 'session.json');
+    const retry = session?.revocationOnly ? session : session && {
+      schemaVersion: 2, revocationOnly: true, revocationId: cfg.randomUUID(), refreshToken: session.refreshToken,
+      rotationUncertain: session.refreshState !== 'ok',
+    };
+    // Atomically disable use before contacting OpenAI. A crash or failed request
+    // leaves only a credential for a confirmed retry, never an image lease.
+    if (!session && revocation === 'unconfirmed') await removeRecord(path, cfg);
+    else if (session && !session.revocationOnly) await writeRecord(path, retry, cfg);
     // A crash between write and rename can leave a token-bearing temp record behind.
     for (const name of await cfg.fileSystem.readdir(directory).catch(() => { throw unsafeStorage(); })) {
       if (!LEFTOVER_RECORD.test(name)) continue;
       const path = join(directory, name);
       if ((await cfg.fileSystem.lstat(path).catch(() => null))?.isFile()) await removeRecord(path, cfg);
     }
+    if (retry) {
+      const response = await post(cfg, REVOKE_URL, {
+        token: retry.refreshToken, token_type_hint: 'refresh_token', client_id: CODEX_IMAGES_CLIENT_ID,
+      }, { timeoutMs: REVOKE_TIMEOUT_MS }).catch(() => null);
+      revocation = 'unconfirmed';
+      if (response?.status !== 200) return { state: 'off', revocation, revocationId: retry.revocationId };
+      await removeRecord(path, cfg);
+      // A successful POST cannot rule out a newer token after an interrupted rotation.
+      if (!retry.rotationUncertain) revocation = 'confirmed';
+    }
     return { state: 'off', revocation };
   });
 }
 
-export async function getCodexImagesLease({ storageRoot } = {}, deps) {
-  const cfg = settings(deps);
+export async function getCodexImagesLease({ storageRoot, registrationId } = {}, deps) {
+  const cfg = settings(deps, registrationId);
   const fresh = (session) => session.refreshState === 'ok' && Date.parse(session.accessExpiresAt) - cfg.now() > REFRESH_MARGIN_MS;
   try {
     const directory = await storeDirectory(storageRoot, cfg);
     const seen = directory && await readSession(directory, cfg);
     if (!seen) throw off();
-    if (seen.refreshState === 'reauthorize') throw reauthorize();
-    if (fresh(seen)) return leaseOf(seen);
+    if (seen.revocationOnly || seen.refreshState === 'reauthorize') throw reauthorize();
+    if (seen.schemaVersion === 2) {
+      if (seen.registrationId !== registrationId) throw reauthorize();
+      if (fresh(seen)) return leaseOf(seen);
+    }
     // A peer may be refreshing ("in-flight"); re-read once its lock is released.
     return await locked(directory, cfg, async () => {
       const session = await lockedSession(directory, cfg);
-      if (!session) throw off();
       if (session.refreshState !== 'ok') throw reauthorize();
       return leaseOf(fresh(session) ? session : await refresh(directory, session, cfg));
     });
@@ -515,14 +600,28 @@ const COMMANDS = {
   'login-poll': pollCodexImagesLogin,
   'login-cancel': cancelCodexImagesLogin,
   'sign-out': signOutCodexImages,
+  'forget-revocation': forgetRevocation,
 };
 
-export async function runCodexImagesCli({ command, storageRoot, output = process.stdout, deps } = {}) {
+export async function runCodexImagesCli({ command, storageRoot, registrationId = process.env.RELMIO_REGISTRATION_ID,
+  input = [], output = process.stdout, deps } = {}) {
   let result;
   let exitCode = 0;
   try {
     if (!Object.hasOwn(COMMANDS, command)) throw new CodexImagesError('invalid_command', 'Unknown Codex images command.');
-    result = await COMMANDS[command]({ storageRoot }, deps);
+    let text = '';
+    for await (const chunk of input) {
+      text += chunk;
+      if (text.length > 256) throw changed();
+    }
+    const selection = text && JSON.parse(text);
+    // Compose resolves a service name at execution time, after the owner's review.
+    // Never open a replacement's store on behalf of the old registration.
+    if (!matches(registrationId, REGISTRATION) || selection?.registrationId !== registrationId) {
+      throw new CodexImagesError('images_registration_changed', 'Check the installed ChatGPT connection again.');
+    }
+    const { attemptId, revocationId, confirmed } = selection;
+    result = await COMMANDS[command]({ storageRoot, registrationId, attemptId, revocationId, confirmed }, deps);
   } catch (error) {
     exitCode = 1;
     result = error instanceof CodexImagesError
@@ -534,5 +633,8 @@ export async function runCodexImagesCli({ command, storageRoot, output = process
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await runCodexImagesCli({ command: process.argv[2], storageRoot: process.env.N8N_OPENAI_OAUTH_HOME });
+  // Combined account sign-out and removal also run against pre-v2 containers.
+  const command = process.argv[2] === 'v2' ? process.argv[3] : process.argv[2] === 'sign-out' ? 'sign-out' : null;
+  process.exitCode = await runCodexImagesCli({ command, storageRoot: process.env.N8N_OPENAI_OAUTH_HOME,
+    input: process.stdin });
 }
