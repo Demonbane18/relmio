@@ -487,6 +487,12 @@ After install, Relmio checks the selected account's live model catalog inside
 the running container with `docker compose exec`, not in a one-off helper
 container.
 
+New relays filter thread lists, read receipts and notifications by account.
+Use named parameters. The relay refuses skill changes and does not save
+read markers from the 0.179.0 client. Existing 0.160.0 installations keep
+their old relay. To get the new checks, choose **Sign out and revoke**, then
+**Review replacement with a fresh account**. Give your client the new key.
+
 The RPC gate also rejects per-thread provider/model configuration and
 provider fallback overrides, plus path/history/rollout selectors on thread
 resume/fork. The App Server child is configured with request and stream

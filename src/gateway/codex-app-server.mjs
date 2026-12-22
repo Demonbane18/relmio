@@ -25,6 +25,34 @@ export const appServerArgs = [
 const MAX_LINE = 1024 * 1024;
 const accountMethod = /^(?:account|accountSession|auth|app\/login|login|logout)(?:\/|$)/iu;
 const noNativeAccount = Object.freeze({ account: null, requiresOpenaiAuth: false });
+const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const blockedMethods = new Set([
+  "thread/loaded/list", "thread/attachmentOwner/list", "thread/search/stream",
+  "skills/config/write", "skills/extraRoots/set", "fs/createUniqueDirectory", "feedback/save",
+  "thread/environment/attach", "thread/prepareApprovedPlan", "thread/readState/update",
+]);
+const unavailable = { code: -32602, message: "The method, model or thread is not available for this registration." };
+
+// Only walk protocol containers, never arbitrary tool arguments, text or JSON schemas.
+const threadContainers = new Set([
+  "thread", "goal", "turn", "turns", "initialTurnsPage", "item", "items", "memoryCitation",
+  "data", "metadata", "record", "card", "activity", "source", "subAgent", "thread_spawn",
+]);
+function ownedReferences(value, owns, depth = 0) {
+  if (!value || typeof value !== "object") return true;
+  if (depth > 24) return false;
+  if (Array.isArray(value)) return value.every(entry => ownedReferences(entry, owns, depth + 1));
+  for (const key of Object.keys(value)) {
+    const field = value[key];
+    if (field == null) continue;
+    if (key === "thread" && !owns(field.id)) return false;
+    if (/(?:[tT]hreadId|parent_thread_id|forkedFromId|conversationId)$/u.test(key) && !owns(field)) return false;
+    if (/(?:[tT]hreadIds|savedSideChatIds)$/u.test(key) && (!Array.isArray(field) || !field.every(owns))) return false;
+    if (key === "agentsStates" && !Object.keys(field).every(owns)) return false;
+    if (threadContainers.has(key) && !ownedReferences(field, owns, depth + 1)) return false;
+  }
+  return true;
+}
 const validId = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(value);
 const validHost = (value) => /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/u.test(value ?? "");
 const admission = (request, tokenVerifier) => {
@@ -57,8 +85,8 @@ function unsafeThreadParams(method, params) {
   if (params.useSearchMcp === true || Object.keys(params).some(unsafeKey)) return true;
   if (["thread/resume", "thread/fork"].includes(method) &&
       Object.keys(params).some((key) => params[key] !== null && /^(?:path|history|rolloutpath|historyitems)$/u.test(key.replace(/[^a-z]/giu, "").toLowerCase()))) return true;
-  return [params.collaborationMode?.settings, params.collaboration_mode?.settings]
-    .some((settings) => settings && typeof settings === "object" && Object.keys(settings).some(unsafeKey));
+  return [params.collaborationMode, params.collaboration_mode].some(mode =>
+    mode != null && (!isRecord(mode) || !isRecord(mode.settings) || Object.keys(mode.settings).some(unsafeKey)));
 }
 export function loadCodexRelayConfig(environment = process.env) {
   const host = environment.RELMIO_GATEWAY_HOST;
@@ -134,6 +162,7 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
       const knownSecrets = [lease.accessToken, account.session?.accessToken, account.session?.refreshToken, account.session?.idToken]
         .filter((value) => typeof value === "string" && value.length >= 8);
       const allowedModels = new Set(models.map((model) => model.slug));
+      const owns = threadId => threads.get(threadId)?.binding === binding;
       const pending = new Map();
       const serverRequests = new Set();
       const decoder = new StringDecoder("utf8");
@@ -160,8 +189,9 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
       expiry.unref?.();
       const forward = async (line) => {
         if (closed) return;
-        const message = JSON.parse(line);
-        if (message?.method === undefined && message?.id !== undefined && pending.has(message.id)) {
+        let message = JSON.parse(line);
+        if (message?.method === undefined) {
+          if (!pending.has(message?.id)) return;
           const requested = pending.get(message.id);
           pending.delete(message.id);
           if (!message.error && requested.method === "thread/resume" &&
@@ -174,16 +204,28 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
             if (closed) return;
             threads.set(threadId, { binding, model: requested.model });
           }
-          if (!message.error && requested.method === "thread/list") {
-            if (!Array.isArray(message.result?.data)) throw new Error("invalid_threads");
-            message.result.data = message.result.data.filter((thread) => threads.get(thread?.id)?.binding === binding);
+          if (!message.error && ["thread/list", "thread/search"].includes(requested.method)) {
+            const { result } = message;
+            if (!Array.isArray(result?.data)) throw new Error("invalid_threads");
+            const search = requested.method === "thread/search";
+            result.data = result.data.filter(row => owns(search ? row?.thread?.id : row?.id) && ownedReferences(row, owns));
+            if (result.readStates != null) {
+              if (!isRecord(result.readStates)) throw new Error("invalid_receipts");
+              const retained = new Set(result.data.map(row => row.id));
+              for (const id of Object.keys(result.readStates)) if (!retained.has(id)) delete result.readStates[id];
+            }
+          } else if (!ownedReferences(message.result, owns)) {
+            message = { id: message.id, error: unavailable };
           }
-        }
-        if (message?.method !== undefined && message?.id !== undefined) {
-          if (typeof message.method !== "string" || accountMethod.test(message.method) ||
-              message.method.startsWith("config/") || message.params?.threadId !== undefined && threads.get(message.params.threadId)?.binding !== binding ||
-              serverRequests.size >= 128 || serverRequests.has(message.id)) throw new Error("invalid_server_request");
-          serverRequests.add(message.id);
+        } else {
+          const { method, params, id } = message;
+          const valid = typeof method === "string" && (params === undefined || isRecord(params)) && ownedReferences(params, owns);
+          if (id !== undefined) {
+            if (!valid || accountMethod.test(method) || method.startsWith("config/") ||
+                serverRequests.size >= 128 || serverRequests.has(id)) throw new Error("invalid_server_request");
+            serverRequests.add(id);
+          } else if (!valid || method === "thread/search/partial" ||
+              method === "thread/readState/changed" && !owns(params?.threadId)) return;
         }
         if (accountMethod.test(message?.method)) return;
         if (ws.readyState === WebSocket.OPEN) {
@@ -230,19 +272,23 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
         if (typeof message.method !== "string") { close(1008); return; }
         const { method, params, id } = message;
         // The remote CLI asks about native login during startup. Never consult the child or SIWC for this.
-        if (method === "account/read" && id !== undefined && params && typeof params === "object" && !Array.isArray(params) &&
+        if (method === "account/read" && id !== undefined && isRecord(params) &&
             Object.keys(params).every(key => key === "refreshToken" && params.refreshToken === false)) {
           if (pending.has(id) || ws.bufferedAmount > MAX_LINE * 2) { close(1013); return; }
           ws.send(JSON.stringify({ id, result: noNativeAccount }));
           return;
         }
         const selectsModel = ["thread/fork", "turn/start", "thread/sample", "thread/settings/update", "turn/settings/update"].includes(method);
-        const blocked = accountMethod.test(method)
+        const blocked = params !== undefined && !isRecord(params)
+          || accountMethod.test(method) || blockedMethods.has(method)
           || method.startsWith("config/") && method !== "config/read"
           || method.startsWith("modelProvider/") && !["modelProvider/list", "modelProvider/capabilities/read"].includes(method)
           || method === "model/list" && params?.modelProvider != null && params.modelProvider !== "openai_chatgpt_plan"
+          || method === "project/import" && params?.threads != null && (!Array.isArray(params.threads) || !params.threads.every(owns))
+          || method === "environment/add" && params?.skills != null
+          || (method === "thread/settings/update" || method === "turn/settings/update") && params?.environments != null
           || /^(?:marketplace\/(?:add|remove|upgrade)|plugin\/(?:install|uninstall)|externalAgentConfig\/import|experimentalFeature\/enablement\/set|mcpServer\/oauth\/login)$/iu.test(method)
-          || ["thread/loaded/list", "thread/attachmentOwner/list", "thread/search", "thread/search/stream", "feedback/save", "feedback/upload"].includes(method)
+          || !ownedReferences(params, owns)
           || (selectsModel || method === "thread/start" || method === "thread/resume") && unsafeThreadParams(method, params);
         const unsupportedTools = !blocked && unsupportedToolConfig(params);
         let allowed = !blocked && !unsupportedTools;
@@ -259,8 +305,8 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
           const known = threads.get(message.params?.threadId);
           const selectedModel = message.params?.model ?? known?.model;
           allowed = allowed && known?.binding === binding && allowedModels.has(selectedModel);
-        } else if (params?.threadId !== undefined && !(method === "hooks/list" && params.threadId === null)) {
-          allowed = allowed && threads.get(message.params.threadId)?.binding === binding;
+        } else if (params?.threadId === null && method !== "hooks/list") {
+          allowed = false;
         }
         if (selectsModel) {
           if (params?.model != null) allowed = allowed && allowedModels.has(params.model);
@@ -271,10 +317,10 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
         }
         if (!allowed) {
           // Codex CLI recognizes a dynamicTools error and can start without its deferred tools.
-          const reason = unsupportedTools && method === "thread/start" && params.dynamicTools
-            ? "This dynamicTools configuration is not supported."
-            : "The method, model or thread is not available for this registration.";
-          if (id !== undefined && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32602, message: reason } }));
+          const error = unsupportedTools && method === "thread/start" && params.dynamicTools
+            ? { code: -32602, message: "This dynamicTools configuration is not supported." }
+            : unavailable;
+          if (id !== undefined && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error }));
           else close(1008);
           return;
         }

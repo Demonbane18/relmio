@@ -23,11 +23,11 @@ function fakeChild({ resumeOverride } = {}) {
     const request = JSON.parse(line);
     child.messages.push(request);
     child.emit("written", request);
-    const result = request.method === "thread/start" ? { thread: { id: "thread_123" } }
+    const result = child.results?.[request.method] ?? (request.method === "thread/start" ? { thread: { id: "thread_123" } }
       : request.method === "thread/resume" ? { thread: { id: resumeOverride ?? request.params.threadId } }
       : request.method === "thread/fork" ? { thread: { id: "fork_456" } }
       : request.method === "thread/list" ? { data: [{ id: "thread_123" }, { id: "foreign_thread" }], nextCursor: null }
-      : {};
+      : {});
     if (request.method && request.id !== undefined) queueMicrotask(() => child.stdout.emit("data", Buffer.from(`${JSON.stringify({ id: request.id, result })}\n`)));
     return true;
   };
@@ -173,6 +173,115 @@ test("direct relay keeps JSON-RPC transport but pins identity, model and thread 
   const second = await connect(relay.origin); t.after(() => second.terminate());
   assert.equal((await rpc(second, { id: 5, method: "thread/resume", params: { threadId: "thread_123" } })).error.code, -32602);
   assert.equal(fixture.children[1].messages.length, 0);
+});
+
+test("the relay keeps only owned threads, receipts for this page and owned search results", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  await rpc(socket, { id: 1, method: "thread/start", params: {} });
+  await rpc(socket, { id: 2, method: "thread/fork", params: { threadId: "thread_123" } });
+  const owned = { id: "thread_123", attachedToThreadId: null };
+  const other = { id: "foreign_thread" };
+  const receipt = { revision: "current", firstUnread: null };
+  fixture.children[0].results = {
+    "thread/list": { data: [other, owned], nextCursor: "next", readStates: {
+      thread_123: receipt, fork_456: { revision: "off-page" },
+      foreign_thread: { revision: "secret", firstUnread: { type: "turn", turnId: "other-turn" } },
+    } },
+    "thread/search": { data: [{ thread: other, snippet: "foreign" }, { thread: owned, snippet: "ok" }] },
+  };
+  const list = () => rpc(socket, { id: 3, method: "thread/list", params: {} });
+  assert.deepEqual((await list()).result, { data: [owned], nextCursor: "next", readStates: { thread_123: receipt } });
+  fixture.children[0].results["thread/list"] = { data: [{ ...owned, attachedToThreadId: "foreign_thread" }], readStates: null };
+  assert.deepEqual((await list()).result, { data: [], readStates: null });
+  const search = await rpc(socket, { id: 4, method: "thread/search", params: { searchTerm: "thread" } });
+  assert.deepEqual(search.result.data, [{ thread: owned, snippet: "ok" }]);
+});
+
+test("foreign receipt, metadata, search and nested thread notifications cannot reach a client", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  const other = "foreign_thread";
+  const receipt = { method: "thread/readState/changed", params: { threadId, readState: { revision: "ok", firstUnread: null } } };
+  const incoming = once(socket, "message");
+  const notifications = [
+    { method: "thread/readState/changed", params: { ...receipt.params, threadId: other } },
+    { method: "thread/section/changed", params: { threadId: other } },
+    { method: "thread/prediction/updated", params: { threadId: other } },
+    { method: "thread/started", params: { thread: { id: other } } },
+    { method: "thread/search/partial", params: { data: [{ thread: { id: other } }] } },
+    { method: "thread/goal/updated", params: { threadId, goal: { threadId: other } } },
+    { method: "item/completed", params: { threadId, item: { memoryCitation: { threadIds: [other] } } } },
+    { method: "turn/completed", params: { threadId, turn: { items: [{ agentThreadId: other }] } } },
+    receipt,
+  ];
+  fixture.children[0].stdout.emit("data", Buffer.from(notifications.map(n => `${JSON.stringify(n)}\n`).join("")));
+  const [data] = await incoming;
+  assert.deepEqual(JSON.parse(data), receipt);
+});
+
+test("nested thread references in metadata and read results must belong to this account", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  const other = "foreign_thread";
+  fixture.children[0].results = {
+    "thread/metadata/list": { data: [{ record: { card: { clientThreadId: other } } }] },
+    "thread/turns/list": { data: [{ metadata: { data: [{ record: { activity: { senderThreadId: other } } }] } }] },
+    "thread/read": { thread: { id: other }, readState: { revision: "private" } },
+    "thread/items/read": { data: [{ receiverThreadIds: [threadId, other] }] },
+  };
+  for (const method of Object.keys(fixture.children[0].results)) {
+    const reply = await rpc(socket, { id: 2, method, params: { threadId } });
+    assert.equal(reply.error?.code, -32602, method);
+    assert.equal(JSON.stringify(reply).includes(other), false);
+  }
+});
+
+test("positional parameters cannot bypass model, provider, thread or collaboration checks", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  for (const [method, params] of [
+    ["model/list", [null, null, null, "other"]], ["thread/read", ["foreign_thread"]], ["thread/list", null],
+    ["thread/list", false], ["thread/list", "invalid"], ["turn/start", { threadId, collaborationMode: ["default", ["other"]] }],
+    ["turn/start", { threadId, collaborationMode: { settings: ["other"] } }],
+    ["thread/settings/update", { threadId, collaboration_mode: { settings: null } }],
+    ["thread/delete", { threadId, savedSideChatIds: ["foreign_thread"] }],
+    ["thread/section/move", { threadId, beforeThreadId: "foreign_thread" }],
+    ["thread/list", { includedThreadIds: ["foreign_thread"] }],
+    ["project/import", { threads: ["foreign_thread"] }],
+  ]) assert.equal((await rpc(socket, { id: 2, method, params })).error?.code, -32602, method);
+  assert.equal(fixture.children[0].messages.length, 1);
+  const closed = once(socket, "close");
+  socket.send(JSON.stringify({ method: "initialized", params: [] }));
+  assert.equal((await closed)[0], 1008);
+  assert.equal(fixture.children[0].messages.length, 1);
+});
+
+test("the relay refuses skill changes and new mutating RPCs, but keeps existing trusted client operations", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  for (const method of ["skills/config/write", "skills/extraRoots/set", "fs/createUniqueDirectory",
+    "thread/environment/attach", "thread/prepareApprovedPlan", "thread/readState/update"]) {
+    assert.equal((await rpc(socket, { id: 2, method, params: { threadId } })).error?.code, -32602, method);
+  }
+  for (const [method, params] of [
+    ["environment/add", { environmentId: "remote", skills: [] }],
+    ["thread/settings/update", { threadId, environments: [] }],
+    ["turn/settings/update", { threadId, environments: [] }],
+  ]) assert.equal((await rpc(socket, { id: 4, method, params })).error?.code, -32602, method);
+  assert.equal(fixture.children[0].messages.length, 1);
+  for (const method of ["skills/list", "fs/createDirectory", "fs/readDirectory", "command/exec", "process/spawn", "thread/shellCommand"]) {
+    assert.deepEqual((await rpc(socket, { id: 3, method, params: { threadId } })).result, {}, method);
+  }
 });
 
 test("remote bootstrap sees no native account and cannot refresh or read the endpoint session", async t => {

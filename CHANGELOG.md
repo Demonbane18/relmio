@@ -27,6 +27,11 @@ checks the registry separately after publication.
 
 ### Security
 
+- New Codex App Server endpoints filter thread receipts and notifications by
+  account and refuse positional parameters, skill changes and new commands
+  that write files or settings. Existing 0.160.0 endpoints keep the old
+  relay. [Replace the endpoint](docs/local-endpoints.md#codex-app-server-relay)
+  to get these checks.
 - New Claude companions use Claude Code 2.1.352, which includes Anthropic's
   [security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
   The dashboard and VPS page flag older companions for replacement. You can
