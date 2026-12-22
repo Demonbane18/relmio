@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -113,9 +114,6 @@ public static class Program {
       Log("RELMIO_TEST_NETWORK_TOOL_LOG", "curl");
       var outputIndex = Array.IndexOf(args, "-o");
       if (outputIndex < 1 || outputIndex + 1 >= args.Length) return 91;
-      // Like curl on a network that stalls the first connections of every download.
-      var stalls = Int32.Parse(Environment.GetEnvironmentVariable("RELMIO_TEST_STALLED_CONNECTIONS") ?? "0");
-      if (stalls > Int32.Parse(args[Array.IndexOf(args, "--retry") + 1])) return 28;
       var url = args[outputIndex - 1];
       var source = url == "https://nodejs.org/download/release/latest-v24.x/SHASUMS256.txt"
         ? Environment.GetEnvironmentVariable("RELMIO_TEST_MANIFEST")
@@ -724,19 +722,42 @@ test(
 );
 
 test(
-  "CMD installer gets past five stalled connections in a row to download Node.js",
+  "the CMD installer's Node.js download leaves a connection that never answers and tries again",
   { skip: process.platform !== "win32" },
   async (t) => {
     const setup = await createPortableEnvironment();
-    t.after(() => rm(setup.root, { recursive: true, force: true }));
-
-    const { stdout } = await runCmdInstaller(
-      { ...setup.env, RELMIO_TEST_STALLED_CONNECTIONS: "5" },
-      setup.fixtureInstallScript,
+    // The real curl.exe, sent to a server that accepts connections and stays silent.
+    await copyFile(join(process.env.SystemRoot, "System32", "curl.exe"), join(setup.root, "System32", "curl.exe"));
+    const sockets = [];
+    const { promise: retried, resolve: retry } = Promise.withResolvers();
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      if (sockets.push(socket) === 2) retry("tried again");
+    });
+    await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+    await writeFile(
+      join(setup.root, ".curlrc"),
+      `connect-to = "nodejs.org:443:127.0.0.1:${server.address().port}"\n`,
     );
+    const commandProcessor = process.env.ComSpec || join(process.env.SystemRoot, "System32", "cmd.exe");
+    const child = spawn(commandProcessor, ["/d", "/c", setup.fixtureInstallScript], {
+      env: { ...setup.env, CURL_HOME: setup.root },
+      stdio: "ignore",
+    });
+    let limit;
+    t.after(async () => {
+      clearTimeout(limit);
+      await execFileAsync("taskkill", ["/pid", String(child.pid), "/t", "/f"]).catch(() => {});
+      for (const socket of sockets) socket.destroy();
+      server.close();
+      await rm(setup.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    });
 
-    assert.match(stdout, /Verified Node\.js download/u);
-    assert.match(await readFile(setup.fixture.log, "utf8"), /^foreground=1\r?$/mu);
+    const outcome = await Promise.race([
+      retried,
+      new Promise((expired) => { limit = setTimeout(expired, 25_000, "still waiting"); }),
+    ]);
+    assert.equal(outcome, "tried again");
   },
 );
 

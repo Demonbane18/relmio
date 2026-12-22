@@ -508,6 +508,7 @@ async function downloadManifestFrom(powershell, t, answer) {
       "function Invoke-WebRequest {",
       "  param([string]$Uri,[string]$OutFile,[switch]$UseBasicParsing,[int]$MaximumRedirection,[int]$TimeoutSec,[object]$ErrorAction)",
       '  $PSBoundParameters["Uri"] = $Uri.Replace("https://nodejs.org", $env:RELMIO_TEST_SERVER)',
+      '  if ($TimeoutSec -notin 1..30) { throw "The installer waits $TimeoutSec seconds for a stalled connection." }',
       '  $PSBoundParameters["TimeoutSec"] = 2',
       "  Microsoft.PowerShell.Utility\\Invoke-WebRequest @PSBoundParameters",
       "}",
