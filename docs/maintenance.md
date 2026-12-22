@@ -298,9 +298,10 @@ security release. The hosted
 installers, both Start Wizard launchers, `engines.node` and the `relmio`
 startup warning use the same rule. Other release lines, including end-of-life
 25, line 22 and unreleased majors, are not reused. The installers check only
-the `node` program the shell runs, from an absolute PATH entry (in Command
-Prompt, the first `node.exe`), and run only the `npx` in its folder, so npm and
-Relmio use the runtime that was checked.
+the `node` program the shell runs and run only the `npx` in its folder, so npm
+and Relmio use the runtime that was checked. The curl and PowerShell installers
+accept it only from an absolute PATH entry. Command Prompt takes the first
+`node.exe` it finds, which can be in the current folder.
 
 Generated Docker images pin an exact tag and its multi-arch index digest:
 `node:24.24.0-bookworm-slim` for both ChatGPT sidecars, both Codex images, the
