@@ -361,8 +361,8 @@
                         <input class="rm-choice__input" type="radio" name="target" value="n8n-supergrok-oauth" />
                         <span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--network rm-icon--lg"></span></span>
                         <span class="rm-choice__title">Grok for n8n <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span class="rm-choice__text">For n8n on this computer, using your SuperGrok sign-in.</span>
-                        <span class="rm-choice__meta">You need n8n in Docker here and a SuperGrok subscription.</span>
+                        <span class="rm-choice__text">For n8n on this computer, using your Grok sign-in.</span>
+                        <span class="rm-choice__meta">You need n8n in Docker here and a Grok account.</span>
                       </label>
 
                       <label class="rm-choice target-card">
@@ -394,8 +394,8 @@
                         <input class="rm-choice__input" type="radio" name="target" value="xai-grok-build" checked />
                         <span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--laptop rm-icon--lg"></span></span>
                         <span class="rm-choice__title">Grok on this computer <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span class="rm-choice__text">For a trusted app on this computer, using your SuperGrok sign-in.</span>
-                        <span class="rm-choice__meta">You need Docker and a SuperGrok subscription.</span>
+                        <span class="rm-choice__text">For a trusted app on this computer, using your Grok sign-in.</span>
+                        <span class="rm-choice__meta">You need Docker and a Grok account.</span>
                       </label>
                     </div>
 
@@ -451,13 +451,13 @@
                       <summary>Connection details and limits</summary>
                       <div class="rm-disclosure__body">
                         <p><strong>n8n with ChatGPT sign-in</strong> uses a local SIWC preview registration, separate from personal Codex credentials and Platform API billing. Verified identity alone cannot use the plan. You approve plan permission in ChatGPT and background n8n use separately. Relmio transfers one selected registration to an owned sidecar on the reviewed Docker network. For Relmio-created n8n, installation tries to save the local Relmio key and private base URL in n8n's credential store. OpenAI tokens stay in the sidecar. Other n8n installations require manual entry. Use this credential only for your own approved workflows in this n8n. Models come from that account's catalog, but a list does not prove a request will finish. Image generation needs a separate, optional Codex sign-in that OpenAI doesn't document for other apps. This integration does not support audio, video, Files upload, or stored conversations. Old bridges need an explicit reviewed migration with a fresh sign-in.</p>
-                        <p><strong>Grok for n8n</strong> uses official SuperGrok sign-in only. It adds a private Chat Completions companion. No provider token or API key is entered here.</p>
+                        <p><strong>Grok for n8n</strong> uses the official Grok CLI sign-in only. It adds a private Chat Completions companion. No provider token or API key is entered here.</p>
                         <p><strong>Codex App Server</strong> is an experimental JSON-RPC WebSocket for a trusted native app. It is not OpenAI <code>/v1</code>. Browsers cannot connect directly.</p>
                         <p><strong>Codex Chat Adapter</strong> is an experimental <code>POST /chat</code> endpoint for a trusted local backend. It is not <code>/v1</code>. Do not put it in browser code.</p>
                         <p><strong>n8n AI Assistant tools</strong> add a private Code Sandbox and optional SearXNG search. The sandbox runner is privileged and host-root equivalent. For production, <a class="rm-link" href="https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant" target="_blank" rel="noopener noreferrer">n8n recommends its sandbox service with Sysbox runners<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a> on infrastructure you control, or Daytona if a third party may process workflow data. Relmio does not edit or restart n8n.</p>
                         <p><strong>Local model for n8n</strong> publishes no host port. Other containers on its network can use the model API without a password. Relmio checks free memory and disk before download. CPU answers can be slow. There is no cloud fallback.</p>
                         <p><strong>Set up new n8n</strong> creates a separate private stack. An optional public ngrok link requires Basic Auth. Existing n8n is not changed.</p>
-                        <p><strong>Grok on this computer</strong> is experimental. Official SuperGrok sign-in stays in its runtime. Clients use a separate Relmio key, not a Platform API key.</p>
+                        <p><strong>Grok on this computer</strong> is experimental. The official Grok CLI sign-in stays in its runtime. Clients use a separate Relmio key, not a Platform API key.</p>
                       </div>
                     </details>
                   </div>

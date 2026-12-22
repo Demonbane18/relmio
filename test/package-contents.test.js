@@ -181,6 +181,8 @@ test("npm package contains only allowed files and every advertised local script"
   for (const path of claudeAdapterFiles) {
     assert.ok(packedPaths.includes(path), `missing Claude adapter file: ${path}`);
   }
+  // The packaged local endpoint, VPS and security guides link to this record.
+  assert.ok(packedPaths.includes("docs/xai-source-check-2026-12-11.md"), "missing xAI source check");
 
   const manifest = JSON.parse(await readFile(join(stagingDirectory, "package.json"), "utf8"));
   for (const entry of Object.values(manifest.bin)) {
