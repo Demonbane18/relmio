@@ -1665,6 +1665,33 @@ test("foreign namespace lease recovery is opt-in and uses boot-bound monotonic a
   }
 });
 
+test("only a leased caller can recover a 0.25.2 owner from a previous boot after a reset monotonic counter", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "relmio-lease-upgrade-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const lockPath = join(root, "operation.lock");
+  const ownerPath = join(lockPath, ".owner.json");
+  await mkdir(lockPath, { mode: 0o700 });
+  const previousBoot = "11111111-1111-4111-8111-111111111111";
+  const publishedAtMs = 1_700_000_000_000;
+  const record = JSON.stringify({
+    schemaVersion: 3, pid: 703, processStartIdentity: `linux:${previousBoot}:42`,
+    processNamespaceIdentity: `linux:${previousBoot}:pid:42`, acquiredAt: 1_000_000_000,
+    token: randomUUID(), publishedAtMs,
+  });
+  await writeFile(ownerPath, record, { mode: 0o600 });
+  let probes = 0;
+  const options = { fileSystem: fs, lockPath, lockDownPath: async () => {}, reclaimIncomplete: false,
+    now: () => publishedAtMs + 86_400_000, leaseNow: () => 100,
+    getPidNamespaceIdentity: async () => "linux:22222222-2222-4222-8222-222222222222:pid:43",
+    getProcessIdentity: async () => { probes++; return { state: "active", startIdentity: "current-start" }; } };
+  await assert.rejects(() => acquireLocalIntegrationLifecycleLock(options), { code: "RELMIO_LOCK_UNVERIFIED" });
+  assert.equal(await readFile(ownerPath, "utf8"), record);
+  const release = await acquireLocalIntegrationLifecycleLock({ ...options, leaseMs: 600_000 });
+  assert.equal(probes, 1, "a previous boot's PID must not be probed");
+  assert.equal(JSON.parse(await readFile(ownerPath, "utf8")).acquiredAt, 100);
+  await release();
+});
+
 test("opt-in lease recovery reclaims only this machine's old boot despite a reset monotonic counter",
   { skip: process.platform === "win32" && "Linux owner-mode checks require POSIX permissions" }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "relmio-lease-reboot-")));

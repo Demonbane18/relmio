@@ -199,7 +199,7 @@ async function locked(root, registrationId, cfg, operation) {
     cfg.callerSignal?.throwIfAborted();
     try {
       release = await acquireLocalIntegrationLifecycleLock({
-        fileSystem, lockPath, platform: cfg.platform, lockDownPath: cfg.lockDownPath,
+        fileSystem, lockPath, platform: cfg.platform, lockDownPath: cfg.lockDownPath, now: cfg.now,
         getProcessIdentity: cfg.getProcessIdentity, getPidNamespaceIdentity: cfg.getPidNamespaceIdentity,
         reclaimIncomplete: false, atomicPublication: true, leaseMs: SIWC_LOCK_LEASE_MS, leaseNow: cfg.monotonicNow,
         label: 'SIWC session lock', releaseWaitMs: SIWC_LOCK_WAIT_TIMEOUT_MS,

@@ -59,7 +59,10 @@ owns the SIWC store. Connect only trusted local clients.
   responses contain safe metadata, never access, refresh, or ID tokens.
 - Refresh is serialized under a per-account lock. The owner record binds the
   holder process, its PID namespace, and on Linux the boot ID. A lock from an
-  earlier boot is reclaimed only with a matching Linux machine fingerprint.
+  earlier boot is reclaimed immediately with a matching machine fingerprint.
+  A different fingerprint blocks recovery. Without a fingerprint the session
+  lock must be more than 20 minutes old by the system clock, including a
+  10-minute margin for clock differences.
   A lock from another container or PID namespace on the same boot is
   reclaimed only after a 10-minute lease. A holder stops without further
   writes after its 2-minute operation deadline.

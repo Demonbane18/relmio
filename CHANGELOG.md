@@ -18,6 +18,9 @@ checks the registry separately after publication.
 - After a power loss on Linux, the dashboard and local companion actions
   can recover locks from an earlier boot of the same computer. Relmio leaves
   locks from other or unknown computers in place and explains how to recover.
+- After a Linux reboot, ChatGPT sign-in can recover a session lock left by
+  0.25.2 once it is more than 20 minutes old. A lock that identifies another
+  computer stays in place.
 - Running Assistant setup again on a server keeps the sandbox key saved in
   n8n unless you choose to replace it. Review shows the existing network and
   web search setting. If an update fails, Relmio tries to restore the

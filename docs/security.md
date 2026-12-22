@@ -190,11 +190,14 @@ conversational contract for a trusted local backend.
   website's host see your IP address and the request time. When both fail,
   the chip keeps the last count from this run or shows `?`.
 - Each registration has a session lock. Its owner record binds the holder
-  process, its PID namespace, and on Linux the boot ID. Relmio reclaims a
-  lock from an earlier boot only with a matching machine fingerprint.
-  A lock held from another container or PID namespace on the same boot is
-  reclaimed only after a 10-minute lease. A
-  holder stops without further writes once its 2-minute operation deadline
+  process, its PID namespace, and on Linux the boot ID. After a reboot,
+  Relmio immediately reclaims a lock with a matching machine fingerprint.
+  A different fingerprint blocks recovery. If the session lock has no
+  fingerprint, Relmio waits until the system clock is more than 20 minutes
+  past the lock's creation time: a 10-minute lease plus 10 minutes for clock
+  differences. This exception does not apply to dashboard or companion
+  operation locks. On the same boot, a lock from another container or PID
+  namespace has a 10-minute lease. A holder stops writing once its 2-minute deadline
   passes. A waiting caller retries for up to 2.5 minutes, then gets HTTP `503`
   `siwc_lock_unavailable` with recovery `retry-later`. Lock records are
   published complete and fsynced through an exclusive hard link, so a crash

@@ -11,6 +11,7 @@ const OWNER_FILE = ".owner.json";
 const RECLAIM_DIRECTORY = ".reclaim";
 const SCHEMA_VERSION = 3;
 const PUBLICATION_GRACE_MS = 30_000;
+const CROSS_BOOT_CLOCK_SKEW_MS = 10 * 60_000;
 const MAX_RECLAIM_ATTEMPTS = 4;
 const MAX_OWNER_BYTES = 4 * 1024;
 const MAX_PROCESS_ID = 2_147_483_647;
@@ -285,15 +286,20 @@ async function inspectClaim({ fileSystem, lockPath, lockDownPath, platform, labe
   });
 }
 
-// Only deadline-fenced callers may use lease age, and only on the same boot.
-function leaseClaimState(claim, { ownerPublication, leaseMs, leaseNow }) {
+// Only deadline-fenced callers may reclaim an unverified owner by lease age.
+function leaseClaimState(claim, { ownerPublication, leaseMs, leaseNow, now, label }) {
   const ownerBoot = namespaceBootIdentity(claim.publication.processNamespaceIdentity);
   const currentBoot = namespaceBootIdentity(ownerPublication.processNamespaceIdentity);
   if (!ownerBoot || !currentBoot) return "ambiguous";
   if (ownerBoot !== currentBoot) {
-    // Older claims have no machine proof. Never infer a reboot from a shared home.
-    return ownerPublication.machineFingerprint && ownerPublication.machineFingerprint === claim.publication.machineFingerprint
-      ? "stale" : "ambiguous";
+    if (claim.publication.machineFingerprint) {
+      return ownerPublication.machineFingerprint === claim.publication.machineFingerprint ? "stale" : "ambiguous";
+    }
+    // 0.25.2 leases have no machine fingerprint. Monotonic clocks reset at boot,
+    // so allow for clock skew before relying on the recorded wall time instead.
+    if (leaseMs === null || !validLeaseTime(claim.publication.acquiredAt)) return "ambiguous";
+    const age = timestamp(now, label) - claim.publication.publishedAtMs;
+    return age > leaseMs + CROSS_BOOT_CLOCK_SKEW_MS ? "stale" : "ambiguous";
   }
   if (leaseMs === null) return "ambiguous";
   if (!validLeaseTime(claim.publication.acquiredAt)) return "ambiguous";

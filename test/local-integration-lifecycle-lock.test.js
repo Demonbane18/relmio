@@ -348,10 +348,35 @@ test("an opt-in prior-boot claim on the same machine is dead despite a reset mon
   await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
 });
 
-test("a different Linux boot needs proof of the same machine even with a lease", linuxOnly, async t => {
-  for (const [name, oldId, newId] of [
-    ["another machine", machine, "abcdef0123456789abcdef0123456789"],
-    ["unreadable machine", machine, null],
+test("a prior-boot lease without a fingerprint survives a backwards wall clock and a full clock-skew margin", async t => {
+  const { lockPath } = await createFixture(t);
+  const claim = {
+    ...publication({ namespaceIdentity: `linux:${firstBoot}:pid:4026532001`, acquiredAt: 9_000_000 }),
+    publishedAtMs: 1_700_000_000_000,
+  };
+  await writeClaim(lockPath, claim);
+  const options = {
+    ...lockOptions(lockPath), getPidNamespaceIdentity: async () => `linux:${nextBoot}:pid:4026532002`,
+    leaseMs: 600_000, leaseNow: () => 1,
+  };
+  for (const age of [-1, 600_000, 600_001, 1_200_000]) {
+    await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
+      ...options, now: () => claim.publishedAtMs + age,
+    }));
+    assert.deepEqual(JSON.parse(await readFile(join(lockPath, ".owner.json"), "utf8")), claim);
+  }
+  const release = await acquireLocalIntegrationLifecycleLock({
+    ...options, now: () => claim.publishedAtMs + 1_200_001,
+  });
+  await release();
+  await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
+});
+
+test("a different Linux boot cannot override a machine binding or an unexpired lease", linuxOnly, async t => {
+  const dayLater = NOW + 86_400_000;
+  for (const [name, oldId, newId, wallTime = NOW] of [
+    ["another machine", machine, "abcdef0123456789abcdef0123456789", dayLater],
+    ["unreadable machine", machine, null, dayLater],
     ["uninitialized machines", "0".repeat(32), "0".repeat(32)],
     ["invalid machines", "uninitialized", "uninitialized"],
     ["old owner without a machine identifier", undefined, machine],
@@ -368,6 +393,7 @@ test("a different Linux boot needs proof of the same machine even with a lease",
       for (const leaseMs of [600_000, null]) {
         await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
           ...linuxOptions(lockPath, nextBoot, newId), leaseMs,
+          now: () => wallTime,
         }), { code: "RELMIO_LOCK_UNVERIFIED" });
         assert.equal(await readFile(ownerPath, "utf8"), before);
       }
@@ -429,13 +455,14 @@ test("missing lease timestamp or boot proof cannot enable ambiguous age reclamat
   const boot = "12345678-1234-1234-1234-123456789abc";
   for (const claim of [
     publication({ namespaceIdentity: `linux:${boot}:pid:4026532001` }),
+    publication({ namespaceIdentity: `linux:${nextBoot}:pid:4026532001` }),
     publication({ namespaceIdentity: "test:foreign-namespace", acquiredAt: 1000 }),
   ]) {
     const { lockPath } = await createFixture(t);
     await writeClaim(lockPath, claim);
     await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
       ...lockOptions(lockPath), getPidNamespaceIdentity: async () => `linux:${boot}:pid:4026532002`,
-      leaseMs: 600_000, leaseNow: () => 9_000_000,
+      leaseMs: 600_000, leaseNow: () => 9_000_000, now: () => 86_400_000,
     }));
     assert.deepEqual(JSON.parse(await readFile(join(lockPath, ".owner.json"), "utf8")), claim);
   }
