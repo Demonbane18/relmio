@@ -2,17 +2,20 @@ import { isDeepStrictEqual } from "node:util";
 import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateDockerName } from "./validation.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
-import { validateInstallId } from "./local-endpoints.js";
+import { NODE_24_IMAGE, validateInstallId } from "./local-endpoints.js";
 import { getProviderTargetBinding } from "./provider-lifecycle.js";
-import { getLocalModelDefinition, LOCAL_MODEL_CATALOG_REVISION } from "../local-model/catalog.mjs";
+import { getLocalModelDefinition } from "../local-model/catalog.mjs";
+// Keep this standalone helper asset byte-for-byte for interrupted 0.25.1 bootstraps.
+import { getLocalModelDefinition as getPreviousModel } from "../local-model/catalog-2026-09-26.mjs";
+import { LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, modelRuntimeNotice } from "../local-model/runtime.js";
 
 export { getLocalModelDefinition, LOCAL_MODEL_CATALOG } from "../local-model/catalog.mjs";
 export const LOCAL_N8N_MODEL_TARGET = "n8n-local-model";
 export const LOCAL_N8N_MODEL_HOSTNAME = "n8n-local-model";
 export const LOCAL_N8N_MODEL_PORT = 11434;
 export const LOCAL_N8N_MODEL_ENDPOINT = "http://n8n-local-model:11434/v1";
-export const LOCAL_MODEL_RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
-export const LOCAL_MODEL_HELPER_IMAGE = "node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6";
+export { LOCAL_MODEL_RUNTIME_IMAGE };
+export const LOCAL_MODEL_HELPER_IMAGE = NODE_24_IMAGE;
 const GIB = 1024 ** 3;
 
 export function hasEnabledNoNewPrivileges(securityOptions) {
@@ -28,8 +31,18 @@ export function hasEnabledNoNewPrivileges(securityOptions) {
   return enabled;
 }
 
-function resourceBudget(modelId, value) {
-  const model = getLocalModelDefinition(modelId);
+export function modelForRuntime(modelId, runtimeImage) {
+  if (runtimeImage === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE) return getPreviousModel(modelId);
+  if (runtimeImage !== LOCAL_MODEL_RUNTIME_IMAGE) throw new TypeError("Unknown model runtime image.");
+  return getLocalModelDefinition(modelId);
+}
+
+export function installedModelNotice(marker, needsDownload) {
+  return modelRuntimeNotice(marker.runtimeImage,
+    needsDownload && marker.approvedModelDigest !== getLocalModelDefinition(marker.modelId).manifestDigest);
+}
+
+function resourceBudget(model, value) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       Object.keys(value).length !== 3 ||
       !Number.isSafeInteger(value.memoryBytes) || value.memoryBytes <= 0 ||
@@ -54,8 +67,9 @@ function resourceBudget(modelId, value) {
   };
 }
 
-export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName, modelId, hostResources }) {
+export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName, modelId, hostResources }, runtimeImage = LOCAL_MODEL_RUNTIME_IMAGE) {
   const binding = getProviderTargetBinding(LOCAL_N8N_MODEL_TARGET);
+  const model = modelForRuntime(modelId, runtimeImage);
   return {
     kind: LOCAL_N8N_MODEL_TARGET, target: LOCAL_N8N_MODEL_TARGET,
     label: binding.label, endpoint: LOCAL_N8N_MODEL_ENDPOINT, baseUrl: LOCAL_N8N_MODEL_ENDPOINT,
@@ -66,9 +80,9 @@ export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContain
     dockerNetworkId: validateDockerObjectId(dockerNetworkId, "Docker network"),
     networkName: validateDockerName(networkName),
     managedPath: "~/.relmio/local/n8n-local-model", hostPublication: "none",
-    modelId: getLocalModelDefinition(modelId).id, catalogRevision: LOCAL_MODEL_CATALOG_REVISION,
-    approvedModelDigest: getLocalModelDefinition(modelId).manifestDigest,
-    runtimeImage: LOCAL_MODEL_RUNTIME_IMAGE, ...resourceBudget(modelId, hostResources),
+    modelId: model.id, catalogRevision: model.observedAt,
+    approvedModelDigest: model.manifestDigest,
+    runtimeImage, ...resourceBudget(model, hostResources),
     authentication: "none", apiKeyPlaceholder: "local-only", responsesApi: false,
     cloudEnabled: false, experimental: true,
   };
@@ -102,10 +116,22 @@ export function createLocalN8nModelDockerignore() {
   return "**\n!Dockerfile.acquisition\n!catalog.mjs\n!acquisition.mjs\n";
 }
 
+// VPS markers identify Compose by its hash. Local bootstrap retries compare the file itself.
+// Before restart-with-Docker, the same Ollama pin was written with restart: "no".
+export function identifyLocalModelRuntime(marker, matches) {
+  const current = createLocalN8nModelComposeFile(marker);
+  if (matches(current)) return LOCAL_MODEL_RUNTIME_IMAGE;
+  const previous = current.replace(LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE);
+  if (matches(previous) || matches(previous.replace("restart: unless-stopped", 'restart: "no"'))) {
+    return PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE;
+  }
+  return null;
+}
+
 export function createLocalN8nModelComposeFile({ installId, networkName, modelId, hostResources }) {
   const id = validateInstallId(installId);
   const network = validateDockerName(networkName);
-  const budget = resourceBudget(modelId, hostResources);
+  const budget = resourceBudget(getLocalModelDefinition(modelId), hostResources);
   return `services:
   local-model:
     image: ${LOCAL_MODEL_RUNTIME_IMAGE}

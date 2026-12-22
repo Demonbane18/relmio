@@ -36,6 +36,7 @@ const state = {
   loginIntent: { purpose: "sign-in" },
   catalogLabels: new Map(),
   vpsOwner: null,
+  vpsStoppedOwnerReview: null,
   vpsOwnerUpdate: null,
   vpsImagesGeneration: 0,
   vpsImagesTimer: null,
@@ -72,7 +73,8 @@ const hostReport = () => ({
 const sshSession = createCredentialSshGuard({ token, hostReport, onIdentityDecision() { sshIdentityDecision++; }, onMismatch() {
   invalidateReviewedPlan();
   clearEndedVpsConnectionState();
-  showStep(2);
+  if (state.step === 5) showVpsImagesIdentityWarning();
+  else showStep(2);
 } });
 setCredentialInputsEnabled(false);
 initWizardTopbar({
@@ -973,8 +975,14 @@ async function api(path, { method = "GET", body } = {}) {
     error.oauthRetryBlocked = result.retryBlocked === true;
     throw error;
   }
-  if (path === "/api/siwc/vps/status") await sshSession.adoptCurrent();
-  else await sshSession.after(path, result);
+  try {
+    if (path === "/api/siwc/vps/status") await sshSession.adoptCurrent();
+    else await sshSession.after(path, result);
+  } catch (error) {
+    // Install, resume and replacement share this receipt. Only pending images need an SSH recheck.
+    if (path !== "/api/install") throw error;
+    return { ...result, sshIdentityUnverified: true };
+  }
   return result;
 }
 
@@ -999,6 +1007,8 @@ const siwc = createSiwcControls({
   onChange(account) {
     invalidateReviewedPlan();
     state.catalogLabels.clear();
+    // Source account changes invalidate a pause on the server, but not a sign-out.
+    if (state.vpsStoppedOwnerReview?.account.session !== "signed-out") state.vpsStoppedOwnerReview = null;
     resetVpsOwner();
     renderAuthStatus(account);
   },
@@ -1833,8 +1843,8 @@ function clearEndedVpsConnectionState({ preserveOwner = false } = {}) {
   element("container-select").replaceChildren();
   element("network-select").replaceChildren();
   element("detected-vps-integration-management").hidden = true;
-  // A kept owner still guides replacement, but its check ended with the connection.
-  if (!preserveOwner) resetVpsOwner();
+  // Never show stopped-owner controls until the next connection matches the review.
+  if (!preserveOwner || state.vpsOwner?.reviewedStopped) resetVpsOwner();
   else if (state.vpsOwner) state.vpsOwner.checkedAt = 0;
 }
 
@@ -2023,9 +2033,13 @@ const SIDECAR_ACTIONS = Object.freeze({
   "sign-out": "Continue sign-in refresh",
 });
 const SIDECAR_REFUSALS = new Set(["vps_sidecar_owned", "vps_sidecar_updating", "vps_sidecar_staged", "vps_sidecar_partial"]);
-// The server keeps an owner check and a stopped-owner review for five minutes.
-const VPS_OWNER_REVIEW_MS = 4 * 60_000;
-const recentOwnerReview = (time) => time > Date.now() - VPS_OWNER_REVIEW_MS;
+// Leave a minute for the server check. A replacement can include a ten-minute
+// sign-in after sign-out. The refresh flow already signed in before stopping.
+const recentOwnerReview = (time, owner) => {
+  const needsSignIn = owner?.account?.session === "signed-out" &&
+    state.vpsSignInRefresh?.registrationId !== owner.registrationId;
+  return time > Date.now() - (needsSignIn ? 14 : 4) * 60_000;
+};
 
 function sidecarRoute(owner, selected, refresh) {
   switch (owner?.state) {
@@ -2048,7 +2062,7 @@ function currentSidecarRoute() {
 
 function vpsOwnerFresh(owner = state.vpsOwner) {
   return Boolean(owner && recentOwnerReview(owner.checkedAt) &&
-    (!owner.reviewedStopped || recentOwnerReview(owner.reviewedAt)));
+    (!owner.reviewedStopped || recentOwnerReview(owner.reviewedAt, owner)));
 }
 
 async function reviewNextStep(button) {
@@ -2083,7 +2097,7 @@ function reviewReplacement(button) {
   const selected = siwc.selected();
   if (accountUiState(selected) !== "plan-active" || selected.needsPlanWelcome) {
     selectChatGptSetup();
-    setMessage("Sign in with a fresh independent registration, then inspect the stopped old owner again before reviewing replacement.");
+    setMessage("Sign in with a fresh independent registration, then check the same server again to review the replacement.");
     return undefined;
   }
   // A sign-in refresh replaces the old sign-in only with the one it just made, never with
@@ -2117,6 +2131,11 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
   state.vpsOwner = { ...target, state: status.state,
     registrationId: status.registrationId ?? account?.registrationId ?? status.staging?.registrationId, account,
     reviewedStopped, reviewedAt, checkedAt: 0 };
+  // Reconnecting checks the default n8n first. Keep the stopped owner separate
+  // from the selection until fresh status matches the reviewed destination.
+  if (reviewedStopped) {
+    state.vpsStoppedOwnerReview = account?.ownership === "owned" ? state.vpsOwner : null;
+  }
   const stopped = status.state === "stopped" && !account && Boolean(status.registrationId);
   element("vps-owner-inspect-row").hidden = !stopped;
   element("vps-owner-inspect").hidden = !stopped;
@@ -2208,7 +2227,16 @@ function stopVpsOwnerImagesPolling() {
   state.vpsImagesTimer = null;
 }
 
+function showVpsImagesIdentityWarning() {
+  element("result-images").hidden = false;
+  element("result-images").className = "rm-callout rm-callout--warning";
+  element("result-images-pending").hidden = true;
+  element("result-images-status").textContent =
+    "Relmio could not verify the SSH identity. Save the key and reconnect before managing this server.";
+}
+
 function renderVpsInstallImages(result) {
+  if (result.sshIdentityUnverified) return showVpsImagesIdentityWarning();
   element("result-images").hidden = !result.images && !result.imagesFailure;
   if (result.images) {
     renderVpsOwnerImages(result.images, true, "ready");
@@ -2274,6 +2302,7 @@ function scheduleVpsOwnerImagesPoll(generation, delay = 5_000) {
 
 // The server detaches SSH after a finished sign-in; Ready must keep the one-time key in view.
 async function endVpsOwnerImagesSession() {
+  if (!sshSession.adoptedIdentity()) return;
   const ready = state.vpsImagesSurface === "ready";
   await api("/api/disconnect", { method: "POST", body: {} }).catch(() => {});
   clearEndedVpsConnectionState({ preserveOwner: !ready });
@@ -2335,8 +2364,9 @@ async function changeVpsOwnerImages(action, button, confirmId) {
       element("vps-owner-images-status").textContent = message;
       setMessage(message);
     }
-  } catch (error) { showError(error); }
-  finally {
+  } catch (error) {
+    if (!ready || !error.sshIdentityUnverified) showError(error);
+  } finally {
     if (action === "sign-out" || action === "login-cancel") await endVpsOwnerImagesSession();
   }
 }
@@ -2526,7 +2556,7 @@ for (const [enabled, buttonId, confirmId] of [
 function updateVpsOwnerApproval() {
   const owner = state.vpsOwner;
   const accepted = element("vps-owner-confirm").checked && owner?.account?.ownership === "owned" &&
-    (owner.state === "owned" || owner.reviewedStopped === true);
+    owner.account.session !== "signed-out" && (owner.state === "owned" || owner.reviewedStopped === true);
   element("vps-owner-enable").disabled = !accepted || !element("vps-owner-background-confirm").checked;
   element("vps-owner-disable").disabled = !accepted;
   element("vps-owner-logout").disabled = !accepted;
@@ -2557,12 +2587,15 @@ async function checkVpsOwner(button, { quiet = false } = {}) {
     const destination = result.destination;
     current.n8nContainerId = destination?.n8nContainerId;
     current.networkId = destination?.networkId;
-    const prior = state.vpsOwner;
-    // The server keeps a stopped owner's review for five minutes, so an older one is read again.
-    if (result.state === "stopped" && prior?.reviewedStopped && recentOwnerReview(prior.reviewedAt) &&
-        prior.account && result.registrationId === prior.registrationId && sameVpsOwnerTarget(prior, current)) {
+    const prior = state.vpsStoppedOwnerReview;
+    const fresh = prior && recentOwnerReview(prior.reviewedAt, prior);
+    const sameTarget = fresh && sameVpsOwnerTarget(prior, current);
+    if (sameTarget && result.state === "stopped" && result.registrationId === prior.registrationId) {
       renderVpsOwner({ ...result, account: prior.account }, { reviewedStopped: true, reviewedAt: prior.reviewedAt });
-    } else renderVpsOwner(result);
+    } else {
+      if (!fresh || sameTarget) state.vpsStoppedOwnerReview = null;
+      renderVpsOwner(result);
+    }
     const owner = state.vpsOwner;
     owner.checkedAt = Date.now();
     read = true;
@@ -2638,7 +2671,7 @@ function imagesRevocationText(revocation) {
 
 async function manageVpsOwner(action, button) {
   const owner = state.vpsOwner;
-  if (!owner?.account || !element("vps-owner-confirm").checked ||
+  if (!owner?.account || owner.account.session === "signed-out" || !element("vps-owner-confirm").checked ||
       (action === "enable-plan" && !element("vps-owner-background-confirm").checked)) {
     showError(new Error("Confirm this installed account action and its background use."));
     return;
@@ -2654,6 +2687,7 @@ async function manageVpsOwner(action, button) {
         ...(action === "enable-plan" ? { backgroundConsent: true } : {}),
       } }));
     if (!result) return;
+    state.vpsStoppedOwnerReview = null;
     renderVpsOwner({ state: result.runtimeStopped ? "stopped" : "owned",
       registrationId: result.account.registrationId, account: result.account,
       destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } },

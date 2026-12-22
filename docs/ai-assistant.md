@@ -18,6 +18,13 @@ under WSL2. Relmio records the selected n8n container, network, and SearXNG
 choice, then creates only
 `~/.relmio/local/n8n-ai-assistant` after you confirm.
 
+You can check status and remove the local tools even if n8n stops or Compose
+replaces its container. If the original network disappears or changes, the
+tools show as partial. You can still remove them on the original Docker host.
+Adding SearXNG installs another service, so it still requires the original running
+n8n container under its reviewed name. If you replaced n8n, remove and set
+up the tools again to add search. Apply the new sandbox URL and key in n8n.
+
 For an SSH-reachable host, run `relmio assistant`. Use an already-approved
 direct-root account with **Local SSH agent** or password authentication.
 The separate **Passwordless sudo -n (model only)** session cannot install or
@@ -281,8 +288,9 @@ How the sidecar handles the Assistant's requests:
 - When a streamed response fails or is cut off, the sidecar sends the error
   in OpenAI's format, so the Assistant gets the real error instead of a
   validation error or an empty answer.
-- One request can list up to 128 tools, including tools from MCP servers. A
-  request with more is refused.
+- Each list can contain up to 128 tools, including tools from MCP servers.
+  This limit applies separately to each namespace and `additional_tools` list.
+  Chat Completions allows 32 tool calls per message or response.
 
 If the model check fails with
 `This Responses parameter is unavailable with ChatGPT plan usage.`, the
@@ -309,7 +317,7 @@ memory.
 
 The sidecar still refuses other request fields and tools it cannot keep, so
 some Assistant features may fail. OpenAI hasn't said whether this use fits its
-Sign in with ChatGPT terms; SIWC Terms §2 limits use to the connected
+Sign in with ChatGPT terms; SIWC Terms §3.1 limits use to the connected
 application. See the
 [2026-10-06 source check](openai-source-check-2026-10-06.md#addendum-automatic-model-discovery)
 and the

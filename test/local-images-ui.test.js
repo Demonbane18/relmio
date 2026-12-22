@@ -123,6 +123,18 @@ test("the local image block shows only for the running owned sidecar and starts 
   assert.equal(ui.element("installed-images-start").disabled, false);
 });
 
+test("an installed account on an older runtime warns that a pause lasts until it is replaced", async () => {
+  const ui = await harness(() => ({ state: "off" }));
+  const status = (account, extra = {}) => {
+    ui.context.renderInstalledSiwcOwner({ target: "codex-chatgpt", state: "healthy",
+      snapshot: { registrationId: owner.registrationId, migrationRequired: false, auth: { configured: true, account }, ...extra } });
+    return ui.element("local-siwc-owner-status").textContent;
+  };
+  const older = { securityRebuild: ["node-base", "codex-ws"] };
+  assert.match(status(owner, older), /Once paused, it cannot resume until you replace it/u);
+  assert.doesNotMatch(status(owner), /cannot resume/u);
+  assert.doesNotMatch(status({ ...owner, planEnabled: false }, older), /Once paused/u);
+});
 test("a manual status check that returns after the block was reset does not show it again", async () => {
   let answer;
   const ui = await harness(() => new Promise((resolve) => { answer = resolve; }));
