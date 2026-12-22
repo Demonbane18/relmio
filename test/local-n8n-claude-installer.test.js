@@ -183,8 +183,11 @@ test("local Claude install, filtered status, renewal, sign-out and removal stay 
 test("Claude stays manageable after Compose recreates n8n", async t => {
   const { flags, dependencies } = await fixture(t);
   const { clientKey } = await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, dependencies);
+  const before = await getLocalN8nClaudeStatus(dependencies);
   flags.changedN8n = true;
-  assert.equal((await getLocalN8nClaudeStatus(dependencies)).state, "healthy");
+  const after = await getLocalN8nClaudeStatus(dependencies);
+  assert.equal(after.state, "healthy");
+  assert.deepEqual(after.snapshot, before.snapshot);
   assert.equal((await getLocalN8nClaudeAuthStatus({}, dependencies)).loggedIn, true);
   assert.deepEqual((await discoverLocalN8nClaudeModels({ clientKey }, dependencies)).models, ["claude-sonnet-5-5"]);
   assert.equal((await changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, dependencies)).changed, true);

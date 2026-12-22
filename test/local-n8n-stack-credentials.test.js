@@ -21,9 +21,23 @@ async function fixture(t) {
   }).marker;
   const root = join(homeDirectory, ".relmio", "local", "n8n-stack");
   await fileSystem.mkdir(join(root, ".runtime"), { recursive: true, mode: 0o700 });
+  await fileSystem.writeFile(join(root, "..", "..", ".managed-by-relmio-root.json"),
+    JSON.stringify({ schemaVersion: 1, kind: "relmio-local-root" }), { mode: 0o600 });
   await fileSystem.writeFile(join(root, ".managed-by-relmio.json"), JSON.stringify(marker), { mode: 0o600 });
   return { homeDirectory, root, marker };
 }
+
+test("pending upgrade blocks credential import before accessing n8n", async t => {
+  const { homeDirectory, root, marker } = await fixture(t);
+  await fileSystem.writeFile(join(root, "..", "n8n-stack-upgrade.json"), "{}");
+  const calls = [];
+  const result = await importLocalStackN8nCredential(withTestLocalSecurity({
+    marker, dockerHost, homeDirectory, credential: { feature: "claude", apiKey: "private-value" },
+    runProcess: async spec => { calls.push(spec); return { code: 1 }; },
+  }));
+  assert.equal(result.state, "failed");
+  assert.deepEqual(calls, []);
+});
 
 test("credential import targets only running owned n8n, sends key on stdin, then upserts same id", async t => {
   const { homeDirectory, root, marker } = await fixture(t);

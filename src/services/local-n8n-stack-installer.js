@@ -13,6 +13,7 @@ import {
   getLocalN8nStackServiceNames,
   isOlderLocalN8nImage,
   normalizeLocalN8nStackPlan,
+  stackDataVolume,
   validateLocalN8nStackMarker,
 } from "../domain/local-n8n-stack.js";
 import { createAssistantSecrets } from "../domain/assistant-templates.js";
@@ -24,10 +25,12 @@ import {
   createNgrokTrafficPolicy,
   createSearxngSettings,
   LOCAL_N8N_STACK_HEALTHY_SERVICES,
+  renderStackCompose,
   validateLocalN8nStackSecrets,
 } from "../templates/local-n8n-stack/index.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
+import { assertExclusive, attestActiveVolume, docker, listBackups, readPrivate, volumeIdentity } from "./local-n8n-stack-storage.js";
 
 const MANAGED_ROOT = ".relmio";
 const LOCAL_DIRECTORY = "local";
@@ -234,7 +237,7 @@ export async function resolveLocalN8nStackInstallRoot({
   return paths.join(canonicalParent, MANAGED_ROOT, LOCAL_DIRECTORY, INSTALL_DIRECTORY);
 }
 
-async function resolveAttestedDockerHost({ runProcess, cwd, env, platform }) {
+export async function resolveAttestedDockerHost({ runProcess, cwd, env, platform }) {
   assertSupportedPlatform(platform);
   rejectDockerEnvironmentOverrides(env);
   const result = await runProcess({
@@ -339,7 +342,7 @@ function expectedResourceNames(marker) {
       : [`${marker.projectName}_assistant-shared`, `${marker.projectName}_assistant-internal`]),
   ];
   const volumes = [
-    `${marker.projectName}_n8n-data`,
+    ...(marker.upgrade ? [] : [`${marker.projectName}_n8n-data`]),
     ...(marker.assistantMode === "disabled" ? [] : [`${marker.projectName}_sandbox-tls`]),
   ];
   return {
@@ -375,7 +378,7 @@ function assertExactOrOwnedSubset({ rows, expectedNames, marker, kind, resourceP
   }
 }
 
-async function attestOwnedResources({ runProcess, cwd, marker, resourcePolicy = "exact" }) {
+export async function attestOwnedResources({ runProcess, cwd, marker, resourcePolicy = "exact" }) {
   if (resourcePolicy !== "exact" && resourcePolicy !== "subset") {
     throw new TypeError("Local n8n resource attestation policy is invalid.");
   }
@@ -398,6 +401,13 @@ async function attestOwnedResources({ runProcess, cwd, marker, resourcePolicy = 
       file: "docker", args: [commandKind, "ls", "--filter", projectFilter, "--format", NAMED_RESOURCE_OWNERSHIP_FORMAT], cwd, dockerHost: marker.dockerHost,
     }, `Local n8n ${kind} ownership check`);
     const rows = parseJsonLines(result.stdout, `Local n8n ${kind} ownership check`);
+    if (kind === "volume" && marker.upgrade) {
+      // The original project volume is a retained backup until separately retired.
+      const original = rows.findIndex(row => row.Name === stackDataVolume(marker, null));
+      if (original !== -1 && labelsAreOwned(rows[original].Labels, marker)) rows.splice(original, 1);
+      if (await attestActiveVolume({ runProcess, cwd, marker },
+        containerRows.some(row => row.Name === `${marker.projectName}-n8n-1`))) ownedResourceCount++;
+    }
     ownedResourceCount += rows.length;
     assertExactOrOwnedSubset({
       rows,
@@ -474,14 +484,34 @@ async function attemptOwnershipAttestedCleanup({ runProcess, cwd, marker }) {
     return "ownership-unconfirmed";
   }
 
-  try {
-    await runProcess({
-      file: "docker",
-      args: composeArgs(marker, ["down", "--volumes", "--remove-orphans"]),
-      cwd,
-      dockerHost: marker.dockerHost,
-    });
-  } catch { /* post-cleanup attestation is authoritative */ }
+  if (marker.upgrade) {
+    const ctx = { runProcess, cwd, marker };
+    try {
+      const tls = `${marker.projectName}_sandbox-tls`;
+      const hasTls = marker.assistantMode !== "disabled" &&
+        await docker(ctx, ["volume", "ls", "--quiet", "--filter", `name=^${tls}$`]) === tls;
+      const tlsIdentity = hasTls && await volumeIdentity(ctx, null, true);
+      await docker(ctx, composeArgs(marker, ["down"]));
+      if (await attestActiveVolume(ctx, false)) {
+        const data = stackDataVolume(marker);
+        await assertExclusive(ctx, data);
+        await docker(ctx, ["volume", "rm", data]);
+      }
+      if (hasTls && await volumeIdentity(ctx, null, true) === tlsIdentity) {
+        await assertExclusive(ctx, tls);
+        await docker(ctx, ["volume", "rm", tls]);
+      }
+    } catch { return "cleanup-unconfirmed"; }
+  } else {
+    try {
+      await runProcess({
+        file: "docker",
+        args: composeArgs(marker, ["down", "--volumes", "--remove-orphans"]),
+        cwd,
+        dockerHost: marker.dockerHost,
+      });
+    } catch { /* post-cleanup attestation is authoritative */ }
+  }
 
   try {
     const state = await attestOwnedResources({ runProcess, cwd, marker, resourcePolicy: "subset" });
@@ -735,7 +765,12 @@ async function runTypedStartupCheck({ runProcess, spec, label, failureKind, mess
   }
 }
 
-async function verifyRunningStack({ runProcess, cwd, marker }) {
+function healthyService(row, spec) {
+  return !LOCAL_N8N_STACK_HEALTHY_SERVICES.includes(row.Service) || row.Health === "healthy" ||
+    (row.Service === "ngrok" && spec?.template === "0.10" && !row.Health);
+}
+
+export async function verifyRunningStack({ runProcess, cwd, marker, spec = marker.upgrade }) {
   const services = getLocalN8nStackServiceNames(marker).filter(
     (service) => service !== "relmio-sandbox-certs",
   );
@@ -776,23 +811,27 @@ async function verifyRunningStack({ runProcess, cwd, marker }) {
     if (rows.length !== 1 || rows[0]?.Service !== service || rows[0]?.State !== "running") {
       throw createTypedStartupFailure(failureKind, message);
     }
-    if (LOCAL_N8N_STACK_HEALTHY_SERVICES.includes(service) && rows[0]?.Health !== "healthy") {
+    if (!healthyService(rows[0], spec)) {
       throw createTypedStartupFailure(failureKind, message);
     }
     try {
       if (service === "n8n") validatePublication(rows[0], { hostPort: marker.n8nPort, targetPort: 5678 });
+      else if (service === "ngrok" && spec?.inspector != null) {
+        validatePublication(rows[0], { hostPort: spec.inspector, targetPort: 4040 });
+      }
       else if (!hasNoHostPublication(rows[0]?.Publishers) &&
-        !(service === "ngrok" && marker.schemaVersion !== 3 && isLegacyInspectorPublication(rows[0].Publishers))) {
+        !(service === "ngrok" && (marker.upgrade?.sourceSchema ?? marker.schemaVersion) < 3 &&
+          isLegacyInspectorPublication(rows[0].Publishers))) {
         throw new Error("A stack service published an unexpected host port.");
       }
     } catch {
       throw createTypedStartupFailure(failureKind, message);
     }
   }
-  await verifyAssistantEgressNetworks({ runProcess, cwd, marker });
+  await verifyAssistantEgressNetworks({ runProcess, cwd, marker, spec });
 }
 
-async function waitForResumedStackReadiness({ runProcess, cwd, marker, readinessNow, wait }) {
+export async function waitForResumedStackReadiness({ runProcess, cwd, marker, readinessNow, wait, spec = marker.upgrade }) {
   const deadline = readinessNow() + LOCAL_N8N_STACK_COMPOSE_WAIT_TIMEOUT_SECONDS * 1000;
   const timeoutError = () => new Error(
     "The resumed local n8n stack did not become ready in time. Existing containers, volumes, and managed files were preserved.",
@@ -826,10 +865,10 @@ async function waitForResumedStackReadiness({ runProcess, cwd, marker, readiness
     }
     if (
       hasExactRunningState(rows, marker) &&
-      rows.every((row) => !LOCAL_N8N_STACK_HEALTHY_SERVICES.includes(row.Service) || row.Health === "healthy")
+      rows.every(row => healthyService(row, spec))
     ) {
       try {
-        await verifyRunningStack({ runProcess: boundedRunProcess, cwd, marker });
+        await verifyRunningStack({ runProcess: boundedRunProcess, cwd, marker, spec });
       } catch (error) {
         if (readinessNow() >= deadline) throw timeoutError();
         throw error;
@@ -851,7 +890,7 @@ function assistantEgressNetworkNames(marker) {
     : [`${marker.projectName}_assistant-shared`, `${marker.projectName}_assistant-internal`];
 }
 
-async function verifyAssistantEgressNetworks({ runProcess, cwd, marker }) {
+async function verifyAssistantEgressNetworks({ runProcess, cwd, marker, spec = marker.upgrade }) {
   for (const network of assistantEgressNetworkNames(marker)) {
     const result = await runTypedStartupCheck({
       runProcess,
@@ -872,7 +911,7 @@ async function verifyAssistantEgressNetworks({ runProcess, cwd, marker }) {
         "The selected Assistant network isolation verification failed.",
       );
     }
-    if (internal !== false) {
+    if (internal !== (spec?.template === "0.10")) {
       throw createTypedStartupFailure(
         STACK_STARTUP_FAILURE_KINDS.ASSISTANT_VERIFICATION,
         "The selected Assistant network isolation verification failed.",
@@ -881,7 +920,7 @@ async function verifyAssistantEgressNetworks({ runProcess, cwd, marker }) {
   }
 }
 
-async function verifySearxngSearch({ runProcess, cwd, marker }) {
+export async function verifySearxngSearch({ runProcess, cwd, marker }) {
   if (marker.assistantMode !== "sandbox-with-searxng") return;
   const failureKind =
     STACK_STARTUP_FAILURE_KINDS.SEARXNG_SEARCH_VERIFICATION;
@@ -996,7 +1035,7 @@ async function readOwnedStackServiceStates({ runProcess, cwd, marker }) {
   return rows;
 }
 
-async function classifyOwnedStackRuntime({ runProcess, cwd, marker }) {
+async function classifyOwnedStackRuntime({ runProcess, cwd, marker, spec }) {
   try {
     await attestOwnedResources({
       runProcess,
@@ -1034,11 +1073,11 @@ async function classifyOwnedStackRuntime({ runProcess, cwd, marker }) {
   const owned = state => Object.freeze({ state, exactOwnership: true, n8nUpdateAvailable });
   try {
     if (hasExactStoppedState(rows, marker)) {
-      await verifyAssistantEgressNetworks({ runProcess, cwd, marker });
+      await verifyAssistantEgressNetworks({ runProcess, cwd, marker, spec });
       return owned("stopped");
     }
     if (!hasExactRunningState(rows, marker)) return owned("partial");
-    await verifyRunningStack({ runProcess, cwd, marker });
+    await verifyRunningStack({ runProcess, cwd, marker, spec });
     return owned("healthy");
   } catch {
     return owned("partial");
@@ -1052,7 +1091,7 @@ async function removeManagedFiles({ fileSystem, installRoot }) {
   await fileSystem.rm(installRoot, { recursive: true, force: false });
 }
 
-async function readOwnedMarker({ fileSystem, installRoot }) {
+async function readOwnedMarker({ fileSystem, installRoot, platform, lockDownPath }) {
   const directory = await lstatIfExists(fileSystem, installRoot);
   if (!directory) throw new Error("No Relmio-owned local n8n stack is installed.");
   assertPrivateDirectory(directory, "local n8n managed directory");
@@ -1061,7 +1100,20 @@ async function readOwnedMarker({ fileSystem, installRoot }) {
   if (!markerMetadata?.isFile?.() || markerMetadata.isSymbolicLink()) {
     throw new Error("The local n8n stack directory is unmanaged. Nothing was changed.");
   }
-  try { return validateLocalN8nStackMarker(JSON.parse(await fileSystem.readFile(markerPath, "utf8"))); } catch {
+  try {
+    const raw = JSON.parse(await fileSystem.readFile(markerPath, "utf8"));
+    const marker = validateLocalN8nStackMarker(raw);
+    const path = join(installRoot, COMPOSE_FILE);
+    const ctx = { fileSystem, platform, lockDownPath };
+    if (marker.upgrade) {
+      if (await readPrivate(ctx, path) !== renderStackCompose(marker, marker.upgrade)) throw new Error("The upgraded Compose file changed.");
+    } else if (marker.schemaVersion === 1 && Number.isInteger(raw.ngrokInspectorPort) && await lstatIfExists(fileSystem, path)) {
+      // Only the first template omitted ngrok's healthcheck and isolated both Assistant networks.
+      const spec = { template: "0.10", version: "2.36.8", inspector: raw.ngrokInspectorPort };
+      if (await readPrivate(ctx, path) === renderStackCompose(marker, spec)) return { marker, spec };
+    }
+    return { marker, spec: marker.upgrade };
+  } catch {
     throw new Error("The local n8n stack ownership marker is invalid.");
   }
 }
@@ -1075,7 +1127,7 @@ function managedLocalRootPaths(installRoot) {
   });
 }
 
-async function validateManagedLocalRootOwnership({ fileSystem, installRoot }) {
+export async function validateManagedLocalRootOwnership({ fileSystem, installRoot }) {
   const paths = managedLocalRootPaths(installRoot);
   const rootMetadata = await lstatIfExists(fileSystem, paths.relmioRoot);
   assertPrivateDirectory(rootMetadata, "Relmio local storage directory");
@@ -1200,12 +1252,13 @@ export async function getLocalN8nStackStatus({
     if (!await lstatIfExists(fileSystem, installRoot)) {
       return LOCAL_N8N_STACK_NOT_MANAGED;
     }
+    await assertNoStackUpgrade({ fileSystem, installRoot });
     const { localRoot } = await validateManagedLocalRootOwnership({ fileSystem, installRoot });
     assertPrivateDirectory(
       await lstatIfExists(fileSystem, localRoot),
       "local n8n managed directory",
     );
-    const marker = await readOwnedMarker({ fileSystem, installRoot });
+    const { marker, spec } = await readOwnedMarker({ fileSystem, installRoot, platform, lockDownPath });
     await verifyWindowsStatusPathSecurity({
       fileSystem,
       installRoot,
@@ -1226,6 +1279,7 @@ export async function getLocalN8nStackStatus({
       runProcess,
       cwd: installRoot,
       marker,
+      spec,
     });
     if (runtime.state === "unavailable") return LOCAL_N8N_STACK_UNAVAILABLE;
     const coarseStatus = runtime.state === "healthy"
@@ -1254,7 +1308,7 @@ export async function getManagedLocalN8nStackTarget({
   const status = await getLocalN8nStackStatus(dependencies);
   if (status.managed !== true || !status.snapshot) return null;
   const root = await resolveLocalN8nStackInstallRoot(dependencies);
-  const marker = await readOwnedMarker({ fileSystem, installRoot: root });
+  const { marker } = await readOwnedMarker({ fileSystem, installRoot: root, platform, lockDownPath });
   const name = `${marker.projectName}-n8n-1`;
   const result = await runProcess({
     file: "docker", args: ["container", "inspect", "--format", "{{json .}}", name],
@@ -1965,6 +2019,25 @@ async function releaseLifecycleLock({
   }
 }
 
+export async function stackOperationActive(ctx) {
+  const lockPath = join(dirname(ctx.installRoot), LOCK_DIRECTORY);
+  if (!await lstatIfExists(ctx.fileSystem, lockPath)) return false;
+  const claim = await inspectLifecycleLockClaim({ ...ctx, lockPath });
+  return await lifecycleLockClaimState(claim, { ...ctx, getProcessIdentity: ctx.processIdentity ?? getLocalProcessIdentity,
+    graceMs: LIFECYCLE_LOCK_PUBLICATION_GRACE_MS }) === "active";
+}
+
+export async function assertNoStackUpgrade({ fileSystem, installRoot }) {
+  if (await lstatIfExists(fileSystem, join(dirname(installRoot), "n8n-stack-upgrade.json"))) {
+    throw Object.assign(new Error("Recover the pending n8n upgrade first."), { code: "UPGRADE_PENDING" });
+  }
+}
+
+export async function withStackLock(options, operation) {
+  const releaseLock = await acquireLifecycleLock({ ...options, getProcessIdentity: options.processIdentity });
+  return settleLifecycleOperation({ completionLabel: "Local n8n operation", releaseLock, operation });
+}
+
 async function acquireLifecycleLock({
   fileSystem,
   getProcessIdentity = getLocalProcessIdentity,
@@ -2127,6 +2200,7 @@ export async function installLocalN8nStack({
     completionLabel: "Local n8n stack installation",
     releaseLock,
     operation: async () => {
+      await assertNoStackUpgrade({ fileSystem, installRoot });
       try {
         installation = createLocalN8nStackInstallation({ plan: safePlan, randomBytes });
         await createManagedFiles({
@@ -2252,7 +2326,8 @@ export async function resumeLocalN8nStack({
     completionLabel: "Local n8n stack resume",
     releaseLock,
     operation: async () => {
-      const marker = await readOwnedMarker({ fileSystem, installRoot });
+      await assertNoStackUpgrade({ fileSystem, installRoot });
+      const { marker, spec } = await readOwnedMarker({ fileSystem, installRoot, platform, lockDownPath });
       const dockerHost = await resolveAttestedDockerHost({ runProcess, cwd, env, platform });
       if (dockerHost !== marker.dockerHost) {
         throw new Error("The local Docker context changed. The owned stack was not started.");
@@ -2261,6 +2336,7 @@ export async function resumeLocalN8nStack({
         runProcess,
         cwd: installRoot,
         marker,
+        spec,
       })).state;
       if (runtimeState !== "stopped") {
         throw new Error(
@@ -2290,6 +2366,7 @@ export async function resumeLocalN8nStack({
         runProcess,
         cwd: installRoot,
         marker,
+        spec,
         readinessNow,
         wait,
       });
@@ -2330,7 +2407,8 @@ export async function removeLocalN8nStack({
     completionLabel: "Local n8n stack removal",
     releaseLock,
     operation: async () => {
-      const marker = await readOwnedMarker({ fileSystem, installRoot });
+      await assertNoStackUpgrade({ fileSystem, installRoot });
+      const { marker } = await readOwnedMarker({ fileSystem, installRoot, platform, lockDownPath });
       const dockerHost = await resolveAttestedDockerHost({ runProcess, cwd, env, platform });
       if (dockerHost !== marker.dockerHost) throw new Error("The local Docker context changed. Nothing was removed.");
       await verifyWindowsStatusPathSecurity({
@@ -2345,6 +2423,8 @@ export async function removeLocalN8nStack({
       } catch {
         throw new Error("Local n8n removal was not attempted because ownership could not be safely confirmed. Managed files were preserved and unrelated n8n deployments were not changed.");
       }
+      const backups = marker.upgrade
+        ? await listBackups({ fileSystem, installRoot, lockDownPath, platform, now }, marker.installId) : [];
       await refuseAttachedContainers({ runProcess, cwd: installRoot, marker });
       const cleanupState = await attemptOwnershipAttestedCleanup({ runProcess, cwd: installRoot, marker });
       if (cleanupState === "ownership-unconfirmed") {
@@ -2357,7 +2437,8 @@ export async function removeLocalN8nStack({
         throw createManagedPartialStackError("Relmio-managed local n8n resources remain after one removal attempt. Managed files were preserved so removal can be retried safely.");
       }
       await removeManagedFiles({ fileSystem, installRoot });
-      return Object.freeze({ target: LOCAL_N8N_STACK_TARGET, removed: true, deploymentMode: "removed-owned-disposable-stack" });
+      return Object.freeze({ target: LOCAL_N8N_STACK_TARGET, removed: true, deploymentMode: "removed-owned-disposable-stack",
+        ...(backups.length ? { backups } : {}) });
     },
   });
 }

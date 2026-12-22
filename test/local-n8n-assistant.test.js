@@ -1289,8 +1289,11 @@ async function installedAssistant(t) {
 
 test("local Assistant stays manageable after Compose recreates n8n", async t => {
   const { runProcess, dependencies } = await installedAssistant(t);
+  const before = await getLocalN8nAssistantStatus(dependencies);
   runProcess.recreateN8n();
-  assert.equal((await getLocalN8nAssistantStatus(dependencies)).state, "healthy");
+  const after = await getLocalN8nAssistantStatus(dependencies);
+  assert.equal(after.state, "healthy");
+  assert.deepEqual(after.snapshot, before.snapshot);
   assert.equal((await removeLocalN8nAssistant({ confirmed: true }, dependencies)).removed, true);
 });
 

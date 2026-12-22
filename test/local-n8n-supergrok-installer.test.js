@@ -275,9 +275,11 @@ test("SuperGrok sign-in, status and removal still refuse edited files and marker
   assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" });
 });
 test("SuperGrok stays manageable after Compose recreates n8n", async t => {
-  const { root, runProcess, status, remove } = await fromRelease(t, "0.25.1");
+  const { root, runProcess, status, snapshot, remove } = await fromRelease(t, "0.25.1");
+  const before = await snapshot();
   runProcess.recreateN8n();
   assert.equal(await status(), "healthy");
+  assert.deepEqual(await snapshot(), before);
   for (const action of ["device-auth", "logout"]) {
     const result = await runGrokBuildLogin({
       ...withTestLocalSecurity({ runProcess }),

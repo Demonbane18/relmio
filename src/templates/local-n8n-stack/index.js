@@ -1,11 +1,13 @@
 import {
   LOCAL_N8N_VERSION,
+  localN8nPin,
+  stackDataVolume,
   getLocalN8nStackLabels,
   validateLocalN8nStackMarker,
 } from "../../domain/local-n8n-stack.js";
 
 export const LOCAL_N8N_STACK_IMAGES = Object.freeze({
-  n8n: `docker.io/n8nio/n8n:${LOCAL_N8N_VERSION}@sha256:8848c925e55a12bbaef741ed0b78d05d3423da9738a5202a7e9e971142f997eb`,
+  n8n: localN8nPin(LOCAL_N8N_VERSION),
   ngrok: "docker.io/ngrok/ngrok:3.39.11-alpine-6a536c4@sha256:187e588f6c4efe3b29cd3eea9fcd768a1afa7342319e3cee9aeb5af6a9cf64fd",
   sandboxApi: "ghcr.io/n8n-io/n8n-sandbox-service-api:1.1.1@sha256:21672029fee08495e2398cff7fc370ff60ce0e7c461610732bf2f5265cb75704",
   sandboxRunner: "ghcr.io/n8n-io/n8n-sandbox-service-runner-dind:1.1.1@sha256:9de7a8aad7f0d2293716daff40206be60577a59a2c2dae641dd9a425c18bf6fd",
@@ -305,6 +307,44 @@ ${labelLines}
   ngrok-traffic-policy:
     file: ./.runtime/traffic-policy.yml
 ` : ""}`;
+}
+
+// Reconstruct only published variants. Never edit or execute an arbitrary on-disk template.
+export function renderStackCompose(marker, { template, inspector, version, operationId }) {
+  let text = createLocalN8nStackComposeFile({ installation: marker })
+    .replace(LOCAL_N8N_STACK_IMAGES.n8n, localN8nPin(version));
+  if (template !== "0.25" && marker.publicAccess === "ngrok") {
+    text = text.replace(/^    # ngrok publishes.*\n/mu, "").replace(', "--inspect=false"', "")
+      .replace("      NGROK_CONFIG: /etc/ngrok/ngrok.yml\n",
+        `      NGROK_CONFIG: /etc/ngrok/ngrok.yml\n    ports:\n      - "127.0.0.1:${inspector}:4040"\n`);
+  }
+  if (["0.10", "0.12", "0.12.2"].includes(template)) {
+    text = text.replaceAll("restart: unless-stopped", 'restart: "no"')
+      .replace(/    # The image's entrypoint.*\n    entrypoint: .*\n    command: \[(.*)\]\n    environment:\n      NUM_RUNNERS: "1"/u,
+        '    command: ["sh", "-c", $1]');
+  }
+  if (template === "0.10" || template === "0.12") {
+    text = text.replaceAll('["no-new-privileges:true"]', "[no-new-privileges:true]")
+      .replace("    environment:\n      SEARXNG_SECRET: ${SEARXNG_SECRET}", "    environment: { SEARXNG_SECRET: ${SEARXNG_SECRET} }");
+  }
+  if (template === "0.10") {
+    text = text.replace(/    healthcheck:\n      test: \["CMD", "wget", "-q"[^\n]+\n(?:      [^\n]+\n){4}/u, "")
+      .replace(/^(  assistant-(?:shared|internal):)$/gmu, "$1\n    internal: true");
+  }
+  return operationId ? externalData(text, stackDataVolume(marker, operationId)) : text;
+}
+
+function externalData(text, volume) {
+  return text.replace(/  n8n-data:\n    labels:\n(?:      [^\n]+\n){4}/u,
+    `  n8n-data:\n    external: true\n    name: ${volume}\n`);
+}
+
+// The temporary Compose input can reference existing networks and volumes, never create them.
+export function isolatedN8nCompose(text, marker, volume) {
+  const service = text.slice(0, text.indexOf("\n\n"));
+  const networks = marker.assistantMode === "disabled" ? ["edge"] : ["edge", "assistant-shared"];
+  return `${service}\nvolumes:\n  n8n-data:\n    external: true\n    name: ${volume}\nnetworks:\n` +
+    networks.map(key => `  ${key}:\n    external: true\n    name: ${marker.projectName}_${key}\n`).join("");
 }
 
 export function createNgrokConfig() {

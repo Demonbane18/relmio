@@ -644,8 +644,11 @@ test("local model stays manageable after Compose recreates n8n", async t => {
   const dependencies = safe({ homeDirectory: await home(t), runProcess });
   await installLocalN8nModel({ plan: plan(), confirmed: true }, dependencies);
   runProcess.complete();
+  const before = await getLocalN8nModelStatus(dependencies);
   runProcess.recreateN8n();
-  assert.equal((await getLocalN8nModelStatus(dependencies)).status, "model-ready");
+  const after = await getLocalN8nModelStatus(dependencies);
+  assert.equal(after.status, "model-ready");
+  assert.deepEqual(after, before);
   const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
   assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, dependencies)).removed, true);
   assert.equal(runProcess.state().volume, false);
