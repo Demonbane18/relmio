@@ -165,18 +165,23 @@ function validSystemMessage(item) {
     (typeof content === "string" || Array.isArray(content) && content.length > 0 &&
       content.every((part) => isObject(part) && part.type === "input_text" && typeof part.text === "string" && Object.keys(part).length === 2));
 }
+// The JSON Schemas a configuration update can carry. Their examples may use any word as "type".
+function configurationSchemas({ type, tools, text }) {
+  if (type !== "configuration_update") return [];
+  const definitions = [tools?.add, tools?.replace].filter(Array.isArray).flat().map((entry) => entry?.definition);
+  return [...definitions.map((tool) => tool?.type === "function" && tool.parameters),
+    text?.format?.type === "json_schema" && text.format.schema].filter(isObject);
+}
 // Media and hosted tools can also occur in message parts, tool results and configuration updates.
 function hasUnsupportedInput(item) {
+  const schemas = configurationSchemas(item);
   const pending = [item];
   while (pending.length) {
     const value = pending.pop();
     if (unsupportedInputTypes.has(value.type)) return true;
     for (const key in value) {
       const child = value[key];
-      // A configuration update can carry JSON Schemas, whose examples may use any word as "type".
-      if (item.type === "configuration_update" && isObject(child) &&
-          (key === "parameters" && value.type === "function" || key === "schema" && value.type === "json_schema")) continue;
-      if (child !== null && typeof child === "object") pending.push(child);
+      if (child !== null && typeof child === "object" && !schemas.includes(child)) pending.push(child);
     }
   }
   return false;
