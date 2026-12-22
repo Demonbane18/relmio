@@ -20,6 +20,8 @@ function validateInput(input) {
 export async function runCodexSiwcCommand({
   target, installRoot, dockerHost, projectName, command, input, registrationId,
   runProcess = runLocalProcess, fileSystem, platform, lockDownPath, requireTag = false,
+  // Runs once the one-off helper is ready, so a failed preparation has no effect on the service.
+  beforeRun = async () => {},
 }) {
   const service = SERVICES[target];
   if (!service || !COMMANDS.has(command) ||
@@ -52,11 +54,14 @@ export async function runCodexSiwcCommand({
         ...installation, command, fileSystem, platform, lockDownPath,
         imageId: await inspectLocalServiceImage({ ...installation, runProcess,
           recoverFromContainer: !requireTag && command !== "enable-plan" }),
-      }, args => execute([
-        ...args, "run", "--rm", "--no-deps", "-T",
-        ...(command === "host" ? [] : ["--env", `RELMIO_REGISTRATION_ID=${registrationId}`]),
-        "--entrypoint", "node", service, "/app/services/siwc-handoff.mjs", command,
-      ]));
+      }, async args => {
+        await beforeRun();
+        return execute([
+          ...args, "run", "--rm", "--no-deps", "-T",
+          ...(command === "host" ? [] : ["--env", `RELMIO_REGISTRATION_ID=${registrationId}`]),
+          "--entrypoint", "node", service, "/app/services/siwc-handoff.mjs", command,
+        ]);
+      });
   if (result.code !== 0 || typeof result.stdout !== "string" ||
       Buffer.byteLength(result.stdout) > (command === "models" ? 64 * 1024 : 4096)) {
     throw Object.assign(new Error("The installed Codex SIWC operation could not be attested."),
