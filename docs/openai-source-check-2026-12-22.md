@@ -199,6 +199,39 @@ Live access, image permissions and charges, provider retention and training,
 downstream workflow recipients, OpenAI approval and Terms compliance remain
 unverified.
 
+## Addendum: 0.26.0 repairs
+
+Checked December 22, 2026. No material change was found in the relevant
+guidance. [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+now says 21 days ago instead of 20. [Codex](https://help.openai.com/articles/11369540)
+and [usage limits](https://help.openai.com/articles/20001516) say yesterday
+instead of 18 hours ago. [Active sessions](https://help.openai.com/articles/20001257)
+still says 10 days ago. The [SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[Terms of Use](https://openai.com/policies/terms-of-use/) and
+[Privacy Policy](https://openai.com/policies/privacy-policy/) keep their
+recorded dates.
+
+- **Read and stored.** Relmio reads the registration record before it keeps an
+  older image session, and binds new sessions and pending codes to one
+  registration. Checking the status only reads. Cancelling needs confirmation.
+- **Failed revocation.** The image helper keeps the refresh token and retry
+  details with no automatic deletion date. A retry sends the token to OpenAI.
+  HTTP 200 clears it, but an earlier unrecorded token rotation can leave the
+  revocation unconfirmed.
+- **Unchanged.** No new recipient, scope or credential logging.
+- **Official guidance.** [Codex authentication](https://developers.openai.com/codex/auth.md)
+  describes clearing the CLI's own credentials. ChatGPT's Active sessions does
+  not manage Codex CLI sessions, and
+  [SIWC revocation](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions.md)
+  describes a different connection. The guides and wizard now say so and point
+  to OpenAI Support when no retry remains.
+
+Registration binding does not verify that both accounts match, and an identity
+sign-in does not grant image access. [Codex pricing](https://developers.openai.com/codex/pricing.md)
+does not settle whether this route is available or what it costs. Remote
+recovery after the token is deleted, token lifetime, client reuse and Terms
+compliance remain unresolved.
+
 ## Addendum: 0.26.0 version updates
 
 Checked December 22, 2026, against the move to Codex CLI 0.179.0, Claude Code

@@ -9,8 +9,8 @@ import {
 import { validateDockerName } from "./validation.js";
 
 export const ASSISTANT_ROOT = INSTALL_ROOT + "/assistant-sandbox";
-export const ASSISTANT_MARKER_PATH =
-  ASSISTANT_ROOT + "/.managed-by-relmio-ai-assistant";
+const MARKER_FILE = ".managed-by-relmio-ai-assistant";
+export const ASSISTANT_MARKER_PATH = ASSISTANT_ROOT + "/" + MARKER_FILE;
 export { SHARED_ROOT_MARKER_PATH as ASSISTANT_ROOT_MARKER_PATH };
 
 const ASSISTANT_MARKER_VERSION = 2;
@@ -42,6 +42,9 @@ const ROOT_PRECHECK =
   MANAGED_MARKER_PATH + ")\" = \"" + SIDECAR_MARKER_CONTENT.trim() +
   "\" ]; then :; else exit 42; fi; fi";
 
+// New installs must be able to bootstrap the shared marker before the lock.
+export const ASSISTANT_ABSENT_COMMAND = `[ ! -L ${ASSISTANT_ROOT} ] && [ ! -e ${ASSISTANT_ROOT} ]`;
+
 export const ASSISTANT_PRECHECK_COMMAND =
   ROOT_PRECHECK + "; if [ -L " + ASSISTANT_ROOT + " ]; then exit 43; " +
   "elif [ -e " + ASSISTANT_ROOT + " ]; then " +
@@ -51,8 +54,58 @@ export const ASSISTANT_PRECHECK_COMMAND =
   ASSISTANT_ROOT + "/searxng-settings.yml ] || [ -L " +
   ASSISTANT_ROOT + "/.env ]; then exit 43; " +
   "elif [ ! -f " + ASSISTANT_MARKER_PATH + " ]; then exit 42; " +
+  `elif [ "$(stat -c %u:%h:%a ${ASSISTANT_MARKER_PATH})" != 0:1:600 ] || ` +
+  `[ "$(stat -c %s ${ASSISTANT_MARKER_PATH})" -gt ${MAX_MARKER_BYTES} ]; then exit 43; ` +
   "else printf '%s\\n' managed; cat " + ASSISTANT_MARKER_PATH +
   "; fi; else printf '%s\\n' new; fi";
+
+// Only generated regular files belong to a transaction. No glob or recursive
+// removal, and no secret leaves the host, including on a failed rotation.
+const inFolder = `cd ${ASSISTANT_ROOT} && `;
+const fileGuard = (file, mode) => {
+  const path = `${ASSISTANT_ROOT}/${file}`;
+  return `[ ! -L ${path} ] && [ -f ${path} ] && [ "$(stat -c %u:%h:%a ${path})" = 0:1:${mode} ]`;
+};
+const composeFile = "docker-compose.yml";
+const searchFile = "searxng-settings.yml";
+const recovery = ".previous";
+
+export function createAssistantFileCommands({ previousInstallation, installation, rotateKey }) {
+  validateAssistantInstallation(installation);
+  if (!previousInstallation) {
+    const files = [composeFile, MARKER_FILE, ".env"];
+    if (installation.includeSearxng) files.push(searchFile);
+    return { remove: `${inFolder}rm -f -- ${files.join(" ")} && rmdir ${ASSISTANT_ROOT}` };
+  }
+  validateAssistantInstallation(previousInstallation);
+  const files = [MARKER_FILE, composeFile];
+  if (previousInstallation.includeSearxng) files.push(searchFile);
+  if (rotateKey) files.push(".env");
+  const checks = [
+    `[ "$(stat -c %u:%a ${ASSISTANT_ROOT})" = 0:700 ]`,
+    `[ ! -e ${ASSISTANT_ROOT}/${recovery} ] && [ ! -L ${ASSISTANT_ROOT}/${recovery} ]`,
+    fileGuard(MARKER_FILE, 600), fileGuard(composeFile, 644), fileGuard(".env", 600),
+    previousInstallation.includeSearxng ? fileGuard(searchFile, 644) : `[ ! -e ${ASSISTANT_ROOT}/${searchFile} ]`,
+    // Reject missing, extra or malformed entries before using the file with Compose.
+    `awk -F= 'BEGIN { split("SANDBOX_API_KEYS SANDBOX_API_RUNNER_REGISTRATION_TOKEN SANDBOX_API_RUNNER_API_KEY SEARXNG_SECRET", keys, " ") }
+      NF != 2 || $1 != keys[NR] || length($2) != 43 || $2 !~ /^[A-Za-z0-9_-]+$/ { bad=1 }
+      END { exit (bad || NR != 4) }' ${ASSISTANT_ROOT}/.env`,
+  ];
+  const saved = files.map(file => `${recovery}/${file}`);
+  return {
+    check: checks.join(" && "),
+    backup: `${inFolder}mkdir -m 0700 ${recovery} && cp -p -- ${files.join(" ")} ${recovery}/`,
+    ...(rotateKey ? {
+      // stdin contains only the new key. Do not put it in argv, stdout or a shell variable.
+      rotate: `${inFolder}umask 077 && awk 'NR==1 { if (length($0)!=43 || $0 !~ /^[A-Za-z0-9_-]+$/) exit 1; key=$0; next }
+        FNR==1 { print "SANDBOX_API_KEYS=" key; next } { print } END { if (NR!=5) exit 1 }' - .env > ${recovery}/new.env && mv -f ${recovery}/new.env .env`,
+    } : {}),
+    restore: inFolder + files.map(file =>
+      `cp -p -- ${recovery}/${file} ${recovery}/restore && mv -f ${recovery}/restore ${file}`,
+    ).join(" && ") + (!previousInstallation.includeSearxng && installation.includeSearxng ? ` && rm -f -- ${searchFile}` : ""),
+    discard: `${inFolder}rm -f -- ${saved.join(" ")} ${recovery}/new.env ${recovery}/restore && rmdir ${recovery}`,
+  };
+}
 
 function createInstallHex(randomBytes) {
   const value = randomBytes(16);
@@ -203,6 +256,7 @@ export function getAssistantContainerNames(installation) {
 
 function validateAssistantStartupScope(installation, startupScope) {
   if (startupScope === "all") return getAssistantServiceNames(installation);
+  if (startupScope === "update") return getAssistantServiceNames(installation).slice(1);
   if (startupScope === "searxng" && installation.includeSearxng) {
     return [SEARXNG_SERVICE_NAME];
   }
@@ -226,7 +280,7 @@ export function createAssistantDeploymentCommands({ installation, startupScope =
       ASSISTANT_ROOT + "; fi && [ -d " + ASSISTANT_ROOT + " ] && [ \"$(stat -c %u:%a " +
       ASSISTANT_ROOT + ")\" = 0:700 ]",
     "chmod 600 " + SHARED_ROOT_MARKER_PATH + " " + ASSISTANT_MARKER_PATH +
-      " " + ASSISTANT_ROOT + "/.env",
+      (startupScope === "all" ? " " + ASSISTANT_ROOT + "/.env" : ""),
     "chmod 644 " + publicPaths.join(" "),
     "test \"$(stat -c '%a' " + SHARED_ROOT_MARKER_PATH + ")\" = 600 && " +
       "test \"$(stat -c '%a' " + ASSISTANT_MARKER_PATH + ")\" = 600 && " +
@@ -235,7 +289,8 @@ export function createAssistantDeploymentCommands({ installation, startupScope =
       (path) => "test \"$(stat -c '%a' " + path + ")\" = 644",
     ).join(" && "),
     prefix + " config --quiet",
-    prefix + " up -d --wait --wait-timeout 90 " + startupServices.join(" "),
+    // Never rerun the certificate bootstrap against an existing TLS volume.
+    prefix + " up -d --wait --wait-timeout 90 " + (startupScope === "update" ? "--no-deps " : "") + startupServices.join(" "),
   ];
 }
 
@@ -244,7 +299,7 @@ export function createAssistantVerificationCommands({ installation, cleanupScope
   const services = getAssistantServiceNames(safeInstallation).filter(
     (service) => service !== "relmio-sandbox-certs",
   );
-  if (cleanupScope !== "project" && cleanupScope !== "searxng") {
+  if (!["project", "searxng", "none"].includes(cleanupScope)) {
     throw new TypeError("The AI Assistant cleanup scope is invalid.");
   }
   if (cleanupScope === "searxng" && !safeInstallation.includeSearxng) {
@@ -256,9 +311,8 @@ export function createAssistantVerificationCommands({ installation, cleanupScope
       " exec -T relmio-sandbox-api wget -qO- http://127.0.0.1:8080/healthz",
     runningServices: prefix + " ps --status running --services",
     publicationState: prefix + " ps --format json " + services.join(" "),
-    cleanup: cleanupScope === "searxng"
-      ? prefix + " rm -sf " + SEARXNG_SERVICE_NAME
-      : prefix + " down --volumes",
+    ...(cleanupScope === "searxng" ? { cleanup: prefix + " rm -sf " + SEARXNG_SERVICE_NAME } : {}),
+    ...(cleanupScope === "project" ? { cleanup: prefix + " down --volumes" } : {}),
   };
 }
 
@@ -322,14 +376,43 @@ export function createAssistantExactResourceAttestationCommands({ installation }
   };
 }
 
-export function createAssistantNetworkCollisionCommand({ networkName, installation }) {
-  const safeNetworkName = validateDockerName(networkName);
-  validateAssistantInstallation(installation);
-  return "ids=$(docker network inspect " + safeNetworkName +
-    " --format '{{range $id, $_ := .Containers}}{{$id}}{{\"\\n\"}}{{end}}') && " +
-    "if [ -n \"$ids\" ]; then printf '%s\\n' \"$ids\" | xargs -r docker inspect --format '{{.Id}}|{{index .Config.Labels \"" +
-    INSTALL_ID_LABEL + "\"}}|{{with index .NetworkSettings.Networks \"" +
-    safeNetworkName + "\"}}{{join .Aliases \",\"}}{{end}}'; fi";
+export function assistantUpdateMode(previous, includeSearxng, rotateKey) {
+  validateAssistantSearxngSelection(includeSearxng);
+  if (typeof rotateKey !== "boolean") throw new TypeError("Choose whether to replace the sandbox key.");
+  if (!previous) return "install";
+  if (previous.includeSearxng && !includeSearxng) {
+    throw new Error("This Assistant already has web search. Select SearXNG to keep it and review again. This wizard cannot disable it.");
+  }
+  if (rotateKey) return "rotate-key";
+  return !previous.includeSearxng && includeSearxng ? "enable-searxng" : "update";
+}
+
+const DOCKER_ID = /^[a-f0-9]{64}$/u;
+
+export function createAssistantNetworkCollisionCommand({ networkName }) {
+  return `docker network inspect ${validateDockerName(networkName)} --format '{{.Name}}|{{.Id}}{{range $id, $c := .Containers}}{{"\\n"}}{{$id}}|{{$c.Name}}{{end}}'`;
+}
+
+export function parseAssistantNetwork(output, networkName) {
+  const invalid = () => new Error("The selected network membership could not be verified. Review a fresh Assistant plan.");
+  if (typeof output !== "string" || output.length > 64 * 1024) throw invalid();
+  const [network, ...members] = output.replace(/\n$/u, "").split("\n");
+  const [name, networkId, extra] = network.split("|");
+  if (name !== networkName || !DOCKER_ID.test(networkId) || extra !== undefined || !members.length) throw invalid();
+  const containers = new Map();
+  for (const member of members) {
+    const [id, container, unexpected] = member.split("|");
+    if (!DOCKER_ID.test(id) || !container || unexpected !== undefined || containers.has(id)) throw invalid();
+    containers.set(id, container);
+  }
+  return { networkId, containers };
+}
+
+export function createAssistantAliasCommand(networkName, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !DOCKER_ID.test(id))) {
+    throw new TypeError("The selected network container IDs are invalid.");
+  }
+  return `docker container inspect --format '{{.Id}}|{{index .Config.Labels "${INSTALL_ID_LABEL}"}}|{{with index .NetworkSettings.Networks "${validateDockerName(networkName)}"}}{{join .Aliases ","}}{{end}}' ${ids.join(" ")}`;
 }
 
 export function getAssistantLabels(installation) {
@@ -346,13 +429,19 @@ export function assertAssistantOnlyCommands({
   networkName,
   startupScope = "all",
   cleanupScope = "project",
+  containerIds,
+  previousInstallation,
+  rotateKey,
 }) {
   if (!Array.isArray(commands) || commands.length === 0) {
     throw new TypeError("An AI Assistant command list is required.");
   }
   const allowed = new Set([
     ASSISTANT_PRECHECK_COMMAND,
+    ASSISTANT_ABSENT_COMMAND,
     createAssistantNetworkCollisionCommand({ networkName, installation }),
+    ...(containerIds ? [createAssistantAliasCommand(networkName, containerIds)] : []),
+    ...Object.values(createAssistantFileCommands({ previousInstallation, installation, rotateKey })),
     ...Object.values(createAssistantOwnershipAttestationCommands({ installation })),
     ...Object.values(createAssistantExactResourceAttestationCommands({ installation })),
     ...createAssistantDeploymentCommands({ installation, startupScope }),

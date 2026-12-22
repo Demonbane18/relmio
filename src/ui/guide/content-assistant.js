@@ -135,7 +135,7 @@ export const GUIDE = {
           target: "#include-searxng",
           action: "check",
           title: "Web search, optional",
-          say: "Tick this only if the Assistant needs private web search. It is off by default.",
+          say: "Tick this to add private search. Existing search stays on. Leave key replacement off unless you need a new sandbox key.",
           done: "manual",
         },
         {
@@ -175,8 +175,8 @@ export const GUIDE = {
           id: "install",
           target: "#install-button",
           action: "press",
-          title: "Install",
-          say: "Press Install and keep this page open until it finishes.",
+          title: "Install or update",
+          say: "Press Install or Update and keep this page open until it finishes.",
           done: "clicked",
           installs: true,
         },
@@ -192,8 +192,8 @@ export const GUIDE = {
           id: "sandbox",
           target: "#sandbox-api-key",
           action: "read",
-          title: "Copy the sandbox key now",
-          say: "An API key is a password one app uses to talk to another. This sandbox key appears only here, so copy it with the Sandbox Service URL.",
+          title: "Check the sandbox key",
+          say: "Keep the key saved in n8n unless you see a new one here. Copy any new key now. It appears only once.",
           done: "manual",
         },
         {
@@ -201,7 +201,7 @@ export const GUIDE = {
           target: "#sandbox-url",
           action: "read",
           title: "Fill in n8n's Assistant",
-          say: "In n8n's AI Assistant settings, paste the Sandbox Service URL and the sandbox API key. Add the SearXNG URL only if you turned search on.",
+          say: "In n8n's AI Assistant settings, enter the Sandbox Service URL and any new key. Add the SearXNG URL only if you turned search on.",
           done: "manual",
         },
         {
@@ -235,7 +235,7 @@ export const GUIDE = {
     title: "Setup complete",
     say: "The private Code Sandbox is running beside n8n on your server. n8n was not restarted or edited.",
     next: [
-      "Paste the Sandbox Service URL and key into n8n's AI Assistant settings",
+      "Check the Sandbox Service URL and save any new key in n8n's AI Assistant settings",
       "Add your own OpenAI Platform API key in n8n",
       "Review every workflow the Assistant creates",
     ],

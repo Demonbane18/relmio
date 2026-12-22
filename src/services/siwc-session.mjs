@@ -168,7 +168,7 @@ async function atomicFile(path, value, cfg, beforeRename = () => {}) {
     }
   } finally { if (created) await cfg.fileSystem.rm(temp, { force: true }); }
 }
-const lockUnavailable = () => Object.assign(new Error('SIWC session lock is unavailable. Retry later.'),
+const lockUnavailable = () => Object.assign(new Error('SIWC session lock is unavailable. Retry later. If this persists, ask an administrator to check what is using this account. Do not remove the lock yourself.'),
   { status: 503, recovery: 'retry-later', code: 'siwc_lock_unavailable' });
 async function releaseSessionLock(release, cfg) {
   const deadline = cfg.monotonicNow() + SIWC_LOCK_WAIT_TIMEOUT_MS;
@@ -199,7 +199,7 @@ async function locked(root, registrationId, cfg, operation) {
     cfg.callerSignal?.throwIfAborted();
     try {
       release = await acquireLocalIntegrationLifecycleLock({
-        fileSystem, lockPath, platform: cfg.platform, lockDownPath: cfg.lockDownPath,
+        fileSystem, lockPath, platform: cfg.platform, lockDownPath: cfg.lockDownPath, now: cfg.now,
         getProcessIdentity: cfg.getProcessIdentity, getPidNamespaceIdentity: cfg.getPidNamespaceIdentity,
         reclaimIncomplete: false, atomicPublication: true, leaseMs: SIWC_LOCK_LEASE_MS, leaseNow: cfg.monotonicNow,
         label: 'SIWC session lock', releaseWaitMs: SIWC_LOCK_WAIT_TIMEOUT_MS,

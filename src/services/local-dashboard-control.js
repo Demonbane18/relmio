@@ -14,7 +14,7 @@ import packageManifest from "../../package.json" with { type: "json" };
 import { lockDownLocalPath } from "../infrastructure/local-process.js";
 import { isPrivateBrowserLaunchUrl } from "../browser.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
-import { acquireLocalIntegrationLifecycleLock } from "./local-integration-lifecycle-lock.js";
+import { acquireLocalIntegrationLifecycleLock, unverifiedLocalLock } from "./local-integration-lifecycle-lock.js";
 
 const CONTROL_DIRECTORY = "control";
 const PUBLICATION_FILE = "dashboard.json";
@@ -2058,13 +2058,6 @@ export async function runLocalDashboardDaemon({
     typeof signalTarget.once !== "function" || typeof signalTarget.removeListener !== "function"
   ) throw new TypeError("The local dashboard daemon adapter is invalid.");
   const expectedUid = currentUid(platform, getUid);
-  const paths = await ensureManagedControlRoot({
-    env, homeDirectory, fileSystem, platform, lockDownPath, expectedUid,
-    getProcessIdentity, now,
-  });
-  await ensurePrivateBrowserLaunchRoot({
-    paths, fileSystem, platform, lockDownPath, expectedUid,
-  });
   let releaseLock;
   let wizard;
   let ownedState;
@@ -2117,6 +2110,13 @@ export async function runLocalDashboardDaemon({
   const onSignal = () => { void stop().catch(() => {}); };
 
   try {
+    const paths = await ensureManagedControlRoot({
+      env, homeDirectory, fileSystem, platform, lockDownPath, expectedUid,
+      getProcessIdentity, now,
+    });
+    await ensurePrivateBrowserLaunchRoot({
+      paths, fileSystem, platform, lockDownPath, expectedUid,
+    });
     releaseLock = await acquireLocalIntegrationLifecycleLock({
       fileSystem,
       getProcessIdentity,
@@ -2206,7 +2206,8 @@ export async function runLocalDashboardDaemon({
       }
     } catch { /* Never remove changed state during failed startup cleanup. */ }
     try { await releaseLock?.(); } catch { /* Preserve the startup failure. */ }
-    sendMessage?.(Object.freeze({ type: "error", message: safeDaemonError() }));
+    sendMessage?.(Object.freeze(error?.code === "RELMIO_LOCK_UNVERIFIED"
+      ? { type: "lock-unverified" } : { type: "error", message: safeDaemonError() }));
     completionReject(error);
     throw error;
   }
@@ -2277,6 +2278,10 @@ export function spawnLocalDashboardDaemon({
     const onMessage = (message) => {
       if (exactKeys(message, ["type"]) && message.type === "ready") {
         settle();
+        return;
+      }
+      if (exactKeys(message, ["type"]) && message.type === "lock-unverified") {
+        settle(unverifiedLocalLock("local dashboard lock"));
         return;
       }
       if (

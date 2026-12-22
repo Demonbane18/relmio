@@ -16,6 +16,7 @@ import { requireSupportedVpsCpu, VPS_OPERATION_LOCKS, createVpsLockCommand, crea
 import { assertVpsNetworkSupported } from "../src/domain/vps-network.js";
 import { PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND } from "../src/domain/safety.js";
 import { withVpsOperationLock } from "../src/services/vps-operation-lock.js";
+import { unverifiedLocalLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { installVpsSuperGrok, reviewVpsSuperGrok } from "../src/services/vps-supergrok.js";
 import { installVpsLocalModel, reviewVpsLocalModel } from "../src/services/vps-local-model.js";
 
@@ -196,7 +197,7 @@ const TYPED_REFUSALS = [
   "vps_prereq_default_builder", "vps_prereq_rootless", "vps_prereq_probe",
   "ssh_root_login_disabled", "ssh_auth_refused", "ssh_not_root", "vps_operation_lock", "vps_network_unsupported",
   "vps_step_compose_config", "vps_step_build", "vps_step_start", "vps_step_image_check", "vps_host_unsupported_cpu",
-  "install_unconfirmed",
+  "install_unconfirmed", "RELMIO_LOCK_UNVERIFIED",
 ];
 
 test("error help covers every recovery code and the codes pages branch on", async () => {
@@ -579,7 +580,7 @@ async function vpsGuideStates() {
   return dom.snapshots;
 }
 
-async function unconfirmedInstall() {
+async function unconfirmedInstall(failure = new Error("Synthetic Docker failure")) {
   const dom = pageDom("local");
   const state = { plan: { target: "xai-grok-build" }, planId: "fixture-plan", operationBusy: false };
   dom.element("install-confirm").checked = true;
@@ -592,7 +593,7 @@ async function unconfirmedInstall() {
     ...dom, state, clearError() {}, setMessage() {}, showStep() {},
     startInstallProgress: () => true, stopInstallProgress() {}, resetBasicAuthPasswordVisibility() {},
     invalidatePlan() { state.plan = null; state.planId = null; },
-    api: async () => { throw new Error("Synthetic Docker failure"); },
+    api: async () => { throw failure; },
     showError(error) { shown = error; },
   });
   await dom.click("install-button");
@@ -721,5 +722,10 @@ test("typed refusals produced by real failures select their own guide entries", 
     assert.equal(error.errorCode, "install_unconfirmed");
     assert.equal(lookupError(GUIDE_ERRORS, error), GUIDE_ERRORS.codes.install_unconfirmed);
   });
-  assert.deepEqual(new Set([...producers.map(([code]) => code), "install_unconfirmed"]), new Set(TYPED_REFUSALS));
+  await t.test("a lock refusal takes precedence over generic install retry advice", async () => {
+    const error = await unconfirmedInstall(unverifiedLocalLock("local n8n model operation lock"));
+    assert.equal(error.errorCode, "install_unconfirmed");
+    assert.equal(lookupError(GUIDE_ERRORS, error), GUIDE_ERRORS.codes.RELMIO_LOCK_UNVERIFIED);
+  });
+  assert.deepEqual(new Set([...producers.map(([code]) => code), "install_unconfirmed", "RELMIO_LOCK_UNVERIFIED"]), new Set(TYPED_REFUSALS));
 });

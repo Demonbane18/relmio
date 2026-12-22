@@ -59,9 +59,13 @@ Connect only trusted local clients.
   responses contain safe metadata, never access, refresh, or ID tokens.
 - Refresh is serialized under a per-account lock. The owner record binds the
   holder process, its PID namespace, and on Linux the boot ID. A lock from an
-  earlier boot is reclaimed at once; one held from another container or PID
-  namespace on the same boot is reclaimed only after a 10-minute lease. A
-  holder stops without further writes after its 2-minute operation deadline.
+  earlier boot is reclaimed immediately with a matching machine fingerprint.
+  A different fingerprint blocks recovery. Without a fingerprint the session
+  lock must be more than 20 minutes old by the system clock, including a
+  10-minute margin for clock differences.
+  A lock from another container or PID namespace on the same boot is
+  reclaimed only after a 10-minute lease. A holder stops without further
+  writes after its 2-minute operation deadline.
   A waiting caller retries for up to 2.5 minutes, then gets HTTP `503`
   `siwc_lock_unavailable` with recovery `retry-later`. A discovery failure
   before the refresh POST leaves the session unchanged. Before sending a

@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  ASSISTANT_ROOT,
   getAssistantContainerNames,
   getAssistantLabels,
   validateAssistantInstallation,
@@ -19,7 +21,7 @@ const SANDBOX_SECRET_FIELDS = Object.freeze([
   "runnerApiKey",
 ]);
 
-function createSecret(randomBytes) {
+export function createAssistantSecret(randomBytes) {
   const value = randomBytes(32);
   if (!Buffer.isBuffer(value) || value.length !== 32) {
     throw new TypeError("The local secret generator is unavailable.");
@@ -38,10 +40,10 @@ export function createAssistantSecrets({ randomBytes, includeSearxng }) {
   }
   const selectedSearxng = validateAssistantSearxngSelection(includeSearxng);
   const secrets = {
-    sandboxApiKey: createSecret(randomBytes),
-    runnerRegistrationToken: createSecret(randomBytes),
-    runnerApiKey: createSecret(randomBytes),
-    searxngSecret: createSecret(randomBytes),
+    sandboxApiKey: createAssistantSecret(randomBytes),
+    runnerRegistrationToken: createAssistantSecret(randomBytes),
+    runnerApiKey: createAssistantSecret(randomBytes),
+    searxngSecret: createAssistantSecret(randomBytes),
   };
   if (new Set(Object.values(secrets)).size !== getRequiredSecretFields(selectedSearxng).length) {
     throw new TypeError("AI Assistant secrets must be independently generated.");
@@ -79,7 +81,30 @@ search:
 `;
 }
 
+// Keep each released set intact when adding new pins. Never mix versions
+// across the API, privileged runner, sandbox and search service.
+const RELEASED_IMAGE_SETS = [
+  ASSISTANT_COMPANION_IMAGES, // v0.9.0 through v0.25.2
+];
+
+export function createAssistantComposeGuard({ networkName, installation }) {
+  const checks = [];
+  for (const images of RELEASED_IMAGE_SETS) {
+    const compose = renderAssistantCompose(networkName, installation, images);
+    const legacy = compose.replaceAll(/^    container_name: .+\n/gmu, "");
+    for (const text of [compose, legacy]) {
+      const digest = createHash("sha256").update(text).digest("hex");
+      checks.push(`[ "$digest" = "${digest}  -" ]`);
+    }
+  }
+  return `digest=$(sha256sum < ${ASSISTANT_ROOT}/docker-compose.yml) && { ${checks.join(" || ")}; }`;
+}
+
 export function createAssistantComposeFile({ networkName, installation }) {
+  return renderAssistantCompose(networkName, installation, ASSISTANT_COMPANION_IMAGES);
+}
+
+function renderAssistantCompose(networkName, installation, images) {
   const safeNetworkName = validateDockerName(networkName);
   const safeInstallation = validateAssistantInstallation(installation);
   const containerNames = getAssistantContainerNames(safeInstallation);
@@ -95,7 +120,7 @@ export function createAssistantComposeFile({ networkName, installation }) {
 services:
   relmio-sandbox-certs:
     container_name: ${containerNames.certs}
-    image: ${ASSISTANT_COMPANION_IMAGES.api}
+    image: ${images.api}
     user: '0:0'
     entrypoint: ['sh', '-c']
     command:
@@ -115,7 +140,7 @@ services:
 
   relmio-sandbox-api:
     container_name: ${containerNames.api}
-    image: ${ASSISTANT_COMPANION_IMAGES.api}
+    image: ${images.api}
     depends_on:
       relmio-sandbox-certs:
         condition: service_completed_successfully
@@ -149,7 +174,7 @@ services:
 
   relmio-sandbox-runner-1:
     container_name: ${containerNames.runner}
-    image: ${ASSISTANT_COMPANION_IMAGES.runner}
+    image: ${images.runner}
     privileged: true
     depends_on:
       relmio-sandbox-api:
@@ -162,7 +187,7 @@ services:
       SANDBOX_RUNNER_CONTROL_GRPC_LISTEN_ADDR: ':9091'
       SANDBOX_RUNNER_CONTROL_GRPC_ADVERTISE_ADDR: relmio-sandbox-runner-1:9091
       SANDBOX_RUNNER_ID: runner-1
-      SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: ${ASSISTANT_COMPANION_IMAGES.sandbox}
+      SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: ${images.sandbox}
       SANDBOX_RUNNER_REGISTRATION_GRPC_CA_FILE: /tls/runner/ca.crt
       SANDBOX_RUNNER_REGISTRATION_GRPC_CERT_FILE: /tls/runner/grpc-client.crt
       SANDBOX_RUNNER_REGISTRATION_GRPC_KEY_FILE: /tls/runner/grpc-client.key
@@ -180,7 +205,7 @@ services:
 
 ${safeInstallation.includeSearxng ? `  relmio-searxng:
     container_name: ${containerNames.searxng}
-    image: ${ASSISTANT_COMPANION_IMAGES.searxng}
+    image: ${images.searxng}
     environment:
       SEARXNG_SECRET: \${SEARXNG_SECRET}
     volumes:

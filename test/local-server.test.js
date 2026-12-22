@@ -4744,6 +4744,7 @@ test("n8n resume rejects malformed paired IDs and non-attached networks before i
 
 const localImagesContainerId = "c".repeat(64);
 const localImagesPending = Object.freeze({ userCode: "ABCD-1234", verificationUrl: "https://auth.openai.com/codex/device",
+  attemptId: "bca71292-ef76-4098-8524-76955ef274c7",
   expiresAt: "2026-10-07T12:15:00.000Z", deviceAuthId: "must-not-leak-device" });
 const localImagesAccount = Object.freeze({ email: "images@example.test", planType: "plus", accountIdSuffix: "abc123",
   accountId: "must-not-leak-account", accessToken: "must-not-leak-access" });
@@ -4760,7 +4761,7 @@ test("local image status returns only validated add-on fields and pins the verif
   const check = (body = { registrationId: siwcAccount.registrationId }) =>
     postJson(wizard, "/api/local/n8n/siwc/images/status", body);
   assert.equal((await postJson(wizard, "/api/local/n8n/siwc/images/action",
-    { action: "login-cancel", confirmed: false })).status, 409, "an action needs a status check first");
+    { action: "login-start", confirmed: true, targetId: "missing" })).status, 409, "an action needs a status check first");
   // The status check shares the 10-in-15-minutes limit, so each case below is one of those ten.
   assert.equal((await check({ registrationId: siwcAccount.registrationId, containerId: "c".repeat(64) })).status, 400);
   assert.equal(calls.length, 0);
@@ -4770,15 +4771,19 @@ test("local image status returns only validated add-on fields and pins the verif
   assert.equal(signedIn.status, 200);
   const signedInText = await signedIn.text();
   assert.equal(signedInText.includes("must-not-leak"), false);
-  assert.deepEqual(JSON.parse(signedInText), { state: "signed-in",
-    account: { email: "images@example.test", planType: "plus", accountIdSuffix: "abc123" } });
+  const { targetId, ...signedInView } = JSON.parse(signedInText);
+  assert.ok(targetId);
+  assert.deepEqual(signedInView, { state: "signed-in", account: { email: "images@example.test", planType: "plus" } });
   assert.deepEqual(calls, [{ registrationId: siwcAccount.registrationId }]);
 
   next = { ...localImagesSecrets, state: "pending", pending: localImagesPending };
   const pending = await check();
   const pendingText = await pending.text();
   assert.equal(pendingText.includes("must-not-leak"), false);
-  assert.deepEqual(JSON.parse(pendingText), { state: "pending", pending: { userCode: "ABCD-1234",
+  const { targetId: pendingId, ...pendingView } = JSON.parse(pendingText);
+  assert.notEqual(pendingId, targetId);
+  assert.deepEqual(pendingView, { state: "pending", pending: { userCode: "ABCD-1234",
+    attemptId: localImagesPending.attemptId, polling: false,
     verificationUrl: "https://auth.openai.com/codex/device", expiresAt: "2026-10-07T12:15:00.000Z" } });
 
   for (const invalid of [
@@ -4786,7 +4791,7 @@ test("local image status returns only validated add-on fields and pins the verif
     { state: "pending", pending: { ...localImagesPending, verificationUrl: "https://auth.openai.com/codex/device?next=https://example.test" } },
     { state: "pending", pending: { ...localImagesPending, verificationUrl: "http://auth.openai.com/codex/device" } },
     { state: "pending", pending: { ...localImagesPending, verificationUrl: "https://example.test/codex/device" } },
-    { state: "signed-in", account: { ...localImagesAccount, accountIdSuffix: "must-not-leak-account" } },
+    { state: "signed-in", account: { ...localImagesAccount, email: "must-not-leak-account" } },
     { state: "on" },
   ]) {
     next = { ...localImagesSecrets, ...invalid };
@@ -4795,7 +4800,51 @@ test("local image status returns only validated add-on fields and pins the verif
     assert.equal((await response.text()).includes("must-not-leak"), false);
   }
   assert.equal((await postJson(wizard, "/api/local/n8n/siwc/images/action",
-    { action: "login-cancel", confirmed: false })).status, 409, "a rejected status leaves no target");
+    { action: "login-start", confirmed: true, targetId: pendingId })).status, 409, "a rejected status leaves no target");
+});
+
+test("local image approvals cannot switch registrations when another tab checks status", async t => {
+  const mutations = [];
+  const wizard = await startLocalWizard(t, {
+    async getLocalN8nCodexImagesStatus() { return { ...localImagesSecrets, state: "off" }; },
+    async changeLocalN8nCodexImages(input) { mutations.push(input); return { ...localImagesSecrets, state: "off" }; },
+  });
+  const root = "/api/local/n8n/siwc/images";
+  const check = async registrationId => (await postJson(wizard, `${root}/status`, { registrationId })).json();
+  const first = await check(siwcAccount.registrationId);
+  const other = await check("another_registration");
+  for (const action of ["login-start", "sign-out"]) {
+    const stale = await postJson(wizard, `${root}/action`, { action, confirmed: true, targetId: first.targetId });
+    assert.equal(stale.status, 409);
+  }
+  assert.equal(mutations.length, 0);
+  assert.notEqual(first.targetId, other.targetId);
+  assert.equal((await postJson(wizard, `${root}/action`, { action: "login-start", confirmed: true, targetId: other.targetId })).status, 200);
+  assert.equal(mutations[0].registrationId, "another_registration");
+});
+
+test("local image cancellation needs the pending attempt and consent, status cannot start polling", async t => {
+  let changes = 0;
+  const wizard = await startLocalWizard(t, {
+    async getLocalN8nCodexImagesStatus() { return { ...localImagesSecrets, state: "pending", pending: localImagesPending }; },
+    async changeLocalN8nCodexImages(input) {
+      changes++;
+      assert.equal(input.attemptId, localImagesPending.attemptId);
+      return { ...localImagesSecrets, state: "off" };
+    },
+  });
+  const root = "/api/local/n8n/siwc/images";
+  const { attemptId } = localImagesPending;
+  const { targetId } = await (await postJson(wizard, `${root}/status`, { registrationId: siwcAccount.registrationId })).json();
+  const cancel = (confirmed, id) => postJson(wizard, `${root}/action`, { action: "login-cancel", confirmed, attemptId: id, targetId });
+  assert.equal((await postJson(wizard, `${root}/action`, { action: "sign-out", confirmed: true, targetId })).status, 409);
+  assert.equal((await cancel(false)).status, 400);
+  assert.equal((await cancel(false, attemptId)).status, 400);
+  assert.equal((await cancel(true, "2a0f1499-c9c0-45ca-bfd3-80f9683bd229")).status, 409);
+  assert.equal((await postJson(wizard, `${root}/login-status`, { attemptId, targetId })).status, 409);
+  assert.equal(changes, 0);
+  assert.equal((await cancel(true, attemptId)).status, 200);
+  assert.equal(changes, 1);
 });
 
 test("local image actions need confirmation and the checked container; polls need a pending sign-in", async (t) => {
@@ -4811,12 +4860,13 @@ test("local image actions need confirmation and the checked container; polls nee
       return { ...localImagesSecrets, ...result };
     },
   });
-  const act = (body) => postJson(wizard, "/api/local/n8n/siwc/images/action", body);
-  const poll = () => postJson(wizard, "/api/local/n8n/siwc/images/login-status", {});
+  let targetId = "unreviewed";
+  const act = (body) => postJson(wizard, "/api/local/n8n/siwc/images/action", { targetId, ...body });
+  const poll = () => postJson(wizard, "/api/local/n8n/siwc/images/login-status", { targetId, attemptId: localImagesPending.attemptId });
   const check = () => postJson(wizard, "/api/local/n8n/siwc/images/status", { registrationId: siwcAccount.registrationId });
 
   assert.equal((await act({ action: "login-start", confirmed: true })).status, 409);
-  assert.equal((await check()).status, 200);
+  targetId = (await (await check()).json()).targetId;
   for (const body of [{ action: "login-start", confirmed: false }, { action: "login-start" },
     { action: "login-poll", confirmed: true }, { action: "status", confirmed: true },
     { action: "sign-out", confirmed: "true" }, { action: "sign-out", confirmed: true, registrationId: "other_registration" }]) {
@@ -4833,23 +4883,22 @@ test("local image actions need confirmation and the checked container; polls nee
 
   assert.equal((await (await poll()).json()).state, "pending");
   assert.deepEqual(changes[1], { registrationId: siwcAccount.registrationId, action: "login-poll",
-    expectedContainerId: localImagesContainerId, confirmed: false });
+    attemptId: localImagesPending.attemptId, expectedContainerId: localImagesContainerId, confirmed: false });
   const finished = await poll();
   const finishedText = await finished.text();
   assert.equal(finishedText.includes("must-not-leak"), false);
   assert.equal(JSON.parse(finishedText).state, "signed-in");
   assert.equal((await poll()).status, 409, "a finished sign-in is no longer polled");
 
-  const cancelled = await act({ action: "login-cancel", confirmed: false });
-  assert.deepEqual(await cancelled.json(), { state: "off" });
+  assert.equal((await act({ action: "login-cancel", confirmed: true, attemptId: localImagesPending.attemptId })).status, 409);
   const signedOut = await act({ action: "sign-out", confirmed: true });
-  assert.deepEqual(await signedOut.json(), { state: "off", revocation: "unconfirmed" });
+  assert.deepEqual(await signedOut.json(), { state: "off", revocation: "unconfirmed", targetId });
   assert.equal(changes.at(-1).confirmed, true);
 
   const later = Date.now() + 21 * 60_000;
   t.mock.method(Date, "now", () => later);
-  assert.equal((await act({ action: "login-cancel", confirmed: false })).status, 409, "the checked target expires");
-  assert.equal(changes.length, 5);
+  assert.equal((await act({ action: "login-start", confirmed: true })).status, 409, "the checked target expires");
+  assert.equal(changes.length, 4);
 });
 
 test("local sidecar sign-out and removal report only a known image revocation result", async (t) => {

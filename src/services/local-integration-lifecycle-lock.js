@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 
 import {
@@ -11,6 +11,7 @@ const OWNER_FILE = ".owner.json";
 const RECLAIM_DIRECTORY = ".reclaim";
 const SCHEMA_VERSION = 3;
 const PUBLICATION_GRACE_MS = 30_000;
+const CROSS_BOOT_CLOCK_SKEW_MS = 10 * 60_000;
 const MAX_RECLAIM_ATTEMPTS = 4;
 const MAX_OWNER_BYTES = 4 * 1024;
 const MAX_PROCESS_ID = 2_147_483_647;
@@ -23,6 +24,12 @@ const verifiedSelfIdentities = new WeakMap();
 function failure(label, message, code) {
   const error = new Error(`Relmio ${message} ${label}.`);
   if (code) error.code = code;
+  return error;
+}
+
+export function unverifiedLocalLock(label) {
+  const error = failure(label, "could not verify the existing", "RELMIO_LOCK_UNVERIFIED");
+  error.message += " Check every computer sharing this home folder. Only if all Relmio processes have stopped, have an administrator move this lock aside and retry.";
   return error;
 }
 
@@ -83,10 +90,19 @@ function namespaceBootIdentity(namespace) {
     .exec(namespace)?.[1].toLowerCase() ?? null;
 }
 
+// A boot ID changes on every restart. Bind it to this installation of Linux
+// without publishing the system's machine ID or a cross-application identifier.
+async function linuxMachineFingerprint(fileSystem) {
+  let raw;
+  try { raw = await fileSystem.readFile("/etc/machine-id", "utf8"); } catch { return null; }
+  if (typeof raw !== "string" || !/^(?!0{32})[a-f0-9]{32}\n?$/u.test(raw)) return null;
+  return createHmac("sha256", "relmio:local-lifecycle-lock:v1").update(raw.trimEnd()).digest("hex");
+}
+
 function validPublication(value) {
   return (
     value && typeof value === "object" && !Array.isArray(value) &&
-    Object.keys(value).length === (Object.hasOwn(value, "acquiredAt") ? 7 : 6) &&
+    Object.keys(value).length === 6 + Number(Object.hasOwn(value, "acquiredAt")) + Number(Object.hasOwn(value, "machineFingerprint")) &&
     value.schemaVersion === SCHEMA_VERSION &&
     Number.isSafeInteger(value.pid) && value.pid > 0 && value.pid <= MAX_PROCESS_ID &&
     typeof value.processStartIdentity === "string" &&
@@ -94,6 +110,10 @@ function validPublication(value) {
     Buffer.byteLength(value.processStartIdentity) <= MAX_IDENTITY_BYTES &&
     !/[\0\r\n]/u.test(value.processStartIdentity) &&
     validNamespaceIdentity(value.processNamespaceIdentity) &&
+    (!Object.hasOwn(value, "machineFingerprint") || (
+      typeof value.machineFingerprint === "string" && /^[a-f0-9]{64}$/u.test(value.machineFingerprint) &&
+      namespaceBootIdentity(value.processNamespaceIdentity) !== null
+    )) &&
     (!Object.hasOwn(value, "acquiredAt") || validLeaseTime(value.acquiredAt)) &&
     typeof value.token === "string" &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(value.token) &&
@@ -107,6 +127,7 @@ function samePublication(left, right) {
     left.pid === right.pid &&
     left.processStartIdentity === right.processStartIdentity &&
     left.processNamespaceIdentity === right.processNamespaceIdentity &&
+    left.machineFingerprint === right.machineFingerprint &&
     left.acquiredAt === right.acquiredAt &&
     left.token === right.token &&
     left.publishedAtMs === right.publishedAtMs;
@@ -265,13 +286,22 @@ async function inspectClaim({ fileSystem, lockPath, lockDownPath, platform, labe
   });
 }
 
-// Only deadline-fenced callers may opt into reclaiming an ambiguous lease.
-function leaseClaimState(claim, { processNamespaceIdentity, leaseMs, leaseNow }) {
-  if (leaseMs === null) return "ambiguous";
+// Only deadline-fenced callers may reclaim an unverified owner by lease age.
+function leaseClaimState(claim, { ownerPublication, leaseMs, leaseNow, now, label }) {
   const ownerBoot = namespaceBootIdentity(claim.publication.processNamespaceIdentity);
-  const currentBoot = namespaceBootIdentity(processNamespaceIdentity);
+  const currentBoot = namespaceBootIdentity(ownerPublication.processNamespaceIdentity);
   if (!ownerBoot || !currentBoot) return "ambiguous";
-  if (ownerBoot !== currentBoot) return "stale";
+  if (ownerBoot !== currentBoot) {
+    if (claim.publication.machineFingerprint) {
+      return ownerPublication.machineFingerprint === claim.publication.machineFingerprint ? "stale" : "ambiguous";
+    }
+    // 0.25.2 leases have no machine fingerprint. Monotonic clocks reset at boot,
+    // so allow for clock skew before relying on the recorded wall time instead.
+    if (leaseMs === null || !validLeaseTime(claim.publication.acquiredAt)) return "ambiguous";
+    const age = timestamp(now, label) - claim.publication.publishedAtMs;
+    return age > leaseMs + CROSS_BOOT_CLOCK_SKEW_MS ? "stale" : "ambiguous";
+  }
+  if (leaseMs === null) return "ambiguous";
   if (!validLeaseTime(claim.publication.acquiredAt)) return "ambiguous";
   let current;
   try { current = leaseNow(); } catch { return "ambiguous"; }
@@ -279,20 +309,22 @@ function leaseClaimState(claim, { processNamespaceIdentity, leaseMs, leaseNow })
   return current - claim.publication.acquiredAt > leaseMs ? "stale" : "active";
 }
 
-async function claimState(claim, { getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, now, graceMs, label }) {
+async function claimState(claim, context) {
   if (claim.kind === "ambiguous") return "ambiguous";
   if (claim.kind === "incomplete") {
-    return pastGrace(claim.ageMetadata, { now, graceMs, label }) ? "stale" : "starting";
+    return pastGrace(claim.ageMetadata, context) ? "stale" : "starting";
   }
-  if (!validNamespaceIdentity(processNamespaceIdentity)) return "ambiguous";
-  if (claim.publication.processNamespaceIdentity !== processNamespaceIdentity) {
-    return leaseClaimState(claim, { processNamespaceIdentity, leaseMs, leaseNow });
+  const { ownerPublication, getProcessIdentity } = context;
+  if (claim.publication.machineFingerprint && ownerPublication.machineFingerprint &&
+      claim.publication.machineFingerprint !== ownerPublication.machineFingerprint) return "ambiguous";
+  if (claim.publication.processNamespaceIdentity !== ownerPublication.processNamespaceIdentity) {
+    return leaseClaimState(claim, context);
   }
   let identity;
   try { identity = await getProcessIdentity(claim.publication.pid); }
-  catch { return leaseClaimState(claim, { processNamespaceIdentity, leaseMs, leaseNow }); }
+  catch { return leaseClaimState(claim, context); }
   if (!validProcessIdentity(identity) || identity.state === "ambiguous") {
-    return leaseClaimState(claim, { processNamespaceIdentity, leaseMs, leaseNow });
+    return leaseClaimState(claim, context);
   }
   if (identity.state === "dead") return "stale";
   return identity.startIdentity === claim.publication.processStartIdentity ? "active" : "stale";
@@ -453,17 +485,16 @@ async function createDirectory({ fileSystem, lockPath, ownerPublication, platfor
   }
 }
 
-async function reclaimArbitration({
-  fileSystem, getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, graceMs, lockPath, now, platform, lockDownPath, label,
-}) {
+async function reclaimArbitration(context) {
+  const { fileSystem, lockPath, platform, lockDownPath, label } = context;
   const initial = await inspectClaim({ fileSystem, lockPath, lockDownPath, platform, label });
-  const initialState = await claimState(initial, { getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, now, graceMs, label });
+  const initialState = await claimState(initial, context);
   if (initialState !== "stale") return initialState;
   const quarantinePath = await detach({ fileSystem, lockPath, label });
   if (!quarantinePath) return "changed";
   try {
     const detached = await inspectClaim({ fileSystem, lockPath: quarantinePath, lockDownPath, platform, label });
-    const state = await claimState(detached, { getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, now, graceMs, label });
+    const state = await claimState(detached, context);
     if (!claimsMatch(initial, detached) || state !== "stale") {
       await restoreDetached({ fileSystem, lockPath, quarantinePath, label });
       return "changed";
@@ -477,15 +508,11 @@ async function reclaimArbitration({
   }
 }
 
-async function acquireArbitration({
-  fileSystem, getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, graceMs, lockPath, now, platform, lockDownPath, selfIdentity, label,
-}) {
+async function acquireArbitration(context) {
+  const { fileSystem, leaseNow, lockPath, now, platform, lockDownPath, label } = context;
   const reclaimPath = join(lockPath, RECLAIM_DIRECTORY);
   const ownerPublication = Object.freeze({
-    schemaVersion: SCHEMA_VERSION,
-    pid: process.pid,
-    processStartIdentity: selfIdentity.startIdentity,
-    processNamespaceIdentity,
+    ...context.ownerPublication,
     acquiredAt: leaseTimestamp(leaseNow, label),
     token: randomUUID(),
     publishedAtMs: timestamp(now, label),
@@ -498,9 +525,7 @@ async function acquireArbitration({
       if (error?.code === "RELMIO_LOCK_CHANGED") throw error;
       if (error?.code !== "EEXIST") throw failure(label, "could not publish an arbitration claim for the");
     }
-    const state = await reclaimArbitration({
-      fileSystem, getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, graceMs, lockPath: reclaimPath, now, platform, lockDownPath, label,
-    });
+    const state = await reclaimArbitration({ ...context, lockPath: reclaimPath });
     if (state === "reclaimed" || state === "changed") continue;
     return Object.freeze({ state });
   }
@@ -533,20 +558,17 @@ async function release({ fileSystem, lockPath, ownerPublication, platform, lockD
   }
 }
 
-async function reclaimStale({
-  fileSystem, getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, graceMs, lockPath, now, platform, lockDownPath, selfIdentity, label,
-}) {
+async function reclaimStale(context) {
+  const { fileSystem, lockPath, platform, lockDownPath, label } = context;
   const initial = await inspectClaim({ fileSystem, lockPath, lockDownPath, platform, label });
-  const initialState = await claimState(initial, { getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, now, graceMs, label });
+  const initialState = await claimState(initial, context);
   if (initialState !== "stale") return initialState;
-  const arbitration = await acquireArbitration({
-    fileSystem, getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, graceMs, lockPath, now, platform, lockDownPath, selfIdentity, label,
-  });
+  const arbitration = await acquireArbitration(context);
   if (arbitration.state !== "owned") return arbitration.state;
   let quarantinePath = null;
   try {
     const current = await inspectClaim({ fileSystem, lockPath, lockDownPath, platform, label });
-    const currentState = await claimState(current, { getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, now, graceMs, label });
+    const currentState = await claimState(current, context);
     if (!staleClaimStillMatches(initial, current, currentState)) {
       throw failure(label, "detected a changed", "RELMIO_LOCK_CHANGED");
     }
@@ -560,7 +582,7 @@ async function reclaimStale({
     quarantinePath = await detach({ fileSystem, lockPath, label });
     if (!quarantinePath) return "changed";
     const detached = await inspectClaim({ fileSystem, lockPath: quarantinePath, lockDownPath, platform, label });
-    const state = await claimState(detached, { getProcessIdentity, processNamespaceIdentity, leaseMs, leaseNow, now, graceMs, label });
+    const state = await claimState(detached, context);
     if (!staleClaimStillMatches(initial, detached, state)) {
       throw failure(label, "detected a changed", "RELMIO_LOCK_CHANGED");
     }
@@ -745,7 +767,8 @@ function ownFailedAtomicRelease(context, claim, path = context.lockPath) {
   }
   return claim.publication.pid === process.pid &&
     claim.publication.processStartIdentity === context.ownerPublication.processStartIdentity &&
-    claim.publication.processNamespaceIdentity === context.processNamespaceIdentity ? failed : null;
+    claim.publication.processNamespaceIdentity === context.ownerPublication.processNamespaceIdentity &&
+    claim.publication.machineFingerprint === context.ownerPublication.machineFingerprint ? failed : null;
 }
 
 function completeFailedAtomicRelease(path, failed) {
@@ -772,7 +795,7 @@ async function acquireAtomicGuard(context) {
       const failed = ownFailedAtomicRelease(context, existing, guardPath);
       const state = failed ? "stale" : await claimState(existing, context);
       if (state === "active") throw failure(label, "found contention for the", "RELMIO_LOCK_BUSY");
-      if (state !== "stale") throw failure(label, "could not verify the publication guard for the");
+      if (state !== "stale") throw unverifiedLocalLock(`${label} publication guard`);
       await removeAtomicClaim({ fileSystem, lockPath: guardPath, expected: existing, lockDownPath, platform, label });
       completeFailedAtomicRelease(guardPath, failed);
     }
@@ -804,7 +827,7 @@ async function acquireAtomicLifecycleLock(context) {
   if (existing) {
     const state = failed ? "stale" : await claimState(existing, context);
     if (state === "active") throw failure(label, "found contention for the", "RELMIO_LOCK_BUSY");
-    if (state !== "stale") throw failure(label, "could not verify the existing");
+    if (state !== "stale") throw unverifiedLocalLock(label);
   }
   const guard = await acquireAtomicGuard(context);
   let published;
@@ -814,7 +837,7 @@ async function acquireAtomicLifecycleLock(context) {
       const failedCurrent = ownFailedAtomicRelease(context, current);
       const state = failedCurrent ? "stale" : await claimState(current, context);
       if (state === "active") throw failure(label, "found contention for the", "RELMIO_LOCK_BUSY");
-      if (state !== "stale") throw failure(label, "could not verify the existing");
+      if (state !== "stale") throw unverifiedLocalLock(label);
       await assertAtomicGuard(context, guard);
       await removeAtomicClaim({ fileSystem, lockPath, expected: current, lockDownPath, platform, label });
       completeFailedAtomicRelease(lockPath, failedCurrent);
@@ -871,6 +894,11 @@ async function acquireAtomicLifecycleLock(context) {
       }
     }
   };
+  releaseClaim.assertHeld = async () => {
+    if (released || !sameAtomicClaim(await inspectAtomicClaim(context), published)) {
+      throw failure(label, "detected a changed", "RELMIO_LOCK_CHANGED");
+    }
+  };
   Object.defineProperty(releaseClaim, "acquiredAt", { value: ownerPublication.acquiredAt });
   return releaseClaim;
 }
@@ -921,15 +949,18 @@ export async function acquireLocalIntegrationLifecycleLock({
     throw failure(label, "could not verify this process identity for the", "RELMIO_LOCK_IDENTITY_UNAVAILABLE");
   }
   let processNamespaceIdentity;
-  try { processNamespaceIdentity = await getPidNamespaceIdentity({ platform }); } catch { processNamespaceIdentity = null; }
+  try { processNamespaceIdentity = await getPidNamespaceIdentity({ platform, fileSystem }); } catch { processNamespaceIdentity = null; }
   if (!validNamespaceIdentity(processNamespaceIdentity)) {
     throw failure(label, "could not verify this process namespace for the");
   }
+  const machineFingerprint = platform === "linux" && namespaceBootIdentity(processNamespaceIdentity)
+    ? await linuxMachineFingerprint(fileSystem) : null;
   const ownerPublication = Object.freeze({
     schemaVersion: SCHEMA_VERSION,
     pid: process.pid,
     processStartIdentity: selfIdentity.startIdentity,
     processNamespaceIdentity,
+    ...(machineFingerprint && { machineFingerprint }),
     acquiredAt: leaseTimestamp(leaseNow, label),
     token: randomUUID(),
     publishedAtMs: timestamp(now, label),
@@ -937,7 +968,7 @@ export async function acquireLocalIntegrationLifecycleLock({
   if (atomicPublication) {
     return acquireAtomicLifecycleLock({
       fileSystem: withWindowsSharingRetry(fileSystem, platform), lockPath, ownerPublication, lockDownPath, platform,
-      label, now, leaseMs, leaseNow, releaseWaitMs, getProcessIdentity: inspectProcessIdentity, processNamespaceIdentity,
+      label, now, leaseMs, leaseNow, releaseWaitMs, getProcessIdentity: inspectProcessIdentity,
     });
   }
   for (let attempt = 0; attempt < MAX_RECLAIM_ATTEMPTS; attempt += 1) {
@@ -964,14 +995,12 @@ export async function acquireLocalIntegrationLifecycleLock({
       state = await reclaimStale({
         fileSystem,
         getProcessIdentity: inspectProcessIdentity,
-        processNamespaceIdentity,
-        leaseMs, leaseNow,
+        ownerPublication, leaseMs, leaseNow,
         graceMs: reclaimIncomplete ? PUBLICATION_GRACE_MS : Infinity,
         lockPath,
         now,
         platform,
         lockDownPath,
-        selfIdentity,
         label,
       });
     } catch (error) {
@@ -980,12 +1009,10 @@ export async function acquireLocalIntegrationLifecycleLock({
       throw failure(label, "could not safely inspect the");
     }
     if (state === "reclaimed" || state === "changed") continue;
-    if (state === "active" || state === "starting") {
-      throw Object.assign(new Error(`Another Relmio process is changing ${label}.`), { code: "RELMIO_LOCK_BUSY" });
-    }
-    throw failure(label, "could not verify the existing");
+    if (state === "active" || state === "starting") break;
+    throw unverifiedLocalLock(label);
   }
-  throw Object.assign(new Error(`Another Relmio process is changing ${label}.`), { code: "RELMIO_LOCK_BUSY" });
+  throw Object.assign(new Error(`Another Relmio process is using the ${label}. Wait for it to finish, then retry.`), { code: "RELMIO_LOCK_BUSY" });
 }
 
 export async function assertNoLocalSiwcOneOffContainers({ runProcess, installRoot, dockerHost, projectName }) {

@@ -553,10 +553,10 @@ export const GUIDE = {
         },
         {
           id: "sandbox-key",
-          target: "[data-copy-target=assistant-result-sandbox-key]",
+          target: "[data-copy-target=assistant-result-settings]",
           action: "press",
-          title: "Copy the sandbox key",
-          say: "Relmio shows this sandbox key only once. Copy it now and keep it safe.",
+          title: "Copy the Assistant settings",
+          say: "Copy these settings now. They include any new sandbox key. If there is no new key, keep the one saved in n8n.",
           done: "clicked",
         },
         {

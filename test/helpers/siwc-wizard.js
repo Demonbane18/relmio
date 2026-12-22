@@ -42,6 +42,9 @@ export async function startIsolatedWizard(options = {}) {
     async selectRegistration() {},
     async listSiwcModels() { return [{ slug: "listed-model", display_name: "Listed model" }]; },
     async reviewVpsSiwcTarget() { return { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) }; },
+    async reviewAssistant({ networkName, includeSearxng, rotateKey }) {
+      return { networkName, includeSearxng, rotateKey, updateMode: "install", networkId: "b".repeat(64), previousInstallation: null };
+    },
     async getVpsSiwcInstallationStatus() { return { state: "absent" }; },
     async getLocalN8nSidecarStatus() { return { managed: false, state: "absent" }; },
     async getManagedLocalEndpointStatus() { return { managed: false, state: "absent" }; },

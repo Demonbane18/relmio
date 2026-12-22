@@ -254,10 +254,13 @@ const n8nUntouched = (vps) => vps.calls.filter((command) => command.includes(sel
 
 test("Claude review needs all four answers before any VPS command and refuses unsafe selections", async () => {
   const vps = createVps();
-  for (const answers of [undefined, {}, { ...review, policyChangesControlled: false }, { ...review, extra: true },
+  const { effectivePolicyReviewed, ...otherAnswers } = review;
+  const inherited = Object.assign(Object.create({ effectivePolicyReviewed }), otherAnswers, { personalUsePermitted: true });
+  for (const answers of [undefined, {}, otherAnswers, { ...review, effectivePolicyReviewed: false }, inherited,
+    { ...review, policyChangesControlled: false }, { ...review, extra: true },
     { ...review, officialBinaryReviewed: "true" }, [true, true, true, true]]) {
     for (const action of ["install", "replace", "renew"]) {
-      await assert.rejects(reviewVpsClaude({ remote: vps.remote, action, ...selected, models, review: answers, now }), /four Claude review questions/u);
+      await assert.rejects(reviewVpsClaude({ remote: vps.remote, action, ...selected, models, review: answers, now }), { statusCode: 400 });
     }
   }
   await assert.rejects(reviewVpsClaude({ remote: vps.remote, action: "restart-n8n", ...selected, models, review, now }), /supported/u);
@@ -310,7 +313,7 @@ test("confirmed install writes the marker first, keeps the key out of the VPS an
   const before = vps.calls.length;
   await assert.rejects(applyVpsClaude({ remote: vps.remote, plan, confirmed: false }, { now, entropy }), /Confirm/u);
   await assert.rejects(applyVpsClaude({ remote: vps.remote, plan: { ...plan, review: { ...review, effectivePolicyReviewed: false } }, confirmed: true }, { now, entropy }),
-    /four Claude review questions/u);
+    { statusCode: 400 });
   assert.equal(vps.calls.length, before);
 
   vps.writable = true;
