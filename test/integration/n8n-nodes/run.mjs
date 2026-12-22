@@ -9,17 +9,17 @@ import { promisify } from "node:util";
 import { LOCAL_N8N_STACK_IMAGES } from "../../../src/templates/local-n8n-stack/index.js";
 import { checkExecution, createMockUpstream, parseExecuteOutput, startSidecar, WORKFLOWS } from "./harness.mjs";
 
-// The last 2.x release and the 3.x stable release on 2026-12-10, pinned to Docker Hub's multi-arch indexes. They have
-// the Custom Endpoint Chat Model (n8n 2.50.0 and 3.4.0), and their AI Agent 2 to 2.3 sends an OpenAI Chat Model on a
-// custom base URL to Chat Completions, so the workflows-2.50 folder runs only on these two.
+// These images support the Custom Endpoint Chat Model and AI Agent 2.x Chat Completions reroute.
 const NEWER_IMAGES = Object.freeze([
+  LOCAL_N8N_STACK_IMAGES.n8n,
   "n8nio/n8n:2.50.9@sha256:04712e5f2308a6c102ac7ae8eaa733eafae2ef4270fc2333593da615ec4cc573",
   "n8nio/n8n:3.5.6@sha256:9a233a6b05e1265c17b6969e4e8514529981cb2b9711c8b8e3d5be2b6b44eb03",
 ]);
 export const IMAGES = Object.freeze([
   // The owner's n8n version, pinned to Docker Hub's multi-arch index.
   "n8nio/n8n:2.40.7@sha256:ffeb52485f78b1b06c9a832205853cf75da72a07a514c9a27724df85979d6c34",
-  LOCAL_N8N_STACK_IMAGES.n8n,
+  // Existing local stacks keep their original n8n image.
+  "docker.io/n8nio/n8n:2.42.5@sha256:f6dc0d15bc9620baf5ba1df834ef81ae4e969f778c09300e567217be88f04a96",
   ...NEWER_IMAGES,
 ]);
 export const workflowsFor = (image) => WORKFLOWS.filter(({ folder }) => folder === "workflows" || NEWER_IMAGES.includes(image));
@@ -48,8 +48,8 @@ export function containerArgs(project, gateway, harnessDir, encryptionKey, image
     "--env", "N8N_VERSION_NOTIFICATIONS_ENABLED=false", "--env", "N8N_COMMUNITY_PACKAGES_ENABLED=false",
     // n8n 3 encrypts new credentials with a data key that only a started server creates, so
     // `import:credentials` fails with "No active encryption key found". This documented switch makes
-    // it use the instance key, as n8n 2 does. Older images ignore it.
-    "--env", "N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false",
+    // it use the instance key. Exercise the default pre-start import path on n8n 2.
+    ...(image.startsWith("n8nio/n8n:3.") ? ["--env", "N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false"] : []),
     // No n8n server runs: each CLI command below is its own process, so they never share a database or task broker port.
     "--entrypoint", "node", image, "-e", "setInterval(() => {}, 1 << 30)"];
 }
