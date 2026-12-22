@@ -1285,7 +1285,7 @@ function validateAssistantInstallResult(result) {
     "relmio-ai-sandbox",
   );
   const includeSearxng = result.includeSearxng;
-  const sandboxApiKey = result.sandboxApiKey;
+  const sandboxApiKey = result.n8nSettings?.N8N_SANDBOX_SERVICE_API_KEY ?? null;
   if (
     typeof includeSearxng !== "boolean" ||
     !["installed", "updated"].includes(result.deploymentMode) ||
@@ -1323,7 +1323,6 @@ function validateAssistantInstallResult(result) {
   return {
     includeSearxng,
     n8nSettings,
-    sandboxApiKey: typeof sandboxApiKey === "string" ? sandboxApiKey : null,
     sandboxUrl,
     searxngUrl,
   };
@@ -1332,8 +1331,6 @@ function validateAssistantInstallResult(result) {
 function renderAssistantResult(result) {
   const assistant = validateAssistantInstallResult(result);
   element("assistant-result-sandbox-url").textContent = assistant.sandboxUrl;
-  element("assistant-result-sandbox-key").textContent = assistant.sandboxApiKey ?? "";
-  element("assistant-result-key-row").hidden = assistant.sandboxApiKey === null;
   element("assistant-result-searxng-row").hidden = !assistant.searxngUrl;
   element("assistant-result-searxng-url").textContent = assistant.searxngUrl ?? "";
   element("assistant-result-settings").textContent = Object.entries(assistant.n8nSettings)
@@ -1341,7 +1338,7 @@ function renderAssistantResult(result) {
     .join("\n");
   const keyNote = element("assistant-result-key-note");
   keyNote.hidden = false;
-  keyNote.textContent = assistant.sandboxApiKey === null
+  keyNote.textContent = !Object.hasOwn(assistant.n8nSettings, "N8N_SANDBOX_SERVICE_API_KEY")
     ? `The sandbox key saved in n8n still works. ${ASSISTANT_N8N_SETTINGS_NOTE}`
     : result.deploymentMode === "updated"
       ? `The old key no longer works. Save this one-time key in n8n now. ${ASSISTANT_N8N_SETTINGS_NOTE}`

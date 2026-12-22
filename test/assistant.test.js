@@ -408,7 +408,7 @@ async function updateFixture(t, { restoreFails = false, loseLock = false, failAt
     ".env": env,
     [basename(ASSISTANT_MARKER_PATH)]: serializeAssistantMarker(previous),
     "docker-compose.yml": createAssistantComposeFile({ networkName: "proxy", installation: previous })
-      .replaceAll(ASSISTANT_COMPANION_IMAGES.api, `ghcr.io/n8n-io/n8n-sandbox-service-api:1.1.0@sha256:${"e".repeat(64)}`),
+      .replaceAll(/^    container_name: .+\n/gmu, ""),
     "searxng-settings.yml": "previous settings",
   };
   for (const [name, data] of Object.entries(oldFiles)) await writeFile(join(directory, name), data);
@@ -421,7 +421,7 @@ async function updateFixture(t, { restoreFails = false, loseLock = false, failAt
   const starts = [];
   remote.exec = async (command, options) => {
     const result = await exec(command, options);
-    if (command.startsWith("shape=")) {
+    if (command.startsWith("digest=")) {
       const script = `command -v sha256sum >/dev/null || sha256sum() { shasum -a 256; }\n` +
         command.replaceAll(ASSISTANT_ROOT, ".");
       const { status, stdout } = spawnSync("/bin/sh", ["-c", script], { cwd: directory, encoding: "utf8" });
@@ -447,6 +447,29 @@ async function updateFixture(t, { restoreFails = false, loseLock = false, failAt
   return { remote, starts, oldFiles, read, directory };
 }
 
+const changedRunner = compose => compose.replace(ASSISTANT_COMPANION_IMAGES.runner,
+  ASSISTANT_COMPANION_IMAGES.runner.replace(/[a-f0-9]{64}$/u, "e".repeat(64)));
+
+test("a changed runner digest blocks review and cannot be launched from a replaced backup", { skip: process.platform === "win32" }, async t => {
+  const { remote, oldFiles, directory, starts } = await updateFixture(t);
+  const request = await assistantWizard(t, remote);
+  const path = join(directory, "docker-compose.yml");
+  const changed = changedRunner(oldFiles["docker-compose.yml"]);
+  await writeFile(path, changed);
+  const plan = await request("/api/assistant/plan", selection);
+  assert.equal(plan.status, 400);
+  await writeFile(path, oldFiles["docker-compose.yml"]);
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => {
+    const result = await exec(command, options);
+    if (command.includes(" up -d ")) await writeFile(join(directory, ".previous/docker-compose.yml"), changed);
+    return result;
+  };
+  await assert.rejects(installAssistant({ remote, ...selection, confirmed: true }), error =>
+    /administrator/i.test(error.safeMessage) && error.safeMessage.includes(".previous"));
+  assert.equal(starts.length, 1);
+});
+
 test("failed Assistant updates restore the original files, key and running services without touching TLS", { skip: process.platform === "win32" }, async t => {
   for (const failAt of ["start", "upload"]) {
     const { remote, starts, oldFiles, read, directory } = await updateFixture(t, { failAt });
@@ -471,7 +494,7 @@ test("a verified update keeps its unchanged-key receipt when lock release fails"
   const { planId } = await (await request("/api/assistant/plan", selection)).json();
   const result = await (await request("/api/assistant/install", { ...selection, planId, confirmed: true })).json();
   assert.equal(result.operationLockRetained, true);
-  assert.ok(result.sandboxApiKey === null);
+  assert.equal("sandboxApiKey" in result, false);
   assert.equal("N8N_SANDBOX_SERVICE_API_KEY" in result.n8nSettings, false);
 });
 
@@ -509,8 +532,10 @@ test("verified key rotation preserves its one-time receipt when lock release fai
   assert.equal(updateMode, "rotate-key");
   const result = await (await request("/api/assistant/install", { ...choices, planId, confirmed: true })).json();
   assert.equal(result.operationLockRetained, true);
-  assert.ok(result.sandboxApiKey?.length === 43);
-  assert.ok((await read(".env")) === oldFiles[".env"].replace(/^SANDBOX_API_KEYS=.+/u, `SANDBOX_API_KEYS=${result.sandboxApiKey}`));
+  const key = result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY;
+  assert.ok(key?.length === 43);
+  assert.equal(JSON.stringify(result).split(key).length - 1, 1);
+  assert.ok((await read(".env")) === oldFiles[".env"].replace(/^SANDBOX_API_KEYS=.+/u, `SANDBOX_API_KEYS=${key}`));
 });
 
 test("AI Assistant enables SearXNG from a legacy named but marker-bound sandbox", async () => {
@@ -1151,7 +1176,7 @@ test("Assistant review identifies the installed sandbox and binds key rotation t
   assert.equal((await request("/api/assistant/install", { ...body, updateMode: "rotate-key" })).status, 400);
   assert.equal(remote.uploads.length, 0);
   const result = await (await request("/api/assistant/install", body)).json();
-  assert.ok(result.sandboxApiKey === null);
+  assert.equal("sandboxApiKey" in result, false);
   assert.equal("N8N_SANDBOX_SERVICE_API_KEY" in result.n8nSettings, false);
 });
 
@@ -1245,6 +1270,8 @@ test("assistant route requires a fresh discovered network plan before installati
   const installed = await request("/api/assistant/install", { ...selection, confirmed: true, planId });
   assert.equal(installed.status, 200);
   const result = await installed.json();
-  assert.ok(result.sandboxApiKey?.length === 43);
+  const key = result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY;
+  assert.ok(key?.length === 43);
+  assert.equal(JSON.stringify(result).split(key).length - 1, 1);
   assert.equal(result.includeSearxng, true);
 });

@@ -81,19 +81,30 @@ search:
 `;
 }
 
-// A rollback must never run an operator-edited Compose file. Accept older
-// immutable image pins and the original template without explicit container names.
+// Keep each released set intact when adding new pins. Never mix versions
+// across the API, privileged runner, sandbox and search service.
+const RELEASED_IMAGE_SETS = [
+  ASSISTANT_COMPANION_IMAGES, // v0.9.0 through v0.25.2
+];
+
 export function createAssistantComposeGuard({ networkName, installation }) {
-  const pin = ":[a-zA-Z0-9._-]+@sha256:[a-f0-9]{64}";
-  const shape = createAssistantComposeFile({ networkName, installation })
-    .replaceAll(new RegExp(pin, "gu"), ":@sha256:");
-  const legacy = shape.replaceAll(/^    container_name: .+\n/gmu, "");
-  const digest = text => createHash("sha256").update(text).digest("hex");
-  return `shape=$(LC_ALL=C sed -E 's/${pin}/:@sha256:/g' ${ASSISTANT_ROOT}/docker-compose.yml | sha256sum) && ` +
-    `{ [ "$shape" = "${digest(shape)}  -" ] || [ "$shape" = "${digest(legacy)}  -" ]; }`;
+  const checks = [];
+  for (const images of RELEASED_IMAGE_SETS) {
+    const compose = renderAssistantCompose(networkName, installation, images);
+    const legacy = compose.replaceAll(/^    container_name: .+\n/gmu, "");
+    for (const text of [compose, legacy]) {
+      const digest = createHash("sha256").update(text).digest("hex");
+      checks.push(`[ "$digest" = "${digest}  -" ]`);
+    }
+  }
+  return `digest=$(sha256sum < ${ASSISTANT_ROOT}/docker-compose.yml) && { ${checks.join(" || ")}; }`;
 }
 
 export function createAssistantComposeFile({ networkName, installation }) {
+  return renderAssistantCompose(networkName, installation, ASSISTANT_COMPANION_IMAGES);
+}
+
+function renderAssistantCompose(networkName, installation, images) {
   const safeNetworkName = validateDockerName(networkName);
   const safeInstallation = validateAssistantInstallation(installation);
   const containerNames = getAssistantContainerNames(safeInstallation);
@@ -109,7 +120,7 @@ export function createAssistantComposeFile({ networkName, installation }) {
 services:
   relmio-sandbox-certs:
     container_name: ${containerNames.certs}
-    image: ${ASSISTANT_COMPANION_IMAGES.api}
+    image: ${images.api}
     user: '0:0'
     entrypoint: ['sh', '-c']
     command:
@@ -129,7 +140,7 @@ services:
 
   relmio-sandbox-api:
     container_name: ${containerNames.api}
-    image: ${ASSISTANT_COMPANION_IMAGES.api}
+    image: ${images.api}
     depends_on:
       relmio-sandbox-certs:
         condition: service_completed_successfully
@@ -163,7 +174,7 @@ services:
 
   relmio-sandbox-runner-1:
     container_name: ${containerNames.runner}
-    image: ${ASSISTANT_COMPANION_IMAGES.runner}
+    image: ${images.runner}
     privileged: true
     depends_on:
       relmio-sandbox-api:
@@ -176,7 +187,7 @@ services:
       SANDBOX_RUNNER_CONTROL_GRPC_LISTEN_ADDR: ':9091'
       SANDBOX_RUNNER_CONTROL_GRPC_ADVERTISE_ADDR: relmio-sandbox-runner-1:9091
       SANDBOX_RUNNER_ID: runner-1
-      SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: ${ASSISTANT_COMPANION_IMAGES.sandbox}
+      SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: ${images.sandbox}
       SANDBOX_RUNNER_REGISTRATION_GRPC_CA_FILE: /tls/runner/ca.crt
       SANDBOX_RUNNER_REGISTRATION_GRPC_CERT_FILE: /tls/runner/grpc-client.crt
       SANDBOX_RUNNER_REGISTRATION_GRPC_KEY_FILE: /tls/runner/grpc-client.key
@@ -194,7 +205,7 @@ services:
 
 ${safeInstallation.includeSearxng ? `  relmio-searxng:
     container_name: ${containerNames.searxng}
-    image: ${ASSISTANT_COMPANION_IMAGES.searxng}
+    image: ${images.searxng}
     environment:
       SEARXNG_SECRET: \${SEARXNG_SECRET}
     volumes:

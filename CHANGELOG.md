@@ -22,12 +22,15 @@ checks the registry separately after publication.
   n8n unless you choose to replace it. Review shows the existing network and
   web search setting. If an update fails, Relmio tries to restore the
   previous companion instead of removing it.
+  The server wizard now shows a new sandbox key only once, in the settings
+  you can copy into n8n.
 
 ### Security
 
 - Assistant setup checks the reviewed installation and Docker network again
   under a server lock. It rejects malformed container IDs before inspecting
-  any network members.
+  any network members. It checks that the Assistant images match a released
+  set before updating or restarting the previous companion.
 - A replacement ChatGPT sidecar can no longer use the previous connection's
   image sign-in. Update the installed sidecar to get this protection. If
   Relmio cannot tell which connection owns an older sign-in, images stay off

@@ -847,7 +847,7 @@ test("Assistant key choice needs a fresh review before the wizard can apply it",
       requests.push({ path, ...body });
       return path.endsWith("/plan")
         ? { planId: `review-${requests.length}`, networkId: "a".repeat(64), includeSearxng: false, current, key: body.rotateKey ? "replace" : "keep" }
-        : { sandboxUrl: "http://sandbox", sandboxApiKey: "new sandbox credential", deploymentMode: "updated" };
+        : { sandboxUrl: "http://sandbox", n8nSettings: { N8N_SANDBOX_SERVICE_API_KEY: "new sandbox credential" }, deploymentMode: "updated" };
     },
   };
   runInNewContext(script.slice(script.indexOf("function validatePlanId("), script.indexOf("const OPERATION_INTERACTIVE_SELECTOR")) +

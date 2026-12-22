@@ -665,13 +665,6 @@
                           <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="assistant-result-sandbox-url" data-copy-label="Code Sandbox URL" aria-label="Copy Code Sandbox URL" title="Copy Code Sandbox URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
                         </dd>
                       </div>
-                      <div id="assistant-result-key-row">
-                        <dt>Code Sandbox API key <span class="rm-badge rm-badge--warning">Shown once</span></dt>
-                        <dd class="setup-value">
-                          <code id="assistant-result-sandbox-key"></code>
-                          <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="assistant-result-sandbox-key" data-copy-label="one-time Code Sandbox API key" aria-label="Copy one-time Code Sandbox API key" title="Copy one-time Code Sandbox API key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                        </dd>
-                      </div>
                       <div id="assistant-result-searxng-row" hidden>
                         <dt>SearXNG URL</dt>
                         <dd class="setup-value">
@@ -681,7 +674,10 @@
                       </div>
                     </dl>
                     <div class="setup-settings">
-                      <p class="rm-field__label">n8n environment settings</p>
+                      <div class="rm-cluster">
+                        <p class="rm-field__label">n8n environment settings</p>
+                        <button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="assistant-result-settings" data-copy-label="n8n environment settings">Copy settings</button>
+                      </div>
                       <pre class="setup-code"><code id="assistant-result-settings"></code></pre>
                       <p id="assistant-result-key-note" class="rm-small rm-muted" hidden></p>
                     </div>
