@@ -2,13 +2,13 @@ import { bindWizardNavigation, flashCopied, readWizardSession, whenVisible, wiza
 import { initWizardTopbar } from "./topbar.js";
 import { bindSshAuthentication, clearFieldError, clearHostReport, markRejectedField, readSshIdentity, sameSshIdentity, setFieldError, showHostReport, validateSshIdentity } from "./ssh-form.js";
 import { HOSTING_PROVIDERS, getHostingProvider } from "../domain/hosting-providers.js";
+import { copyModelRuntimeNotice, isModelRuntimeForAction, modelRuntimeNotice } from "../local-model/runtime.js";
 
 const token = readWizardSession();
 const el = (id) => document.getElementById(id);
 const MODELS = new Set(["qwen3:0.6b", "qwen3:1.7b", "qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b"]);
 const STATES = new Set(["absent", "unavailable", "partial", "runtime-ready", "downloading", "model-ready", "model-error"]);
 const ENDPOINT = "http://n8n-local-model:11434/v1";
-const RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
 const state = { busy: false, fingerprint: null, connectedIdentity: null, generation: 0, plan: null, status: null, timer: null, manual: false };
 const sshAuthentication = bindSshAuthentication({ token, trustId: "trust", onChange: invalidate, allowSudo: true });
 function selectedHosting() {
@@ -210,6 +210,7 @@ function setOptions(select, values) {
 }
 function validStatus(status) {
   if (!STATES.has(status?.state)) throw new Error("The model status is invalid. Reconnect and inspect again.");
+  copyModelRuntimeNotice(status.runtimeWarning);
   if (!["absent", "unavailable"].includes(status.state)) {
     if (!MODELS.has(status.modelId) || (status.endpoint != null && status.endpoint !== ENDPOINT)) {
       throw new Error("The selected model identity changed. Reconnect and inspect again.");
@@ -231,6 +232,7 @@ function renderStatus(status) {
     "model-ready": "The selected model completed a bounded inference check.",
     "model-error": "Download or inference check failed. The model cache is kept. Review a retry.",
   }[status.state];
+  if (status.runtimeWarning) el("installation-state").textContent += ` ${status.runtimeWarning}`;
   const owned = !["absent", "unavailable"].includes(status.state);
   el("review-install").hidden = state.manual || status.state !== "absent";
   el("review-retry").hidden = state.manual || !["runtime-ready", "model-error", "partial"].includes(status.state);
@@ -238,7 +240,7 @@ function renderStatus(status) {
   el("settings-panel").hidden = status.state !== "model-ready";
   if (status.state === "model-ready") {
     el("selected-model").textContent = status.modelId;
-    el("readiness").textContent = "The model answered a bounded check. Test your own n8n workflow separately. This is not proof that every workflow works.";
+    el("readiness").textContent = status.runtimeWarning ?? "The model answered a bounded check. Test your own n8n workflow separately. This is not proof that every workflow works.";
   }
   if (status.state === "downloading") schedulePoll();
   else {
@@ -297,7 +299,7 @@ function validPlan(plan, action) {
   if (!plan || plan.action !== action || typeof plan.planId !== "string" ||
     plan.containerName !== boundary().containerName || plan.networkName !== boundary().networkName ||
     !MODELS.has(plan.modelId) || plan.endpoint !== ENDPOINT ||
-    plan.catalogRevision !== "2026-09-26" || plan.runtimeImage !== RUNTIME_IMAGE ||
+    plan.catalogRevision !== "2026-09-26" || !isModelRuntimeForAction(plan.runtimeImage, action) ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan.approvedModelDigest) ||
     !Number.isSafeInteger(plan.memoryBytes) || plan.memoryBytes <= 0 ||
     !Number.isFinite(plan.cpus) || plan.cpus <= 0 ||
@@ -344,6 +346,8 @@ async function review(action) {
   el("review-action").textContent += action === "install"
     ? `; may create ${plan.sharedRootBootstrap.directory} and ${plan.sharedRootBootstrap.markerPath}, and sets that folder to mode ${plan.sharedRootBootstrap.directoryMode} (root only).`
     : "; no shared-root creation.";
+  const { runtimeWarning } = modelRuntimeNotice(plan.runtimeImage);
+  if (runtimeWarning) el("review-action").textContent += ` ${runtimeWarning}`;
   // Lock, build, measurement, digest and runtime facts sit behind "Technical
   // details" so the review fits one screen (DESIGN.md); every fact stays on the
   // reviewed page.

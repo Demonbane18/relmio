@@ -9,6 +9,8 @@ import {
   LOCAL_N8N_MODEL_HOSTNAME,
   LOCAL_N8N_MODEL_TARGET,
   LOCAL_MODEL_RUNTIME_IMAGE,
+  LOCAL_MODEL_HELPER_IMAGE,
+  identifyLocalModelRuntime,
   createLocalN8nModelAcquisitionDockerfile,
   createLocalN8nModelComposeFile,
   createLocalN8nModelDockerignore,
@@ -16,6 +18,7 @@ import {
   normalizeLocalN8nModelPlan,
   hasEnabledNoNewPrivileges,
 } from "../domain/local-n8n-model.js";
+import { PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, modelRuntimeNotice } from "../local-model/runtime.js";
 import { parseLocalModelOperationStatus } from "../local-model/acquisition.mjs";
 import { assertLocalModelNetworkEligibility } from "../domain/local-model-network.js";
 import { validateDockerName } from "../domain/validation.js";
@@ -39,6 +42,7 @@ const SHORT_ID = /^[a-f0-9]{32}$/u;
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
 const HASH = /^[a-f0-9]{64}$/u;
 const FILES = [COMPOSE_FILE, "Dockerfile.acquisition", ".dockerignore", "acquisition.mjs", "catalog.mjs"];
+const PREVIOUS_HELPER_IMAGE = "node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6";
 
 function hash(value) { return createHash("sha256").update(value).digest("hex"); }
 function missing(error) { return error?.code === "ENOENT"; }
@@ -139,7 +143,9 @@ function markerValid(value) {
   if (!value || value.schemaVersion !== 1 || value.kind !== "relmio-local-n8n-model" || value.target !== LOCAL_N8N_MODEL_TARGET || !SHORT_ID.test(value.installId) || value.projectName !== `${PROJECT_PREFIX}-${value.installId}` || !value.fileHashes || Object.keys(value.fileHashes).sort().join(",") !== FILES.slice().sort().join(",") || FILES.some(name => !HASH.test(value.fileHashes[name])) || !DIGEST.test(value.approvedModelDigest) || (value.runtimeImageId !== null && !DIGEST.test(value.runtimeImageId)) || (value.helperImageId !== null && !DIGEST.test(value.helperImageId))) throw new Error("Invalid managed local-model marker.");
   validateLocalDockerHost(value.dockerHost);
   const plan = createLocalN8nModelPlan({ dockerHost: value.dockerHost, n8nContainerId: value.n8nContainerId, n8nContainerName: value.n8nContainerName, dockerNetworkId: value.dockerNetworkId, networkName: value.networkName, modelId: value.modelId, hostResources: value.hostResources });
-  if (plan.runtimeImage !== value.runtimeImage || plan.memoryBytes !== value.memoryBytes || plan.cpus !== value.cpus || plan.contextTokens !== value.contextTokens || plan.approvedModelDigest !== value.approvedModelDigest) throw new Error("Invalid managed runtime budget.");
+  if ((value.runtimeImage !== plan.runtimeImage && value.runtimeImage !== PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE) ||
+      plan.memoryBytes !== value.memoryBytes || plan.cpus !== value.cpus || plan.contextTokens !== value.contextTokens ||
+      plan.approvedModelDigest !== value.approvedModelDigest) throw new Error("Invalid managed runtime budget.");
   if (value.operationId !== null && (!SHORT_ID.test(value.operationId) || value.operationName !== `${value.projectName}-model-pull-${value.operationId}`)) throw new Error("Invalid managed operation identity.");
   if (value.operationId === null && value.operationName !== null) throw new Error("Invalid managed operation identity.");
   if ((value.operationExpectedDigest !== null && !DIGEST.test(value.operationExpectedDigest)) || (value.operationId === null && value.operationExpectedDigest !== null)) throw new Error("Invalid managed operation digest.");
@@ -203,6 +209,7 @@ async function resources(boundary, marker, cwd) {
     const item = await inspect(boundary, marker, cwd, "container", row.ID);
     const service = item.Config?.Labels?.["com.docker.compose.service"];
     if (!labelsMatch(item.Config?.Labels, marker) || item.Id !== row.ID || ![SERVICE, HELPER].includes(service)) throw new Error("A Docker resource lacks exact model ownership.");
+    if (service === SERVICE && item.Config.Image !== marker.runtimeImage) throw new Error("The model runtime image changed.");
     const expectedName = service === SERVICE ? `${marker.projectName}-${SERVICE}-1` : marker.operationName;
     if (item.Name !== `/${expectedName}` || names.has(service) || (service === HELPER && (!marker.operationId || item.Config?.Labels?.["com.docker.compose.oneoff"] !== "True" || item.Config?.Labels?.["io.relmio.operation"] !== marker.operationId))) throw new Error("An unexpected model container claims the project.");
     names.set(service, item);
@@ -232,7 +239,7 @@ function attestRuntime(marker, owned, { running = true, health = true } = {}) {
   const item = owned.runtime;
   const host = item?.HostConfig;
   if (typeof item?.State?.Running !== "boolean") throw new Error("The owned model runtime state is unavailable.");
-  if (!item || !owned.volume || !DIGEST.test(marker.runtimeImageId) || item.Image !== marker.runtimeImageId || item.Config?.Image !== LOCAL_MODEL_RUNTIME_IMAGE || (running && item.State?.Running !== true) || (running && health && item.State?.Health?.Status !== "healthy") || item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || !item.NetworkSettings.Networks[marker.networkName].Aliases?.includes(LOCAL_N8N_MODEL_HOSTNAME) || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || !["no", "unless-stopped"].includes(host?.RestartPolicy?.Name) || host?.PidsLimit !== 256 || item.Mounts?.length !== 1 || item.Mounts[0].Type !== "volume" || item.Mounts[0].Name !== owned.volume.Name || item.Mounts[0].Destination !== "/root/.ollama" || item.Mounts[0].RW !== true || host?.Memory !== marker.memoryBytes || host?.MemorySwap !== marker.memoryBytes || host?.NanoCpus !== Math.round(marker.cpus * 1e9) || !environmentMatches(item.Config?.Env, { OLLAMA_HOST: "0.0.0.0:11434", OLLAMA_NO_CLOUD: "1", OLLAMA_NOPRUNE: "1", OLLAMA_MODELS: "/root/.ollama/models", OLLAMA_CONTEXT_LENGTH: marker.contextTokens, OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", NVIDIA_VISIBLE_DEVICES: "void", CUDA_VISIBLE_DEVICES: "-1" })) throw new Error("The model runtime is not an attested private owned container.");
+  if (!item || !owned.volume || !DIGEST.test(marker.runtimeImageId) || item.Image !== marker.runtimeImageId || (running && item.State?.Running !== true) || (running && health && item.State?.Health?.Status !== "healthy") || item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || !item.NetworkSettings.Networks[marker.networkName].Aliases?.includes(LOCAL_N8N_MODEL_HOSTNAME) || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || !["no", "unless-stopped"].includes(host?.RestartPolicy?.Name) || host?.PidsLimit !== 256 || item.Mounts?.length !== 1 || item.Mounts[0].Type !== "volume" || item.Mounts[0].Name !== owned.volume.Name || item.Mounts[0].Destination !== "/root/.ollama" || item.Mounts[0].RW !== true || host?.Memory !== marker.memoryBytes || host?.MemorySwap !== marker.memoryBytes || host?.NanoCpus !== Math.round(marker.cpus * 1e9) || !environmentMatches(item.Config?.Env, { OLLAMA_HOST: "0.0.0.0:11434", OLLAMA_NO_CLOUD: "1", OLLAMA_NOPRUNE: "1", OLLAMA_MODELS: "/root/.ollama/models", OLLAMA_CONTEXT_LENGTH: marker.contextTokens, OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", NVIDIA_VISIBLE_DEVICES: "void", CUDA_VISIBLE_DEVICES: "-1" })) throw new Error("The model runtime is not an attested private owned container.");
 }
 function attestHelper(marker, owned) {
   const item = owned.helper;
@@ -258,7 +265,8 @@ function outcome(marker, owned, log) {
   return { status: "partial", modelDigest: null, progress, reason: "operation-unknown" };
 }
 function snapshot(marker, state, extra = {}) {
-  return { target: LOCAL_N8N_MODEL_TARGET, managed: true, status: state, installId: marker.installId, modelId: marker.modelId, modelDigest: extra.modelDigest ?? null, endpoint: LOCAL_N8N_MODEL_ENDPOINT, networkName: marker.networkName, containerName: marker.n8nContainerName, resourceBudget: { memoryBytes: marker.memoryBytes, cpus: marker.cpus, contextTokens: marker.contextTokens }, operationId: marker.operationId, progress: extra.progress ?? null, reason: extra.reason ?? null };
+  return { target: LOCAL_N8N_MODEL_TARGET, managed: true, status: state, installId: marker.installId, modelId: marker.modelId, modelDigest: extra.modelDigest ?? null, endpoint: LOCAL_N8N_MODEL_ENDPOINT, networkName: marker.networkName, containerName: marker.n8nContainerName, resourceBudget: { memoryBytes: marker.memoryBytes, cpus: marker.cpus, contextTokens: marker.contextTokens }, operationId: marker.operationId, progress: extra.progress ?? null, reason: extra.reason ?? null,
+    ...modelRuntimeNotice(marker.runtimeImage) };
 }
 async function observed(marker, root, boundary) {
   const owned = await resources(boundary, marker, root);
@@ -318,10 +326,18 @@ async function retryCandidate(marker, root, boundary, fs, platform, lockDownPath
   if (!owned.runtime) {
     const acquisition = await readAcquisition();
     const catalog = await readCatalog();
-    const expected = { [COMPOSE_FILE]: createLocalN8nModelComposeFile({ installId: marker.installId, networkName: marker.networkName, modelId: marker.modelId, hostResources: marker.hostResources }), "Dockerfile.acquisition": createLocalN8nModelAcquisitionDockerfile({ installId: marker.installId }), ".dockerignore": createLocalN8nModelDockerignore(), "acquisition.mjs": acquisition, "catalog.mjs": catalog };
-    if (FILES.some(name => contents[name] !== expected[name])) throw new Error("The previous model bootstrap cannot be safely resumed with this package.");
+    const image = identifyLocalModelRuntime(marker, compose => compose === contents[COMPOSE_FILE]);
+    const dockerfile = createLocalN8nModelAcquisitionDockerfile(marker);
+    const helper = contents["Dockerfile.acquisition"];
+    if (image !== marker.runtimeImage ||
+        (helper !== dockerfile && !(image === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE &&
+          helper === dockerfile.replace(LOCAL_MODEL_HELPER_IMAGE, PREVIOUS_HELPER_IMAGE))) ||
+        contents[".dockerignore"] !== createLocalN8nModelDockerignore() ||
+        contents["acquisition.mjs"] !== acquisition || contents["catalog.mjs"] !== catalog) {
+      throw new Error("The previous model bootstrap cannot be safely resumed with this package.");
+    }
     if (marker.runtimeImageId) {
-      const runtime = await inspect(boundary, marker, root, "image", LOCAL_MODEL_RUNTIME_IMAGE);
+      const runtime = await inspect(boundary, marker, root, "image", marker.runtimeImage);
       if (runtime.Id !== marker.runtimeImageId) throw new Error("Pinned runtime image identity changed.");
     }
   }
@@ -333,8 +349,8 @@ async function resumeBootstrap(marker, root, fs, boundary, platform, lockDownPat
   await docker(boundary, marker, root, compose(marker, ["config", "--quiet"]), "Model Compose validation");
   let current = marker;
   if (!current.runtimeImageId) {
-    await run(boundary, { ...dockerSpec(current, root, ["image", "pull", "--quiet", LOCAL_MODEL_RUNTIME_IMAGE]), timeoutMs: 540_000 }, "Pinned Ollama image download");
-    const image = await inspect(boundary, current, root, "image", LOCAL_MODEL_RUNTIME_IMAGE);
+    await run(boundary, { ...dockerSpec(current, root, ["image", "pull", "--quiet", current.runtimeImage]), timeoutMs: 540_000 }, "Pinned Ollama image download");
+    const image = await inspect(boundary, current, root, "image", current.runtimeImage);
     if (!DIGEST.test(image.Id)) throw new Error("Pinned Ollama image identity is invalid.");
     const next = { ...current, runtimeImageId: image.Id };
     await replaceMarker(fs, root, next, current, platform, lockDownPath);
@@ -509,7 +525,8 @@ export async function reviewLocalN8nModelAction({ action, removeModelData = fals
       digest = (await retryCandidate(marker, root, runProcess, fs, platform, lockDownPath, readAcquisition, readCatalog)).digest;
     } catch { throw new Error("The model installation is not safe for retry."); }
   }
-  return { action, installId: status.installId, modelId: status.modelId, modelDigest: digest, endpoint: status.endpoint, removeModelData, networkName: status.networkName, containerName: status.containerName, resourceBudget: status.resourceBudget, operationId: status.operationId };
+  return { action, installId: status.installId, modelId: status.modelId, modelDigest: digest, endpoint: status.endpoint, removeModelData, networkName: status.networkName, containerName: status.containerName, resourceBudget: status.resourceBudget, operationId: status.operationId,
+    ...(status.runtimeWarning && { runtimeWarning: status.runtimeWarning }) };
 }
 
 export async function applyLocalN8nModelAction({ review, confirmed }, dependencies = {}) {

@@ -5,13 +5,14 @@ import { validateDockerObjectId } from "./local-n8n-sidecar.js";
 import { NODE_24_IMAGE, validateInstallId } from "./local-endpoints.js";
 import { getProviderTargetBinding } from "./provider-lifecycle.js";
 import { getLocalModelDefinition, LOCAL_MODEL_CATALOG_REVISION } from "../local-model/catalog.mjs";
+import { LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE } from "../local-model/runtime.js";
 
 export { getLocalModelDefinition, LOCAL_MODEL_CATALOG } from "../local-model/catalog.mjs";
 export const LOCAL_N8N_MODEL_TARGET = "n8n-local-model";
 export const LOCAL_N8N_MODEL_HOSTNAME = "n8n-local-model";
 export const LOCAL_N8N_MODEL_PORT = 11434;
 export const LOCAL_N8N_MODEL_ENDPOINT = "http://n8n-local-model:11434/v1";
-export const LOCAL_MODEL_RUNTIME_IMAGE = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
+export { LOCAL_MODEL_RUNTIME_IMAGE };
 export const LOCAL_MODEL_HELPER_IMAGE = NODE_24_IMAGE;
 const GIB = 1024 ** 3;
 
@@ -100,6 +101,18 @@ ENTRYPOINT ["node", "/app/acquisition.mjs"]
 
 export function createLocalN8nModelDockerignore() {
   return "**\n!Dockerfile.acquisition\n!catalog.mjs\n!acquisition.mjs\n";
+}
+
+// VPS markers identify Compose by its hash. Local bootstrap retries compare the file itself.
+// Before restart-with-Docker, the same Ollama pin was written with restart: "no".
+export function identifyLocalModelRuntime(marker, matches) {
+  const current = createLocalN8nModelComposeFile(marker);
+  if (matches(current)) return LOCAL_MODEL_RUNTIME_IMAGE;
+  const previous = current.replace(LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE);
+  if (matches(previous) || matches(previous.replace("restart: unless-stopped", 'restart: "no"'))) {
+    return PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE;
+  }
+  return null;
 }
 
 export function createLocalN8nModelComposeFile({ installId, networkName, modelId, hostResources }) {

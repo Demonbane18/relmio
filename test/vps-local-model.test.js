@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { createLocalN8nModelPlan, getLocalModelDefinition, LOCAL_MODEL_RUNTIME_IMAGE } from "../src/domain/local-n8n-model.js";
+import { createLocalN8nModelComposeFile, createLocalN8nModelPlan, getLocalModelDefinition, LOCAL_MODEL_RUNTIME_IMAGE } from "../src/domain/local-n8n-model.js";
 import { SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND } from "../src/domain/safety.js";
 import { inspectVpsLocalModel, reviewVpsLocalModel, installVpsLocalModel, changeVpsLocalModel, getVpsLocalModelOperationStatus } from "../src/services/vps-local-model.js";
 import { verifiedSshFixture } from "./helpers/ssh-session.js";
@@ -16,6 +16,7 @@ const containerId = "a".repeat(64);
 const networkId = "b".repeat(64);
 const selection = { containerName: "n8n-fixture", networkName: "private-net" };
 const gib = 1024 ** 3;
+const PUBLISHED_OLLAMA = "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551";
 
 function remoteFixture({ memoryBytes = 8 * gib, dockerMemoryBytes = 16 * gib,
   diskAvailableBytes = 50 * gib, networkIdActual = networkId, running = true,
@@ -236,6 +237,7 @@ function installedFixture({ phase = "model-ready", foreignVolume = false, foreig
     helperImageId: `sha256:${"f".repeat(64)}`, operationId, modelDigest: null,
     files: Object.fromEntries(["Dockerfile.acquisition", ".dockerignore", "catalog.mjs", "acquisition.mjs", "compose.yaml"]
       .map(name => [name, createHash("sha256").update(name).digest("hex")])) };
+  marker.files["compose.yaml"] = createHash("sha256").update(createLocalN8nModelComposeFile(marker)).digest("hex");
   const labels = service => ({ "io.relmio.managed": "true", "io.relmio.target": "n8n-local-model",
     "io.relmio.install": installId, "com.docker.compose.project": project, "com.docker.compose.service": service });
   const network = aliases => ({ [selection.networkName]: { NetworkID: networkId, Aliases: aliases } });
@@ -302,12 +304,66 @@ function installedFixture({ phase = "model-ready", foreignVolume = false, foreig
   return { remote, marker, names, digest, runtime, helper, volume, record };
 }
 
+// Published VPS markers stored the Compose hash and image ID, but no image reference.
+function recordedRuntime({ marker, runtime }, image, restart = "unless-stopped") {
+  const compose = createLocalN8nModelComposeFile(marker).replace(LOCAL_MODEL_RUNTIME_IMAGE, image)
+    .replace("restart: unless-stopped", `restart: ${restart === "no" ? '"no"' : restart}`);
+  marker.files["compose.yaml"] = createHash("sha256").update(compose).digest("hex");
+  runtime.Config.Image = image;
+  runtime.HostConfig.RestartPolicy.Name = restart;
+}
+
+test("published VPS Ollama stays usable with a warning in status, polling and removal review", async t => {
+  const f = installedFixture();
+  recordedRuntime(f, PUBLISHED_OLLAMA, "no");
+  const post = await modelServer(t, f.remote);
+  const status = await (await post("/api/vps/local-model/status", selection)).json();
+  assert.equal(status.state, "model-ready");
+  assert.equal(status.operation.modelDigest, f.digest);
+  assert.match(status.runtimeWarning, /0\.34\.4/u);
+  const poll = await post("/api/vps/local-model/operation-status", { ...selection, installId: f.marker.installId });
+  assert.equal((await poll.json()).runtimeWarning, status.runtimeWarning);
+  const body = { ...selection, action: "remove", clearModelCache: true };
+  const plan = await (await post("/api/vps/local-model/plan", body)).json();
+  assert.equal(plan.runtimeImage, PUBLISHED_OLLAMA);
+  const removed = await post("/api/vps/local-model/apply", { ...body, planId: plan.planId, confirmed: true });
+  assert.equal((await removed.json()).modelCacheDeleted, true);
+});
+
+test("published VPS Ollama retry uses the reviewed image even with the runtime missing", async () => {
+  for (const runtimeMissing of [false, true]) {
+    const f = retryFixture({ runtimeMissing });
+    recordedRuntime(f, PUBLISHED_OLLAMA);
+    const plan = await reviewVpsLocalModel({ remote: f.remote, ...selection, action: "retry" });
+    assert.equal(plan.runtimeImage, PUBLISHED_OLLAMA);
+    const result = await changeVpsLocalModel({ remote: f.remote, plan, confirmed: true }, {
+      entropy: count => Buffer.alloc(count, 0x99),
+    });
+    assert.equal(result.state, "downloading");
+    assert.match(result.runtimeWarning, /0\.34\.4/u);
+    assert.equal(f.remote.calls.some(command => command.includes("volume rm")), false);
+  }
+});
+
+test("VPS Ollama refuses unknown and swapped image digests before changes", async () => {
+  const f = installedFixture();
+  const plan = await reviewVpsLocalModel({ remote: f.remote, ...selection, action: "remove", clearModelCache: true });
+  f.runtime.Config.Image = PUBLISHED_OLLAMA;
+  await assert.rejects(() => inspectVpsLocalModel({ remote: f.remote, ...selection }));
+  recordedRuntime(f, PUBLISHED_OLLAMA);
+  await assert.rejects(() => changeVpsLocalModel({ remote: f.remote, plan, confirmed: true }));
+  recordedRuntime(f, PUBLISHED_OLLAMA.replace(/.$/u, "0"));
+  await assert.rejects(() => inspectVpsLocalModel({ remote: f.remote, ...selection }));
+  assert.ok(f.remote.calls.every(command => !command.startsWith("docker rm") && !command.startsWith("docker volume rm")));
+});
+
 test("VPS model readiness requires completed inference, not just a healthy listed runtime", async () => {
   const ready = installedFixture();
   const status = await getVpsLocalModelOperationStatus({ remote: ready.remote, installId: ready.marker.installId });
   assert.equal(status.state, "model-ready");
   assert.equal(status.operation.modelDigest, ready.digest);
   assert.equal(status.operation.completedBytes, 523000000);
+  assert.equal(status.runtimeWarning, undefined);
   const changed = installedFixture({ foreignDigest: true });
   await assert.rejects(() => getVpsLocalModelOperationStatus({ remote: changed.remote, installId: changed.marker.installId }));
   const failedChanged = installedFixture({ phase: "model-error", foreignDigest: true });
@@ -541,6 +597,8 @@ function installFixture({ failStep, foreignImage = false } = {}) {
 test("confirmed install creates only the owned private runtime, cache and detached acquisition", async () => {
   const { remote, prior, uploads, entropy } = installFixture();
   const plan = await reviewVpsLocalModel({ remote, ...selection, action: "install", modelId: "qwen3:0.6b" });
+  await assert.rejects(() => installVpsLocalModel({ remote, plan: { ...plan, runtimeImage: PUBLISHED_OLLAMA }, confirmed: true }));
+  assert.deepEqual(uploads, []);
   const result = await installVpsLocalModel({ remote, plan, confirmed: true }, { entropy });
   assert.equal(result.state, "downloading");
   assert.equal(result.installId, prior.marker.installId);
@@ -556,6 +614,9 @@ test("confirmed install creates only the owned private runtime, cache and detach
   assert.ok(uploads.every(item => item.path.startsWith("/docker/n8n-openai-oauth/local-model/") && item.mode === 0o600));
   const compose = uploads.find(item => item.path.endsWith("/compose.yaml")).contents;
   assert.ok(compose.includes('name: "private-net"'));
+  assert.ok(compose.includes(`image: ${plan.runtimeImage}`));
+  assert.notEqual(plan.runtimeImage, PUBLISHED_OLLAMA);
+  assert.equal(result.runtimeWarning, undefined);
   assert.ok(compose.includes('OLLAMA_NO_CLOUD: "1"'));
   assert.ok(compose.includes('OLLAMA_NOPRUNE: "1"'));
   assert.doesNotMatch(compose, /^\s*ports:/mu);

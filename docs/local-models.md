@@ -12,6 +12,20 @@ working workflow, tool calling, model quality, or performance on other hosts.
 
 The companion joins the exact existing, eligible non-internal user-defined Docker bridge selected for n8n. n8n reaches it at `http://n8n-local-model:11434/v1`; Relmio publishes no host port and does not edit, restart, recreate, or execute inside n8n. The runtime is CPU-based, configured for one selected model at a time, and has cloud features disabled. Active-family `nat-unprotected`, unknown and isolated gateway modes fail closed; default/NAT and filtered `routed` modes are permitted. This is not a full host-firewall audit or isolation from the host administrator and trusted bridge peers.
 
+## Replace an older Ollama runtime
+
+New local and VPS installs use [Ollama 0.40.25](https://github.com/ollama/ollama/releases/tag/v0.40.25).
+Ollama 0.34.4 has a [known security issue](https://nvd.nist.gov/vuln/detail/CVE-2026-103663).
+Another container on the selected network can use the unauthenticated pull API
+to write outside the model store. The read-only root filesystem limits where
+it can write, but does not fix the issue.
+
+Updating Relmio or retrying a download keeps the installed runtime. If status
+warns about 0.34.4, choose **Review removal** on the local dashboard or the
+VPS model page. Confirm deletion of the cache, then set up the model again.
+**Removal deletes the downloaded weights.** Setup downloads them again.
+n8n stays running, but workflows cannot use the model until it is ready.
+
 ## Pick a starting model
 
 The managed catalog is a closed list of five Qwen models. Download sizes below are decimal GB calculated from Ollama registry manifest layers, observed 2026-09-26; allow additional disk for the Ollama image, n8n, Docker data, and other services. Qwen3/Qwen3.5 use Apache-2.0 model licenses; read the linked model card/license before use.
@@ -46,7 +60,7 @@ plus the [Qwen3 0.6B model card](https://huggingface.co/Qwen/Qwen3-0.6B),
 2. Relmio inspects the local Docker engine, running n8n containers, their shared user-defined Docker networks, the engine's measured memory and CPU allocation, and available Docker backing-filesystem disk. Select the running n8n container, its existing network, and an allowlisted model.
 3. Review the exact model, context and memory budget, measured engine capacity, available disk, image/model downloads, files and private network. Confirm only if the selected Docker engine and network are trusted and the reviewed budget leaves enough headroom.
 
-4. Relmio writes its owner-only files under `~/.relmio/local/n8n-local-model`, pulls the pinned Ollama `0.34.4` runtime, starts the private runtime, and starts a separate bounded acquisition helper for the selected model. Downloading can continue after the first browser response; use model status to inspect the current state.
+4. Relmio writes its owner-only files under `~/.relmio/local/n8n-local-model`, pulls the pinned Ollama runtime, starts the private runtime, and starts a separate bounded acquisition helper for the selected model. Downloading can continue after the first browser response; use model status to inspect the current state.
 5. Wait until status says the model is ready after a bounded inference check. A running runtime alone is not model readiness. Then configure the n8n workflow Chat Model as below.
 
 The reviewed plan reserves the larger of 1.5 GiB or 20% of measured Docker

@@ -6,7 +6,8 @@ import { validateDockerObjectId } from "../domain/local-n8n-sidecar.js";
 import { validateInstallId } from "../domain/local-endpoints.js";
 import { INSTALL_ROOT, PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND, SHARED_ROOT_MARKER_PATH, SHARED_ROOT_MARKER_CONTENT } from "../domain/safety.js";
 import { requireSupportedVpsCpu } from "../domain/vps-build-state.js";
-import { createLocalN8nModelPlan, createLocalN8nModelComposeFile, createLocalN8nModelAcquisitionDockerfile, createLocalN8nModelDockerignore, getLocalModelDefinition, hasEnabledNoNewPrivileges, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_N8N_MODEL_TARGET, LOCAL_MODEL_RUNTIME_IMAGE } from "../domain/local-n8n-model.js";
+import { createLocalN8nModelPlan, createLocalN8nModelComposeFile, createLocalN8nModelAcquisitionDockerfile, createLocalN8nModelDockerignore, getLocalModelDefinition, hasEnabledNoNewPrivileges, identifyLocalModelRuntime, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_N8N_MODEL_TARGET } from "../domain/local-n8n-model.js";
+import { isModelRuntimeForAction, modelRuntimeNotice } from "../local-model/runtime.js";
 import { parseLocalModelOperationStatus } from "../local-model/acquisition.mjs";
 import { assertLocalModelNetworkEligibility } from "../domain/local-model-network.js";
 import { assertVpsNetworkSupported } from "../domain/vps-network.js";
@@ -110,7 +111,13 @@ function planFor(containerName, networkName, containerId, networkId, modelId, ho
 async function readMarker(remote) {
   await requireSafeDockerParent(remote);
   const text = await run(remote, `${parentGuard} && if [ ! -e ${ROOT} ]; then printf absent; else [ ! -L ${ROOT} ] && [ -d ${ROOT} ] && [ "$(stat -c %u:%a ${ROOT})" = 0:700 ] && [ ! -L ${MARKER} ] && [ -f ${MARKER} ] && [ "$(stat -c %u:%a:%h ${MARKER})" = 0:600:1 ] && [ "$(stat -c %s ${MARKER})" -le 16384 ] && cat ${MARKER}; fi`);
-  if (text !== "absent") return validateMarker(parse(text));
+  if (text !== "absent") {
+    const marker = validateMarker(parse(text));
+    const image = identifyLocalModelRuntime(marker, compose => hash(compose) === marker.files["compose.yaml"]);
+    if (!image || (marker.runtimeImage !== undefined && marker.runtimeImage !== image)) throw fail();
+    marker.runtimeImage = image;
+    return marker;
+  }
   // A missing marker cannot authorize a second installation over an orphaned
   // project or model cache. Such resources require manual ownership recovery.
   const containers = await run(remote, "docker ps -a --filter label=io.relmio.target=n8n-local-model --format '{{.Names}}'");
@@ -162,7 +169,7 @@ function attestContainer(item, marker, helper) {
   if (!owned(item.Config?.Labels, marker) ||
       item.Config.Labels["com.docker.compose.service"] !== (helper ? "acquisition" : "local-model") ||
       item.Name !== `/${helper ? names.operation : names.container}` || item.Id === marker.containerId ||
-      item.Config.Image !== (helper ? marker.helperImageId : LOCAL_MODEL_RUNTIME_IMAGE) ||
+      item.Config.Image !== (helper ? marker.helperImageId : marker.runtimeImage) ||
       (helper ? marker.helperImageId && item.Image !== marker.helperImageId : marker.runtimeImageId && item.Image !== marker.runtimeImageId) ||
       !noPublication(item) || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 ||
       item.NetworkSettings.Networks[marker.networkName]?.NetworkID !== marker.networkId ||
@@ -298,7 +305,7 @@ async function inspectInstalled(remote, marker) {
     state = !operation ? "runtime-ready" : operation.state === "model-ready" && (!marker.modelDigest || operation.modelDigest === marker.modelDigest) ? "model-ready" : operation.state === "model-error" ? "model-error" : operation.state === "partial" ? "partial" : "downloading";
   }
   return { state, containerId: marker.containerId, networkId: marker.networkId, installId: marker.installId,
-    endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId: marker.modelId, operation };
+    endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId: marker.modelId, operation, ...modelRuntimeNotice(marker.runtimeImage) };
 }
 
 export async function inspectVpsLocalModel({ remote, containerName, networkName }) {
@@ -333,7 +340,7 @@ function reviewShape(action, marker, selected, modelId, hostResources, clearMode
       mayCreateDirectory: true, mayCreateMarker: true, directoryMode: "0700",
     } : null,
     endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId, catalogRevision: domain.catalogRevision,
-    approvedModelDigest: domain.approvedModelDigest, runtimeImage: domain.runtimeImage,
+    approvedModelDigest: domain.approvedModelDigest, runtimeImage: marker?.runtimeImage ?? domain.runtimeImage,
     contextTokens: domain.contextTokens, memoryBytes: domain.memoryBytes,
     cpus: domain.cpus, expectedDownloadBytes: domain.expectedDownloadBytes, requiredDiskBytes: domain.requiredDiskBytes,
     reservedMemoryBytes: domain.reservedMemoryBytes, hostResources: domain.hostResources,
@@ -377,12 +384,13 @@ export async function reviewVpsLocalModel({ remote, containerName, networkName, 
 
 function validatePlan(plan, action) {
   if (!plan || plan.action !== action || plan.installDirectory !== ROOT || plan.endpoint !== LOCAL_N8N_MODEL_ENDPOINT ||
+      !isModelRuntimeForAction(plan.runtimeImage, action) ||
       plan.clearModelCache !== (action === "remove") || !Array.isArray(plan.publishedPorts) || plan.publishedPorts.length ||
       !Array.isArray(plan.existingN8nChanges) || plan.existingN8nChanges.length || plan.existingN8nRestarts !== 0 ||
       (action === "install" ? plan.installId !== null : (validateInstallId(plan.installId), false))) throw fail();
   const selected = { containerName: plan.containerName, networkName: plan.networkName,
     containerId: plan.containerId, networkId: plan.networkId };
-  const expected = reviewShape(action, action === "install" ? null : { ...selected, installId: plan.installId },
+  const expected = reviewShape(action, action === "install" ? null : plan,
     selected, plan.modelId, plan.hostResources, action === "remove");
   if (!isDeepStrictEqual(plan, expected)) throw fail();
   return plan;
@@ -436,7 +444,7 @@ async function beginAcquisition(remote, marker, entropy) {
   if (!item) throw fail();
   return { state: "downloading", containerId: marker.containerId, networkId: marker.networkId,
     installId: marker.installId, endpoint: LOCAL_N8N_MODEL_ENDPOINT, modelId: marker.modelId,
-    operation: await operationStatus(remote, marker, item) };
+    operation: await operationStatus(remote, marker, item), ...modelRuntimeNotice(marker.runtimeImage) };
 }
 
 async function recoverRuntimeBootstrap(remote, marker, found, entropy, build) {
@@ -514,7 +522,7 @@ export async function installVpsLocalModel({ remote, plan, confirmed }, { entrop
       projectName: `relmio-n8n-local-model-${installId}`, containerName: plan.containerName,
       networkName: plan.networkName, ...current, modelId: plan.modelId,
       approvedModelDigest: plan.approvedModelDigest, hostResources: plan.hostResources,
-      runtimeImageId: null, helperImageId: null, operationId: null, modelDigest: null,
+      runtimeImage: plan.runtimeImage, runtimeImageId: null, helperImageId: null, operationId: null, modelDigest: null,
       files: Object.fromEntries(FILES.map(name => [name, hash(files[name])])) };
     const existing = await attestResources(remote, marker);
     if (existing.container || existing.operation || existing.volume) throw fail();
@@ -571,7 +579,7 @@ export async function changeVpsLocalModel({ remote, plan, confirmed }, { entropy
     if (!marker || marker.installId !== plan.installId || marker.containerId !== plan.containerId ||
         marker.networkId !== plan.networkId || marker.containerName !== plan.containerName ||
         marker.networkName !== plan.networkName || marker.modelId !== plan.modelId ||
-        marker.approvedModelDigest !== plan.approvedModelDigest ||
+        marker.approvedModelDigest !== plan.approvedModelDigest || marker.runtimeImage !== plan.runtimeImage ||
         !isDeepStrictEqual(marker.hostResources, plan.hostResources)) throw fail();
     await attestFiles(remote, marker, { partial: plan.action === "remove" });
     const found = await attestResources(remote, marker);

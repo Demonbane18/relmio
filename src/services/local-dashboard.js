@@ -6,6 +6,7 @@ import { getLocalN8nAssistantStatus } from "./local-n8n-assistant-installer.js";
 import { getLocalN8nSidecarStatus } from "./local-n8n-sidecar-installer.js";
 import { getLocalN8nSuperGrokStatus } from "./local-n8n-supergrok-installer.js";
 import { getLocalN8nModelStatus } from "./local-n8n-model-installer.js";
+import { copyModelRuntimeNotice } from "../local-model/runtime.js";
 import { getLocalN8nClaudeStatus } from "./local-n8n-claude-installer.js";
 import { createSafeLocalN8nClaudeSnapshot } from "../domain/local-n8n-claude.js";
 import { copySecurityRebuild } from "../domain/local-endpoints.js";
@@ -319,6 +320,7 @@ function copyModelSnapshot(snapshot) {
     },
     canRetry: snapshot.canRetry,
     canRemove: snapshot.canRemove,
+    ...copyModelRuntimeNotice(snapshot.runtimeWarning),
   };
 }
 
@@ -465,6 +467,7 @@ function dashboardModelStatus(result) {
       snapshot: {
         target: "n8n-local-model", endpoint: result.endpoint,
         model: { state: "partial", id: result.modelId, digest: null },
+        runtimeWarning: result.runtimeWarning,
         canRetry: false, canRemove: true,
       },
     };
@@ -488,6 +491,7 @@ function dashboardModelStatus(result) {
       target: "n8n-local-model",
       endpoint: result.endpoint,
       model: { state: modelState, id: result.modelId, digest: result.modelDigest ?? null },
+      runtimeWarning: result.runtimeWarning,
       canRetry: ["missing", "failed"].includes(modelState),
       canRemove: modelState !== "downloading",
     },
