@@ -54,7 +54,7 @@ Which node and credential to use depends on the n8n version:
   **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
 
 These request shapes were checked against the sidecar with the client
-libraries that n8n 2.50.9, 3.5.6 and 3.6.8 use, not with a live n8n.
+libraries that n8n 2.50.9, 3.5.6, 3.6.8 and 3.7.4 use, not with a live n8n.
 
 ### Follow the Ready screen
 
@@ -63,11 +63,11 @@ node's settings, with a copy button for each value you need. **Relmio key**
 is the key that protects your companion; it is not your ChatGPT sign-in or
 an OpenAI Platform API key. Save it directly in n8n's credential store.
 
-For ChatGPT on n8n 2.50.9, 2.50.17 or 3.5.6, the wizard shows the tested
-Custom Endpoint recipe first. Otherwise it starts with the OpenAI credential
-and shows Custom Endpoint as an alternative when available. If the version
-is unknown, check the version requirements before choosing. The alternative refers to the same Relmio key without
-displaying it again.
+For ChatGPT on n8n 2.50.9, 2.50.17, 3.5.6, 3.6.8 or 3.7.4, the wizard shows
+the tested Custom Endpoint recipe first. Otherwise it starts with the OpenAI
+credential and shows Custom Endpoint as an alternative when available. If the
+version is unknown, check the version requirements before choosing. The
+alternative refers to the same Relmio key without displaying it again.
 
 **Copy test workflow** copies bundled JSON from this wizard, with no key,
 saved sign-in or chosen model added to it. Paste it onto the n8n canvas.
@@ -260,7 +260,7 @@ Responses reference documents its shape.
 ## AI Assistant requests
 
 For a custom OpenAI-compatible URL and a GPT model, n8n 2.50.9 and 3.5.6
-use Chat Completions. In n8n 3.6, **Automatic** tries Responses first and
+use Chat Completions. From n8n 3.6, **Automatic** tries Responses first and
 falls back to Chat Completions if the route is missing. Selecting either
 format explicitly disables fallback. The Responses client sends `store:false`
 and full items. See [Assistant setup](ai-assistant.md#optional-chatgpt-plan-sidecar)
@@ -268,7 +268,7 @@ and n8n's [routing](https://github.com/n8n-io/n8n/pull/45703) and
 [format](https://github.com/n8n-io/n8n/pull/46544) changes.
 
 Output-token caps are dropped. The n8n 2.40.7 model check sends
-`max_output_tokens: 16`. The n8n 3.6 check no longer sets a cap.
+`max_output_tokens: 16`. From n8n 3.6, the check no longer sets a cap.
 SIWC lists `max_output_tokens` as unsupported
 ([source check](openai-source-check-2026-10-05.md#check-3-model-and-inference-capability-no-tts)),
 so no cap can be honored: the sidecar removes the field and the reply is not

@@ -241,7 +241,7 @@ test("Server check on the Hostinger queue template: hosting facts stay hidden, a
   assert.match(rows.proxy.text, /\btraefik\b/u);
   assert.deepEqual(PROBE_ROWS.filter(id => id !== "queue" && id !== "proxy").map(id => rows[id]), [
     { id: "platform", level: "pass", text: "n8n here looks like the Hostinger n8n template.", flows: [] },
-    { id: "n8n-version", level: "warn", text: "n8n reports version 2.52.3. Relmio is tested with n8n 2.36 to 2.50 and 3.5 to 3.6.", flows: [], code: "n8n_version_untested" },
+    { id: "n8n-version", level: "warn", text: "n8n reports version 2.52.3. Relmio is tested with n8n 2.36 to 2.50 and 3.5 to 3.7.", flows: [], code: "n8n_version_untested" },
     { id: "ssrf", level: "warn", text: "This n8n blocks private addresses, and its allow list lacks n8n-supergrok, relmio-claude, n8n-local-model.",
       flows: ["supergrok", "claude", "local-model"], code: "n8n_ssrf_blocks_relmio" },
     { id: "modules", level: "pass", text: "n8n settings: MCP server off, Chat Hub on, unverified community packages blocked.", flows: [] },

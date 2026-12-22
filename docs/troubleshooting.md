@@ -471,7 +471,7 @@ fix for you.
 | `n8n_queue_unverified` | Another n8n container was missing, stopped, replaced or unreadable, or the check reached its limit of 15 peers or 64 KiB. | Check that every worker shares the chosen network. |
 | `n8n_ssrf_blocks_relmio` | `N8N_SSRF_PROTECTION_ENABLED=true` and the companion hostname is not in `N8N_SSRF_ALLOWED_HOSTNAMES`. | Add the hostname, for example `n8n-openai-oauth`, in your own n8n deployment and redeploy it yourself. |
 | `n8n_ssrf_unverified` | Relmio could not verify address filtering or its allow list. A container may be missing or unreadable, or settings may use files, wildcards or IP ranges. | Check filtering on the main n8n and each worker. Where it is on, check that the allow list includes the Relmio hostname. |
-| `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.50 and 3.5 to 3.6. | Send a test request after setup. |
+| `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.50 and 3.5 to 3.7. | Send a test request after setup. |
 | `n8n_version_unknown` | The n8n image has no readable version label. | The connection steps show both n8n setups. |
 | `n8n_agent_reroute` | On n8n 2.43 and later, AI Agent nodes before version 3 can send Chat Completions to a custom Base URL. | If an AI Agent request fails, compare it with [Configure n8n nodes](n8n-configuration.md). |
 | `n8n_assistant_module_disabled` | `N8N_DISABLED_MODULES` lists `instance-ai`. | Remove it there and redeploy n8n yourself. Do not also add it to `N8N_ENABLED_MODULES`. |

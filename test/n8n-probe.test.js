@@ -302,8 +302,8 @@ test("modules and versions turn into flags, never raw settings", () => {
   }
   const codes = (version) => instance([], version).findings.map(({ code }) => code);
   assert.deepEqual(codes("2.40.7"), []);
-  for (const version of ["2.45.0", "2.50.17", "3.5.6", "3.6.8"]) assert.deepEqual(codes(version), ["n8n_agent_reroute"], version);
-  for (const version of ["2.51.0", "3.4.9", "3.7.0", "4.0.0"]) assert.ok(codes(version).includes("n8n_version_untested"), version);
+  for (const version of ["2.45.0", "2.50.17", "3.5.6", "3.6.8", "3.7.4"]) assert.deepEqual(codes(version), ["n8n_agent_reroute"], version);
+  for (const version of ["2.51.0", "3.4.9", "3.8.0", "4.0.0"]) assert.ok(codes(version).includes("n8n_version_untested"), version);
   assert.deepEqual(codes("2.35.9"), ["n8n_version_untested"]);
   assert.deepEqual(codes(null), ["n8n_version_unknown"]);
 });

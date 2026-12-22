@@ -130,22 +130,21 @@ test("each workflow file meets the n8n CLI's import and execute rules and has a 
 
 test("Docker commands stay on this run's own objects and publish no port", () => {
   const project = "relmio-n8n-nodes-0a1b2c3d";
-  const [owner, legacy, shipped, earlier2, earlier3, stable3] = IMAGES;
+  const [owner, legacy, shipped, earlier2, ...three] = IMAGES;
   assert.match(owner, /^n8nio\/n8n:2\.40\.7@sha256:[a-f0-9]{64}$/u);
   assert.match(legacy, /^docker\.io\/n8nio\/n8n:2\.42\.5@sha256:[a-f0-9]{64}$/u);
   assert.equal(shipped, LOCAL_N8N_STACK_IMAGES.n8n);
   assert.match(earlier2, /^n8nio\/n8n:2\.50\.9@sha256:[a-f0-9]{64}$/u);
-  assert.match(earlier3, /^n8nio\/n8n:3\.5\.6@sha256:[a-f0-9]{64}$/u);
-  assert.equal(stable3, "n8nio/n8n:3.6.8@sha256:e58f2e66fe8f22ddc13445a3eb7bdbb9417e68fb24565fd680b1db87767ede04");
+  assert.deepEqual(three.map((image) => /^n8nio\/n8n:(3\.\d+\.\d+)@sha256:[a-f0-9]{64}$/u.exec(image)?.[1]), ["3.5.6", "3.6.8", "3.7.4"]);
   // The Custom Endpoint Chat Model and the AI Agent 2.x reroute exist only from n8n 2.50.
   assert.deepEqual([owner, legacy].map((image) => workflowsFor(image).length), [6, 6]);
-  for (const image of [shipped, earlier2, earlier3, stable3]) assert.deepEqual(workflowsFor(image), WORKFLOWS);
+  for (const image of [shipped, earlier2, ...three]) assert.deepEqual(workflowsFor(image), WORKFLOWS);
   for (const image of IMAGES) {
     const args = containerArgs(project, "172.18.0.1", "/work/test/integration/n8n-nodes/n8n", "key", image);
     assert.equal(args.some((arg) => arg === "--publish" || arg === "-p" || arg.startsWith("--publish=")), false);
     assert.ok(args.includes("n8n-openai-oauth:172.18.0.1"));
     assert.ok(args.includes(image));
-    assert.equal(args.includes("N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false"), image === earlier3 || image === stable3);
+    assert.equal(args.includes("N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION=false"), three.includes(image));
   }
   assert.ok(cleanupCommands(project).every((command) => command.at(-1).startsWith(project)));
   for (const name of ["n8n", "relmio-n8n-nodes-", "relmio-n8n-nodes-0a1b2c3d;rm", "other-relmio-n8n-nodes-0a1b2c3d"]) {

@@ -1,6 +1,6 @@
-// n8n 2.50.9, 3.5.6 and 3.6.8 reach an OpenAI-compatible endpoint through LangChain. These tests build the models the way the
+// n8n 2.50.9, 3.5.6, 3.6.8 and 3.7.4 reach an OpenAI-compatible endpoint through LangChain. These tests build the models the way the
 // nodes do and run them through createToolCallingAgent and AgentExecutor, the agent the AI Agent wraps, against the
-// production sidecar handler. Packages as locked in n8n's pnpm-lock.yaml at all three tags: @langchain/openai 1.4.4,
+// production sidecar handler. Packages as locked in n8n's pnpm-lock.yaml at all four tags: @langchain/openai 1.4.4,
 // @langchain/core 1.2.8, @langchain/classic 1.0.27, openai 6.46.0. n8n's patch to @langchain/openai only changes
 // empty replies and DeepSeek reasoning, so it is not applied here.
 // Sources at n8n@3.5.6, the same at n8n@2.50.9 unless noted:

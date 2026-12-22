@@ -80,7 +80,7 @@ checks the registry separately after publication.
   on your account.
 - New public n8n stacks use ngrok 3.39.17 with optional telemetry off.
   Existing stacks keep their image.
-- The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
+- The n8n compatibility checks now include 3.6.8 and 3.7.4 alongside 3.5.6. The
   Assistant guide explains when a custom endpoint uses Responses or Chat
   Completions.
 - One provider registry now describes every connection Relmio ships, including
