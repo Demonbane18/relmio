@@ -331,7 +331,8 @@ test("rejects unsupported parameters, tools, routes, and storage before provider
   for (const [body, param] of [
     [{ ...base, store: "yes" }, "store"],
     [{ ...base, previous_response_id: "resp" }, "previous_response_id"], [{ ...base, tools: [{ type: "image_generation" }] }, "tools"],
-    [{ ...base, input: [{ type: "message", role: "system", content: "bypass" }] }, "input"],
+    [{ ...base, input: [{ type: "additional_tools", role: "system", tools: [{ type: "function", name: "get" }] }] }, "input"],
+    [{ ...base, input: [{ type: "function_call", role: "system", call_id: "call_1", name: "get", arguments: "{}" }] }, "input"],
     [{ ...base, include: ["file_search_call.results"] }, "include"],
     [{ ...base, input: [{ role: "user", content: [{ type: "input_audio", data: "AA==" }] }] }, "input"],
   ]) {
@@ -516,8 +517,55 @@ test("chat compatibility preserves text history and translates flat client tools
     temperature: 0.5 }))).status, 400);
   assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages,
     tools: [{ type: "code_interpreter" }] }))).status, 400);
-  assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages: [{ role: "system", content: "system priority" }] }))).status, 400);
+  for (const message of [{ role: "system", content: "Be brief", name: "rules" }, { role: "system", content: [{ type: "text", text: "Be brief" }] },
+    { role: "system", type: "message", content: "Be brief" }, { role: "system", content: [{ type: "input_text", text: "Be brief" }] },
+    { role: "system", content: "Be brief", tool_calls: [{ id: "call_1", type: "function", function: { name: "get", arguments: "{}" } }] }]) {
+    assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages: [message, ...messages] }))).status, 400);
+  }
   assert.equal(calls.length, 2);
+});
+
+// SIWC accepts instructions or developer messages and rejects explicit system-role message items; OpenAI documents both roles as
+// developer-provided instructions. LangChain sends role "system" for ids such as gpt-6-astra, and the AI SDK's
+// OpenAI-compatible provider, which n8n's Assistant uses from 2.43.7, always does.
+test("system messages reach upstream as developer messages on both text routes", async () => {
+  const { handler, calls } = fake();
+  const chat = await handler(request("/v1/chat/completions", { model: "gpt-6-astra",
+    messages: [{ role: "system", content: "Be brief" }, { role: "user", content: "Hello" }, { role: "system", content: "Answer in English" }] }));
+  assert.equal(chat.status, 200);
+  assert.deepEqual(JSON.parse(calls[0].options.body).input,
+    [{ role: "developer", content: "Be brief" }, { role: "user", content: "Hello" }, { role: "developer", content: "Answer in English" }]);
+  const parts = [{ type: "input_text", text: "Use tools" }, { type: "input_text", text: "Check the result" }];
+  const developer = { type: "message", role: "developer", content: "Stay on topic", status: "completed" };
+  const input = [{ type: "message", role: "system", content: "Be brief" }, developer, { role: "system", content: parts },
+    { role: "user", content: "Hello" }, { role: "system", content: "Answer in English" }, { type: "message", role: "system", content: parts }];
+  const responses = await handler(request("/v1/responses", { model: "gpt-6-astra", input }));
+  assert.equal(responses.status, 200);
+  assert.deepEqual(JSON.parse(calls[1].options.body).input, [{ type: "message", role: "developer", content: "Be brief" }, developer,
+    { role: "developer", content: parts }, { role: "user", content: "Hello" }, { role: "developer", content: "Answer in English" },
+    { type: "message", role: "developer", content: parts }]);
+  assert.equal(calls.length, 2);
+});
+
+test("Responses rejects malformed system items before a lease or provider request", async () => {
+  const { handler, calls, tokenCalls } = fake();
+  const text = { type: "input_text", text: "Be brief" };
+  for (const fields of [
+    { content: "Be brief", name: "rules" }, { type: "message", content: [text], tool_calls: [] },
+    { type: "message", content: "Be brief", status: "completed" }, { type: "reasoning", content: "Be brief" },
+    { type: "item_reference", id: "msg_unknown" }, { type: null, content: "Be brief" },
+    {}, { content: null }, { content: text }, { content: [] }, { content: [null] },
+    { content: [{ type: "text", text: "Be brief" }] }, { content: [{ type: "input_text", text: 42 }] },
+    { content: [text, { type: "input_image", image_url: "https://example.test/cat.png" }] },
+    { type: "message", content: [{ ...text, name: "rules" }] },
+  ]) {
+    const input = [{ role: "user", content: "Hello" }, { role: "system", ...fields }];
+    const response = await handler(request("/v1/responses", { model: "gpt-6-astra", input }));
+    assert.equal(response.status, 400, JSON.stringify(fields));
+    assert.equal((await response.json()).error.param, "input");
+  }
+  assert.equal(tokenCalls.length, 0);
+  assert.equal(calls.length, 0);
 });
 
 test("HTTP listener carries authenticated request to the selected provider and no credential in health", async (t) => {

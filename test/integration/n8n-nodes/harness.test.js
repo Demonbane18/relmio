@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { LOCAL_N8N_STACK_IMAGES } from "../../../src/templates/local-n8n-stack/index.js";
 import { ANSWER, checkExecution, createMockUpstream, MODEL, parseExecuteOutput, startSidecar, TEST_KEY, TOOL_ARGUMENTS, TOOL_RESULT, WORKFLOWS } from "./harness.mjs";
-import { cleanupCommands, containerArgs, IMAGES } from "./run.mjs";
+import { cleanupCommands, containerArgs, IMAGES, workflowsFor } from "./run.mjs";
 
 const calculator = { type: "function", name: "Calculator", description: "Arithmetic", parameters: { type: "object", properties: { input: { type: "string" } } } };
 
@@ -62,6 +62,7 @@ test("checkExecution names every way a run can fail", () => {
     [run(ANSWER), [{ body: offer }, { body: { ...answer, input: [...answer.input, { type: "item_reference", id: "rs_1" }] } }], /item_reference/u],
     [run(ANSWER), [{ body: { ...offer, input: [] } }, { body: answer }], /did not offer Calculator/u],
     [run(ANSWER), [{ body: offer }, { body: { ...answer, input: [] } }], /result 42/u],
+    [run(ANSWER), [{ body: { ...offer, input: [...offer.input, { type: "message", role: "system", content: "x" }] } }, { body: answer }], /system message reached upstream/u],
   ]) assert.match(checkExecution(spec, actual, input).join("\n"), problem);
 });
 
@@ -73,41 +74,50 @@ test("parseExecuteOutput reads the run from n8n's JSON log lines and refuses out
   assert.throws(() => parseExecuteOutput(lines.slice(0, 2).join("\n")), /no execution result/u);
 });
 
-test("each workflow file meets n8n 2.40.7's import and CLI rules and has a check", async () => {
+test("each workflow file meets the n8n CLI's import and execute rules and has a check", async () => {
+  // The rules are the same at n8n@2.40.7 and n8n@3.5.6.
   const dir = new URL("n8n/", import.meta.url);
   const credentials = new Set(JSON.parse(await readFile(new URL("credentials.json", dir), "utf8")).map(({ id }) => id));
-  const files = (await readdir(new URL("workflows/", dir))).filter((name) => name.endsWith(".json"));
   const ids = [];
-  for (const file of files) {
-    const workflow = JSON.parse(await readFile(new URL(`workflows/${file}`, dir), "utf8"));
-    const names = workflow.nodes.map((node) => node.name);
-    ids.push(workflow.id);
-    // isWorkflowIdValid (cli/src/utils.ts), findCliWorkflowStart, and workflow-structure-validation.ts.
-    assert.ok(workflow.id.length > 0 && workflow.id.length <= 21, file);
-    assert.equal(workflow.active, false, file);
-    assert.ok(workflow.nodes.some((node) => node.type === "n8n-nodes-base.manualTrigger"), file);
-    assert.equal(new Set(names).size, names.length, file);
-    assert.equal(new Set(workflow.nodes.map((node) => node.id)).size, names.length, file);
-    for (const node of workflow.nodes) {
-      assert.ok(Array.isArray(node.position) && node.position.length === 2, `${file} ${node.name}`);
-      for (const reference of Object.values(node.credentials ?? {})) assert.ok(credentials.has(reference.id), `${file} ${node.name}`);
+  for (const folder of ["workflows", "workflows-2.50"]) {
+    for (const file of (await readdir(new URL(`${folder}/`, dir))).filter((name) => name.endsWith(".json"))) {
+      const workflow = JSON.parse(await readFile(new URL(`${folder}/${file}`, dir), "utf8"));
+      const names = workflow.nodes.map((node) => node.name);
+      ids.push(workflow.id);
+      // isWorkflowIdValid (cli/src/utils.ts), findCliWorkflowStart, and workflow-structure-validation.ts.
+      assert.ok(workflow.id.length > 0 && workflow.id.length <= 21, file);
+      assert.equal(workflow.active, false, file);
+      assert.ok(workflow.nodes.some((node) => node.type === "n8n-nodes-base.manualTrigger"), file);
+      assert.equal(new Set(names).size, names.length, file);
+      assert.equal(new Set(workflow.nodes.map((node) => node.id)).size, names.length, file);
+      for (const node of workflow.nodes) {
+        assert.ok(Array.isArray(node.position) && node.position.length === 2, `${file} ${node.name}`);
+        for (const reference of Object.values(node.credentials ?? {})) assert.ok(credentials.has(reference.id), `${file} ${node.name}`);
+      }
+      for (const [source, outputs] of Object.entries(workflow.connections)) {
+        assert.ok(names.includes(source), `${file} ${source}`);
+        for (const target of Object.values(outputs).flat(2)) assert.ok(names.includes(target.node), `${file} ${target.node}`);
+      }
+      const spec = WORKFLOWS.find(({ id }) => id === workflow.id);
+      assert.equal(spec?.folder, folder, file);
+      for (const node of Object.keys(spec.outputs)) assert.ok(names.includes(node), `${file} ${node}`);
+      const model = workflow.nodes.map((node) => node.parameters.model?.value ?? node.parameters.modelId?.value).find(Boolean);
+      if (model) assert.equal(model, spec.model ?? MODEL, file);
     }
-    for (const [source, outputs] of Object.entries(workflow.connections)) {
-      assert.ok(names.includes(source), `${file} ${source}`);
-      for (const target of Object.values(outputs).flat(2)) assert.ok(names.includes(target.node), `${file} ${target.node}`);
-    }
-    const spec = WORKFLOWS.find(({ id }) => id === workflow.id);
-    assert.ok(spec, file);
-    for (const node of Object.keys(spec.outputs)) assert.ok(names.includes(node), `${file} ${node}`);
   }
   assert.deepEqual(ids.sort(), WORKFLOWS.map(({ id }) => id).sort());
 });
 
 test("Docker commands stay on this run's own objects and publish no port", () => {
   const project = "relmio-n8n-nodes-0a1b2c3d";
-  const [owner, shipped] = IMAGES;
+  const [owner, shipped, last2, stable3] = IMAGES;
   assert.match(owner, /^n8nio\/n8n:2\.40\.7@sha256:[a-f0-9]{64}$/u);
   assert.equal(shipped, LOCAL_N8N_STACK_IMAGES.n8n);
+  assert.match(last2, /^n8nio\/n8n:2\.50\.9@sha256:[a-f0-9]{64}$/u);
+  assert.match(stable3, /^n8nio\/n8n:3\.5\.6@sha256:[a-f0-9]{64}$/u);
+  // The Custom Endpoint Chat Model and the AI Agent 2.x reroute exist only from n8n 2.50.
+  assert.deepEqual([owner, shipped].map((image) => workflowsFor(image).length), [6, 6]);
+  assert.deepEqual([last2, stable3].map((image) => workflowsFor(image)), [WORKFLOWS, WORKFLOWS]);
   for (const image of IMAGES) {
     const args = containerArgs(project, "172.18.0.1", "/work/test/integration/n8n-nodes/n8n", "key", image);
     assert.equal(args.some((arg) => arg === "--publish" || arg === "-p" || arg.startsWith("--publish=")), false);
