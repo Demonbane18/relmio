@@ -3,6 +3,24 @@ import { isIP } from "node:net";
 import { validateHostname, validatePort } from "./validation.js";
 
 export const LOCAL_N8N_STACK_TARGET = "local-n8n-stack";
+export const LOCAL_N8N_VERSION = "2.50.17";
+
+// Compose can report a pinned image without its tag. These are the two indexes
+// shipped before 0.25.2. Version evidence never decides ownership or actions.
+const OLDER_N8N_INDEXES = new Set([
+  "cfe2704ff858395503d42548206c2c99ea351a205e941063a9d9b77b0f404478", // 2.36.8
+  "f6dc0d15bc9620baf5ba1df834ef81ae4e969f778c09300e567217be88f04a96", // 2.42.5
+]);
+
+export function isOlderLocalN8nImage(image) {
+  if (typeof image !== "string") return false;
+  const match = /^(?:docker\.io\/)?n8nio\/n8n(?::(\d{1,5}\.\d{1,5}\.\d{1,5}))?(?:@sha256:([a-f0-9]{64}))?$/u.exec(image);
+  if (!match) return false;
+  return match[1]
+    ? match[1].localeCompare(LOCAL_N8N_VERSION, "en", { numeric: true }) < 0
+    : OLDER_N8N_INDEXES.has(match[2]);
+}
+
 export const LOCAL_N8N_STACK_PUBLIC_CONFIRMATION =
   "EXPOSE_LOCAL_N8N_VIA_NGROK";
 export const LOCAL_N8N_STACK_REMOVE_CONFIRMATION =

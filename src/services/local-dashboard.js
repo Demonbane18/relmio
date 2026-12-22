@@ -248,6 +248,7 @@ function copyStackSnapshot(snapshot) {
     components: copyBooleanRecord(snapshot.components, [
       "n8n", "ngrok", "codeSandbox", "searxng",
     ]),
+    ...(snapshot.n8nUpdateAvailable === true ? { n8nUpdateAvailable: true } : {}),
     canResume: snapshot.canResume,
     canRemove: true,
   };

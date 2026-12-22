@@ -950,6 +950,7 @@ function normalizeStackDashboardSnapshot(snapshot) {
     "components",
     "canResume",
     "canRemove",
+    ...(snapshot.n8nUpdateAvailable === true ? ["n8nUpdateAvailable"] : []),
     ...(["publicAccess", "localUrl", "ngrokPublicUrl", "n8nContainerName", "networkName"]
       .filter((key) => Object.hasOwn(snapshot, key))),
   ]);
@@ -997,6 +998,7 @@ function normalizeStackDashboardSnapshot(snapshot) {
       "codeSandbox",
       "searxng",
     ]),
+    ...(snapshot.n8nUpdateAvailable === true ? { n8nUpdateAvailable: true } : {}),
     canResume: snapshot.canResume,
     canRemove: true,
   };
@@ -1381,12 +1383,14 @@ function dashboardServiceDescription(service) {
     const reasons = service.snapshot.securityRebuild.map(reason => SECURITY_REBUILD_TEXT[reason]).join(" and ");
     return `An earlier Relmio built this runtime with ${reasons}. ${SECURITY_REBUILD_STEPS[service.target]}`;
   }
-  if (service.state === "stopped") return "Owned service is present but stopped.";
+  const update = service.kind === "n8n-stack" && service.snapshot?.n8nUpdateAvailable
+    ? " Back up and replace this older n8n stack to get security fixes." : "";
+  if (service.state === "stopped") return `Owned service is present but stopped.${update}`;
   if (service.state === "partial") {
     if (service.snapshot === null) {
       return "Relmio found an incomplete install but could not confirm a safe recovery action.";
     }
-    return "Owned resources need a recovery decision before setup can continue.";
+    return `Owned resources need a recovery decision before setup can continue.${update}`;
   }
   if (service.kind === "n8n-local-model") {
     if (service.state === "healthy" && service.snapshot?.model.state === "ready") {
@@ -1400,7 +1404,7 @@ function dashboardServiceDescription(service) {
   if (service.kind === "n8n-assistant") {
     return "Private Assistant tools are present. You still update n8n yourself.";
   }
-  return "Owned service passed the latest local inventory check.";
+  return `Owned service passed the latest local inventory check.${update}`;
 }
 
 function dashboardStateNode(serviceState, className = "dashboard-state-token", label = dashboardStateLabel(serviceState)) {

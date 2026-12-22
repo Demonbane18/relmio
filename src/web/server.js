@@ -2215,6 +2215,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
         codeSandbox: snapshot.components.codeSandbox,
         searxng: snapshot.components.searxng,
       },
+      ...(snapshot.n8nUpdateAvailable === true ? { n8nUpdateAvailable: true } : {}),
       canResume: snapshot.canResume,
       canRemove: true,
     };

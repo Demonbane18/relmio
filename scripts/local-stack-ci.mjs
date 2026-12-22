@@ -6,7 +6,7 @@
 //     runs on Windows runners, which cannot start Linux containers.
 //   node scripts/local-stack-ci.mjs live
 //     Linux only: installs the private stack with Code Sandbox through the real installer, checks
-//     n8n's health, adds an add-on credential to n8n, then removes the stack.
+//     readiness, owner setup and sandbox execution, imports an add-on credential, then removes the stack.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -18,6 +18,7 @@ import {
   createLocalN8nStackInstallation,
   createLocalN8nStackPlan,
   LOCAL_N8N_STACK_REMOVE_CONFIRMATION,
+  LOCAL_N8N_VERSION,
 } from "../src/domain/local-n8n-stack.js";
 import {
   getLocalN8nStackStatus,
@@ -105,13 +106,47 @@ async function composeConfig() {
   }
 }
 
-async function waitForHealthz(url, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(url)).ok) return; } catch { /* n8n is still starting */ }
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+const LIVE_PORT = 5679;
+
+export async function verifyLiveN8n(fetchImpl = fetch) {
+  const headers = { "content-type": "application/json", "browser-id": randomBytes(16).toString("hex") };
+  const request = async (path, body, timeoutMs = 30_000) => {
+    const response = await fetchImpl(`http://127.0.0.1:${LIVE_PORT}${path}`, {
+      headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+    });
+    if (response.status !== 200) throw new Error(`${path} returned HTTP ${response.status}.`);
+    if (path === "/rest/owner/setup") {
+      const cookie = response.headers.getSetCookie().find(value => value.startsWith("n8n-auth="));
+      if (!cookie) throw new Error("n8n did not start an owner session.");
+      headers.cookie = cookie.split(";", 1)[0];
+    }
+    try { return await response.json(); }
+    catch { throw new Error(`${path} did not return JSON.`); }
+  };
+
+  const readiness = await request("/healthz/readiness");
+  if (readiness?.status !== "ok") throw new Error("n8n did not finish starting.");
+  const email = "owner@example.test";
+  const owner = await request("/rest/owner/setup", {
+    email, firstName: "Relmio", lastName: "CI", password: `Ci9!${randomBytes(20).toString("hex")}`,
+  });
+  if (owner?.data?.email !== email || owner.data.role !== "global:owner") {
+    throw new Error("n8n owner setup failed.");
   }
-  throw new Error(`${url} did not become healthy.`);
+  const settings = await request("/rest/settings");
+  if (settings?.data?.versionCli !== LOCAL_N8N_VERSION) throw new Error("Wrong n8n server version.");
+  if (settings.data.userManagement?.showSetupOnFirstLoad !== false) {
+    throw new Error("n8n still requires owner setup.");
+  }
+  const assistant = await request("/rest/assistant/settings");
+  if (assistant?.data?.sandboxEnabled !== true || assistant.data.sandboxProvider !== "n8n-sandbox") {
+    throw new Error("n8n Assistant does not have the local sandbox enabled.");
+  }
+  // n8n 2.50 starts a workspace, runs `printf ok`, checks its exit code and destroys it.
+  // The first run pulls the inner image. A failed command can still return HTTP 200.
+  const result = await request("/rest/assistant/settings/verify/sandbox", {}, 310_000);
+  if (result?.data?.ok !== true) throw new Error("n8n Assistant sandbox execution failed.");
 }
 
 async function readMarker(homeDirectory) {
@@ -127,16 +162,17 @@ async function live() {
   if (process.platform !== "linux") throw new Error("The live stack check runs on Linux CI only.");
   const homeDirectory = await mkdtemp(join(tmpdir(), "relmio-stack-home-"));
   const plan = createLocalN8nStackPlan({
-    dockerHost: DOCKER_HOST, publicAccess: "none", ngrokHostname: null, n8nPort: 5679,
+    dockerHost: DOCKER_HOST, publicAccess: "none", ngrokHostname: null, n8nPort: LIVE_PORT,
     timezone: "UTC", assistantMode: "sandbox",
   });
   let liveError = null;
   try {
     const result = await installLocalN8nStack({ plan, secrets: undefined, homeDirectory });
     console.log(`installed: ${result.localUrl}`);
-    await waitForHealthz("http://127.0.0.1:5679/healthz", 60_000);
     const status = await getLocalN8nStackStatus({ homeDirectory });
     if (status.state !== "healthy") throw new Error(`stack status is ${status.state}`);
+    await verifyLiveN8n();
+    console.log(`n8n ${LOCAL_N8N_VERSION} ready; owner setup and sandbox execution passed`);
     const marker = await readMarker(homeDirectory);
     const credential = await importLocalStackN8nCredential({
       marker, credential: { feature: "local-model", apiKey: "local-only" }, dockerHost: DOCKER_HOST, homeDirectory,
@@ -173,7 +209,9 @@ async function live() {
   if (errors.length) throw new AggregateError(errors, errors.map((error) => error.message).join(" | "));
 }
 
-const mode = process.argv[2];
-if (mode === "compose-config") await composeConfig();
-else if (mode === "live") await live();
-else throw new Error("Usage: node scripts/local-stack-ci.mjs compose-config|live");
+if (import.meta.main) {
+  const mode = process.argv[2];
+  if (mode === "compose-config") await composeConfig();
+  else if (mode === "live") await live();
+  else throw new Error("Usage: node scripts/local-stack-ci.mjs compose-config|live");
+}
