@@ -22,7 +22,7 @@ import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
 import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
 } from "../src/services/siwc-session.mjs";
-import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { failLocalAcceptPreparation, withTestLocalSecurity } from "./helpers/local-security.js";
 import { acquireLocalIntegrationLifecycleLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
@@ -560,8 +560,9 @@ test("Codex endpoints from earlier releases keep status, key rotation and accoun
       await useReleaseFiles(root, target, release);
       const status = await getManagedLocalEndpointStatus({ target }, dependencies);
       assert.equal(status.state, "healthy", label);
-      // Releases before 0.25.1 built their runtime with ws 8.22.0.
-      if (release !== "0.25.1") assert.deepEqual(status.snapshot.securityRebuild, ["node-base", "codex-ws"], label);
+      if (releaseFiles(release)[target]["docker-compose.yml"] !== currentCompose) {
+        assert.deepEqual(status.snapshot.securityRebuild, ["node-base", "codex-ws"], label);
+      }
       const staged = await prepareLocalClientCredentialRotation({ target }, {
         ...dependencies, randomBytes: () => Buffer.alloc(32, 0xee),
       });
@@ -713,13 +714,13 @@ test("a Codex runtime an earlier release built needs a security rebuild and is n
     await manage("disable-plan", fresh.snapshot.auth.account.generation);
     let generation = (await manage("enable-plan", (await inspect()).account.generation)).account.generation;
 
-    // 0.25.1 wrote the same Compose file as this version; its Dockerfile tells them apart.
-    for (const [release, reasons] of [["0.22.2", ["node-base", "codex-ws"]], ["0.25.1", ["node-base"]]]) {
+    // A checkout can still share its version and Compose bytes with the latest published release.
+    for (const release of ["0.22.2", "0.25.1"]) {
       const label = `${target} from ${release}`;
       await useEarlierCodexRuntime(root, target, release);
       const owned = await status();
       assert.equal(owned.state, "healthy", label);
-      assert.deepEqual(owned.snapshot.securityRebuild, reasons, label);
+      assert.deepEqual(owned.snapshot.securityRebuild, ["node-base", "codex-ws"], label);
       await manage("disable-plan", owned.snapshot.auth.account.generation);
       const stopped = await inspect();
       const before = runner.calls.length;
@@ -736,6 +737,19 @@ test("a Codex runtime an earlier release built needs a security rebuild and is n
     await useEarlierCodexRuntime(root, target, "0.22.2");
     assert.equal((await manage("sign-out", generation)).account.session, "signed-out", target);
   }
+});
+
+test("a Codex runtime with current Compose and Node still needs replacement for an old ws lock", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const target = plan.target;
+  const dependencies = deps(homeDirectory, fakeDocker({ target, destinationRoot }));
+  await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+  const path = join(await resolveLocalInstallRoot({ target, homeDirectory, env: {} }), "package-lock.json");
+  const lock = JSON.parse(await readFile(path, "utf8"));
+  lock.packages["node_modules/ws"].version = "8.23.1";
+  await writeFile(path, JSON.stringify(lock));
+  const status = await getManagedLocalEndpointStatus({ target }, dependencies);
+  assert.deepEqual(status.snapshot.securityRebuild, ["codex-ws"]);
 });
 
 test("a SuperGrok runtime an earlier release built needs a security rebuild", async t => {
@@ -856,10 +870,34 @@ test("wrong binding or stale account fails before Docker writes", async t => {
   assert.equal(runner.calls.length, 0);
 });
 
+for (const fault of ["image", "file", "ACL", "checkpoint"]) {
+  test(`Codex accept ${fault} failure leaves the source owned and ready to resume`, async t => {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+    const runner = fakeDocker({ target: plan.target, destinationRoot, contextHost: "npipe:////./pipe/dockerDesktopLinuxEngine" });
+    const dependencies = deps(homeDirectory, runner, failLocalAcceptPreparation(runner, fault));
+    await assert.rejects(() => installLocalEndpoint({ plan, registration, confirmed: true }, dependencies),
+      error => !error.remoteOutcomeUnknown && (fault !== "image" || error.code === "local_image_missing"));
+    assert.equal((await readRegistration(registration)).handoff.state, "owned");
+    assert.equal(runner.calls.some(({ args }) => args.at(-1) === "accept"), false);
+    assert.equal((await getManagedLocalEndpointStatus({ target: plan.target }, dependencies)).staging.stage, "prepared");
+    if (fault === "image") {
+      runner.setImageMissing(false);
+      const retry = deps(homeDirectory, runner, { platform: "win32" });
+      const resume = await reviewLocalSiwcResume({ target: plan.target, registration }, retry);
+      const installed = await installLocalEndpoint({ plan: resume.plan, registration, resume, confirmed: true }, retry);
+      assert.equal(installed.account.ownerRuntimeId, installId);
+      assert.equal(runner.calls.filter(({ args }) => args.at(-1) === "accept").length, 1);
+    }
+  });
+}
+
 test("ambiguous destination acceptance leaves source frozen and does not start Codex", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const runner = fakeDocker({ target: plan.target, destinationRoot, failAccept: true });
-  await assert.rejects(() => installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner)), /unresolved/i);
+  await assert.rejects(() => installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner)),
+    { remoteOutcomeUnknown: true });
+  assert.equal(runner.calls.filter(({ args }) => args.at(-1) === "accept").length, 1);
+  assert.equal((await readRegistration(registration)).handoff.exported, true);
   const [source] = await listRegistrations({ storageRoot: registration.storageRoot });
   assert.equal(source.ownership, "handoff-pending");
   await assert.rejects(() => getAccessToken(registration, { runtimeId: "wizard" }));

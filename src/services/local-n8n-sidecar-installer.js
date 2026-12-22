@@ -27,7 +27,7 @@ import {
 import { parseContainerImagesOutput } from "./discovery.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
-  finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
+  finishAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
   validateSiwcBackgroundConsent, validateSiwcHostId,
 } from "./siwc-session.mjs";
 import {
@@ -38,8 +38,8 @@ import {
   assertNoLocalSiwcOneOffContainers,
 } from "./local-integration-lifecycle-lock.js";
 import { usageRecordFromCli } from "./model-discovery.mjs";
-import { LOCAL_IMAGE_MISSING } from "../domain/local-endpoints.js";
-import { inspectLocalServiceImage, withLocalMaintenanceCompose } from "./local-maintenance.js";
+import { LOCAL_IMAGE_MISSING, needsWsSecurityRebuild } from "../domain/local-endpoints.js";
+import { acceptLocalAuthHandoff, inspectLocalServiceImage, withLocalMaintenanceCompose } from "./local-maintenance.js";
 
 const COMPOSE_FILENAME = "docker-compose.yml";
 const MANAGED_MARKER = ".managed-by-relmio.json";
@@ -1021,9 +1021,7 @@ async function readSidecarSecurityRebuild(fileSystem, installRoot, marker) {
   if (await read("Dockerfile").catch(() => null) !== createLocalN8nSidecarDockerfile({ installId: marker.installId })) {
     reasons.push("node-base");
   }
-  let lock;
-  try { lock = JSON.parse(await read("package-lock.json")); } catch { /* Do not infer a dependency version from unreadable metadata. */ }
-  if (lock?.packages?.["node_modules/ws"]?.version === "8.22.0") reasons.push("codex-ws");
+  if (needsWsSecurityRebuild(await read("package-lock.json").catch(() => null))) reasons.push("codex-ws");
   return reasons;
 }
 
@@ -1476,10 +1474,10 @@ async function runSidecarOneOff({ runProcess, installRoot, marker, args, input, 
   return withLocalMaintenanceCompose({ ...installation, command, fileSystem, platform, lockDownPath,
     networkName: marker.networkName ?? marker.plan?.networkName,
     imageId: await inspectLocalServiceImage({ ...installation, runProcess, recoverFromContainer: !requireTag }),
-  }, composeArgs => runOrThrow(runProcess, {
+  }, async composeArgs => runOrThrow(runProcess, {
     file: "docker", args: [...composeArgs, "run", "--rm", "--no-deps", "-T", ...args],
     cwd: installRoot, dockerHost: marker.dockerHost,
-    ...(input === undefined ? {} : { input }),
+    ...(input === undefined ? {} : { input: command === "accept" ? await input() : input }),
   }, "Local sidecar image-only operation"));
 }
 
@@ -2443,36 +2441,18 @@ export async function installLocalN8nSidecar(
         }
         accepted = { account };
       } else {
-      await validateReviewedLocalAccount(registration, binding);
-      const { handoffId } = await prepareAuthHandoff(registration, {
-        expectedGeneration: binding.generation, target: destination, backgroundConsent: safeConsent,
-      });
-      await saveStage("handoff-pending");
-      const contents = await readAuthHandoff(registration, {
-        handoffId, expectedGeneration: binding.generation,
-      });
-      // Acceptance is attempted once; recovery reads its durable receipt.
-      try {
-        accepted = await runSiwcCli({
-          runProcess, installRoot, marker: runtime, command: "accept", input: contents, fileSystem, platform, lockDownPath,
-        });
-      } catch (error) {
-        throw Object.assign(new Error("The SIWC transfer outcome is unresolved. The source remains frozen; reconcile the destination before retrying."),
-          { remoteOutcomeUnknown: true });
-      }
-      if (accepted?.handoffId !== handoffId ||
-          accepted.account?.registrationId !== binding.registrationId ||
-          accepted.account?.ownerHostId !== destination.hostId ||
-          accepted.account?.ownerRuntimeId !== installId ||
-          accepted.account?.ownership !== "owned") {
-        throw new Error("The SIWC handoff receipt or destination account did not match. The source remains frozen.");
-      }
-      preservedResult = { target: LOCAL_N8N_SIDECAR_TARGET, endpoint: LOCAL_N8N_SIDECAR_ENDPOINT,
-        protocol: "openai-v1", clientCredential, credentialShownOnce: true, models: [],
-        networkName: selected.networkName, hostPublication: "none",
-        account: accepted.account, runtimeState: "stopped" };
-      await finishAuthHandoff(registration, { handoffId, receipt: accepted.receipt });
-      handoffCommitted = true;
+        await validateReviewedLocalAccount(registration, binding);
+        accepted = await acceptLocalAuthHandoff({
+          registration, binding, destination, backgroundConsent: safeConsent, saveStage,
+        }, input => runSiwcCli({
+          runProcess, installRoot, marker: runtime, command: "accept", input, fileSystem, platform, lockDownPath,
+        }));
+        preservedResult = { target: LOCAL_N8N_SIDECAR_TARGET, endpoint: LOCAL_N8N_SIDECAR_ENDPOINT,
+          protocol: "openai-v1", clientCredential, credentialShownOnce: true, models: [],
+          networkName: selected.networkName, hostPublication: "none",
+          account: accepted.account, runtimeState: "stopped" };
+        await finishAuthHandoff(registration, { handoffId: accepted.handoffId, receipt: accepted.receipt });
+        handoffCommitted = true;
       }
       try {
         await saveStage("transferred");

@@ -13,9 +13,9 @@ export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb4
 // What earlier releases wrote into the files they generated: their version and the Grok image base,
 // and why the runtime they built needs a security rebuild. Attestation also accepts the exact files each
 // of them generated, so an upgrade keeps their installs manageable, but owning an install does not make
-// its runtime current. Every release before this one built on a floating Node.js base ("node-base"), and
-// before 0.25.1 the Codex runtimes pinned ws 8.22.0 ("codex-ws", see the 0.25.1 security entry in
-// CHANGELOG.md). Releases before 0.20.0 are not listed: some of their files differ in more than these
+// its runtime current. Through 0.25.1, releases built on a floating Node.js base ("node-base") and
+// pinned ws below 8.23.4 in the Codex runtimes ("codex-ws").
+// Releases before 0.20.0 are not listed: some of their files differ in more than these
 // values. Add every release when it is published; a test compares this list with CHANGELOG.md.
 export const PREVIOUS_RELEASES = Object.freeze([
   ["0.20.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
@@ -26,15 +26,22 @@ export const PREVIOUS_RELEASES = Object.freeze([
   ["0.23.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
   ["0.24.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
   ["0.25.0", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
-  ["0.25.1", "node:22-bookworm-slim", ["node-base"]],
+  ["0.25.1", "node:22-bookworm-slim", ["node-base", "codex-ws"]],
 ].map(([version, grokBaseImage, securityRebuild]) =>
   Object.freeze({ version, grokBaseImage, securityRebuild: Object.freeze(securityRebuild) })));
 export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws"]);
 
-// Why an install's runtime needs a security rebuild: what its release records, and an older Node.js
-// base whenever its Dockerfile is not the one this version writes. That second check matters for Codex,
-// whose Compose file this version writes exactly as the release that shares its version number did.
-// Only the Codex runtimes contain ws.
+// Runtime locks pin numeric versions. Unreadable metadata is not evidence of a specific ws version.
+export function needsWsSecurityRebuild(lockText) {
+  let version;
+  try { version = JSON.parse(lockText)?.packages?.["node_modules/ws"]?.version; }
+  catch { return false; }
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/u.test(version)) return false;
+  const [major, minor, patch] = version.split(".").map(Number);
+  return major < 8 || (major === 8 && (minor < 23 || (minor === 23 && patch < 4)));
+}
+
+// Of the standalone endpoints only Codex runtimes contain ws.
 export function securityRebuildReasons(target, release, dockerfileIsCurrent) {
   const reasons = new Set(release?.securityRebuild ?? []);
   if (!dockerfileIsCurrent) reasons.add("node-base");

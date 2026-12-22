@@ -37,7 +37,7 @@ claim for VPS transfer/storage.
 - Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer); ECMAScript
   modules and the built-in HTTP server.
 - `jose` 6.2.12 validates OpenAI ID tokens and JWKS signatures.
-- `ws` 8.22.0 relays the local WebSocket App Server protocol.
+- `ws` 8.23.4 relays the local WebSocket App Server protocol.
 - `ssh2` 1.17.0 handles the verified SSH boundary.
 - The first foreground wizard run works without a `.relmio` directory or a
   local n8n stack. A selected workflow reports missing prerequisites in the
