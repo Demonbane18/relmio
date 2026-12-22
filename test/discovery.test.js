@@ -136,6 +136,22 @@ test("each n8n container reports its Compose project and whether that project ru
   ]);
 });
 
+test("an optional sandbox lookup cannot hide running n8n or erase an observed sandbox", async () => {
+  const main = n8n({ project: "app" });
+  const known = n8n({ id: "b2c3d4e5f6a7", name: "other", project: "known" });
+  const sandbox = { id: "d4e5f6a7b8c9", name: "sandbox", image: "n8nio/sandbox", project: "known", service: "sandbox-api" };
+  const history = Array.from({ length: 201 }, (_, index) => ({
+    ...sandbox, id: index.toString(16).padStart(12, "0"), name: `old-${index}`, state: "exited",
+  }));
+  for (const failure of [undefined, "timeout", { code: 1, stdout: "" }, { code: 0, stdout: "bad data" }]) {
+    const remote = fakeDockerHost({ containers: [main, known, sandbox, ...history], fail: { "docker ps --all": failure } });
+    const { containers } = await discoverN8n(remote);
+    assert.deepEqual(containers.map(container => container.n8nSandboxPresent), [null, true]);
+    const result = await discoverNetworks(remote, main.name, { group: [containers[0]] });
+    assert.equal(result.probe.deployment.sandboxPresent, null);
+  }
+});
+
 test("finding no n8n keeps the old sentence, explains it with a code and asks once where n8n may be", async () => {
   const remote = fakeDockerHost({ containers: [{ id: "a1b2c3d4e5f6", name: "postgres", image: "postgres:17" }] });
   const result = await discoverN8n(remote);
@@ -340,6 +356,26 @@ test("networks that cannot carry a Relmio container are marked and never recomme
   assert.deepEqual([empty.networks, empty.recommended, empty.support], [[], null, {}]);
 });
 
+test("a second record cannot replace the selected n8n during an inspection", async () => {
+  const main = n8n();
+  const { stdout } = await fakeDockerHost({ containers: [main] }).exec(createInstanceProbeCommand([main.name]));
+  const remote = fakeDockerHost({ fail: { "docker container inspect": { code: 0, stdout: stdout + stdout } } });
+  await assert.rejects(() => discoverNetworks(remote, main.name), { code: "vps_docker_read_failed" });
+});
+
+test("duplicate network rows remain unverified in either order, without losing other networks", async () => {
+  const normal = '"proxy"|"bridge"|false|""|false|false';
+  const internal = '"proxy"|"bridge"|true|""|false|false';
+  for (const rows of [[internal, normal], [normal, internal], [normal, normal, normal]]) {
+    const stdout = [...rows, '"app"|"bridge"|false|""|false|false'].join("\n");
+    const remote = fakeDockerHost({ containers: [n8n({ networks: ["proxy", "app"] })],
+      fail: { "docker network inspect": { code: 0, stdout } } });
+    const result = await discoverNetworks(remote, "n8n-n8n-1");
+    assert.equal(result.support.proxy.supported, null);
+    assert.equal(result.recommended, "app");
+  }
+});
+
 test("only a missing selected container, not a failed or unreadable inspect, proves removal", async () => {
   for (const failure of [
     { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" },
@@ -373,7 +409,9 @@ for (const [kind, changes] of [
     const result = await discoverNetworks(remote, main.name, { group });
     assert.equal(result.instanceAi.status, "enabled");
     assert.equal(result.recommended, "proxy");
-    assert.equal(result.probe.ssrf.protection, "off");
+    assert.equal(result.probe.ssrf.protection, "unknown");
+    assert.equal(result.probe.ssrf.relmioHostsAllowed, null);
+    assert.ok(result.findings.some(item => item.code === "n8n_ssrf_unverified"));
     assert.equal(result.probe.topology.workers.found, 0);
     assert.deepEqual(result.probe.topology.sharedNetworks, []);
     assert.ok(result.findings.some(item => item.code === "n8n_queue_unverified"));

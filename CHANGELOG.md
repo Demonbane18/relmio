@@ -26,7 +26,7 @@ checks the registry separately after publication.
   looks like n8n but uses another image, recognises common hosting shapes
   (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,
   Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) and
-  reverse proxies. Docker service names suggest which container runs the
+  possible reverse proxies. Docker service names suggest which container runs the
   main n8n. Check the selection before continuing.
 - The n8n check reads the version from the n8n image and, from Docker
   metadata only, queue mode and its workers, address filtering
@@ -59,6 +59,12 @@ checks the registry separately after publication.
   every container for workers. A missing, stopped or replaced worker no
   longer counts toward network coverage. A large worker record no longer
   hides a complete result for the n8n you selected.
+- An incomplete worker check no longer reports private address filtering
+  as off or treats the allow list as verified. Help explains when you can
+  keep a network that the workers share.
+- A failed check for stopped sandboxes no longer hides a running n8n.
+  Assistant review warns if the sandbox check was incomplete. Duplicate
+  container or network records cannot override earlier inspection results.
 - A failed Docker inspection no longer implies that n8n was replaced. After
   a failed discovery refresh, the wizard requires a fresh network check
   before you can review a plan for that selection.

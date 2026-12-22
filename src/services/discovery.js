@@ -61,7 +61,10 @@ async function runReadOnly(remote, command) {
 }
 
 // Facts that only add detail: a failed read leaves them unknown.
-const optionalRead = (remote, command) => remote.exec(command, READ).catch(() => null);
+async function optionalRead(remote, command) {
+  try { return await runReadOnly(remote, command); }
+  catch { return null; }
+}
 
 export function createInspectContainerImagesCommand(containerIds) {
   if (!Array.isArray(containerIds) || containerIds.length === 0 ||
@@ -84,16 +87,23 @@ export function parseContainerImagesOutput(output, containerIds) {
 
 async function readInventory(remote, command, prior) {
   const runningOnly = command === RUNNING_FACTS;
-  let facts = parseContainerFacts(await runReadOnly(remote, command));
+  const sandboxOnly = command === STOPPED_SANDBOXES;
+  const read = sandboxOnly ? optionalRead : runReadOnly;
+  let facts = parseContainerFacts(await read(remote, command));
   // Keep arbitrary container names and image tags discoverable. Drop only
   // optional hosting labels on the second, still byte-bounded list.
   if (runningOnly && facts.overflow) {
     facts = parseContainerFacts(await runReadOnly(remote, COMPACT_RUNNING), { compact: true });
   }
   const { rows, readable } = facts;
-  const sandboxOnly = command === STOPPED_SANDBOXES;
-  if ((!runningOnly && !readable) || rows.some((row) => (row.state === "running") !== runningOnly ||
-      (sandboxOnly && row.service !== N8N_SANDBOX_SERVICE))) throw connectError("vps_docker_read_failed");
+  if ((!runningOnly && !readable) || rows.some(row => (row.state === "running") !== runningOnly ||
+      (sandboxOnly && row.service !== N8N_SANDBOX_SERVICE))) {
+    if (!sandboxOnly) throw connectError("vps_docker_read_failed");
+    for (const container of prior.containers) {
+      if (container.composeProject && !container.n8nSandboxPresent) container.n8nSandboxPresent = null;
+    }
+    return prior;
+  }
   if (prior && !rows.length) return prior;
 
   // A container can disappear between the list and inspect. Keep the other
@@ -122,7 +132,7 @@ export async function discoverN8n(remote) {
     classified = await readInventory(remote, STOPPED_SANDBOXES, classified);
   }
   const hints = classified.nothingRunning
-    ? await optionalRead(remote, NOTHING_FOUND_HINTS).then((result) => (result?.code === 0 ? parseHints(result.stdout) : []))
+    ? parseHints(await optionalRead(remote, NOTHING_FOUND_HINTS))
     : [];
   const { platform, reverseProxy, findings } = describeDiscovery({ ...classified, hints });
   const { containers, candidates } = classified;
@@ -182,12 +192,21 @@ export function createImageVersionsCommand(imageIds) {
 // inspect. A name-only record is unverified, not evidence of compatibility.
 function parseNetworkRecords(output, networkNames) {
   const records = new Map(networkNames.map((name) => [name, { Name: name }]));
+  const seen = new Set();
   for (const line of typeof output === "string" ? output.split("\n") : []) {
+    if (!line) continue;
     const parts = line.trim().split("|");
-    if (parts.length !== 6) continue;
     try {
-      const [name, driver, internal, defaultBridge, attachable, ingress] = parts.map((part) => JSON.parse(part));
-      if (!records.has(name) || typeof driver !== "string" || !driver.trim() || typeof internal !== "boolean" ||
+      const name = JSON.parse(parts[0]);
+      if (!records.has(name)) continue;
+      if (seen.has(name)) {
+        records.set(name, { Name: name });
+        continue;
+      }
+      seen.add(name);
+      if (parts.length !== 6) continue;
+      const [, driver, internal, defaultBridge, attachable, ingress] = parts.map((part, index) => index ? JSON.parse(part) : name);
+      if (typeof driver !== "string" || !driver.trim() || typeof internal !== "boolean" ||
           ![null, "", "true", "false"].includes(defaultBridge) ||
           (driver === "overlay" && (typeof attachable !== "boolean" || typeof ingress !== "boolean"))) continue;
       records.set(name, {
@@ -228,10 +247,10 @@ export async function discoverNetworks(remote, containerName, { group = [] } = {
     networks.length === 0 ? null : optionalRead(remote, createInspectNetworkDetailsCommand(networks)),
     selected.imageId === null ? null : optionalRead(remote, createImageVersionsCommand([selected.imageId])),
   ]);
-  const networkRecords = parseNetworkRecords(details?.code === 0 ? details.stdout : "", networks);
+  const networkRecords = parseNetworkRecords(details, networks);
   const support = Object.fromEntries(networks.map((name) =>
     [name, describeVpsNetworkSupport(networkRecords.get(name), { outbound: true })]));
-  const version = images?.code === 0 ? parseImageVersions(images.stdout).get(selected.imageId) ?? null : null;
+  const version = images === null ? null : parseImageVersions(images).get(selected.imageId) ?? null;
   const summary = summarizeInstance({
     selected,
     peers: peerNames.map((name) => records.get(name)),

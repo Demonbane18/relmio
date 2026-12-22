@@ -4399,14 +4399,14 @@ test("Assistant plan warns only for the selected n8n sandbox without refusing or
   t.after(() => wizard.close());
   const setup = await prepareVpsNetwork(wizard.origin);
   const post = (path, body = {}) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body: JSON.stringify(body) });
-  for (const value of [undefined, false, true]) {
+  for (const value of [undefined, false, true, null]) {
     present = value;
     await post("/api/discover");
     await post("/api/networks", { containerName: "n8n-n8n-1" });
     const response = await post("/api/assistant/plan", { containerName: "n8n-n8n-1", networkName: "proxy", includeSearxng: false });
     assert.equal(response.status, 200);
     const plan = await response.json();
-    assert.equal(plan.warnings.length, value === true ? 1 : 0);
+    assert.equal(plan.warnings.length, value === true || value === null ? 1 : 0);
     if (value === true) assert.match(plan.warnings[0], /already runs its own sandbox.*second privileged runner/u);
     assert.equal(plan.privilegedRunner, true);
   }

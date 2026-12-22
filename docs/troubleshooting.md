@@ -386,11 +386,11 @@ commands inside n8n, changes n8n or its networks, or runs a fix for you.
 | `n8n_no_usable_network` | None of n8n's networks can carry a companion, for mixed reasons. | Attach n8n to a user-defined network. |
 | `n8n_network_not_local_bridge` | On this computer, the selected network is not a local bridge network. | Choose another network. |
 | `n8n_network_shared_overlay` | Other services on this Docker overlay network may be able to reach the companion. | Use it only if you trust every service on it. |
-| `n8n_queue_worker_off_network` | Some queue workers are not on a network the main n8n uses. | Choose the network every worker shares, or attach the workers yourself. |
+| `n8n_queue_worker_off_network` | Some workers do not share all of this n8n's networks. | Keep your selection if every worker shares it. Otherwise choose a shared network or attach the workers yourself. |
 | `n8n_queue_workers_elsewhere` | `EXECUTIONS_MODE=queue`, but Relmio found no workers for this n8n on the server. | Check where your workers run and whether they can reach the selected network. |
 | `n8n_queue_unverified` | Another n8n container was missing, stopped, replaced or unreadable, or the check reached its limit of 15 peers or 64 KiB. | Check that every worker shares the chosen network. |
 | `n8n_ssrf_blocks_relmio` | `N8N_SSRF_PROTECTION_ENABLED=true` and the companion hostname is not in `N8N_SSRF_ALLOWED_HOSTNAMES`. | Add the hostname, for example `n8n-openai-oauth`, in your own n8n deployment and redeploy it yourself. |
-| `n8n_ssrf_unverified` | Address filtering is on or unreadable, and the allow list uses a wildcard, IP ranges or a file. | Check the allow list yourself. |
+| `n8n_ssrf_unverified` | Relmio could not verify address filtering or its allow list. A container may be missing or unreadable, or settings may use files, wildcards or IP ranges. | Check filtering on the main n8n and each worker. Where it is on, check that the allow list includes the Relmio hostname. |
 | `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.42. | Send a test request after setup. |
 | `n8n_version_unknown` | The n8n image has no readable version label. | The connection steps show both n8n setups. |
 | `n8n_agent_reroute` | On n8n 2.43 and later, AI Agent nodes before version 3 can send Chat Completions to a custom Base URL. | If an AI Agent request fails, compare it with [Configure n8n nodes](n8n-configuration.md). |

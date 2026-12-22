@@ -644,11 +644,11 @@ export const GUIDE_ERRORS = {
       targets: NETWORK,
     },
     n8n_queue_worker_off_network: {
-      title: "Workers are on another network",
-      say: "Some n8n workers are not on the selected network, so workflows that run on them may not reach Relmio.",
+      title: "Check worker networks",
+      say: "Some workers do not share all of this n8n's networks.",
       steps: [
-        "Choose a network that every worker shares, if the list has one.",
-        "Otherwise attach the workers to the selected network in your own deployment, then check again.",
+        "Check the network you chose. If every worker shares it, keep it.",
+        "Otherwise choose a shared network or attach the workers in your own deployment, then check again.",
       ],
       targets: NETWORK,
     },
@@ -672,10 +672,11 @@ export const GUIDE_ERRORS = {
       ],
     },
     n8n_ssrf_unverified: {
-      title: "Check n8n's address allow list",
-      say: "This n8n blocks private addresses and Relmio could not read its allow list.",
+      title: "Check n8n's address filtering",
+      say: "Relmio could not verify n8n's private address filtering or its allow list.",
       steps: [
-        "Check that N8N_SSRF_ALLOWED_HOSTNAMES in your n8n deployment lists the Relmio hostname.",
+        "Check N8N_SSRF_PROTECTION_ENABLED on the main n8n and each worker.",
+        "If filtering is on, check that N8N_SSRF_ALLOWED_HOSTNAMES includes the Relmio hostname.",
         "Relmio does not check wildcards, IP ranges or settings read from files.",
       ],
     },

@@ -211,8 +211,12 @@ test("an uninspected sixteenth worker prevents a complete queue report", async (
   }
   const result = await check(host);
   assert.equal(result.networks.probe.topology.workers.found, 15);
-  assert.equal(serverCheck(result).rows.queue.code, "n8n_queue_unverified");
+  const { rows, shown } = serverCheck(result);
+  assert.equal(rows.queue.code, "n8n_queue_unverified");
   assert.deepEqual(result.networks.probe.topology.sharedNetworks, []);
+  assert.equal(rows.ssrf.code, "n8n_ssrf_unverified");
+  assert.ok(shown("chatgpt").includes(rows.ssrf.text));
+  assert.equal(result.networks.probe.ssrf.protection, "unknown");
 });
 
 test("queue mode with no observed workers falls back to proxy without reporting a shared network", async () => {
@@ -231,9 +235,10 @@ test("Server check on the Hostinger queue template: hosting facts stay hidden, a
   const { rows, shown, text } = serverCheck(await check(host));
   assert.equal(rows.queue.level, "pass");
   assert.match(rows.queue.text, /\b3 workers\b/u);
-  assert.deepEqual(PROBE_ROWS.filter(id => id !== "queue").map(id => rows[id]), [
+  assert.equal(rows.proxy.level, "pass");
+  assert.match(rows.proxy.text, /\btraefik\b/u);
+  assert.deepEqual(PROBE_ROWS.filter(id => id !== "queue" && id !== "proxy").map(id => rows[id]), [
     { id: "platform", level: "pass", text: "n8n here looks like the Hostinger n8n template.", flows: [] },
-    { id: "proxy", level: "pass", text: "A reverse proxy runs on this server: traefik.", flows: [] },
     { id: "n8n-version", level: "warn", text: "n8n reports version 2.50.9. Relmio is tested with n8n 2.36 to 2.42.", flows: [], code: "n8n_version_untested" },
     { id: "ssrf", level: "warn", text: "This n8n blocks private addresses, and its allow list lacks n8n-supergrok, relmio-claude, n8n-local-model.",
       flows: ["supergrok", "claude", "local-model"], code: "n8n_ssrf_blocks_relmio" },
@@ -263,7 +268,7 @@ test("Server check with settings in a file and no version label: what could not 
   assert.deepEqual(PROBE_ROWS.map((id) => rows[id]).filter(Boolean), [
     { id: "platform", level: "pass", text: "n8n here looks like a container started with docker run.", flows: [] },
     { id: "n8n-version", level: "warn", text: "Relmio could not read this n8n's version.", flows: [], code: "n8n_version_unknown" },
-    { id: "ssrf", level: "warn", text: "This n8n may block private addresses, and Relmio could not read its allow list.",
+    { id: "ssrf", level: "warn", text: CONNECT_CODES.n8n_ssrf_unverified.say,
       flows: ["chatgpt", "supergrok", "claude", "local-model"], code: "n8n_ssrf_unverified" },
   ]);
   assert.deepEqual(shown("assistant"), [rows["n8n-version"].text]);

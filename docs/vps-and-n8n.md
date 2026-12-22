@@ -246,8 +246,9 @@ fail leave those details unknown.
   list with `n8n_other_runtime` or `n8n_native` instead of `n8n_not_found`.
 - **Hosting shape:** the Hostinger n8n template, n8n's own Compose setup,
   DigitalOcean's 1-Click app, Coolify, Dokploy, EasyPanel, CapRover,
-  Portainer, CasaOS, Umbrel, plain `docker run`, and reverse proxies such as
-  Traefik or Caddy. A panel image is a host hint. Only details tied to
+  Portainer, CasaOS, Umbrel, plain `docker run`, and images such as
+  Traefik or Caddy that may serve as reverse proxies. A panel image is a
+  host hint. Only details tied to
   this n8n, such as a Coolify label or a panel's Compose directory, can
   trigger `n8n_panel_managed`.
 - **The selected n8n:** one required Docker inspection checks this n8n and
@@ -263,7 +264,9 @@ fail leave those details unknown.
   This limit applies to discovery, not the separate installed-sidecar check.
   Relmio keeps complete records within the first 64 KiB. A missing, stopped,
   replaced or unreadable peer, or one beyond the limit, leaves worker
-  coverage unverified. Network names share the same byte limit. If the
+  coverage and the address allow list unverified. Relmio still reports
+  filtering it saw but cannot confirm that filtering is off everywhere.
+  Network names share the same byte limit. If the
   selected n8n is gone, no longer running or replaced,
   `vps_selection_stale` asks you to choose again. An unreadable selection
   reports `vps_docker_read_failed` instead.
@@ -286,7 +289,9 @@ server check and runs two commands to read the Compose version and running
 containers. If the Docker version is missing, it reads that too. When no
 official n8n runs, a separate list checks stopped containers. For running
 Compose projects without a visible sandbox, that extra check looks only for
-stopped `sandbox-api` services. Each list that needs image names adds one
+stopped `sandbox-api` services. If that optional list fails or exceeds its
+limit, the running n8n stays selectable and Assistant review warns you to
+check for an existing sandbox. Each list that needs image names adds one
 inspection, covering at most 16 stopped containers. After the required
 container inspection, Relmio runs up to two optional inspections: network
 details if Docker lists any networks, and the image's version label if

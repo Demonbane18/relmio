@@ -337,8 +337,14 @@ export function parseInstanceProbe(output) {
       if (!understood) record.unknown = true;
     }
   }
+  const seen = new Map();
   for (const item of records) {
     if (!item.complete || !item.name || item.running === null || item.imageId === undefined) item.unknown = true;
+    const previous = seen.get(item.name);
+    if (previous) {
+      previous.unknown = true;
+      item.unknown = true;
+    } else seen.set(item.name, item);
     item.networks = [...item.networks];
   }
   return records;
@@ -517,11 +523,11 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   const modes = considered.map(executionMode);
   const mode = modes.includes("queue") ? "queue" : modes.includes("unknown") ? "unknown" : "regular";
   const release = n8nRelease(version);
-  const protections = considered.map(protectionOf);
-  const protection = release.capabilities.ssrfSetting === false ? "off"
-    : protections.includes("on") ? "on" : protections.includes("unknown") ? "unknown" : "off";
-  const lists = considered.map(allowListOf);
-  const allowList = lists.every((item) => item !== null && item.key === lists[0].key) ? lists[0] : null;
+  const protections = release.capabilities.ssrfSetting === false ? [] : considered.map(protectionOf);
+  const protection = protections.includes("on") ? "on"
+    : incomplete || protections.includes("unknown") ? "unknown" : "off";
+  const lists = incomplete ? null : considered.map(allowListOf);
+  const allowList = lists?.every(item => item !== null && item.key === lists[0].key) ? lists[0] : null;
   const ipRangesSet = considered.some((record) => record.present.has("N8N_SSRF_ALLOWED_IP_RANGES"));
   const modules = moduleStates(selected, version);
 
@@ -537,14 +543,14 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
       protection,
       allowedHostnameCount: allowList?.count ?? null,
       wildcard: allowList?.wildcard ?? null,
-      ipRangesSet,
+      ipRangesSet: incomplete && !ipRangesSet ? null : ipRangesSet,
       relmioHostsAllowed: allowList && Object.fromEntries(Object.values(RELMIO_HOSTNAMES).map((name) => [name, allowList.entries.has(name)])),
     },
     modules,
     communityPackages: { unverifiedAllowed: unverifiedPackages(selected) },
     deployment: {
       manager: own?.manager ?? (own?.composeProject ? "compose" : "run"),
-      sandboxPresent: own?.n8nSandboxPresent === true,
+      sandboxPresent: own?.n8nSandboxPresent ?? null,
     },
   };
 
@@ -570,7 +576,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   }
   if (incomplete || selectedRole === "unknown") findings.push(finding("n8n_queue_unverified"));
   else if (mode === "queue" && workers.length === 0 && selectedRole !== "worker") findings.push(finding("n8n_queue_workers_elsewhere"));
-  if (protection === "on" && (allowList === null || allowList.wildcard || ipRangesSet)) {
+  if (protection === "unknown" || (protection === "on" && (allowList === null || allowList.wildcard || ipRangesSet))) {
     findings.push(finding("n8n_ssrf_unverified", { flows: MODEL_FLOWS }));
   } else if (protection === "on") {
     for (const [flow, name] of Object.entries(RELMIO_HOSTNAMES)) {
@@ -581,8 +587,6 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
         next: { command: `N8N_SSRF_ALLOWED_HOSTNAMES=${name}` },
       }));
     }
-  } else if (protection === "unknown") {
-    findings.push(finding("n8n_ssrf_unverified", { flows: MODEL_FLOWS, text: "Relmio could not read whether this n8n blocks private addresses." }));
   }
   if (recommended !== null && overlays.has(recommended) && support[recommended]?.supported === true) {
     findings.push(finding("n8n_network_shared_overlay"));

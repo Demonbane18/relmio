@@ -242,6 +242,18 @@ test("queue workers decide the recommended network and say why", () => {
   assert.deepEqual(asWorker.findings.map(({ code }) => code), ["n8n_selected_is_worker"]);
 });
 
+test("an unread worker keeps observed filtering on but cannot confirm a deployment-wide allow list", () => {
+  const selected = record({ env: ["EXECUTIONS_MODE=queue", "N8N_SSRF_PROTECTION_ENABLED=true",
+    "N8N_SSRF_ALLOWED_HOSTNAMES=n8n-openai-oauth"] });
+  const { probe, findings } = summarizeInstance({ selected, peers: [undefined], version: "2.40.7", support: supported(selected.networks) });
+  assert.equal(probe.ssrf.protection, "on");
+  assert.equal(probe.ssrf.allowedHostnameCount, null);
+  assert.equal(probe.ssrf.wildcard, null);
+  assert.equal(probe.ssrf.relmioHostsAllowed, null);
+  assert.ok(findings.some(item => item.code === "n8n_ssrf_unverified"));
+  assert.ok(!findings.some(item => item.code === "n8n_ssrf_blocks_relmio"));
+});
+
 test("address filtering is checked per companion and anything unreadable stays a warning", () => {
   const ssrf = (env, version = "2.40.7") => summarizeInstance({ selected: record({ env }), support: supported(["n8n_default"]), version });
   const off = ssrf([]);

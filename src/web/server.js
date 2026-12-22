@@ -1561,7 +1561,9 @@ function assistantPlanWarnings(container, networks) {
   return [
     ...(container?.n8nSandboxPresent === true
       ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
-      : []),
+      : container?.n8nSandboxPresent === null
+        ? ["Relmio could not check for a stopped n8n sandbox. Check before adding another privileged runner."]
+        : []),
     ...(networks?.probe?.modules?.agents === "off"
       ? [`${CONNECT_CODES.n8n_agents_module_off.say} ${CONNECT_CODES.n8n_agents_module_off.next.text}`]
       : []),

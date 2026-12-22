@@ -142,7 +142,7 @@ function hostingRows(discovery) {
     ? `Relmio found signs of ${PLATFORM_NAMES.get(platform)} on this server.`
     : `n8n here looks like ${PLATFORM_NAMES.get(platform)}.`));
   const kinds = Array.isArray(discovery?.reverseProxy?.kinds) ? discovery.reverseProxy.kinds.filter(kind => PROXY_KINDS.includes(kind)) : [];
-  if (kinds.length > 0) rows.push(row("proxy", "pass", `A reverse proxy runs on this server: ${kinds.join(", ")}.`));
+  if (kinds.length > 0) rows.push(row("proxy", "pass", `These images may serve as a reverse proxy: ${kinds.join(", ")}.`));
   return rows;
 }
 
@@ -183,7 +183,7 @@ function probeRows(networks, networkName) {
   const blocked = allowed && typeof allowed === "object"
     ? Object.entries(RELMIO_HOSTNAMES).filter(([, name]) => allowed[name] === false) : [];
   if (hasFinding(networks, "n8n_ssrf_unverified")) {
-    rows.push(row("ssrf", "warn", "This n8n may block private addresses, and Relmio could not read its allow list.", Object.keys(RELMIO_HOSTNAMES), "n8n_ssrf_unverified"));
+    rows.push(row("ssrf", "warn", CONNECT_CODES.n8n_ssrf_unverified.say, Object.keys(RELMIO_HOSTNAMES), "n8n_ssrf_unverified"));
   } else if (ssrf?.protection === "on" && blocked.length > 0) {
     rows.push(row("ssrf", "warn", `This n8n blocks private addresses, and its allow list lacks ${blocked.map(([, name]) => name).join(", ")}.`,
       blocked.map(([flow]) => flow), "n8n_ssrf_blocks_relmio"));
