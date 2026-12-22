@@ -18,13 +18,18 @@ const NETWORK = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const KEY = /^[A-Za-z0-9_-]{43}$/u;
 const SAFE_STATUS_VALUE = /^[A-Za-z0-9_.:-]{1,64}$/u;
 const MAX_STATUS_BYTES = 64 * 1024;
-// Official Linux checksums from https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json.
-// The image pins one executable path; the launcher pins whichever binary the Dockerfile verified.
-const TARGETS = Object.freeze({
-  amd64: { platform: "linux-x64", executableSha256: "eb224419e344575faa4a1f39b290b649425a10cd5ee2ef1d003480cd9ae57eb0" },
-  arm64: { platform: "linux-arm64", executableSha256: "563a0d60ad0c223d9415768210997acb0f7134ea51dc3c238e88bc2e18ddeefa" },
+// Official Linux checksums of every pinned Claude Code release, from
+// https://downloads.claude.ai/claude-code-releases/<version>/manifest.json. New bundles use CANDIDATE_VERSION.
+// Keep a release here when the pin moves on: companions built with it must stay removable.
+const PINS = Object.freeze({
+  "2.1.317": Object.freeze({
+    amd64: "eb224419e344575faa4a1f39b290b649425a10cd5ee2ef1d003480cd9ae57eb0",
+    arm64: "563a0d60ad0c223d9415768210997acb0f7134ea51dc3c238e88bc2e18ddeefa",
+  }),
 });
-const EXECUTABLE = `/opt/claude/${CANDIDATE_VERSION}/claude`;
+const PLATFORMS = Object.freeze({ amd64: "linux-x64", arm64: "linux-arm64" });
+// The image pins one executable path; the launcher pins whichever binary the Dockerfile verified.
+const executablePath = (version) => `/opt/claude/${version}/claude`;
 const PACKAGE_JSON = '{\n  "name": "relmio-claude-companion",\n  "private": true,\n  "type": "module"\n}\n';
 // Bundle path -> packaged source. The image copies app/ with these modes, so they must stay world-readable.
 const SOURCES = Object.freeze([
@@ -48,9 +53,11 @@ export function claudeArchFromMachine(text) {
 
 // The pinned official binary for one architecture, shown to the owner before any review answer.
 export function claudeCompanionPin(arch) {
-  if (typeof arch !== "string" || !Object.hasOwn(TARGETS, arch)) throw new Error("The architecture must be amd64 or arm64.");
-  const { platform, executableSha256 } = TARGETS[arch];
-  return { arch, platform, executable: EXECUTABLE, executableSha256, version: CANDIDATE_VERSION };
+  if (typeof arch !== "string" || !Object.hasOwn(PLATFORMS, arch)) throw new Error("The architecture must be amd64 or arm64.");
+  return {
+    arch, platform: PLATFORMS[arch], executable: executablePath(CANDIDATE_VERSION),
+    executableSha256: PINS[CANDIDATE_VERSION][arch], version: CANDIDATE_VERSION,
+  };
 }
 
 // The pinned binary the owner reviews before any bundle exists. Throws on any invalid input.
@@ -63,18 +70,19 @@ export function reviewClaudeCompanion({ network, arch, models }) {
   return { network, ...pin, models: [...models] };
 }
 
-function companionLaunchConfig(arch, models, time) {
+function companionLaunchConfig(arch, models, time, version = CANDIDATE_VERSION) {
   if (!Number.isFinite(time)) throw new TypeError("The approval time is invalid.");
-  const { executableSha256 } = TARGETS[arch];
+  const executable = executablePath(version);
+  const executableSha256 = PINS[version][arch];
   return {
-    schemaVersion: 2, accountRoot: "/data/account", executable: EXECUTABLE, executableSha256, version: CANDIDATE_VERSION,
+    schemaVersion: 2, accountRoot: "/data/account", executable, executableSha256, version,
     models: [...models], companionHost: CLAUDE_COMPANION.alias, port: CLAUDE_COMPANION.port,
     qualification: {
       reviewedBy: "owner", reviewedAt: new Date(time - 1000).toISOString(),
       expiresAt: new Date(time + MAX_QUALIFICATION_MS - 3600 * 1000).toISOString(),
       officialBinaryReviewed: true, effectivePolicyReviewed: true, nativeAuthAndBillingReviewed: true, policyChangesControlled: true,
       runtime: {
-        executable: EXECUTABLE, executableSha256, version: CANDIDATE_VERSION, models: [...models], home: "/home/claude",
+        executable, executableSha256, version, models: [...models], home: "/home/claude",
         configDir: "/data/account/config", cwd: "/data/account/empty",
       },
     },
@@ -103,10 +111,12 @@ export async function buildClaudeCompanionBundle({ network, arch, models, now = 
 }
 
 // A renewal changes only the two timestamps; anything else differing from the bundle's own config is refused.
-export function renewClaudeLaunchConfig(config, now = Date.now) {
-  const arch = Object.keys(TARGETS).find((name) => TARGETS[name].executableSha256 === config?.executableSha256);
+// `version` is the pinned Claude Code release the config must approve.
+export function renewClaudeLaunchConfig(config, now = Date.now, version = CANDIDATE_VERSION) {
+  const pin = Object.hasOwn(PINS, version) ? PINS[version] : {};
+  const arch = Object.keys(pin).find((name) => pin[name] === config?.executableSha256);
   if (!arch || !validModels(config.models)) throw new TypeError("launch.json is not a Claude companion approval.");
-  const renewed = companionLaunchConfig(arch, config.models, now());
+  const renewed = companionLaunchConfig(arch, config.models, now(), version);
   const scope = (value) => ({ ...value, qualification: { ...value.qualification, reviewedAt: null, expiresAt: null } });
   if (typeof config.qualification !== "object" || config.qualification === null || Array.isArray(config.qualification) ||
     !isDeepStrictEqual(scope(config), scope(renewed))) {

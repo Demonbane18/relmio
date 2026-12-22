@@ -885,13 +885,36 @@ function normalizeInstalledSiwc(snapshot, interruptedReplacement = false) {
   };
 }
 
+// An owned runtime that an earlier Relmio built without later security fixes, and how to replace it.
+// The steps match docs/maintenance.md.
+const SECURITY_REBUILD_TEXT = Object.freeze({
+  "node-base": "an older Node.js base image",
+  "codex-ws": "ws 8.22.0, which has a known memory exhaustion advisory",
+});
+const CODEX_REPLACEMENT_STEPS = "Replace it with this version: Sign out and revoke, then Review replacement with a fresh account. Plan use cannot resume until then.";
+const SECURITY_REBUILD_STEPS = Object.freeze({
+  "codex-chatgpt": CODEX_REPLACEMENT_STEPS,
+  "codex-chat": CODEX_REPLACEMENT_STEPS,
+  "n8n-openai-oauth": CODEX_REPLACEMENT_STEPS,
+  "xai-grok-build": "Replace it with this version: set it up again on Set up on this computer. The Grok sign-in stays; clients need the new key.",
+  "n8n-supergrok-oauth": "Replace it with this version: remove it and set it up again, then sign in to Grok and give n8n the new key.",
+});
+
+function normalizeSecurityRebuild(value) {
+  if (value === undefined) return {};
+  if (!Array.isArray(value) || value.length === 0 || new Set(value).size !== value.length ||
+      !value.every(reason => Object.hasOwn(SECURITY_REBUILD_TEXT, reason))) throw dashboardContractError();
+  return { securityRebuild: [...value] };
+}
+
 function normalizeEndpointDashboardSnapshot(snapshot, definition) {
   const chatgpt = ["codex-chatgpt", "codex-chat"].includes(definition.target);
-  assertDashboardKeys(snapshot, chatgpt
+  assertDashboardKeys(snapshot, [...(chatgpt
     ? ["target", "endpoint", "auth", "canRotateCredential", "migrationRequired",
       ...(snapshot.registrationId !== undefined ? ["registrationId"] : []),
       ...(snapshot.migrationState !== undefined ? ["migrationState", "legacyResourcesPreserved"] : [])]
-    : ["target", "endpoint", "auth", "canRotateCredential"]);
+    : ["target", "endpoint", "auth", "canRotateCredential"]),
+  ...(snapshot.securityRebuild !== undefined ? ["securityRebuild"] : [])]);
   assertDashboardKeys(snapshot.auth, ["configured", "disclosure",
     ...(snapshot.auth.account !== undefined ? ["account"] : [])]);
   const siwc = chatgpt ? normalizeInstalledSiwc(snapshot) : null;
@@ -909,6 +932,7 @@ function normalizeEndpointDashboardSnapshot(snapshot, definition) {
       ...(siwc.migrationState ? { migrationState: siwc.migrationState,
         legacyResourcesPreserved: true } : {}) } : {}),
     canRotateCredential: snapshot.canRotateCredential,
+    ...normalizeSecurityRebuild(snapshot.securityRebuild),
   };
 }
 
@@ -981,6 +1005,7 @@ function normalizeStackDashboardSnapshot(snapshot) {
 function normalizeBridgeDashboardSnapshot(snapshot) {
   assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRefreshCredential",
     "canRemove", "migrationRequired",
+    ...(snapshot.securityRebuild !== undefined ? ["securityRebuild"] : []),
     ...(snapshot.canRemove === false ? ["removalBlockedReason"] : []),
     ...(snapshot.registrationId !== undefined ? ["registrationId"] : []),
     ...(snapshot.migrationState !== undefined ? ["migrationState", "legacyResourcesPreserved"] : [])]);
@@ -1002,6 +1027,7 @@ function normalizeBridgeDashboardSnapshot(snapshot) {
     migrationRequired: siwc.migrationRequired,
     ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}),
     canRefreshCredential: false, canRemove: snapshot.canRemove,
+    ...normalizeSecurityRebuild(snapshot.securityRebuild),
     ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }
@@ -1029,7 +1055,8 @@ function normalizeAssistantDashboardSnapshot(snapshot) {
 }
 
 function normalizeN8nSuperGrokDashboardSnapshot(snapshot) {
-  assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRemove"]);
+  assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRemove",
+    ...(snapshot.securityRebuild !== undefined ? ["securityRebuild"] : [])]);
   assertDashboardKeys(snapshot.auth, ["configured", "disclosure"]);
   if (
     snapshot.target !== "n8n-supergrok-oauth" ||
@@ -1045,6 +1072,7 @@ function normalizeN8nSuperGrokDashboardSnapshot(snapshot) {
     endpoint: "http://n8n-supergrok:14502/v1",
     auth: { configured: true, disclosure: "one-time" },
     canRemove: true,
+    ...normalizeSecurityRebuild(snapshot.securityRebuild),
   };
 }
 
@@ -1314,8 +1342,10 @@ function dashboardStateLabel(serviceState) {
 // The dot, badge and word a service shows. The server reports a Claude companion that is
 // not running, or whose approval lapsed, as "partial". The page names the real reason and
 // never shows such a companion as healthy. "Starting" is a calm state: Docker reports it
-// for about a minute after every install, renewal or Docker restart.
+// for about a minute after every install, renewal or Docker restart. An owned runtime that
+// an earlier release built without later security fixes is never shown as healthy either.
 function dashboardServiceStatus(service) {
+  if (service.snapshot?.securityRebuild) return { tone: "partial", label: "Replace with this version" };
   const claude = service.kind === "n8n-claude" ? service.snapshot : null;
   if (!claude || (service.state === "healthy" && claude.runtime === "running" && !claude.approvalExpired)) {
     return { tone: service.state, label: dashboardStateLabel(service.state) };
@@ -1346,6 +1376,10 @@ function dashboardServiceDescription(service) {
       return claudeKeepsStopping(runtime) ? `${CLAUDE_RUNTIME_TEXT[runtime]} ${CLAUDE_NOT_RUNNING_ADVICE}` : CLAUDE_RUNTIME_TEXT[runtime];
     }
     if (service.snapshot.approvalExpired) return "The approval has expired. Renew it before use.";
+  }
+  if (service.snapshot?.securityRebuild) {
+    const reasons = service.snapshot.securityRebuild.map(reason => SECURITY_REBUILD_TEXT[reason]).join(" and ");
+    return `An earlier Relmio built this runtime with ${reasons}. ${SECURITY_REBUILD_STEPS[service.target]}`;
   }
   if (service.state === "stopped") return "Owned service is present but stopped.";
   if (service.state === "partial") {
