@@ -191,10 +191,12 @@ Claude Code reports. The Relmio access key opens only the adapter. It is not an
 Anthropic or OpenAI key, and Claude Code never receives it.
 
 With native n8n, Claude Code runs with your real home folder, because macOS
-finds the login Keychain through it. Its account settings stay in a separate
-config folder. Anything else it reads or writes through your home folder, such
-as caches and logs, is ordinary home data that your backups and administrators
-can reach.
+finds the login Keychain through it. Its account settings stay in `account/config`.
+For login, status and prompts, Relmio sets `ANTHROPIC_CONFIG_DIR` to a private,
+empty `account/anthropic` folder so Claude Code does not use an
+[Anthropic profile](https://code.claude.com/docs/en/authentication#anthropic-profiles-and-federation-credentials)
+from your home folder. We have not tested this with a real expired login.
+Caches and logs in your home folder remain accessible to backups and administrators.
 
 Before Claude can run, you confirm a four-part review: the official binary and
 its checksum, the managed Claude Code policy on the machine, your own login
