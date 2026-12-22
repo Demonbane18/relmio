@@ -137,7 +137,7 @@ The [text generation guide](https://developers.openai.com/api/docs/guides/text.m
 
 - On every request it reads only `origin`, `host` and `authorization` (`openai-oauth-sidecar.mjs:1005-1008`; `validBearer` at `:104-109`). It reads `openai-platform` on the model list (`:987`) and `content-type` on image edits (`:940`).
 - Text requests to OpenAI carry only `authorization` and `content-type` (`:1060-1063`). The catalog call carries only `authorization` (`:1091-1093`). Image calls carry a fixed header set (`:945-955`).
-- The only log line is the startup failure (`:1159`). Request counting passes model, outcome, usage and error code (`:1050-1057`). The activity record "holds no prompts, outputs, request IDs, IP addresses, or headers" (`SPEC.md:261-262`).
+- The sidecar wrote a fixed line for startup errors caught at `:1159`. At the revision checked, an asynchronous listener error could still make Node print a stack trace. Request counting passes model, outcome, usage and error code (`:1050-1057`). The activity record "holds no prompts, outputs, request IDs, IP addresses, or headers" (`SPEC.md:261-262`).
 - Per-request headers and credential "Gateway Headers" that an owner adds in n8n are treated the same way.
 
 The sentence "The sidecar ignores them." (`docs/n8n-configuration.md:43`) is accurate.
@@ -201,7 +201,7 @@ Source paths, not captured traffic. No credential files were opened.
 | Replay cache | Memory only: reasoning items with `encrypted_content` and assistant text from completed Responses requests, up to 4,096 items, 32 MiB and six hours. | Sidecar memory; OpenAI when an `item_reference` is expanded. `openai-oauth-sidecar.mjs:19-21,364-395,1080`; `SPEC.md:235-248` |
 | Request counts | `activity/<id>.json`: per day and model, outcome, token counts and the last usage error code. No prompts, outputs, request IDs, IP addresses or headers. | Owning runtime storage; the wizard on request. `openai-oauth-sidecar.mjs:1050-1057`; `model-discovery.mjs:831-899`; `SPEC.md:250-263` |
 | Image add-on (unchanged) | Separate Codex device sign-in. Stores `codex-images/session.json` and `pending.json`. Sends the Codex bearer, account ID, prompt, edit images and fixed headers to the Codex backend. | OpenAI authentication; `chatgpt.com/backend-api/codex/images/...`; n8n receives base64 images. `src/services/codex-images.mjs:12-19,89,172,188`; `openai-oauth-sidecar.mjs:26-28,926-975` |
-| Logs and errors | One fixed stderr line when startup fails. Error bodies are bounded and known bearers are redacted. Docker captures stdout and stderr only. | Host Docker logging. `openai-oauth-sidecar.mjs:44-69,1159` |
+| Logs and errors | At the revision checked, an occupied port could produce a Node stack trace. The 2026-12-22 fix sends listener failures through the same fixed stderr line as other startup failures. Error bodies are bounded and known bearers are redacted. Docker captures stdout and stderr only. | Host Docker logging. `openai-oauth-sidecar.mjs:44-69,1159` |
 | Build and install | Image builds pull the Node.js base image and npm packages; PR #139 pins the base by digest. Installers download Node.js from nodejs.org. No credentials are involved. | Docker Hub, npm, nodejs.org. PR #139 diff. |
 
 ### Local Codex routes: App Server relay and Chat Adapter

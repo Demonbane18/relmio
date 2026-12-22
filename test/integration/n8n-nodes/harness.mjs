@@ -79,29 +79,36 @@ export async function startSidecar({ fetchImpl, host = "127.0.0.1", port = 0 }) 
     imagesStatus: async () => ({ state: "off" }),
     fetchImpl,
   });
-  const server = createSidecarServer(handler);
+  const paths = [];
+  const server = createSidecarServer((request) => {
+    if (request.method === "POST") paths.push(new URL(request.url).pathname);
+    return handler(request);
+  });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => { server.off("error", reject); resolve(); });
   });
-  return { port: server.address().port, close: async () => { handler.close(); await server.quiesce(); } };
+  return { port: server.address().port, paths, close: async () => { handler.close(); await server.quiesce(); } };
 }
 
 const responsesText = (json) => json?.output?.find((item) => item?.type === "message")?.content?.[0]?.text;
-const agentOutput = { "AI Agent": (json) => json?.output };
+const agent = { outputs: { "AI Agent": (json) => json?.output }, tool: "Calculator",
+  systemMessage: "You are a helpful assistant. Use the calculator for arithmetic." };
+const responses = "/v1/responses";
+const chat = "/v1/chat/completions";
 
-// One entry per workflow: the node whose output must carry ANSWER, whether a tool runs, the model id, and the folder
-// under n8n/. Workflows in workflows-2.50 need n8n 2.50.0 or 3.4.0.
+// Check paths before translation: both APIs send Responses requests upstream.
+// Workflows in workflows-2.50 need n8n 2.50.0 or 3.4.0.
 export const WORKFLOWS = [
-  { id: "RelmioHttpRequest", outputs: { "Responses API": responsesText, "Chat Completions": (json) => json?.choices?.[0]?.message?.content } },
-  { id: "RelmioAgentResponses", outputs: agentOutput, tool: "Calculator" },
-  { id: "RelmioAgentChat", outputs: agentOutput, tool: "Calculator" },
-  { id: "RelmioBasicLlmChain", outputs: { "Basic LLM Chain": (json) => json?.text } },
-  { id: "RelmioOpenAiMessage", outputs: { "Message a model": (json) => json?.output?.[0]?.content?.[0]?.text } },
-  { id: "RelmioAgentCatalog", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL },
-  { id: "RelmioAgentV2Chat", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL, folder: "workflows-2.50" },
-  { id: "RelmioCustomChat", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL, folder: "workflows-2.50" },
-  { id: "RelmioCustomResponses", outputs: agentOutput, tool: "Calculator", model: CATALOG_MODEL, folder: "workflows-2.50" },
+  { id: "RelmioHttpRequest", paths: [responses, chat], outputs: { "Responses API": responsesText, "Chat Completions": (json) => json?.choices?.[0]?.message?.content } },
+  { id: "RelmioAgentResponses", paths: [responses], ...agent },
+  { id: "RelmioAgentChat", paths: [chat], ...agent },
+  { id: "RelmioBasicLlmChain", paths: [responses], outputs: { "Basic LLM Chain": (json) => json?.text } },
+  { id: "RelmioOpenAiMessage", paths: [responses], outputs: { "Message a model": (json) => json?.output?.[0]?.content?.[0]?.text } },
+  { id: "RelmioAgentCatalog", paths: [responses], ...agent, model: CATALOG_MODEL },
+  { id: "RelmioAgentV2Chat", paths: [chat], ...agent, model: CATALOG_MODEL, folder: "workflows-2.50" },
+  { id: "RelmioCustomChat", paths: [chat], ...agent, model: CATALOG_MODEL, folder: "workflows-2.50" },
+  { id: "RelmioCustomResponses", paths: [responses], ...agent, model: CATALOG_MODEL, folder: "workflows-2.50" },
 ].map((spec) => ({ folder: "workflows", ...spec }));
 
 // `n8n execute --rawOutput` logs the run as one info message; with N8N_LOG_FORMAT=json each log line is a JSON object.
@@ -120,7 +127,7 @@ export function parseExecuteOutput(stdout) {
 
 // What every run checks on the requests that reached the mock upstream. `tool` names a tool the first request must
 // offer and whose result a later request must carry.
-export function upstreamProblems(requests, { model = MODEL, tool } = {}) {
+export function upstreamProblems(requests, { model = MODEL, tool, systemMessage } = {}) {
   const problems = [];
   if (!requests.length) problems.push("the mock upstream saw no request");
   requests.forEach(({ body }, index) => {
@@ -131,6 +138,9 @@ export function upstreamProblems(requests, { model = MODEL, tool } = {}) {
     if (body.tools?.some((entry) => entry?.type === "function")) problems.push(`${at}: function tools outside additional_tools`);
     if (body.input?.some((item) => item?.type === "item_reference")) problems.push(`${at}: an item_reference reached upstream`);
     if (body.input?.some((item) => item?.role === "system")) problems.push(`${at}: a system message reached upstream`);
+    if (systemMessage && !body.input?.some((item) => item?.role === "developer" && item.content === systemMessage)) {
+      problems.push(`${at}: the agent's system prompt did not arrive as a developer message`);
+    }
   });
   if (tool) {
     const offered = requests[0]?.body.input?.find((item) => item?.type === "additional_tools")?.tools ?? [];
@@ -141,8 +151,11 @@ export function upstreamProblems(requests, { model = MODEL, tool } = {}) {
   return problems;
 }
 
-export function checkExecution(spec, run, requests) {
+export function checkExecution(spec, run, requests, paths) {
   const problems = [];
+  if (spec.paths.some((path) => !paths.includes(path)) || paths.some((path) => !spec.paths.includes(path))) {
+    problems.push(`expected POST to ${spec.paths.join(", ")}; received ${paths.join(", ") || "none"}`);
+  }
   const { error, runData = {} } = run?.data?.resultData ?? {};
   if (error) problems.push(`execution error: ${String(error.message ?? "unknown").slice(0, 300)}`);
   for (const [node, text] of Object.entries(spec.outputs)) {
