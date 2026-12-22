@@ -51,7 +51,7 @@ export default function InstallPage() {
           </div>
         </section>
 
-        <WhatYouNeed headingLevel={2} />
+        <WhatYouNeed headingLevel={2} showProviderRisks />
 
         <section
           className={styles.toolbox}

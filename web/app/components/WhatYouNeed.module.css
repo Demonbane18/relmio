@@ -58,6 +58,16 @@
   line-height: 1.5;
 }
 
+.providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--rm-space-4) var(--rm-space-6);
+  border-top: 1px solid var(--rm-line);
+  padding-top: var(--rm-space-4);
+  font-size: var(--rm-text-md);
+  line-height: 1.5;
+}
+
 @media (forced-colors: active) {
   .check {
     border: 1px solid CanvasText;

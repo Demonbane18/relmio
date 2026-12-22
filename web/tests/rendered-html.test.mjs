@@ -620,6 +620,11 @@ test("renders a command-first self-hosted n8n install page", async () => {
   const checklist = html.indexOf('id="what-you-need-title"');
   assert.ok(jump > 0 && jump < checklist && checklist < html.indexOf('id="install-command"'),
     "visitors can jump over prerequisites to the installer");
+  const needs = html.slice(checklist, html.indexOf("</section>", checklist)).replaceAll("<!-- -->", "");
+  assert.match(needs, /Claude<\/strong>\s*<span[^>]*>Experimental<\/span>/u);
+  assert.match(needs, /href="\/docs\/claude-subscription#policy-risk"/u);
+  assert.match(needs, /SuperGrok<\/strong>\s*<span[^>]*>Experimental<\/span>/u);
+  assert.match(needs, /href="\/docs\/vps-supergrok"/u);
   assert.match(html, /Self-hosted n8n/);
   assert.doesNotMatch(html, /Hostinger VPS/);
   assert.match(

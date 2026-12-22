@@ -108,6 +108,11 @@ It refreshes `app/docs/generated-content.ts` and `app/docs/generated-sections.js
 `npm run docs:check` checks both. Guide entries in `scripts/generate-docs.mjs`
 can set a short plain-text `summary` for index cards and metadata.
 
+Put each shared figure in its own paragraph, outside links. Keep other guide
+images under `docs/`. The generator owns `public/docs-images/`: it removes
+unused PNG and SVG copies, and `docs:check` reports them without writing.
+Do not put originals or symlinks in that folder.
+
 Docs search loads the section index from the site's own build on first focus.
 It matches plain substrings in headings and section text, then links to the
 matching headings below the guide results.

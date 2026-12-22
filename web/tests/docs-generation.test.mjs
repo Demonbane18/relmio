@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -181,6 +182,8 @@ test("points guide images at the site: shared figures by name, other images copi
       ["![](images/diagram.png)", /needs alt text/u],
       ["![Remote](https://example.com/x.png)", /relative path/u],
       ["![Narrow](../src/ui/figures/connect-narrow.svg)", /not a shared figure/u],
+      ["See ![Inline](../src/ui/figures/connect.svg).", /standalone/u],
+      ["[![Linked][d]](/docs)\n\n[d]: ../src/ui/figures/connect.svg", /standalone/u],
       ["![Missing](images/missing.png)", /must be a file under docs\//u],
       ["![Outside](../README.md)", /must be a file under docs\//u],
     ]) {
@@ -191,6 +194,44 @@ test("points guide images at the site: shared figures by name, other images copi
     await rm(fixtureRoot, { recursive: true, force: true });
   }
 });
+
+test("an unreferenced guide image fails the check until its public copy is removed", async (t) => {
+  const root = await mkdtemp(fixturePrefix);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const generator = await writeFixture(root, {
+    "docs/getting-started.md": "![Old](images/old.png)",
+    "docs/images/old.png": pngHeader(30, 20),
+  });
+  await execFileAsync(process.execPath, [generator]);
+  const copy = join(root, "web/public/docs-images/images/old.png");
+  await writeFile(join(root, "docs/getting-started.md"), "# No images");
+  await assert.rejects(execFileAsync(process.execPath, [generator, "--check"]), /old\.png/u);
+  assert.deepEqual(await readFile(copy), pngHeader(30, 20), "check is read-only");
+  await execFileAsync(process.execPath, [generator]);
+  await assert.rejects(readFile(copy), { code: "ENOENT" });
+  await execFileAsync(process.execPath, [generator, "--check"]);
+  await writeFile(copy, pngHeader(1, 1));
+  await assert.rejects(execFileAsync(process.execPath, [generator, "--check"]), /old\.png/u);
+});
+
+for (const side of ["source", "output"]) {
+  test(`guide image ${side} cannot escape through a linked directory`, async (t) => {
+    const root = await mkdtemp(fixturePrefix);
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const generator = await writeFixture(root, {
+      "docs/getting-started.md": "![Nested](images/example.png)",
+      "outside/example.png": pngHeader(10, 20),
+      ...side === "output" && { "docs/images/example.png": pngHeader(30, 40) },
+    });
+    const folder = join(root, side === "source" ? "docs" : "web/public/docs-images");
+    await mkdir(folder, { recursive: true });
+    await symlink(join(root, "outside"), join(folder, "images"), "junction");
+    for (const args of [[], ["--check"]]) {
+      await assert.rejects(execFileAsync(process.execPath, [generator, ...args]), /outside|symlink/u);
+      assert.deepEqual(await readFile(join(root, "outside/example.png")), pngHeader(10, 20));
+    }
+  });
+}
 
 test("resolves reference images and sorts copied sizes without changing Markdown examples", async () => {
   const root = await mkdtemp(fixturePrefix);

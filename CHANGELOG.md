@@ -22,10 +22,10 @@ checks the registry separately after publication.
   For n8n and For developers, adds SuperGrok for n8n, and describes the
   ChatGPT route as SIWC plan use. A connect figure shows how the pieces join,
   with one short packet trip when it first comes into view.
-- Home and install show What you need: self-hosted n8n in Docker, root SSH
-  sign-in for setups on your server, Docker for local setups, and your own
-  plan, or no plan for a local model. On the install page you can jump to
-  your terminal choice and see what happens after you run the command.
+- Home and install explain which setups need n8n in Docker, root SSH access
+  or a provider plan. Install flags the policy risks of experimental Claude and
+  SuperGrok connections. You can jump to your terminal choice and see what
+  happens after you run the command.
 
 ### Changed
 

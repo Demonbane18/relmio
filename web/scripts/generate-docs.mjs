@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toMarkdown } from "mdast-util-to-markdown";
 import remarkGfm from "remark-gfm";
@@ -143,6 +143,15 @@ function imageSize(path, contents) {
   throw new Error(`${relative(repositoryRoot, path)}: use a PNG, or an SVG with width and height.`);
 }
 
+function imageSource(root, file) {
+  const local = relative(root, file);
+  if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`) || !existsSync(file)) return false;
+  if (!realpathSync(file).startsWith(root + sep)) {
+    throw new Error(`${relative(repositoryRoot, file)} points outside ${relative(repositoryRoot, root)}/.`);
+  }
+  return true;
+}
+
 /** Points each image in a guide at the site. A shared figure from src/ui/figures
     becomes /figures/<name>.svg, which the renderer inlines so it follows the
     theme. Any other image must be a PNG or SVG under docs/; it is copied to
@@ -160,7 +169,7 @@ function rewriteGuide(markdown, sourcePath, images, copies) {
   // regular link, and code samples must remain byte-for-byte unchanged.
   let result = "";
   let cursor = 0;
-  visit(tree, ["image", "imageReference", "inlineCode", "code"], (node) => {
+  visit(tree, ["image", "imageReference", "inlineCode", "code"], (node, _index, parent) => {
     const { start, end } = node.position;
     result += rewriteRepositoryLinks(markdown.slice(cursor, start.offset));
     cursor = end.offset;
@@ -177,13 +186,16 @@ function rewriteGuide(markdown, sourcePath, images, copies) {
     let url;
     if (dirname(file) === figuresRoot) {
       const name = basename(file, ".svg");
-      if (extname(file) !== ".svg" || name.endsWith("-narrow") || !existsSync(file)) {
+      if (parent.type !== "paragraph" || parent.children.length !== 1) {
+        throw new Error(`${sourcePath}: ${target} must be a standalone figure in its own paragraph.`);
+      }
+      if (extname(file) !== ".svg" || name.endsWith("-narrow") || !imageSource(figuresRoot, file)) {
         throw new Error(`${sourcePath}: ${target} is not a shared figure. Point at src/ui/figures/<name>.svg.`);
       }
       url = `/figures/${name}.svg`;
     } else {
       const local = relative(docsRoot, file);
-      if (local.startsWith("..") || !existsSync(file)) {
+      if (!imageSource(docsRoot, file)) {
         throw new Error(`${sourcePath}: the image ${target} must be a file under docs/.`);
       }
       url = `/docs-images/${local.split(sep).map(encodeURIComponent).join("/")}`;
@@ -254,8 +266,39 @@ async function generate() {
   ]);
 }
 
+// Check every existing path before creating directories or following a link
+// during a read, write or cleanup. Missing directories are created only on write.
+async function* publicImages() {
+  for (const dir of [dirname(imagesRoot), imagesRoot]) {
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (!stat.isDirectory() || realpathSync(dir) !== dir) {
+      throw new Error(`${relative(webRoot, dir)} must be a directory, not a symlink.`);
+    }
+  }
+  for (const entry of await readdir(imagesRoot, { recursive: true, withFileTypes: true })) {
+    const path = resolve(entry.parentPath, entry.name);
+    if (entry.isSymbolicLink() || realpathSync(path) !== path) {
+      throw new Error(`${relative(webRoot, path)}: symlinks are not allowed in generated images.`);
+    }
+    if (entry.isDirectory()) continue;
+    if (!entry.isFile() || ![".png", ".svg"].includes(extname(path))) {
+      throw new Error(`Unexpected file in generated images: ${relative(webRoot, path)}`);
+    }
+    yield path;
+  }
+}
+
 const outputs = await generate();
+const orphans = [];
+for await (const path of publicImages()) {
+  if (!outputs.has(path)) orphans.push(path);
+}
 if (process.argv.includes("--check")) {
+  for (const path of orphans) {
+    process.stderr.write(`Unreferenced guide image: ${relative(webRoot, path)}\n`);
+    process.exitCode = 1;
+  }
   for (const [path, output] of outputs) {
     let checkedIn = null;
     try {
@@ -278,4 +321,5 @@ if (process.argv.includes("--check")) {
 } else {
   for (const path of outputs.keys()) await mkdir(dirname(path), { recursive: true });
   await Promise.all([...outputs].map(([path, output]) => writeFile(path, output)));
+  await Promise.all(orphans.map((path) => unlink(path)));
 }
