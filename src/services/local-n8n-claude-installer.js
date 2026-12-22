@@ -226,7 +226,7 @@ function containerRuntime(container) {
   return health === "starting" || health === "unhealthy" ? health : "running";
 }
 // `container` is the result of a resources() call made moments earlier in the same read-only status check.
-async function attestContainer(deps, root, marker, { running = true, container } = {}) {
+async function attestContainer(deps, root, marker, { running = true, container, removing = false } = {}) {
   const item = container === undefined ? await resources(deps, root, marker.dockerHost, marker) : container;
   if (!item) { if (!running) return null; throw new Error("The managed Claude companion is missing."); }
   const host = item.HostConfig; const mounts = item.Mounts;
@@ -235,7 +235,7 @@ async function attestContainer(deps, root, marker, { running = true, container }
       item.Config?.User !== "10001:10001" || (running && item.State?.Running !== true) ||
       host?.ReadonlyRootfs !== true || !host.CapDrop?.includes("ALL") || !host.SecurityOpt?.includes("no-new-privileges:true") ||
       Object.keys(host.PortBindings ?? {}).length !== 0 || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) ||
-      Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || network?.NetworkID !== marker.dockerNetworkId || !network.Aliases?.includes(ALIAS) ||
+      (!removing && (Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || network?.NetworkID !== marker.dockerNetworkId || !network.Aliases?.includes(ALIAS))) ||
       !Array.isArray(mounts) || mounts.length !== 2 || !mounts.some(mount => mount.Type === "volume" && mount.Name === VOLUME && mount.Destination === "/data/account" && mount.RW === true) ||
       !mounts.some(mount => mount.Type === "bind" && mount.Source === join(root, "launch.json") && mount.Destination === "/run/relmio/launch.json" && mount.RW === false)) throw new Error("The local Claude companion safety attestation failed.");
   return item;
@@ -397,7 +397,6 @@ export async function getLocalN8nClaudeStatus(dependencies = {}) {
     if (host !== marker.dockerHost) throw new Error("Docker context changed.");
     await attestFiles(deps, root, marker, { skipLaunch: true });
     const container = await resources(deps, root, host, marker);
-    await boundary(deps, root, marker, { container });
     const runtime = containerRuntime(container);
     const snapshot = createSafeLocalN8nClaudeSnapshot({ target: LOCAL_N8N_CLAUDE_TARGET, endpoint: LOCAL_N8N_CLAUDE_ENDPOINT,
       auth: { configured: true, disclosure: "one-time" }, canRemove: true, models: marker.models,
@@ -496,14 +495,14 @@ export async function changeLocalN8nClaude({ action, confirmed, review, keepLogi
     if (await dockerHost(deps, root) !== marker.dockerHost) throw new Error("The selected Docker context changed.");
     const launchImageMissing = action === "remove" && !(await ownedImage(deps, root, marker, { absentAllowed: true, recorded: true }));
     await attestFiles(deps, root, marker, { skipLaunch: launchImageMissing });
-    const container = await attestContainer(deps, root, marker, { running: action === "sign-out" });
-    await boundary(deps, root, marker, { container });
-    if (action === "renew" && !container) throw new Error("The managed Claude companion is missing.");
+    const container = await attestContainer(deps, root, marker, { running: action === "sign-out", removing: action === "remove" });
     if (action === "sign-out") {
       await run(deps, root, marker.dockerHost, ["exec", "-w", "/data/account/empty", container.Id, ...authArgs(marker.launchConfig.version), "logout"], { timeoutMs: 60_000, maxOutputBytes: 4096 });
       return { target: LOCAL_N8N_CLAUDE_TARGET, changed: true };
     }
     if (action === "renew") {
+      if (!container) throw new Error("The managed Claude companion is missing.");
+      await boundary(deps, root, marker, { container });
       // The host may not read launch.json once it is 10001-owned; readMarker proved this text hashes to the marker.
       const previous = { contents: `${JSON.stringify(marker.launchConfig, null, 2)}\n`, hash: marker.files["launch.json"] };
       marker.launchConfig = renewClaudeLaunchConfig(marker.launchConfig, () => deps.now().getTime(), deps.claudeVersion);

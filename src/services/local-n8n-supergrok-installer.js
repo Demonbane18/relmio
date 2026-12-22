@@ -440,7 +440,6 @@ export async function getLocalN8nSuperGrokStatus(dependencies = {}) {
       return { target: LOCAL_N8N_SUPERGROK_TARGET, managed: false, state: "unavailable" };
     }
     const { files } = await attestStoredManagedFiles(fileSystem, root, marker);
-    await attestNetwork(marker, runProcess, root);
     await attestOwned(marker, runProcess, root, { state: "recovery" });
     // Only this version writes the pinned Node.js base; any other Dockerfile built an older one.
     const securityRebuild = securityRebuildReasons(LOCAL_N8N_SUPERGROK_TARGET, undefined,
@@ -483,7 +482,6 @@ export async function removeLocalN8nSuperGrok({ confirmed }, dependencies = {}) 
       const marker = managed.marker;
       const ownedFiles = await attestStoredManagedFiles(fileSystem, root, marker);
       if (await resolveDockerHost(runProcess, root, env, platform) !== marker.dockerHost) throw new Error("The selected Docker context changed.");
-      await attestNetwork(marker, runProcess, root);
       await recoverOwnedProject(marker, runProcess, root);
       await removeFreshGeneratedRoot(fileSystem, root, ownedFiles.files, ownedFiles.rootIdentity);
       return { removed: true, target: LOCAL_N8N_SUPERGROK_TARGET };

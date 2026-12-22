@@ -89,7 +89,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
         },
         Mounts: [{ Type: "volume", Name: VOLUME, Destination: "/root/.ollama", RW: true }],
         NetworkSettings: {
-          Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: ["n8n-local-model", "local-model"] } },
+          Networks: networkFlags.Id && runtime === "stopped" ? {} : { "fixture-net": { NetworkID: NETWORK, Aliases: ["n8n-local-model", "local-model"] } },
           Ports: { "11434/tcp": published ? [{ HostIp: "0.0.0.0", HostPort: "11434" }] : null },
         },
       });
@@ -490,16 +490,20 @@ test("local model stays manageable after Compose recreates n8n", async t => {
 });
 
 for (const fault of ["changeNetwork", "claimAlias"]) {
-  test(`local model refuses a changed Docker boundary after installation: ${fault}`, async t => {
+  test(`local model refuses retry but keeps reviewed cache removal: ${fault}`, async t => {
     const runProcess = runner();
     const dependencies = safe({ homeDirectory: await home(t), runProcess });
     await installLocalN8nModel({ plan: plan(), confirmed: true }, dependencies);
-    runProcess.complete();
-    const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
+    runProcess.complete("model-error");
+    const retry = await reviewLocalN8nModelAction({ action: "retry" }, dependencies);
     runProcess[fault]();
-    assert.equal((await getLocalN8nModelStatus(dependencies)).status, "unavailable");
-    await assert.rejects(() => applyLocalN8nModelAction({ review, confirmed: true }, dependencies));
-    assert.equal(runProcess.state().volume, true);
+    await assert.rejects(() => applyLocalN8nModelAction({ review: retry, confirmed: true }, dependencies));
+    assert.equal(runProcess.state().runtime, "running");
+    runProcess.setRuntimeStopped();
+    assert.equal((await getLocalN8nModelStatus(dependencies)).managed, true);
+    const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
+    assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, dependencies)).removed, true);
+    assert.equal(runProcess.state().volume, false);
   });
 }
 

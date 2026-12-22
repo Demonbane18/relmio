@@ -35,6 +35,7 @@ function labels(project) { return { "com.docker.compose.project": project, "com.
 function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = true, aliasCollision = false, published = false, foreignResource = false, wrongImage = false, extraNetwork = false, configFails = false, configFailureHook, buildFails = false, buildLeavesImage = false, upFails = false, verifierFails = false, cleanupFails = false, volumeOnlyAfterUpFailure = false } = {}) {
   const calls = []; let started = false; let image = false; let resourcesRemoved = false; let partialVolume = false;
   const project = `relmio-n8n-supergrok-oauth-${INSTALL}`;
+  let missingNetwork = false;
   const result = async (spec) => {
     calls.push(spec); const a = spec.args ?? []; const joined = a.join(" ");
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return { code: 0, stdout: `${JSON.stringify(HOST)}\n`, stderr: "" };
@@ -43,6 +44,7 @@ function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = tru
       return { code: 0, stdout: JSON.stringify({ Id: a.at(-1), Name: "/new-n8n", NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["n8n"] } } } }) };
     }
     if (a[0] === "network" && a[1] === "inspect") {
+      if (missingNetwork) return { code: 1, stdout: "", stderr: "Error: No such network: fixture-shared" };
       const containers = n8nAvailable ? { [N8N]: { Name: "fixture-n8n" } } : { ["8".repeat(64)]: { Name: "new-n8n" } };
       if (started && !resourcesRemoved) containers[SIDECAR] = { Name: `${project}-supergrok-oauth-1` };
       if (aliasCollision) containers["e".repeat(64)] = { Name: "attacker" };
@@ -70,6 +72,7 @@ function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = tru
   result.calls = calls;
   result.recreateN8n = () => { n8nAvailable = false; };
   result.changeNetwork = () => { changedNetwork = true; };
+  result.loseNetwork = () => { missingNetwork = true; };
   result.claimAlias = () => { aliasCollision = true; };
   result.setForeignResource = (value) => { foreignResource = value; };
   result.setSidecarRunning = (value) => { started = value; };
@@ -292,14 +295,13 @@ test("SuperGrok stays manageable after Compose recreates n8n", async t => {
   assert.equal((await remove()).removed, true);
 });
 
-for (const fault of ["changeNetwork", "claimAlias"]) {
-  test(`SuperGrok refuses a changed Docker boundary after installation: ${fault}`, async t => {
-    const { runProcess, signIn, status, remove } = await fromRelease(t, "0.25.1");
+for (const fault of ["changeNetwork", "loseNetwork", "claimAlias"]) {
+  test(`SuperGrok refuses sign-in but keeps owned removal: ${fault}`, async t => {
+    const { runProcess, signIn, snapshot, remove } = await fromRelease(t, "0.25.1");
     runProcess[fault]();
-    assert.equal(await status(), "unavailable");
+    assert.equal((await snapshot()).canRemove, true);
     await assert.rejects(signIn);
-    await assert.rejects(remove);
-    assert.equal(runProcess.calls.some(({ args }) => args.includes("down")), false);
+    assert.equal((await remove()).removed, true);
   });
 }
 

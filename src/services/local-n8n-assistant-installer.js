@@ -254,7 +254,7 @@ export async function getLocalN8nAssistantStatus({
       platform,
       lockDownPath,
     });
-    await attestInstalledNetwork({ plan, installation, runProcess, cwd: installRoot, env, platform });
+    await attestAssistantHost({ plan, runProcess, cwd: installRoot, env, platform });
     const environment = await readCanonicalPrivateManagedFile({
       fileSystem,
       path: join(installRoot, ".env"),
@@ -275,6 +275,11 @@ export async function getLocalN8nAssistantStatus({
     const snapshot = localN8nAssistantSnapshot(installation);
     if (!resources.exists || !resources.exact) {
       return { target, managed: true, state: "partial" };
+    }
+    try {
+      await attestAssistantAliases({ plan, installation, runProcess, cwd: installRoot, installed: true });
+    } catch {
+      return { target, managed: true, state: "partial", snapshot };
     }
     const expectedServices = getAssistantServiceNames(installation).filter(
       (service) => service !== "relmio-sandbox-certs",
@@ -820,12 +825,11 @@ async function inspectSelectedNetwork({ plan, runProcess, cwd }) {
   return parseJson(result.stdout.trim(), "Selected n8n network inspection");
 }
 
-async function attestInstalledNetwork({ plan, installation, runProcess, cwd, env, platform }) {
+async function attestAssistantHost({ plan, runProcess, cwd, env, platform }) {
   const docker = await getLocalDockerStatus({ runProcess, cwd, env, platform });
   if (!docker.dockerAvailable || docker.dockerHost !== plan.dockerHost) {
     throw new Error("Select the Docker context where you installed the Assistant tools.");
   }
-  await attestAssistantAliases({ plan, installation, runProcess, cwd, installed: true });
 }
 
 async function attestAssistantAliases({
@@ -834,6 +838,7 @@ async function attestAssistantAliases({
   runProcess,
   cwd,
   installed = false,
+  addingSearch = false,
 }) {
   const network = await inspectSelectedNetwork({ plan, runProcess, cwd });
   if (network?.Id !== plan.dockerNetworkId || network?.Name !== plan.networkName ||
@@ -860,7 +865,7 @@ async function attestAssistantAliases({
       return parseJson(result.stdout, "Assistant network member inspection");
     },
     ownsAlias(item, alias) {
-      if (!installed) return false;
+      if (!installed || (addingSearch && alias === installation.searxngAlias)) return false;
       requireOwnedLabels(item.Config, installation);
       return item.Name === `/${alias === installation.sandboxAlias ? names.api : names.searxng}`;
     },
@@ -1582,23 +1587,7 @@ async function attestSearxngIdentityIsFree({
   runProcess,
   cwd,
 }) {
-  const network = await inspectSelectedNetwork({ plan, runProcess, cwd });
-  if (
-    network?.Id !== plan.dockerNetworkId ||
-    network?.Name !== plan.networkName ||
-    network?.Internal !== false ||
-    !network.Containers ||
-    typeof network.Containers !== "object" ||
-    Array.isArray(network.Containers)
-  ) {
-    throw new Error("The selected n8n Docker network changed. Review a fresh SearXNG enablement plan.");
-  }
-  for (const endpoint of Object.values(network.Containers)) {
-    const aliases = Array.isArray(endpoint?.Aliases) ? endpoint.Aliases : [];
-    if (endpoint?.Name === installation.searxngAlias || aliases.includes(installation.searxngAlias)) {
-      throw new Error("The generated SearXNG network alias is already in use. Nothing was changed.");
-    }
-  }
+  await attestAssistantAliases({ plan, installation, runProcess, cwd, installed: true, addingSearch: true });
   const names = getAssistantContainerNames(installation);
   const containers = await listDockerResources({
     kind: "container",
@@ -2049,7 +2038,7 @@ export async function removeLocalN8nAssistant(
       platform,
       lockDownPath,
     });
-    await attestInstalledNetwork({ plan, installation, runProcess, cwd: installRoot, env, platform });
+    await attestAssistantHost({ plan, runProcess, cwd: installRoot, env, platform });
     await inspectOwnedProject({
       installation,
       runProcess,

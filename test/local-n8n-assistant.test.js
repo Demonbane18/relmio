@@ -1295,12 +1295,13 @@ test("local Assistant stays manageable after Compose recreates n8n", async t => 
 });
 
 for (const fault of ["changeNetwork", "claimAlias"]) {
-  test(`local Assistant refuses a changed Docker boundary after installation: ${fault}`, async t => {
+  test(`local Assistant reports partial and keeps owned removal: ${fault}`, async t => {
     const { runProcess, dependencies, alias } = await installedAssistant(t);
     runProcess[fault](alias);
-    assert.equal((await getLocalN8nAssistantStatus(dependencies)).state, "unavailable");
-    await assert.rejects(() => removeLocalN8nAssistant({ confirmed: true }, dependencies));
-    assert.equal(runProcess.calls.some(({ args }) => args.includes("down")), false);
+    const status = await getLocalN8nAssistantStatus(dependencies);
+    assert.equal(status.state, "partial");
+    assert.equal(status.snapshot.canRemove, true);
+    assert.equal((await removeLocalN8nAssistant({ confirmed: true }, dependencies)).removed, true);
   });
 }
 

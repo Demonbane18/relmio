@@ -179,12 +179,9 @@ async function selection(plan, marker, boundary, cwd) {
     throw new Error("Selected n8n container inspection failed. Start the reviewed container. If it was replaced, review cache removal before setting up the model again.");
   });
   if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true || n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId || !/^(?:(?:(?:docker\.n8n\.io|docker\.io)\/)?n8nio\/n8n)(?::[A-Za-z0-9_.-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/u.test(n8n.Config?.Image)) throw new Error("Selected n8n container changed. Start the reviewed n8n container under its original name and review again.");
-  await attestNetwork(marker, boundary, cwd, n8n);
-}
-async function attestNetwork(marker, boundary, cwd, n8n) {
-  const network = await inspect(boundary, marker, cwd, "network", marker.networkName);
+  const network = await inspect(boundary, marker, cwd, "network", plan.networkName);
   assertLocalModelNetworkEligibility(network);
-  if (network.Id !== marker.dockerNetworkId || network.Name !== marker.networkName || (n8n && !network.Containers?.[n8n.Id])) throw new Error("Selected n8n network changed. Review again.");
+  if (network.Id !== plan.dockerNetworkId || network.Name !== plan.networkName || !network.Containers?.[plan.n8nContainerId]) throw new Error("Selected n8n network changed. Review again.");
   await attestLocalN8nAliases({
     network, inspected: n8n, aliases: [LOCAL_N8N_MODEL_HOSTNAME, SERVICE],
     inspect: id => inspect(boundary, marker, cwd, "container", id),
@@ -227,17 +224,22 @@ function environmentMatches(actual, expected) {
   }
   return true;
 }
-function attestRuntime(marker, owned, { running = true, health = true } = {}) {
+function attestRuntime(marker, owned, { running = true, health = true, removing = false } = {}) {
   const item = owned.runtime;
   const host = item?.HostConfig;
   if (typeof item?.State?.Running !== "boolean") throw new Error("The owned model runtime state is unavailable.");
-  if (!item || !owned.volume || !DIGEST.test(marker.runtimeImageId) || item.Image !== marker.runtimeImageId || item.Config?.Image !== LOCAL_MODEL_RUNTIME_IMAGE || (running && item.State?.Running !== true) || (running && health && item.State?.Health?.Status !== "healthy") || item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || !item.NetworkSettings.Networks[marker.networkName].Aliases?.includes(LOCAL_N8N_MODEL_HOSTNAME) || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || !["no", "unless-stopped"].includes(host?.RestartPolicy?.Name) || host?.PidsLimit !== 256 || item.Mounts?.length !== 1 || item.Mounts[0].Type !== "volume" || item.Mounts[0].Name !== owned.volume.Name || item.Mounts[0].Destination !== "/root/.ollama" || item.Mounts[0].RW !== true || host?.Memory !== marker.memoryBytes || host?.MemorySwap !== marker.memoryBytes || host?.NanoCpus !== Math.round(marker.cpus * 1e9) || !environmentMatches(item.Config?.Env, { OLLAMA_HOST: "0.0.0.0:11434", OLLAMA_NO_CLOUD: "1", OLLAMA_NOPRUNE: "1", OLLAMA_MODELS: "/root/.ollama/models", OLLAMA_CONTEXT_LENGTH: marker.contextTokens, OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", NVIDIA_VISIBLE_DEVICES: "void", CUDA_VISIBLE_DEVICES: "-1" })) throw new Error("The model runtime is not an attested private owned container.");
+  const network = item.NetworkSettings?.Networks?.[marker.networkName];
+  if (!item || !owned.volume || !DIGEST.test(marker.runtimeImageId) || item.Image !== marker.runtimeImageId || item.Config?.Image !== LOCAL_MODEL_RUNTIME_IMAGE || (running && item.State?.Running !== true) || (running && health && item.State?.Health?.Status !== "healthy") ||
+      (!removing && (network?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings.Networks).length !== 1 || !network.Aliases?.includes(LOCAL_N8N_MODEL_HOSTNAME))) ||
+      Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || !["no", "unless-stopped"].includes(host?.RestartPolicy?.Name) || host?.PidsLimit !== 256 || item.Mounts?.length !== 1 || item.Mounts[0].Type !== "volume" || item.Mounts[0].Name !== owned.volume.Name || item.Mounts[0].Destination !== "/root/.ollama" || item.Mounts[0].RW !== true || host?.Memory !== marker.memoryBytes || host?.MemorySwap !== marker.memoryBytes || host?.NanoCpus !== Math.round(marker.cpus * 1e9) || !environmentMatches(item.Config?.Env, { OLLAMA_HOST: "0.0.0.0:11434", OLLAMA_NO_CLOUD: "1", OLLAMA_NOPRUNE: "1", OLLAMA_MODELS: "/root/.ollama/models", OLLAMA_CONTEXT_LENGTH: marker.contextTokens, OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", NVIDIA_VISIBLE_DEVICES: "void", CUDA_VISIBLE_DEVICES: "-1" })) throw new Error("The model runtime is not an attested private owned container.");
 }
-function attestHelper(marker, owned) {
+function attestHelper(marker, owned, { removing = false } = {}) {
   const item = owned.helper;
   const host = item?.HostConfig;
   if (typeof item?.State?.Running !== "boolean") throw new Error("The owned acquisition helper state is unavailable.");
-  if (!item || !DIGEST.test(marker.helperImageId) || item.Image !== marker.helperImageId || item.Config?.Image !== `relmio-n8n-local-model-acquisition-${marker.installId}:local` || item.Config?.Cmd?.length !== (marker.operationExpectedDigest ? 3 : 2) || item.Config.Cmd[0] !== marker.modelId || item.Config.Cmd[1] !== marker.operationId || (marker.operationExpectedDigest && item.Config.Cmd[2] !== marker.operationExpectedDigest) || item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || host?.RestartPolicy?.Name !== "no" || host?.Memory !== 268_435_456 || host?.MemorySwap !== 268_435_456 || host?.NanoCpus !== 500_000_000 || host?.PidsLimit !== 64 || item.Mounts?.length !== 0) throw new Error("The model acquisition helper is not attested.");
+  if (!item || !DIGEST.test(marker.helperImageId) || item.Image !== marker.helperImageId || item.Config?.Image !== `relmio-n8n-local-model-acquisition-${marker.installId}:local` || item.Config?.Cmd?.length !== (marker.operationExpectedDigest ? 3 : 2) || item.Config.Cmd[0] !== marker.modelId || item.Config.Cmd[1] !== marker.operationId || (marker.operationExpectedDigest && item.Config.Cmd[2] !== marker.operationExpectedDigest) ||
+      (!removing && (item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings.Networks).length !== 1)) ||
+      Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || host?.RestartPolicy?.Name !== "no" || host?.Memory !== 268_435_456 || host?.MemorySwap !== 268_435_456 || host?.NanoCpus !== 500_000_000 || host?.PidsLimit !== 64 || item.Mounts?.length !== 0) throw new Error("The model acquisition helper is not attested.");
 }
 function outcome(marker, owned, log) {
   if (!marker.operationId) return { status: "runtime-ready", modelDigest: null, progress: null, reason: null };
@@ -490,7 +492,6 @@ export async function getLocalN8nModelStatus(dependencies = {}) {
     if (!marker) return absent;
     if (await context(runProcess, root, env, platform) !== marker.dockerHost) return { ...absent, status: "unavailable" };
     await attestFiles(fs, root, marker, platform, lockDownPath);
-    await attestNetwork(marker, runProcess, root);
     return await observed(marker, root, runProcess);
   } catch { return { ...absent, status: "unavailable" }; }
 }
@@ -529,9 +530,10 @@ export async function applyLocalN8nModelAction({ review, confirmed }, dependenci
     if (JSON.stringify(current) !== JSON.stringify(review)) throw new Error("The reviewed model installation changed.");
     const candidate = review.action === "retry" ? await retryCandidate(marker, root, runProcess, fs, platform, lockDownPath, readAcquisition, readCatalog) : null;
     const owned = candidate?.owned ?? await resources(runProcess, marker, root);
-    if (owned.runtime) attestRuntime(marker, owned, { running: false });
+    const removing = review.action === "remove";
+    if (owned.runtime) attestRuntime(marker, owned, { running: false, removing });
     else await assertVacant(runProcess, marker, root, "container", `${marker.projectName}-${SERVICE}-1`);
-    if (owned.helper) attestHelper(marker, owned);
+    if (owned.helper) attestHelper(marker, owned, { removing });
     else if (marker.operationName) await assertVacant(runProcess, marker, root, "container", marker.operationName);
     if (!owned.volume) await assertVacant(runProcess, marker, root, "volume", `${marker.projectName}_${VOLUME}`);
     const helperImage = candidate ? candidate.image : await ownedHelperImage(runProcess, marker, root);

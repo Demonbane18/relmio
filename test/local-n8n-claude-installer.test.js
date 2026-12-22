@@ -49,7 +49,7 @@ async function fixture(t, flags = {}) {
     HostConfig: { ReadonlyRootfs: true, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], PortBindings: flags.published ? { "14502/tcp": [{}] } : {} },
     Mounts: [{ Type: "volume", Name: "relmio-claude_claude-account", Destination: "/data/account", RW: true },
       { Type: "bind", Source: join(root, "launch.json"), Destination: "/run/relmio/launch.json", RW: false }],
-    NetworkSettings: { Ports: {}, Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["relmio-claude"] }, ...(flags.extraNetwork ? { other: {} } : {}) } } });
+    NetworkSettings: { Ports: {}, Networks: flags.detached ? {} : { "fixture-shared": { NetworkID: NETWORK, Aliases: ["relmio-claude"] }, ...(flags.extraNetwork ? { other: {} } : {}) } } });
   // Every container the fake Docker host has: n8n, the companion once it exists, a manual Compose project and unrelated ones.
   const inventory = async () => [
     { id: n8n().Id, name: n8n().Name.slice(1), labels: {} },
@@ -193,16 +193,17 @@ test("Claude stays manageable after Compose recreates n8n", async t => {
 });
 
 for (const fault of ["changedNetwork", "claimAlias"]) {
-  test(`Claude refuses a changed Docker boundary after installation: ${fault}`, async t => {
-    const { flags, dependencies, calls } = await fixture(t);
+  test(`Claude refuses login and renewal but keeps sign-out and owned removal: ${fault}`, async t => {
+    const { flags, dependencies } = await fixture(t);
     await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, dependencies);
     flags[fault] = true;
-    assert.equal((await getLocalN8nClaudeStatus(dependencies)).state, "unavailable");
+    assert.equal((await getLocalN8nClaudeStatus(dependencies)).snapshot.canRemove, true);
     await assert.rejects(() => getLocalN8nClaudeAuthStatus({}, dependencies));
-    for (const action of ["sign-out", "remove"]) {
-      await assert.rejects(() => changeLocalN8nClaude({ action, confirmed: true }, dependencies));
-    }
-    assert.equal(calls.some(({ args }) => args.includes("down") || args.includes("logout")), false);
+    await assert.rejects(() => changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, dependencies));
+    assert.equal((await changeLocalN8nClaude({ action: "sign-out", confirmed: true }, dependencies)).changed, true);
+    flags.stopped = flags.detached = true;
+    assert.equal((await getLocalN8nClaudeStatus(dependencies)).snapshot.canRemove, true);
+    assert.equal((await changeLocalN8nClaude({ action: "remove", confirmed: true }, dependencies)).removed, true);
   });
 }
 
@@ -453,7 +454,7 @@ test("local application directories stay traversable under a restrictive umask",
   } finally { process.umask(old); }
 });
 
-test("status inspects only companion candidates and peers on its network, however many other containers the host has", async t => {
+test("status lists and inspects only companion candidates, however many other containers the host has", async t => {
   const counts = [];
   for (const unrelated of [2, 150]) {
     const f = await fixture(t, { unrelated });
@@ -463,13 +464,12 @@ test("status inspects only companion candidates and peers on its network, howeve
     assert.equal((await getLocalN8nClaudeStatus(f.dependencies)).state, "healthy");
     const status = f.calls.slice(before);
     counts.push(status.length);
-    const inspected = status.filter(spec => spec.args[0] === "container").map(spec => spec.args.at(-1));
-    assert.deepEqual(inspected.sort(), [N8N, COMPANION]);
+    assert.deepEqual(status.filter(spec => spec.args[0] === "container").map(spec => spec.args.at(-1)), [COMPANION]);
     assert.equal((await getLocalN8nClaudeAuthStatus({}, f.dependencies)).loggedIn, true);
     assert.equal(f.calls.some(spec => spec.args[0] === "container" && ![N8N, COMPANION].includes(spec.args.at(-1))), false);
   }
   assert.equal(counts[0], counts[1]);
-  assert.ok(counts[0] <= 8, `one status check ran ${counts[0]} Docker commands`);
+  assert.ok(counts[0] <= 6, `one status check ran ${counts[0]} Docker commands`);
 });
 
 test("a manual relmio-claude container or Compose project is refused among many unrelated containers", async t => {

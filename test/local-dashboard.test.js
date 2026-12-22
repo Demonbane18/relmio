@@ -827,10 +827,9 @@ test("Assistant status re-attests its Docker network and generated healthchecks"
     assertReadOnlyDockerCalls(runProcess.calls);
   }
   const runProcess = createAssistantInventoryRunner(installation, { plan, networkDrift: true });
-  assert.deepEqual(
-    await getLocalN8nAssistantStatus({ homeDirectory, env: {}, runProcess }),
-    { target: "local-n8n-assistant", managed: false, state: "unavailable" },
-  );
+  const result = await getLocalN8nAssistantStatus({ homeDirectory, env: {}, runProcess });
+  assert.equal(result.state, "partial");
+  assert.equal(result.snapshot.canRemove, true);
   assertReadOnlyDockerCalls(runProcess.calls);
 });
 

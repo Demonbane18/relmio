@@ -219,9 +219,13 @@ another checkout or user's resources on the same Docker Engine.
 
 Once setup finishes, you can manage ChatGPT, Grok, Claude, local models and
 Assistant tools even if you rename or stop n8n, or Compose replaces its
-container. Keep the same Docker host and network ID. Relmio still checks its
-own resources and refuses to proceed if another container claims a companion's
-network alias. A healthy companion does not tell you whether n8n can reach it.
+container. Use the original Docker host. Actions that start a service or
+sign you in still require the original network ID and no conflicting aliases.
+A healthy companion does not tell you whether n8n can reach it.
+
+You can remove an owned companion even if the network disappears or another
+container takes its alias. ChatGPT must already be signed out. Model removal
+still requires separate confirmation to delete the cache.
 
 ## Self-hosted n8n bridge
 

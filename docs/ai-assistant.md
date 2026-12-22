@@ -19,8 +19,9 @@ choice, then creates only
 `~/.relmio/local/n8n-ai-assistant` after you confirm.
 
 You can check status and remove the local tools even if n8n stops or Compose
-replaces its container. Keep the same Docker host and network ID. Adding
-SearXNG installs another service, so it still requires the original running
+replaces its container. If the original network disappears or changes, the
+tools show as partial. You can still remove them on the original Docker host.
+Adding SearXNG installs another service, so it still requires the original running
 n8n container under its reviewed name. If you replaced n8n, remove and set
 up the tools again to add search. Apply the new sandbox URL and key in n8n.
 

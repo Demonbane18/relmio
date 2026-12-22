@@ -172,6 +172,7 @@ function fakeDocker(destinationRoot, {
   let running = false;
   let maintenanceFault = null;
   let n8nStopped = false;
+  let networkMissing = false;
   let buildFallbacks = 0;
   const projectName = `relmio-n8n-openai-oauth-${projectInstallId}`;
   const labels = {
@@ -196,7 +197,7 @@ function fakeDocker(destinationRoot, {
     State: { Running: running, Paused: false, Health: { Status: "healthy" } },
     NetworkSettings: {
       Networks: { "relmio-test-assistant-shared": {
-        NetworkID: NETWORK_ID, Aliases: ["n8n-openai-oauth"],
+        NetworkID: !running && (networkDrift || networkMissing) ? "" : NETWORK_ID, Aliases: ["n8n-openai-oauth"],
       } },
       Ports: { "10531/tcp": null },
     },
@@ -237,7 +238,12 @@ function fakeDocker(destinationRoot, {
       assert.deepEqual(service.cap_drop, ["ALL"]);
       assert.deepEqual(service.volumes, [{ type: "volume", source: "siwc-store", target: "/home/node/.relmio-siwc" }]);
       assert.equal(model.volumes["siwc-store"].name, `${projectName}_siwc-store`);
-      assert.deepEqual(model.networks["n8n-shared"], { external: true, name: "relmio-test-assistant-shared" });
+      if (service.network_mode === "none") {
+        assert.equal(args.at(-1), "account");
+        assert.equal(service.networks, undefined);
+      } else {
+        assert.deepEqual(model.networks["n8n-shared"], { external: true, name: "relmio-test-assistant-shared" });
+      }
       assert.deepEqual(Object.keys(model.services), ["openai-oauth"]);
       assert.deepEqual(service.environment, {
         N8N_OPENAI_OAUTH_HOME: "/home/node/.relmio-siwc", RELMIO_RUNTIME_ID: projectInstallId,
@@ -257,6 +263,8 @@ function fakeDocker(destinationRoot, {
       return ok(JSON.stringify(inspected));
     }
     if (args[0] === "network" && args[1] === "inspect") {
+      if (maintenanceFault === "network-error") return { code: 1, stdout: "", stderr: "Cannot connect to Docker" };
+      if (networkMissing) return { code: 1, stdout: "", stderr: "Error response from daemon: network relmio-test-assistant-shared not found" };
       return ok(JSON.stringify({ Id: networkDrift ? "9".repeat(64) : NETWORK_ID,
         Name: "relmio-test-assistant-shared", Driver: "bridge", Scope: "local", Internal: false,
         Containers: { ...(n8nStopped ? {} : { [n8n.Id]: { Name: n8n.Name.slice(1) } }),
@@ -357,6 +365,7 @@ function fakeDocker(destinationRoot, {
   runner.recreateN8n = () => { n8n.Id = "9".repeat(64); n8n.Name = "/recreated-n8n"; };
   runner.setN8nStopped = () => { n8nStopped = true; };
   runner.changeNetwork = () => { networkDrift = true; };
+  runner.loseNetwork = () => { networkMissing = true; };
   runner.claimAlias = () => { n8n.NetworkSettings.Networks["relmio-test-assistant-shared"].Aliases.push("n8n-openai-oauth"); };
   return runner;
 }
@@ -942,15 +951,31 @@ async function bridgeFromRelease(t, release) {
     }
     return runner(spec);
   }, () => cliLine({ state: "off", revocation: "unconfirmed" }), runner.calls);
+  const removalNetworks = {};
+  const duringRemoval = async spec => {
+    if (spec.args.includes("run")) {
+      const model = JSON.parse(await readFile(spec.args[spec.args.indexOf("--file") + 1], "utf8"));
+      const service = model.services["openai-oauth"];
+      assert.equal(service.ports, undefined);
+      assert.equal(service.build, undefined);
+      assert.equal(service.pull_policy, "never");
+      if (service.network_mode) {
+        assert.equal(service.networks, undefined);
+        assert.equal(model.networks, undefined);
+      }
+      removalNetworks[spec.args.at(-1)] = service.network_mode ?? model.networks["n8n-shared"].name;
+    }
+    return removing(spec);
+  };
   return {
-    installRoot, runner, homeDirectory, registration,
+    installRoot, runner, homeDirectory, registration, removalNetworks,
     reviewReplacement: () => reviewLocalN8nSiwcReplacement({ plan }, deps(homeDirectory, runner)),
     status: () => getLocalN8nSidecarStatus(deps(homeDirectory, runner)),
     manage: (action, expectedGeneration) => manageLocalN8nSiwcInstallation({
       registrationId, action, expectedGeneration, confirmed: true, backgroundConsent: true,
     }, deps(homeDirectory, runner)),
     inspectStopped: () => inspectStoppedLocalN8nSiwcInstallation({ registrationId, confirmed: true }, deps(homeDirectory, runner)),
-    remove: () => removeLocalN8nSidecar({ confirmed: true }, deps(homeDirectory, removing)),
+    remove: () => removeLocalN8nSidecar({ confirmed: true }, deps(homeDirectory, duringRemoval)),
   };
 }
 
@@ -980,18 +1005,49 @@ test("ChatGPT can sign out and remove a paused bridge while n8n is stopped", asy
   assert.equal((await remove()).removed, true);
 });
 
+for (const fault of ["changeNetwork", "loseNetwork", "claimAlias"]) {
+  test(`ChatGPT keeps signed-out removal without joining a replacement network: ${fault}`, async t => {
+    const { runner, status, manage, remove, removalNetworks } = await bridgeFromRelease(t, "0.25.1");
+    await manage("sign-out", (await status()).snapshot.auth.account.generation);
+    runner[fault]();
+    const current = await status();
+    assert.equal(current.state, "partial");
+    assert.equal(current.snapshot.canRemove, true);
+    assert.equal((await remove()).removed, true);
+    assert.deepEqual(removalNetworks, {
+      account: "none", "sign-out": fault === "claimAlias" ? "relmio-test-assistant-shared" : "bridge",
+    });
+  });
+}
+
+test("ChatGPT keeps the signed-out volume when Docker cannot confirm the revocation network", async t => {
+  const { runner, status, manage, remove, removalNetworks } = await bridgeFromRelease(t, "0.25.1");
+  await manage("sign-out", (await status()).snapshot.auth.account.generation);
+  runner.setMaintenanceFault("network-error");
+  await assert.rejects(remove);
+  assert.deepEqual(removalNetworks, { account: "none" });
+  assert.equal(runner.calls.some(({ args }) => args.includes("down")), false);
+  runner.setMaintenanceFault(null);
+  assert.equal((await remove()).removed, true);
+  assert.equal(removalNetworks["sign-out"], "relmio-test-assistant-shared");
+});
+
 for (const fault of ["changeNetwork", "claimAlias"]) {
-  test(`ChatGPT refuses a changed Docker boundary after installation: ${fault}`, async t => {
-    const { runner, homeDirectory, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
+  test(`ChatGPT refuses plan and image actions but still checks sign-out before removal: ${fault}`, async t => {
+    const { runner, homeDirectory, status, manage, remove, removalNetworks } = await bridgeFromRelease(t, "0.25.1");
     const { generation } = (await status()).snapshot.auth.account;
     runner[fault]();
-    assert.equal((await status()).state, "unavailable");
+    assert.equal((await status()).state, "partial");
     await assert.rejects(() => manage("sign-out", generation));
+    await assert.rejects(() => manage("enable-plan", generation));
     assert.equal(runner.isRunning(), true);
     const before = runner.calls.length;
     assert.equal(await getLocalN8nSidecarUsage(deps(homeDirectory, runner)), undefined);
-    await assert.rejects(remove);
+    await assert.rejects(() => getLocalN8nCodexImagesStatus({ registrationId }, deps(homeDirectory, runner)));
     assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("exec") || args.includes("run")), false);
+    await assert.rejects(remove);
+    assert.deepEqual(removalNetworks, { account: "none" });
+    assert.equal(runner.isRunning(), true);
   });
 }
 
