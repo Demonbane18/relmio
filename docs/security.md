@@ -683,8 +683,11 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
 
 - **Stores:** on the VPS, `/docker/n8n-openai-oauth/siwc/codex-images` holds
   the Codex access and refresh tokens, the ChatGPT account ID, email, plan type
-  and token expiry. The ID token is not stored. While a sign-in is pending it
-  also holds the device code, which expires after 15 minutes. The session
+  and token expiry. New sessions also record the sidecar's ChatGPT
+  registration. The ID token is not stored. A pending sign-in holds that
+  registration, a random attempt ID and the device code, which expires
+  after 15 minutes. A failed revocation leaves only the refresh token and
+  retry metadata, never an access token or account details. The session
   folder is `0700` and owned by the sidecar user. The files are `0600`.
   Symlinks, hard links and group or other permissions are refused. A new
   shared parent is created mode `0700` and assigned root:root. An existing
@@ -725,32 +728,60 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   any input images, and identify as `originator: relmio`. The ChatGPT plan
   token is never sent to this route, and the Codex token is never used for
   text.
-- **Returns to the wizard or dashboard:** only the sign-in state, email, plan
-  type, the last six characters of the account ID, and the pending code with
-  its verification page. Tokens and the device code's internal ID stay in the
+- **Returns to the wizard or dashboard:** sign-in state, email, plan type,
+  the pending code with its verification page and expiry, revocation status
+  and random IDs for the pending attempt or retry. The account ID, tokens
+  and the device code's internal ID stay in the
   sidecar's store. On this computer, the dashboard runs the add-on's CLI with
   `docker compose exec` in the owned running sidecar, or in the short-lived
   container described above when the sidecar is stopped, and reads only its
   one-line status.
-- **Logs:** the image sign-in helper uses fixed error messages. For some image
-  request failures, the sidecar returns bounded OpenAI error fields after
-  attempting to redact the known bearer tokens and prompt. Treat errors and
-  n8n execution logs as potentially sensitive.
+- **Logs:** the image sign-in helper uses fixed error messages. The sidecar
+  does not forward OpenAI's image error text. It can return a recognized
+  policy or usage code and a reset time. Treat n8n execution logs as
+  potentially sensitive.
 - **Refresh:** Relmio treats refresh tokens as single use and marks a
   refresh as in progress before sending it. If OpenAI rejects the token as
   expired, reused or invalid, or the outcome is unknown, the add-on needs a
   new image sign-in; the old token is never retried. Other refresh errors
   keep the sign-in and return `images_unavailable`.
-- **Sign-out:** deletes the files and asks OpenAI to revoke the refresh
-  token, waiting up to 10 seconds. An unconfirmed revocation is reported. It
+- **Sign-out:** disables image access before asking OpenAI to revoke the
+  refresh token, waiting up to 10 seconds. If the request fails, the token
+  stays in protected storage only for a confirmed retry. It cannot authorize
+  images or a refresh in Relmio. On a VPS, **Delete retry token** discards
+  it. On this computer, **Remove bridge** deletes the entire volume. Neither
+  proves revocation. The sign-in may remain valid at OpenAI until it expires
+  or you end it in ChatGPT settings. If a refresh might have rotated the
+  token, even a successful revocation request is reported as unconfirmed. It
   is unknown whether revoking also affects other Codex sign-ins on the same
   account. **Sign out and revoke** for the ChatGPT session first signs out of
   images too, as a best effort. Locally, removing the sidecar does the same,
   and the dashboard reports the image revocation result for both. **Pause
   plan use** keeps the image sign-in.
   Leftover temporary record files are removed on image sign-out.
+- **Registration changes:** image status only reads the store. Sign-in
+  and refresh use the sidecar's registration. For sessions saved by 0.25.2
+  and earlier, replacement leaves the old registration on disk. Only a
+  single active mapping without conflicting account details qualifies for
+  reuse. First image use records that binding under the image lock. An old
+  pending code without a binding cannot be exchanged.
 - **Unknown:** the scopes OpenAI grants to these tokens, their lifetimes, and
   OpenAI's own limits on image size, count and prompt length.
+
+**Source check, 2026-12-22.** OpenAI separates
+[identity sign-in](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+from plan permission. Its [session guide](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions.md)
+requires separate registrations even for matching emails. The
+[token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference.md)
+describes opaque metadata, not an account ID that Relmio can compare with
+Codex. The binding is local to the sidecar and cannot verify which account
+you choose on OpenAI's page. [Codex authentication](https://developers.openai.com/codex/auth.md),
+[image generation](https://developers.openai.com/codex/image-generation.md),
+[Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+and the [privacy policy](https://openai.com/policies/privacy-policy/) do
+not establish permission to use this image route or keep credentials on
+a VPS. There are no new scopes or recipients. See the
+[scope and data review](openai-source-check-2026-12-22.md#check-2-separately-approved-permissions).
 
 ## Model discovery and checks
 

@@ -383,15 +383,12 @@ through the reviewed replacement:
    inspection of the stopped sidecar. Keep the account from the new sign-in
    selected: during a refresh, Relmio refuses to review the replacement with
    any other account saved on this computer.
-5. Review the plan and select the replacement and other approvals. If the
-   image result was `unknown` or `unavailable`, keep workflows that use the
-   sidecar disabled and leave the option to start a new image sign-in off.
-   Choose **Replace the sidecar**.
-6. If the image result was `unknown` or `unavailable`,
-   [check for a leftover image sign-in](#check-for-a-leftover-image-sign-in)
-   before entering the new key. Copy the one-time Relmio key into your n8n
-   OpenAI credential and the Assistant's API key if you use it. The old key
-   no longer works.
+5. Review the plan, select the replacement and other approvals, then choose
+   **Replace the sidecar**. The new connection cannot use the old image
+   sign-in, even if OpenAI did not confirm revocation.
+6. Copy the one-time Relmio key into your n8n OpenAI credential and the
+   Assistant's API key if you use it. The old key no longer works. If image
+   sign-out failed, [check the result and retry](#image-sign-in-after-replacement).
 7. If you need image generation again, follow
    [Turn on image generation](#turn-on-image-generation-optional).
 
@@ -460,9 +457,9 @@ select its n8n container and network, then:
 
 1. Open **Manage the installed ChatGPT session** and choose **Check installed
    account**. The image controls appear when this install owns the running
-   sidecar. If the panel says `Update the sidecar first (Review sidecar
-   update) to add image generation.`, [update the
-   sidecar](#update-the-installed-sidecar) and check again.
+   sidecar. If the panel asks you to update, choose **Review sidecar
+   update**, [update the sidecar](#update-the-installed-sidecar) and check
+   again. Updating Relmio on your computer does not update a running sidecar.
 2. Select **I understand. Sign in to Codex for images on …**, which names
    your SSH user, host and port, then choose **Sign in for images**.
 3. Choose **Open the Codex sign-in page**
@@ -471,7 +468,10 @@ select its n8n container and network, then:
    5 seconds while this browser tab is visible. Hiding the tab waits, then
    checks once when the tab is shown again. That pause does not stop n8n
    requests, ChatGPT plan use, or every other wizard poll, and it does not
-   revoke the image sign-in. Use **Cancel image sign-in** to stop.
+   revoke the image sign-in. To stop, choose **Cancel image sign-in** and
+   confirm. This cancels only that attempt. If you open another wizard, finish
+   in the original one or cancel before starting again. Checking status
+   does not complete a sign-in or change the saved session.
 
 When you approve, the panel says `Images on for` your account and Relmio
 disconnects from the VPS. If you decline or the code expires, image
@@ -499,9 +499,10 @@ Limits:
 
 To turn it off, choose **Check installed account**, select **I approve
 signing out of images on this server**, then choose **Sign out of images**.
-Relmio deletes the Codex sign-in from the server and asks OpenAI to revoke
-it. If OpenAI does not confirm the revocation, the panel says so; the files
-are deleted anyway. Relmio then disconnects from the VPS.
+Relmio turns off images and asks OpenAI to revoke the sign-in. If the
+request fails, Relmio keeps only the refresh token for a retry. It cannot
+use that token to make images or renew the sign-in. Relmio then disconnects
+from the VPS.
 
 The standalone image controls need a running sidecar. **Sign out and revoke**
 also tries to sign out the Codex image session if it is set up, even if the
@@ -517,19 +518,27 @@ does not clear or revoke it.
 server, so sign out of images first if you want it gone. For errors, see
 [Troubleshooting](troubleshooting.md#symptom-table).
 
-#### Check for a leftover image sign-in
+#### Image sign-in after replacement
 
-Keep workflows that use the sidecar disabled. If you are replacing the ChatGPT
-sign-in, leave the option to start a new image sign-in off. Once the reviewed
-replacement is running, reconnect and choose **Check installed account**. If
-an image sign-in is still shown, use **Sign out of images** again. Check the
-result before putting the new key in n8n or turning images back on.
+Each new image sign-in belongs to one ChatGPT connection. A replacement
+sidecar cannot show, renew or use the old sign-in. Text workflows can use
+the new connection while images are off.
 
-If the retry reports `unknown` or `unavailable`, or you cannot check the
-image state, stop. Keep the workflows disabled. Do not put the new key in
-n8n or turn images back on. Ask the server administrator to inspect the
-image sign-in. If you are retiring the sidecar, leave it stopped and ask
-the administrator to verify cleanup.
+A sidecar built by Relmio 0.25.2 or earlier still runs the old code. If you
+changed accounts, pause image workflows until you update the sidecar. The
+wizard asks for a reviewed update before it lets you manage images.
+After the update, an older image sign-in still works if the server has
+only the current active registration and no evidence of an account change.
+A matching email alone is not enough. Otherwise, Relmio asks you to sign
+out of images and sign in again.
+
+If sign-out was not confirmed, reconnect and choose **Check installed
+account**. If the old sign-in remains, choose **Sign out of images**.
+If a retry token remains, select the approval box and choose **Retry image
+sign-out**. To discard it instead, confirm **Delete retry token**. Deletion
+does not revoke the sign-in. It may stay valid at OpenAI until it expires
+or you end it in ChatGPT settings. Older sidecars deleted the token even
+when revocation failed, so a retry may not be available.
 
 ### See models and turn on model checks
 

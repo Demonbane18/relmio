@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CODEX_IMAGES_CLIENT_ID } from "../src/services/codex-images.mjs";
 import test from "node:test";
 import { createSidecarHandler, createSidecarServer } from "../src/gateway/openai-oauth-sidecar.mjs";
 
@@ -288,10 +292,37 @@ test("models lists gpt-image-2 only for image pickers while the Codex image sign
   }
 });
 
+test("a replaced registration cannot list or run images on the old plan", { skip: process.platform === "win32" }, async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "relmio-images-"));
+  t.after(() => rm(storageRoot, { recursive: true, force: true }));
+  const directory = join(storageRoot, "codex-images");
+  await mkdir(directory, { mode: 0o700 });
+  const now = new Date().toISOString();
+  await writeFile(join(directory, "session.json"), JSON.stringify({
+    schemaVersion: 1, clientId: CODEX_IMAGES_CLIENT_ID, ...signedLease, refreshToken: "test-refresh",
+    accessExpiresAt: new Date(Date.now() + 3600_000).toISOString(), obtainedAt: now, updatedAt: now, refreshState: "ok",
+  }), { mode: 0o600 });
+  let calls = 0;
+  const handler = createSidecarHandler({ registration: { storageRoot, registrationId: "new_owner" },
+    runtimeId: "vps_n8n", tokenVerifier: verifier, discovery: { listModels: async () => ({ models: [{ id: "gpt-image-2", display_name: "Images" }] }) },
+    fetchImpl: async () => { calls++; return generated(); } });
+  const models = await handler(new Request("http://local.test/v1/models", { headers }));
+  assert.deepEqual((await models.json()).data, []);
+  for (const request of [generate(editFields), edit(form(editFields))]) {
+    const response = await handler(request);
+    assert.equal(response.status, 401);
+    const text = await response.text();
+    assert.equal(JSON.parse(text).error.code, "images_reauthorize");
+    for (const secret of [storageRoot, signedLease.accountId, imageToken]) assert.equal(text.includes(secret), false);
+  }
+  assert.equal(calls, 0);
+});
+
 test("usage limits pass through as 429 with the Codex code and reset time", async () => {
   for (const [body, code, resetsAt] of [
     [{ error: { type: "usage_limit_reached", plan_type: "plus", resets_at: 1778836573, message: `limit for ${imageToken}` } }, "usage_limit_reached", 1778836573],
     [{ error: { code: "rate_limit_exceeded" } }, "rate_limit_exceeded", undefined],
+    [{ error: { code: signedLease.accountId } }, "rate_limited", undefined],
     ["not json", "rate_limited", undefined],
   ]) {
     const { handler, calls } = setup({ upstream: () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 429 }) });
@@ -326,7 +357,7 @@ test("upstream 401, 5xx and transport failures become 502 without retry or a for
 
 test("other upstream errors keep status and code but never echo tokens, credentials or prompts", async () => {
   const prompt = "Paint the secret garden at noon";
-  const echo = `Rejected ${prompt} with ${imageToken} from ${credential}`;
+  const echo = `Rejected ${prompt} with ${imageToken} from ${credential} for ${signedLease.accountId} at /private/codex-images/session.json`;
   const { handler } = setup({ upstream: () => Response.json({ error: { message: echo, code: "content_policy_violation", param: "prompt", type: "invalid_request_error" } },
     { status: 400, headers: { "x-request-id": `req_${imageToken}` } }) });
   for (const request of [generate({ prompt, model: "gpt-image-2" }), edit(form({ prompt, model: "gpt-image-2" }))]) {
@@ -334,7 +365,7 @@ test("other upstream errors keep status and code but never echo tokens, credenti
     const text = await response.text();
     assert.equal(response.status, 400);
     assert.equal(JSON.parse(text).error.code, "content_policy_violation");
-    for (const secret of [prompt, imageToken, credential]) assert.equal(text.includes(secret), false, secret);
+    for (const secret of [prompt, imageToken, credential, signedLease.accountId, "session.json"]) assert.equal(text.includes(secret), false);
   }
 });
 

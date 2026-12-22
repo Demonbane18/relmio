@@ -28,6 +28,13 @@ checks the registry separately after publication.
 - Assistant setup checks the reviewed installation and Docker network again
   under a server lock. It rejects malformed container IDs before inspecting
   any network members.
+- A replacement ChatGPT sidecar can no longer use the previous connection's
+  image sign-in. Update the installed sidecar to get this protection. If
+  Relmio cannot tell which connection owns an older sign-in, images stay off
+  until you sign in again. A failed image revocation leaves only a refresh
+  token for a retry. You can delete it without confirming revocation.
+- Checking image status no longer changes saved sign-ins. Cancelling now
+  needs confirmation and only affects the code you reviewed.
 
 ## [0.25.2] - 2026-12-22
 

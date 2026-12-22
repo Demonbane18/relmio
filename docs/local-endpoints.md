@@ -351,13 +351,17 @@ To turn it on later for an installed sidecar:
    owns. If the panel says `Update the sidecar first`, an older Relmio version
    built the sidecar: choose **Sign out and revoke** under **Installed ChatGPT
    account**, then **Review replacement with a fresh account**, or remove the
-   bridge and set it up again.
+   bridge and set it up again. After an account change, pause image workflows
+   until you replace the old sidecar. The replacement will not use the old
+   image sign-in.
 3. Select **I understand. Sign in to Codex for images on this computer.**,
    then choose **Sign in for images**.
 4. Choose **Open the Codex sign-in page**
    (`https://auth.openai.com/codex/device`), sign in, and enter the code the
    panel shows. The code expires after 15 minutes. Relmio checks every
-   5 seconds; use **Cancel image sign-in** to stop.
+   5 seconds in the wizard that started the sign-in. Choose **Cancel image
+   sign-in** and confirm to cancel only that attempt. Checking status does
+   not change the saved sign-in.
 
 When you approve, the panel says `Images on for` your account. In n8n, use the
 OpenAI node's **Image** actions with the same credential as your chat nodes
@@ -365,13 +369,17 @@ and pick `gpt-image-2`. The limits are in
 [Generate and edit images](n8n-configuration.md#generate-and-edit-images).
 
 To turn it off, open **Image generation**, select **I approve signing out of
-images on this computer**, then choose **Sign out of images**. Relmio deletes
-the Codex sign-in from the sidecar's volume and asks OpenAI to revoke it. If
-OpenAI does not confirm the revocation, the panel says so. **Sign out and
-revoke** and **Remove bridge** sign out of images first and report the
-revocation result. If that step does not finish, **Remove bridge** stops and
-keeps the sidecar's volume so you can try again. **Pause plan use** keeps the
-image sign-in.
+images on this computer**, then choose **Sign out of images**. Relmio turns
+off images and asks OpenAI to revoke the sign-in. If the request fails,
+the sidecar keeps only the refresh token for **Retry image sign-out**.
+It cannot renew the sign-in or make images with that token.
+
+**Sign out and revoke** and **Remove bridge** try image sign-out first and
+report the result. If the helper cannot run, **Remove bridge** keeps the
+volume so you can try again. If the helper runs but OpenAI does not confirm
+revocation, removal still deletes the bridge and its volume, including any
+retry token. The sign-in may stay valid at OpenAI until it expires or you
+end it in ChatGPT settings. **Pause plan use** keeps the image sign-in.
 
 ## SuperGrok OAuth for n8n
 

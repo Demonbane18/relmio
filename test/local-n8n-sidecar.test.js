@@ -705,28 +705,34 @@ test("local image sign-in runs one fixed CLI command in the owned running sideca
   });
   const imageCalls = () => runner.calls.filter(call => call.args.includes(IMAGES_CLI));
   const status = () => getLocalN8nCodexImagesStatus({ registrationId }, deps(homeDirectory, images));
-  const change = input => changeLocalN8nCodexImages({ registrationId, expectedContainerId: SIDECAR_ID, ...input },
+  const attemptId = "6624d8e2-774b-4714-ada4-f3ce9a152730";
+  const change = input => changeLocalN8nCodexImages({ registrationId, expectedContainerId: SIDECAR_ID, attemptId, ...input },
     deps(homeDirectory, images));
 
   assert.deepEqual(await status(), { state: "off", containerId: SIDECAR_ID });
   assert.deepEqual(imageCalls().at(-1).args, ["compose", "--project-name", projectName, "--file", "docker-compose.yml",
-    "exec", "-T", "openai-oauth", "node", IMAGES_CLI, "status"]);
+    "exec", "-T", "openai-oauth", "node", IMAGES_CLI, "v2", "status"]);
   assert.deepEqual(lockHeld, [true], "the CLI runs while the local sidecar operation lock is held");
   await assert.rejects(() => lstat(lockPath), "the lock is released afterwards");
 
-  const pending = { userCode: "ABCD-1234", verificationUrl: "https://auth.openai.com/codex/device",
+  respond = () => cliLine({ error: "invalid_command" }, 1);
+  assert.equal((await status()).state, "unavailable");
+  const pending = { attemptId, userCode: "ABCD-1234", verificationUrl: "https://auth.openai.com/codex/device",
     expiresAt: "2026-10-07T12:15:00.000Z" };
   respond = () => cliLine({ state: "pending", pending, accessToken: "must-not-leak", deviceAuthId: "must-not-leak" });
   const started = await change({ action: "login-start", confirmed: true });
   assert.deepEqual(started, { state: "pending", pending, containerId: SIDECAR_ID });
   for (const action of ["login-poll", "login-cancel", "sign-out"]) {
     await change({ action, confirmed: true });
-    assert.deepEqual(imageCalls().at(-1).args.slice(5), ["exec", "-T", "openai-oauth", "node", IMAGES_CLI, action]);
+    assert.deepEqual(imageCalls().at(-1).args.slice(5), ["exec", "-T", "openai-oauth", "node", IMAGES_CLI, "v2", action]);
+    if (action !== "sign-out") assert.equal(JSON.parse(imageCalls().at(-1).input).attemptId, attemptId);
   }
 
   const before = imageCalls().length;
   for (const [input, pattern] of [
     [{ action: "login-start", confirmed: false }, /Confirm/u],
+    [{ action: "login-cancel", confirmed: false }, /Confirm/u],
+    [{ action: "login-cancel", confirmed: true, attemptId: undefined }, /invalid/u],
     [{ action: "sign-out" }, /Confirm/u],
     [{ action: "status", confirmed: true }, /invalid/u],
     [{ action: "sign-out; docker rm -f n8n", confirmed: true }, /invalid/u],
@@ -749,7 +755,7 @@ test("local image sign-in runs one fixed CLI command in the owned running sideca
   for (const foreign of [foreignContainer, foreignVolume]) {
     await assert.rejects(() => getLocalN8nCodexImagesStatus({ registrationId }, deps(homeDirectory, foreign)));
   }
-  await assert.rejects(() => changeLocalN8nCodexImages({ registrationId, action: "login-poll",
+  await assert.rejects(() => changeLocalN8nCodexImages({ registrationId, action: "login-poll", attemptId,
     expectedContainerId: SIDECAR_ID }, deps(homeDirectory, foreignContainer)));
   assert.equal(imageCalls().length, before, "nothing rejected reaches the container");
 
