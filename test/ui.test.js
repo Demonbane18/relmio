@@ -2139,7 +2139,7 @@ test("step 3 opens recovery, the stopped owner or the refresh sign-out instead o
 });
 
 // Run the page's own navigation, sign-in, SSH guard, destination checks and review handlers.
-async function vpsReplacementPage(t, changed) {
+async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
   const script = (await readFile("src/ui/app.js", "utf8")).replace(/^import .*;$/gmu, "");
   const nodes = new Map();
   const node = () => ({
@@ -2164,7 +2164,7 @@ async function vpsReplacementPage(t, changed) {
   let connected = null;
   let generation = 0;
   let selected = siwcAccount;
-  let signedOut = false;
+  let installed = installedAccount;
   let now = Date.now();
   const requests = [];
   const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
@@ -2181,16 +2181,20 @@ async function vpsReplacementPage(t, changed) {
       case "/api/networks": return { networks: ["default", "private", "other"], recommended: "default" };
       case "/api/siwc/vps/status":
         if (body.containerName === "default") return { state: "absent", destination };
-        if (!signedOut) return { state: "owned", account: installedAccount, registrationId: installedId, destination };
+        if (installed.planEnabled) return { state: "owned", account: installed, registrationId: installedId, destination };
         return { state: "stopped", registrationId: changed === "registration" ? "other_registration" : installedId,
           destination: { ...destination, ...(["n8nContainerId", "networkId"].includes(changed) ? { [changed]: "c".repeat(64) } : {}) } };
       case "/api/siwc/vps/images/status": return { state: "off" };
       case "/api/siwc/vps/models/status": return { state: "unavailable" };
-      case "/api/siwc/vps/manage":
-        signedOut = body.action === "sign-out" && body.confirmed;
+      case "/api/siwc/vps/inspect-stopped":
         connected = null;
-        return { account: { ...installedAccount, session: "signed-out", planEnabled: false },
-          runtimeStopped: true, revocation: "confirmed" };
+        return { account: installed };
+      case "/api/siwc/vps/manage":
+        installed = { ...installed, generation: `${body.action}_generation`,
+          session: body.action === "sign-out" ? "signed-out" : "connected",
+          planEnabled: body.action === "enable-plan" };
+        connected = null;
+        return { account: installed, runtimeStopped: !installed.planEnabled, revocation: "confirmed" };
       case "/api/disconnect": connected = null; return { disconnected: true };
       case "/api/oauth/login":
         selected = freshAccount;
@@ -2239,8 +2243,7 @@ async function vpsReplacementPage(t, changed) {
     await control.fire(type);
     await settle();
   };
-  const connect = async (host, container, network) => {
-    await fire("signin-next");
+  const connect = async (host = rootIdentity.host, container = "chosen", network = "private") => {
     assert.equal(document.body.dataset.currentStep, "2");
     element("host").value = host;
     element("port").value = "22";
@@ -2257,22 +2260,58 @@ async function vpsReplacementPage(t, changed) {
   };
   await settle();
   await fire("openai-vps-route");
-  await connect(rootIdentity.host, "chosen", "private");
+  await fire("signin-next");
+  await connect();
   await fire("vps-owner-confirm", "change", true);
-  await fire("vps-owner-logout");
-  assert.equal(signedOut, true);
+  await fire(pause ? "vps-owner-disable" : "vps-owner-logout");
+  assert.equal(installed.planEnabled, false);
+  assert.equal(installed.session, pause ? "connected" : "signed-out");
   assert.equal(requests.at(-1).path, "/api/disconnect");
-  await fire("back");
-  assert.equal(document.body.dataset.currentStep, "1");
-  await fire('[data-siwc="new"]');
-  assert.equal(selected, freshAccount);
+  if (pause) {
+    now += (changed === "expired" ? 4 : 3) * 60_000;
+  } else {
+    await fire("back");
+    assert.equal(document.body.dataset.currentStep, "1");
+    await fire('[data-siwc="new"]');
+    assert.equal(selected, freshAccount);
+    await fire("signin-next");
+  }
   await connect(changed === "server" ? "another.example" : rootIdentity.host,
     changed === "container" ? "other" : "chosen", changed === "network" ? "other" : "private");
-  return { element, fire, requests, document };
+  return { element, fire, requests, document, connect };
 }
 
+for (const action of ["enable-plan", "sign-out"]) {
+  test(`VPS pause allows ${action} after reconnect to the same non-default n8n and network`, async t => {
+    const { element, fire, requests } = await stoppedVpsOwnerPage(t, { pause: true });
+    assert.equal(element("vps-owner-inspect").hidden, true);
+    assert.equal(element("vps-owner-actions").hidden, false);
+    assert.equal(element("vps-owner-replace").hidden, true);
+    assert.equal(element("vps-owner-update").hidden, true);
+    await fire("vps-owner-confirm", "change", true);
+    assert.equal(element("vps-owner-enable").disabled, true, "resume needs background consent");
+    if (action === "enable-plan") await fire("vps-owner-background-confirm", "change", true);
+    await fire(action === "enable-plan" ? "vps-owner-enable" : "vps-owner-logout");
+    assert.deepEqual(requests.filter(r => r.path === "/api/siwc/vps/manage").at(-1).input, {
+      containerName: "chosen", networkName: "private", action, confirmed: true, registrationId: installedId,
+      expectedGeneration: "disable-plan_generation", ...(action === "enable-plan" ? { backgroundConsent: true } : {}),
+    });
+  });
+}
+
+test("an expired VPS pause can be inspected once and managed on the next non-default reconnect", async t => {
+  const { fire, element, connect } = await stoppedVpsOwnerPage(t, { pause: true, changed: "expired" });
+  assert.equal(element("vps-owner-inspect").hidden, false);
+  element("vps-owner-inspect-confirm").checked = true;
+  await fire("vps-owner-inspect");
+  await connect();
+  assert.equal(element("vps-owner-inspect").hidden, true);
+  assert.equal(element("vps-owner-enable").hidden, false);
+  assert.equal(element("vps-owner-logout").hidden, false);
+});
+
 test("VPS replacement survives Back, fresh sign-in and reconnect to the same non-default n8n and network", async t => {
-  const { element, fire, requests, document } = await vpsReplacementPage(t);
+  const { element, fire, requests, document } = await stoppedVpsOwnerPage(t);
   assert.equal(element("vps-owner-replace").hidden, false);
   assert.equal(element("vps-owner-actions").hidden, true);
   assert.equal(element("vps-owner-update").hidden, true);
@@ -2286,17 +2325,20 @@ test("VPS replacement survives Back, fresh sign-in and reconnect to the same non
   assert.equal(element("install-button").disabled, true);
 });
 
-test("VPS replacement requires another inspection for a changed destination, registration or expired review", async t => {
-  for (const changed of ["server", "container", "network", "n8nContainerId", "networkId", "registration", "expired"]) {
-    await t.test(changed, async subtest => {
-      const { element, fire, requests, document } = await vpsReplacementPage(subtest, changed);
-      assert.equal(element("vps-owner-replace").hidden, true);
-      await fire("review-button");
-      assert.equal(document.activeElement, element("vps-owner-inspect-confirm"));
-      assert.equal(requests.some(r => r.path === "/api/plan"), false);
-    });
-  }
-});
+for (const pause of [false, true]) {
+  test(`VPS ${pause ? "pause" : "replacement"} requires another inspection for a changed destination, registration or expired review`, async t => {
+    for (const changed of ["server", "container", "network", "n8nContainerId", "networkId", "registration", "expired"]) {
+      await t.test(changed, async subtest => {
+        const { element, fire, requests, document } = await stoppedVpsOwnerPage(subtest, { changed, pause });
+        assert.equal(element("vps-owner-replace").hidden, true);
+        assert.equal(element("vps-owner-actions").hidden, true);
+        await fire("review-button");
+        assert.equal(document.activeElement, element("vps-owner-inspect-confirm"));
+        assert.equal(requests.some(r => r.path === "/api/plan"), false);
+      });
+    }
+  });
+}
 
 test("a sign-in refresh replaces the installed sign-in only with the registration it just made", async () => {
   const signedOut = { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now(),
