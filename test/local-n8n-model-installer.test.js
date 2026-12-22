@@ -41,8 +41,9 @@ function status(operation, state, changes = {}) {
     inferenceVerified: state === "model-ready", errorCode: state === "model-error" ? "download-failed" : null,
     writerMayBeActive: state === "downloading", updatedAt: "2026-09-26T00:00:00.000Z", ...changes }) + "\n";
 }
-function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false, foreignVolume = false, published = false, imageDrift = false, failStart = false, failImagePull = false, failHelperBuild = false, failHelperRun = false, failHelperStop = false, changedContext = false, pruneEnvironment = "1", dockerHost = HOST, diskAvailableBytes = RESOURCE.diskAvailableBytes } = {}) {
+function runner({ modelId = MODEL, networkOptions = {}, networkFlags = {}, aliasCollision = false, foreignVolume = false, published = false, imageDrift = false, failStart = false, failImagePull = false, failHelperBuild = false, failHelperRun = false, failHelperStop = false, changedContext = false, pruneEnvironment = "1", dockerHost = HOST, diskAvailableBytes = RESOURCE.diskAvailableBytes } = {}) {
   const calls = [];
+  const budget = plan({ modelId });
   let runtime = false, volume = false, helper = false, helperRunning = false, helperState = "downloading", operation = OPERATION, helperExpectedDigest = null, helperImage = false, runtimeImage = false, logChanges = {}, n8nAvailable = true, logsVisible = true, logsFail = false, restartHealthChecks = 0, pendingHealthChecks = 0, runtimeBudgetDrift = {}, helperBudgetDrift = {};
   const projectLabels = { "com.docker.compose.project": PROJECT, "io.relmio.managed": "true", "io.relmio.target": "n8n-local-model", "io.relmio.install": INSTALL };
   const result = async spec => {
@@ -79,7 +80,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
           Env: [
             "OLLAMA_HOST=0.0.0.0:11434", "OLLAMA_NO_CLOUD=1",
             ...(pruneEnvironment === null ? [] : [`OLLAMA_NOPRUNE=${pruneEnvironment}`]),
-            "OLLAMA_MODELS=/root/.ollama/models", `OLLAMA_CONTEXT_LENGTH=${plan().contextTokens}`,
+            "OLLAMA_MODELS=/root/.ollama/models", `OLLAMA_CONTEXT_LENGTH=${budget.contextTokens}`,
             "OLLAMA_NUM_PARALLEL=1", "OLLAMA_MAX_LOADED_MODELS=1",
             "NVIDIA_VISIBLE_DEVICES=void", "CUDA_VISIBLE_DEVICES=-1",
           ],
@@ -88,7 +89,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
         HostConfig: {
           PortBindings: published ? { "11434/tcp": [{ HostPort: "11434" }] } : {},
           Privileged: false, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ReadonlyRootfs: true, RestartPolicy: { Name: "unless-stopped" }, PidsLimit: 256,
-          Memory: plan().memoryBytes, MemorySwap: plan().memoryBytes, NanoCpus: Math.round(plan().cpus * 1e9), ...runtimeBudgetDrift,
+          Memory: budget.memoryBytes, MemorySwap: budget.memoryBytes, NanoCpus: Math.round(budget.cpus * 1e9), ...runtimeBudgetDrift,
         },
         Mounts: [{ Type: "volume", Name: VOLUME, Destination: "/root/.ollama", RW: true }],
         NetworkSettings: {
@@ -96,7 +97,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
           Ports: { "11434/tcp": published ? [{ HostIp: "0.0.0.0", HostPort: "11434" }] : null },
         },
       });
-      if ((at === HELPER || at === `${PROJECT}-model-pull-${operation}`) && helper) return ok({ Id: HELPER, Image: HELPER_IMAGE, Name: `/${PROJECT}-model-pull-${operation}`, Config: { Image: `relmio-n8n-local-model-acquisition-${INSTALL}:local`, Cmd: [MODEL, operation, ...(helperExpectedDigest ? [helperExpectedDigest] : [])], Labels: { ...projectLabels, "com.docker.compose.service": "acquisition", "com.docker.compose.oneoff": "True", "io.relmio.operation": operation } }, State: { Running: helperRunning, Status: helperRunning ? "running" : "exited", ExitCode: helperState === "model-ready" ? 0 : 1 }, HostConfig: { PortBindings: {}, Privileged: false, ReadonlyRootfs: true, RestartPolicy: { Name: "no" }, PidsLimit: 64, Memory: 268_435_456, MemorySwap: 268_435_456, NanoCpus: 500_000_000, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ...helperBudgetDrift }, Mounts: [], NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [] } }, Ports: {} } });
+      if ((at === HELPER || at === `${PROJECT}-model-pull-${operation}`) && helper) return ok({ Id: HELPER, Image: HELPER_IMAGE, Name: `/${PROJECT}-model-pull-${operation}`, Config: { Image: `relmio-n8n-local-model-acquisition-${INSTALL}:local`, Cmd: [modelId, operation, ...(helperExpectedDigest ? [helperExpectedDigest] : [])], Labels: { ...projectLabels, "com.docker.compose.service": "acquisition", "com.docker.compose.oneoff": "True", "io.relmio.operation": operation } }, State: { Running: helperRunning, Status: helperRunning ? "running" : "exited", ExitCode: helperState === "model-ready" ? 0 : 1 }, HostConfig: { PortBindings: {}, Privileged: false, ReadonlyRootfs: true, RestartPolicy: { Name: "no" }, PidsLimit: 64, Memory: 268_435_456, MemorySwap: 268_435_456, NanoCpus: 500_000_000, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ...helperBudgetDrift }, Mounts: [], NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [] } }, Ports: {} } });
       return absent();
     }
     if (args[0] === "network") return ok({ Id: NETWORK, Name: "fixture-net", Driver: "bridge", Scope: "local", Internal: false, Options: networkOptions, ...networkFlags, Containers: { ...(n8nAvailable ? { [N8N]: { Name: "fixture-n8n" } } : {}), ...(runtime ? { [RUNTIME]: { Name: `${PROJECT}-local-model-1` } } : {}), ...(aliasCollision ? { ["8".repeat(64)]: { Name: "n8n-local-model" } } : {}) } });
@@ -111,7 +112,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
       return absent();
     }
     if (args[0] === "image" && args[1] === "rm") { helperImage = false; return ok(); }
-    if (args[0] === "logs") return logsFail ? absent() : ok(logsVisible ? status(operation, helperState, { ...(helperState === "downloading" ? { completedBytes: 1024, totalBytes: 2048 } : {}), ...logChanges }) : "");
+    if (args[0] === "logs") return logsFail ? absent() : ok(logsVisible ? status(operation, helperState, { modelId, ...(helperState === "downloading" ? { completedBytes: 1024, totalBytes: 2048 } : {}), ...logChanges }) : "");
     if (args[0] === "container" && args[1] === "stop") { if (args.includes(HELPER)) { if (failHelperStop) return absent(); helperRunning = false; } else runtime = "stopped"; return ok(at); }
     if (args[0] === "container" && args[1] === "start") { runtime = "running"; pendingHealthChecks = restartHealthChecks; return ok(RUNTIME); }
     if (args[0] === "container" && args[1] === "rm") { if (args.includes(HELPER)) helper = false; else if (args.includes(RUNTIME)) runtime = false; return ok(); }
@@ -348,11 +349,15 @@ test("confirmed install retains a private cache during download, then verifies r
 });
 
 // Recreate the files and Docker image recorded by 0.25.1, including its helper base.
-async function recordedRuntime(deps, image) {
+async function recordedRuntime(deps, image, approvedModelDigest) {
   const root = await resolveLocalN8nModelInstallRoot(deps);
   const path = join(root, ".managed-by-relmio.json");
   const marker = JSON.parse(await fs.readFile(path, "utf8"));
   marker.runtimeImage = image;
+  if (approvedModelDigest) marker.approvedModelDigest = approvedModelDigest;
+  const catalog = await fs.readFile(new URL("../src/local-model/catalog-2026-09-26.mjs", import.meta.url), "utf8");
+  await fs.writeFile(join(root, "catalog.mjs"), catalog);
+  marker.fileHashes["catalog.mjs"] = createHash("sha256").update(catalog).digest("hex");
   for (const [file, pattern, replacement] of [
     ["compose.yaml", LOCAL_MODEL_RUNTIME_IMAGE, image],
     ["Dockerfile.acquisition", /^FROM .+$/mu, `FROM ${PUBLISHED_HELPER}`],
@@ -427,6 +432,42 @@ test("published local Ollama interrupted before pull resumes only its recorded b
   assert.equal(resumed.status, "downloading");
   assert.match(resumed.runtimeWarning, /0\.34\.4/u);
   assert.equal(runProcess.calls.filter(call => call.args.includes("pull")).at(-1).args.at(-1), PUBLISHED_OLLAMA);
+});
+
+test("local Qwen3.5 retains verified old weights but a retired download needs fresh setup", async t => {
+  const modelId = "qwen3.5:2b";
+  const previous = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner({ modelId }) });
+  await installLocalN8nModel({ plan: plan({ modelId }), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA, previous);
+  deps.runProcess.complete("model-ready", { modelDigest: previous });
+  const ready = await getLocalN8nModelStatus(deps);
+  assert.equal(ready.status, "model-ready");
+  assert.equal(ready.modelDigest, previous.slice(7));
+  deps.runProcess.complete("model-error", { errorCode: "model-identity-changed" });
+  const failed = await getLocalN8nModelStatus(deps);
+  assert.equal(failed.downloadUnavailable, true);
+  await assert.rejects(() => reviewLocalN8nModelAction({ action: "retry" }, deps));
+  const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, deps);
+  assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, deps)).cacheRetained, false);
+});
+
+test("a stopped legacy Qwen3.5 runtime can still retry its verified cache", async t => {
+  const modelId = "qwen3.5:2b";
+  const previous = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const deps = safe({ homeDirectory: await home(t), runProcess: runner({ modelId }) });
+  await installLocalN8nModel({ plan: plan({ modelId }), confirmed: true }, deps);
+  await recordedRuntime(deps, PUBLISHED_OLLAMA, previous);
+  deps.runProcess.complete("model-ready", { modelDigest: previous });
+  deps.runProcess.setRuntimeStopped();
+  const status = await getLocalN8nModelStatus(deps);
+  assert.equal(status.status, "partial");
+  assert.equal(status.downloadUnavailable, undefined);
+  const review = await reviewLocalN8nModelAction({ action: "retry" }, deps);
+  assert.equal(review.modelDigest, previous.slice(7));
+  const resumed = await applyLocalN8nModelAction({ review, confirmed: true }, { ...deps, randomBytes: () => Buffer.from(RETRY, "hex") });
+  assert.equal(resumed.status, "downloading");
+  assert.equal(deps.runProcess.calls.findLast(call => call.args.includes("run") && call.args.includes("acquisition")).args.at(-1), previous);
 });
 
 test("local Ollama refuses a swapped pin or an unknown digest even if recorded", async t => {

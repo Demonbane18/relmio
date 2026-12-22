@@ -11,6 +11,7 @@ import {
   LOCAL_MODEL_RUNTIME_IMAGE,
   LOCAL_MODEL_HELPER_IMAGE,
   identifyLocalModelRuntime,
+  installedModelNotice,
   createLocalN8nModelAcquisitionDockerfile,
   createLocalN8nModelComposeFile,
   createLocalN8nModelDockerignore,
@@ -18,7 +19,7 @@ import {
   normalizeLocalN8nModelPlan,
   hasEnabledNoNewPrivileges,
 } from "../domain/local-n8n-model.js";
-import { PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, modelRuntimeNotice } from "../local-model/runtime.js";
+import { PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE } from "../local-model/runtime.js";
 import { parseLocalModelOperationStatus } from "../local-model/acquisition.mjs";
 import { assertLocalModelNetworkEligibility } from "../domain/local-model-network.js";
 import { validateDockerName } from "../domain/validation.js";
@@ -44,6 +45,10 @@ const HASH = /^[a-f0-9]{64}$/u;
 const FILES = [COMPOSE_FILE, "Dockerfile.acquisition", ".dockerignore", "acquisition.mjs", "catalog.mjs"];
 const PREVIOUS_HELPER_IMAGE = "node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6";
 
+function readModelCatalog(image) {
+  const name = image === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE ? "catalog-2026-09-26.mjs" : "catalog.mjs";
+  return defaultFileSystem.readFile(new URL(`../local-model/${name}`, import.meta.url), "utf8");
+}
 function hash(value) { return createHash("sha256").update(value).digest("hex"); }
 function missing(error) { return error?.code === "ENOENT"; }
 function absolute(value) {
@@ -142,8 +147,8 @@ async function ownedHelperImage(boundary, marker, cwd) {
 function markerValid(value) {
   if (!value || value.schemaVersion !== 1 || value.kind !== "relmio-local-n8n-model" || value.target !== LOCAL_N8N_MODEL_TARGET || !SHORT_ID.test(value.installId) || value.projectName !== `${PROJECT_PREFIX}-${value.installId}` || !value.fileHashes || Object.keys(value.fileHashes).sort().join(",") !== FILES.slice().sort().join(",") || FILES.some(name => !HASH.test(value.fileHashes[name])) || !DIGEST.test(value.approvedModelDigest) || (value.runtimeImageId !== null && !DIGEST.test(value.runtimeImageId)) || (value.helperImageId !== null && !DIGEST.test(value.helperImageId))) throw new Error("Invalid managed local-model marker.");
   validateLocalDockerHost(value.dockerHost);
-  const plan = createLocalN8nModelPlan({ dockerHost: value.dockerHost, n8nContainerId: value.n8nContainerId, n8nContainerName: value.n8nContainerName, dockerNetworkId: value.dockerNetworkId, networkName: value.networkName, modelId: value.modelId, hostResources: value.hostResources });
-  if ((value.runtimeImage !== plan.runtimeImage && value.runtimeImage !== PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE) ||
+  const plan = createLocalN8nModelPlan(value, value.runtimeImage);
+  if (value.runtimeImage !== plan.runtimeImage ||
       plan.memoryBytes !== value.memoryBytes || plan.cpus !== value.cpus || plan.contextTokens !== value.contextTokens ||
       plan.approvedModelDigest !== value.approvedModelDigest) throw new Error("Invalid managed runtime budget.");
   if (value.operationId !== null && (!SHORT_ID.test(value.operationId) || value.operationName !== `${value.projectName}-model-pull-${value.operationId}`)) throw new Error("Invalid managed operation identity.");
@@ -266,16 +271,21 @@ function outcome(marker, owned, log) {
 }
 function snapshot(marker, state, extra = {}) {
   return { target: LOCAL_N8N_MODEL_TARGET, managed: true, status: state, installId: marker.installId, modelId: marker.modelId, modelDigest: extra.modelDigest ?? null, endpoint: LOCAL_N8N_MODEL_ENDPOINT, networkName: marker.networkName, containerName: marker.n8nContainerName, resourceBudget: { memoryBytes: marker.memoryBytes, cpus: marker.cpus, contextTokens: marker.contextTokens }, operationId: marker.operationId, progress: extra.progress ?? null, reason: extra.reason ?? null,
-    ...modelRuntimeNotice(marker.runtimeImage) };
+    ...installedModelNotice(marker, state !== "downloading" && !extra.modelDigest && !extra.verifiedCache &&
+      (!marker.operationExpectedDigest || extra.reason === "model-identity-changed")) };
 }
 async function observed(marker, root, boundary) {
   const owned = await resources(boundary, marker, root);
-  try { attestRuntime(marker, owned); } catch { return snapshot(marker, "partial", { reason: "runtime-unavailable" }); }
+  // A stopped runtime cannot serve requests, but a completed helper can still prove
+  // the cache is usable without fetching a withdrawn manifest.
+  const stopped = owned.runtime?.State?.Running === false;
+  try { attestRuntime(marker, owned, { running: !stopped }); } catch { return snapshot(marker, "partial", { reason: "runtime-unavailable" }); }
   if (marker.operationId) {
     try { attestHelper(marker, owned); } catch { return snapshot(marker, "partial", { reason: "operation-unavailable" }); }
   }
   const logs = owned.helper ? await docker(boundary, marker, root, ["logs", "--tail", "12", owned.helper.Id], "Model operation status") : "";
   const result = outcome(marker, owned, logs);
+  if (stopped) return snapshot(marker, "partial", { reason: "runtime-unavailable", verifiedCache: Boolean(result.modelDigest) });
   return snapshot(marker, result.status, result);
 }
 
@@ -319,13 +329,13 @@ async function retryCandidate(marker, root, boundary, fs, platform, lockDownPath
     const measured = await inspectLocalN8nModelResources(marker, { runProcess: boundary, env: {}, platform, cwd: root });
     if (measured.memoryBytes !== marker.hostResources.memoryBytes || measured.cpus !== marker.hostResources.cpus) throw new Error("The reviewed model budget changed.");
     if (!owned.runtime) {
-      const current = createLocalN8nModelPlan({ dockerHost: marker.dockerHost, n8nContainerId: marker.n8nContainerId, n8nContainerName: marker.n8nContainerName, dockerNetworkId: marker.dockerNetworkId, networkName: marker.networkName, modelId: marker.modelId, hostResources: measured });
+      const current = createLocalN8nModelPlan({ ...marker, hostResources: measured }, marker.runtimeImage);
       if (current.memoryBytes !== marker.memoryBytes || current.cpus !== marker.cpus || current.contextTokens !== marker.contextTokens || current.approvedModelDigest !== marker.approvedModelDigest) throw new Error("The reviewed model budget changed.");
     }
   }
   if (!owned.runtime) {
     const acquisition = await readAcquisition();
-    const catalog = await readCatalog();
+    const catalog = await readCatalog(marker.runtimeImage);
     const image = identifyLocalModelRuntime(marker, compose => compose === contents[COMPOSE_FILE]);
     const dockerfile = createLocalN8nModelAcquisitionDockerfile(marker);
     const helper = contents["Dockerfile.acquisition"];
@@ -427,7 +437,7 @@ async function startOperation(marker, root, fs, boundary, entropy, expectedDiges
 
 export async function installLocalN8nModel({ plan, confirmed }, dependencies = {}) {
   if (confirmed !== true) throw new Error("Confirm the private local-model installation and download.");
-  const { fileSystem: fs = defaultFileSystem, env = process.env, homeDirectory = homedir(), platform = process.platform, runProcess = runLocalProcess, lockDownPath = lockDownLocalPath, verifyDockerAcl, getProcessIdentity, lifecycleLockNow = Date.now, randomBytes = defaultRandomBytes, readAcquisition = () => defaultFileSystem.readFile(new URL("../local-model/acquisition.mjs", import.meta.url), "utf8"), readCatalog = () => defaultFileSystem.readFile(new URL("../local-model/catalog.mjs", import.meta.url), "utf8") } = dependencies;
+  const { fileSystem: fs = defaultFileSystem, env = process.env, homeDirectory = homedir(), platform = process.platform, runProcess = runLocalProcess, lockDownPath = lockDownLocalPath, verifyDockerAcl, getProcessIdentity, lifecycleLockNow = Date.now, randomBytes = defaultRandomBytes, readAcquisition = () => defaultFileSystem.readFile(new URL("../local-model/acquisition.mjs", import.meta.url), "utf8"), readCatalog = readModelCatalog } = dependencies;
   noOverrides(env);
   const normalized = normalizeLocalN8nModelPlan(plan);
   const root = await resolveLocalN8nModelInstallRoot({ fileSystem: fs, env, homeDirectory, platform });
@@ -514,11 +524,12 @@ export async function getLocalN8nModelStatus(dependencies = {}) {
 export async function reviewLocalN8nModelAction({ action, removeModelData = false }, dependencies = {}) {
   if (!["retry", "remove"].includes(action) || typeof removeModelData !== "boolean" || (action === "retry" && removeModelData) || (action === "remove" && !removeModelData)) throw new TypeError("A full model removal must separately include model cache deletion.");
   const status = await getLocalN8nModelStatus(dependencies);
+  if (action === "retry" && status.downloadUnavailable) throw new Error(status.runtimeWarning);
   if (!status.managed || (action === "retry" && !["model-error", "runtime-ready", "partial"].includes(status.status)) || (action === "remove" && !["partial", "runtime-ready", "model-ready", "model-error"].includes(status.status))) throw new Error("The model installation is not safe for this action.");
   let digest = status.modelDigest;
   if (action === "retry" && status.status === "partial") {
     try {
-      const { fileSystem: fs = defaultFileSystem, env = process.env, homeDirectory = homedir(), platform = process.platform, runProcess = runLocalProcess, lockDownPath = lockDownLocalPath, readAcquisition = () => defaultFileSystem.readFile(new URL("../local-model/acquisition.mjs", import.meta.url), "utf8"), readCatalog = () => defaultFileSystem.readFile(new URL("../local-model/catalog.mjs", import.meta.url), "utf8") } = dependencies;
+      const { fileSystem: fs = defaultFileSystem, env = process.env, homeDirectory = homedir(), platform = process.platform, runProcess = runLocalProcess, lockDownPath = lockDownLocalPath, readAcquisition = () => defaultFileSystem.readFile(new URL("../local-model/acquisition.mjs", import.meta.url), "utf8"), readCatalog = readModelCatalog } = dependencies;
       const root = await resolveLocalN8nModelInstallRoot({ fileSystem: fs, env, homeDirectory, platform });
       const marker = await managed(fs, root);
       if (!marker || await context(runProcess, root, env, platform) !== marker.dockerHost) throw new Error("Selected Docker context changed.");
@@ -531,7 +542,7 @@ export async function reviewLocalN8nModelAction({ action, removeModelData = fals
 
 export async function applyLocalN8nModelAction({ review, confirmed }, dependencies = {}) {
   if (confirmed !== true) throw new Error("Confirm the reviewed model action and its storage effect.");
-  const { fileSystem: fs = defaultFileSystem, env = process.env, homeDirectory = homedir(), platform = process.platform, runProcess = runLocalProcess, lockDownPath = lockDownLocalPath, verifyDockerAcl, getProcessIdentity, lifecycleLockNow = Date.now, randomBytes = defaultRandomBytes, wait = delay, readAcquisition = () => defaultFileSystem.readFile(new URL("../local-model/acquisition.mjs", import.meta.url), "utf8"), readCatalog = () => defaultFileSystem.readFile(new URL("../local-model/catalog.mjs", import.meta.url), "utf8") } = dependencies;
+  const { fileSystem: fs = defaultFileSystem, env = process.env, homeDirectory = homedir(), platform = process.platform, runProcess = runLocalProcess, lockDownPath = lockDownLocalPath, verifyDockerAcl, getProcessIdentity, lifecycleLockNow = Date.now, randomBytes = defaultRandomBytes, wait = delay, readAcquisition = () => defaultFileSystem.readFile(new URL("../local-model/acquisition.mjs", import.meta.url), "utf8"), readCatalog = readModelCatalog } = dependencies;
   noOverrides(env);
   const root = await resolveLocalN8nModelInstallRoot({ fileSystem: fs, env, homeDirectory, platform });
   const release = await acquireLocalN8nModelChangeLock({ fileSystem: fs, getProcessIdentity, installRoot: root, lockDownPath, now: lifecycleLockNow, platform });

@@ -305,7 +305,7 @@ function copyModelSnapshot(snapshot) {
     !MODEL_STATES.has(snapshot.model?.state) ||
     !MODEL_IDS.has(snapshot.model?.id) ||
     typeof snapshot.canRetry !== "boolean" ||
-    snapshot.canRetry !== ["missing", "failed"].includes(snapshot.model.state) ||
+    snapshot.canRetry !== (!snapshot.downloadUnavailable && ["missing", "failed"].includes(snapshot.model.state)) ||
     snapshot.canRemove !== (snapshot.model.state !== "downloading") ||
     (snapshot.model.digest !== null && !/^[a-f0-9]{64}$/u.test(snapshot.model.digest)) ||
     (snapshot.model.state === "ready" && snapshot.model.digest === null)
@@ -320,7 +320,7 @@ function copyModelSnapshot(snapshot) {
     },
     canRetry: snapshot.canRetry,
     canRemove: snapshot.canRemove,
-    ...copyModelRuntimeNotice(snapshot.runtimeWarning),
+    ...copyModelRuntimeNotice(snapshot),
   };
 }
 
@@ -467,7 +467,7 @@ function dashboardModelStatus(result) {
       snapshot: {
         target: "n8n-local-model", endpoint: result.endpoint,
         model: { state: "partial", id: result.modelId, digest: null },
-        runtimeWarning: result.runtimeWarning,
+        ...copyModelRuntimeNotice(result),
         canRetry: false, canRemove: true,
       },
     };
@@ -491,8 +491,8 @@ function dashboardModelStatus(result) {
       target: "n8n-local-model",
       endpoint: result.endpoint,
       model: { state: modelState, id: result.modelId, digest: result.modelDigest ?? null },
-      runtimeWarning: result.runtimeWarning,
-      canRetry: ["missing", "failed"].includes(modelState),
+      ...copyModelRuntimeNotice(result),
+      canRetry: !result.downloadUnavailable && ["missing", "failed"].includes(modelState),
       canRemove: modelState !== "downloading",
     },
   };

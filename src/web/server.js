@@ -74,7 +74,7 @@ import {
   createSafeLocalN8nClaudePlan, createSafeLocalN8nClaudeInstallResult,
   createSafeLocalN8nClaudeSnapshot, createSafeLocalN8nClaudeStatus, createSafeLocalN8nClaudeChangeResult,
 } from "../domain/local-n8n-claude.js";
-import { LOCAL_N8N_MODEL_TARGET, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_MODEL_CATALOG, LOCAL_MODEL_RUNTIME_IMAGE, getLocalModelDefinition, createLocalN8nModelPlan } from "../domain/local-n8n-model.js";
+import { LOCAL_N8N_MODEL_TARGET, LOCAL_N8N_MODEL_ENDPOINT, LOCAL_MODEL_CATALOG, LOCAL_MODEL_RUNTIME_IMAGE, getLocalModelDefinition, modelForRuntime, createLocalN8nModelPlan } from "../domain/local-n8n-model.js";
 import { LOCAL_MODEL_CATALOG_REVISION } from "../local-model/catalog.mjs";
 import { copyModelRuntimeNotice, isModelRuntimeForAction } from "../local-model/runtime.js";
 import { HOSTING_PROVIDERS } from "../domain/hosting-providers.js";
@@ -2147,7 +2147,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       !["missing", "downloading", "ready", "failed", "partial"].includes(snapshot.model?.state) ||
       !["qwen3:0.6b", "qwen3:1.7b", "qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b"].includes(snapshot.model?.id) ||
       (snapshot.model.digest !== null && !/^[a-f0-9]{64}$/u.test(snapshot.model.digest)) ||
-      snapshot.canRetry !== ["missing", "failed"].includes(snapshot.model.state) ||
+      snapshot.canRetry !== (!snapshot.downloadUnavailable && ["missing", "failed"].includes(snapshot.model.state)) ||
       snapshot.canRemove !== (snapshot.model.state !== "downloading") ||
       (snapshot.model.state === "ready" && snapshot.model.digest === null)
     ) throw new TypeError("The local dashboard model snapshot is invalid.");
@@ -2155,7 +2155,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
       target,
       endpoint: snapshot.endpoint,
       model: { state: snapshot.model.state, id: snapshot.model.id, digest: snapshot.model.digest },
-      ...copyModelRuntimeNotice(snapshot.runtimeWarning),
+      ...copyModelRuntimeNotice(snapshot),
       canRetry: snapshot.canRetry,
       canRemove: snapshot.canRemove,
     };
@@ -2703,9 +2703,8 @@ function createSafeVpsLocalModelPlan(plan) {
         plan.sharedRootBootstrap.directoryMode !== "0700"
       : plan.sharedRootBootstrap !== null) ||
     plan.endpoint !== LOCAL_N8N_MODEL_ENDPOINT ||
-    plan.catalogRevision !== LOCAL_MODEL_CATALOG_REVISION ||
-    !isModelRuntimeForAction(plan.runtimeImage, plan.action) ||
-    plan.approvedModelDigest !== getLocalModelDefinition(requireCatalogModel(plan.modelId)).manifestDigest ||
+    !isModelRuntimeForAction(plan.runtimeImage, plan.action, plan.catalogRevision) ||
+    plan.approvedModelDigest !== modelForRuntime(requireCatalogModel(plan.modelId), plan.runtimeImage).manifestDigest ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan.approvedModelDigest) ||
     plan.clearModelCache !== (plan.action === "remove") ||
     !Array.isArray(plan.publishedPorts) || plan.publishedPorts.length !== 0 ||
@@ -2739,7 +2738,7 @@ function createSafeVpsLocalModelPlan(plan) {
       : null,
     endpoint: LOCAL_N8N_MODEL_ENDPOINT,
     modelId: requireCatalogModel(plan.modelId),
-    catalogRevision: LOCAL_MODEL_CATALOG_REVISION,
+    catalogRevision: plan.catalogRevision,
     runtimeImage: plan.runtimeImage, approvedModelDigest: plan.approvedModelDigest,
     contextTokens: budget.contextTokens, memoryBytes: budget.memoryBytes, cpus: budget.cpus,
     expectedDownloadBytes: safeModelBytes(plan.expectedDownloadBytes),
@@ -3499,7 +3498,7 @@ function createSafeLocalModelStatus(result) {
   }
   const base = {
     target: LOCAL_N8N_MODEL_TARGET, managed: result.managed, status: result.status,
-    ...copyModelRuntimeNotice(result.runtimeWarning),
+    ...copyModelRuntimeNotice(result),
     installId: null, modelId: null, modelDigest: null, endpoint: null,
     networkName: null, containerName: null, resourceBudget: null,
     operationId: null, progress: null, reason: null,
@@ -3541,7 +3540,7 @@ function createSafeVpsLocalModelStatus(result) {
   }
   if (result.state === "absent" || result.state === "unavailable") {
     return { state: result.state, installId: null, modelId: null, endpoint: null, operation: null,
-      ...copyModelRuntimeNotice(result.runtimeWarning),
+      ...copyModelRuntimeNotice(result),
       ...(result.removed === true && result.modelCacheDeleted === true ? { removed: true, modelCacheDeleted: true } : {}) };
   }
   if (!/^[a-f0-9-]{16,64}$/iu.test(result.installId) ||
@@ -3575,7 +3574,7 @@ function createSafeVpsLocalModelStatus(result) {
   return {
     state: result.state, installId: result.installId, modelId: requireCatalogModel(result.modelId),
     endpoint: LOCAL_N8N_MODEL_ENDPOINT, operation: safeOperation,
-    ...copyModelRuntimeNotice(result.runtimeWarning),
+    ...copyModelRuntimeNotice(result),
   };
 }
 

@@ -661,6 +661,9 @@ test("model polling completion replaces download feedback with the final status"
   assert.ok(nodes.get("readiness").textContent.includes(runtimeWarning));
   assert.ok(nodes.get("installation-state").textContent.includes(runtimeWarning));
   assert.equal(nodes.get("settings-panel").hidden, false);
+  renderStatus({ state: "model-error", modelId: "qwen3.5:2b", runtimeWarning, downloadUnavailable: true });
+  assert.equal(nodes.get("review-retry").hidden, true);
+  assert.equal(nodes.get("review-remove").hidden, false);
 });
 
 test("setup fingerprint result reveals confirmation after rendering without stealing later focus", async () => {

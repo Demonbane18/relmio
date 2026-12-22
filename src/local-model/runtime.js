@@ -7,17 +7,25 @@ const OUTDATED = Object.freeze({
   runtimeWarning: "Ollama 0.34.4 is an older runtime with a known security issue. Remove the model and set it up again. Removal deletes the download.",
 });
 
-export function isModelRuntimeForAction(image, action) {
-  return image === LOCAL_MODEL_RUNTIME_IMAGE ||
-    (image === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE && (action === "retry" || action === "remove"));
+const WITHDRAWN = Object.freeze({
+  downloadUnavailable: true,
+  runtimeWarning: "This Qwen3.5 download is no longer available. Ollama 0.34.4 is outdated and has a known security issue. Remove the model and set it up again. Removal deletes the cache.",
+});
+
+export function isModelRuntimeForAction(image, action, revision) {
+  return (image === LOCAL_MODEL_RUNTIME_IMAGE && revision === "2026-12-22") ||
+    (image === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE && revision === "2026-09-26" && (action === "retry" || action === "remove"));
 }
 
-export function modelRuntimeNotice(image) {
-  return image === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE ? OUTDATED : CURRENT;
+export function modelRuntimeNotice(image, downloadUnavailable = false) {
+  if (image !== PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE) return CURRENT;
+  return downloadUnavailable ? WITHDRAWN : OUTDATED;
 }
 
-export function copyModelRuntimeNotice(value) {
-  if (value === undefined) return CURRENT;
-  if (value !== OUTDATED.runtimeWarning) throw new TypeError("The model runtime warning is invalid.");
-  return OUTDATED;
+export function copyModelRuntimeNotice({ runtimeWarning, downloadUnavailable }) {
+  const notice = downloadUnavailable ? WITHDRAWN : runtimeWarning === undefined ? CURRENT : OUTDATED;
+  if (runtimeWarning !== notice.runtimeWarning || downloadUnavailable !== notice.downloadUnavailable) {
+    throw new TypeError("The model runtime warning is invalid.");
+  }
+  return notice;
 }

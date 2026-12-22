@@ -52,6 +52,9 @@ test("local model completion reflects acquisition, failure, and verified inferen
   renderStatus({ ...downloading, status: "model-ready", progress: null, runtimeWarning });
   assert.ok(element("local-model-state").textContent.includes(runtimeWarning));
   assert.equal(element("local-model-settings").hidden, false);
+  renderStatus({ ...downloading, status: "model-error", progress: null, runtimeWarning, downloadUnavailable: true });
+  assert.equal(element("local-model-review-retry").hidden, true);
+  assert.equal(element("local-model-review-remove").hidden, false);
 });
 
 test("VPS model recovery appears only when discovery confirms no running n8n", async () => {

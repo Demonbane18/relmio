@@ -219,7 +219,7 @@ test("a replaced n8n/network identity is rejected before any remote write", asyn
   assert.ok(changed.calls.every(command => !/\b(?:mkdir|install -d|build|up -d)\b/u.test(command)));
 });
 
-function installedFixture({ phase = "model-ready", foreignVolume = false, foreignImage = false,
+function installedFixture({ phase = "model-ready", modelId = "qwen3:0.6b", approvedModelDigest, foreignVolume = false, foreignImage = false,
   foreignDigest = false, n8nMissing = false, missingHelper = false } = {}) {
   const calls = [];
   const installId = "c".repeat(32);
@@ -227,12 +227,11 @@ function installedFixture({ phase = "model-ready", foreignVolume = false, foreig
   const project = `relmio-n8n-local-model-${installId}`;
   const names = { container: `${project}-local-model-1`, operation: `${project}-acquisition`,
     volume: `${project}_model-cache`, helperImage: `relmio-n8n-local-model-acquisition-${installId}:local` };
-  const modelId = "qwen3:0.6b";
   const hostResources = { memoryBytes: 8 * gib, cpus: 4, diskAvailableBytes: 50 * gib };
   const budget = createLocalN8nModelPlan({ dockerHost: "unix:///var/run/docker.sock", n8nContainerId: containerId,
     n8nContainerName: selection.containerName, dockerNetworkId: networkId, networkName: selection.networkName, modelId, hostResources });
   const marker = { schemaVersion: 1, kind: "relmio-vps-local-model", installId, projectName: project, ...selection,
-    containerId, networkId, modelId, approvedModelDigest: budget.approvedModelDigest,
+    containerId, networkId, modelId, approvedModelDigest: approvedModelDigest ?? budget.approvedModelDigest,
     hostResources, runtimeImageId: `sha256:${"e".repeat(64)}`,
     helperImageId: `sha256:${"f".repeat(64)}`, operationId, modelDigest: null,
     files: Object.fromEntries(["Dockerfile.acquisition", ".dockerignore", "catalog.mjs", "acquisition.mjs", "compose.yaml"]
@@ -343,6 +342,30 @@ test("published VPS Ollama retry uses the reviewed image even with the runtime m
     assert.match(result.runtimeWarning, /0\.34\.4/u);
     assert.equal(f.remote.calls.some(command => command.includes("volume rm")), false);
   }
+});
+
+test("VPS Qwen3.5 binds each approved digest to its runtime and blocks a retired download", async t => {
+  const modelId = "qwen3.5:2b";
+  const approvedModelDigest = "sha256:324d162be6ca5629ae4517c8710434d0bd2d665bc94dbad46e9af8fbf8a2f0df";
+  const fresh = await reviewVpsLocalModel({ remote: remoteFixture(), ...selection, modelId, action: "install" });
+  assert.equal(fresh.expectedDownloadBytes, 2683396637);
+  assert.notEqual(fresh.approvedModelDigest, approvedModelDigest);
+  const f = installedFixture({ modelId, approvedModelDigest });
+  await assert.rejects(() => inspectVpsLocalModel({ remote: f.remote, ...selection }));
+  recordedRuntime(f, PUBLISHED_OLLAMA);
+  const post = await modelServer(t, f.remote);
+  const status = await (await post("/api/vps/local-model/status", selection)).json();
+  assert.equal(status.state, "model-ready");
+  assert.equal(status.operation.modelDigest, approvedModelDigest);
+  const plan = await (await post("/api/vps/local-model/plan", { ...selection, action: "remove", clearModelCache: true })).json();
+  assert.equal(plan.approvedModelDigest, approvedModelDigest);
+  assert.equal(plan.expectedDownloadBytes, 2741192347);
+  assert.equal(plan.catalogRevision, "2026-09-26");
+  const partial = installedFixture({ modelId, approvedModelDigest, missingHelper: true });
+  recordedRuntime(partial, PUBLISHED_OLLAMA);
+  const failed = await inspectVpsLocalModel({ remote: partial.remote, ...selection });
+  assert.equal(failed.downloadUnavailable, true);
+  await assert.rejects(() => reviewVpsLocalModel({ remote: partial.remote, ...selection, action: "retry" }));
 });
 
 test("VPS Ollama refuses unknown and swapped image digests before changes", async () => {

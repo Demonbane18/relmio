@@ -4,8 +4,10 @@ import { validateDockerName } from "./validation.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
 import { NODE_24_IMAGE, validateInstallId } from "./local-endpoints.js";
 import { getProviderTargetBinding } from "./provider-lifecycle.js";
-import { getLocalModelDefinition, LOCAL_MODEL_CATALOG_REVISION } from "../local-model/catalog.mjs";
-import { LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE } from "../local-model/runtime.js";
+import { getLocalModelDefinition } from "../local-model/catalog.mjs";
+// Keep this standalone helper asset byte-for-byte for interrupted 0.25.1 bootstraps.
+import { getLocalModelDefinition as getPreviousModel } from "../local-model/catalog-2026-09-26.mjs";
+import { LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, modelRuntimeNotice } from "../local-model/runtime.js";
 
 export { getLocalModelDefinition, LOCAL_MODEL_CATALOG } from "../local-model/catalog.mjs";
 export const LOCAL_N8N_MODEL_TARGET = "n8n-local-model";
@@ -29,8 +31,18 @@ export function hasEnabledNoNewPrivileges(securityOptions) {
   return enabled;
 }
 
-function resourceBudget(modelId, value) {
-  const model = getLocalModelDefinition(modelId);
+export function modelForRuntime(modelId, runtimeImage) {
+  if (runtimeImage === PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE) return getPreviousModel(modelId);
+  if (runtimeImage !== LOCAL_MODEL_RUNTIME_IMAGE) throw new TypeError("Unknown model runtime image.");
+  return getLocalModelDefinition(modelId);
+}
+
+export function installedModelNotice(marker, needsDownload) {
+  return modelRuntimeNotice(marker.runtimeImage,
+    needsDownload && marker.approvedModelDigest !== getLocalModelDefinition(marker.modelId).manifestDigest);
+}
+
+function resourceBudget(model, value) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       Object.keys(value).length !== 3 ||
       !Number.isSafeInteger(value.memoryBytes) || value.memoryBytes <= 0 ||
@@ -55,8 +67,9 @@ function resourceBudget(modelId, value) {
   };
 }
 
-export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName, modelId, hostResources }) {
+export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName, modelId, hostResources }, runtimeImage = LOCAL_MODEL_RUNTIME_IMAGE) {
   const binding = getProviderTargetBinding(LOCAL_N8N_MODEL_TARGET);
+  const model = modelForRuntime(modelId, runtimeImage);
   return {
     kind: LOCAL_N8N_MODEL_TARGET, target: LOCAL_N8N_MODEL_TARGET,
     label: binding.label, endpoint: LOCAL_N8N_MODEL_ENDPOINT, baseUrl: LOCAL_N8N_MODEL_ENDPOINT,
@@ -67,9 +80,9 @@ export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContain
     dockerNetworkId: validateDockerObjectId(dockerNetworkId, "Docker network"),
     networkName: validateDockerName(networkName),
     managedPath: "~/.relmio/local/n8n-local-model", hostPublication: "none",
-    modelId: getLocalModelDefinition(modelId).id, catalogRevision: LOCAL_MODEL_CATALOG_REVISION,
-    approvedModelDigest: getLocalModelDefinition(modelId).manifestDigest,
-    runtimeImage: LOCAL_MODEL_RUNTIME_IMAGE, ...resourceBudget(modelId, hostResources),
+    modelId: model.id, catalogRevision: model.observedAt,
+    approvedModelDigest: model.manifestDigest,
+    runtimeImage, ...resourceBudget(model, hostResources),
     authentication: "none", apiKeyPlaceholder: "local-only", responsesApi: false,
     cloudEnabled: false, experimental: true,
   };
@@ -118,7 +131,7 @@ export function identifyLocalModelRuntime(marker, matches) {
 export function createLocalN8nModelComposeFile({ installId, networkName, modelId, hostResources }) {
   const id = validateInstallId(installId);
   const network = validateDockerName(networkName);
-  const budget = resourceBudget(modelId, hostResources);
+  const budget = resourceBudget(getLocalModelDefinition(modelId), hostResources);
   return `services:
   local-model:
     image: ${LOCAL_MODEL_RUNTIME_IMAGE}

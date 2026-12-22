@@ -210,7 +210,7 @@ function setOptions(select, values) {
 }
 function validStatus(status) {
   if (!STATES.has(status?.state)) throw new Error("The model status is invalid. Reconnect and inspect again.");
-  copyModelRuntimeNotice(status.runtimeWarning);
+  copyModelRuntimeNotice(status);
   if (!["absent", "unavailable"].includes(status.state)) {
     if (!MODELS.has(status.modelId) || (status.endpoint != null && status.endpoint !== ENDPOINT)) {
       throw new Error("The selected model identity changed. Reconnect and inspect again.");
@@ -232,10 +232,11 @@ function renderStatus(status) {
     "model-ready": "The selected model completed a bounded inference check.",
     "model-error": "Download or inference check failed. The model cache is kept. Review a retry.",
   }[status.state];
-  if (status.runtimeWarning) el("installation-state").textContent += ` ${status.runtimeWarning}`;
+  if (status.downloadUnavailable) el("installation-state").textContent = status.runtimeWarning;
+  else if (status.runtimeWarning) el("installation-state").textContent += ` ${status.runtimeWarning}`;
   const owned = !["absent", "unavailable"].includes(status.state);
   el("review-install").hidden = state.manual || status.state !== "absent";
-  el("review-retry").hidden = state.manual || !["runtime-ready", "model-error", "partial"].includes(status.state);
+  el("review-retry").hidden = state.manual || status.downloadUnavailable || !["runtime-ready", "model-error", "partial"].includes(status.state);
   el("review-remove").hidden = status.state === "absent" || (!state.manual && !owned);
   el("settings-panel").hidden = status.state !== "model-ready";
   if (status.state === "model-ready") {
@@ -299,7 +300,7 @@ function validPlan(plan, action) {
   if (!plan || plan.action !== action || typeof plan.planId !== "string" ||
     plan.containerName !== boundary().containerName || plan.networkName !== boundary().networkName ||
     !MODELS.has(plan.modelId) || plan.endpoint !== ENDPOINT ||
-    plan.catalogRevision !== "2026-09-26" || !isModelRuntimeForAction(plan.runtimeImage, action) ||
+    !isModelRuntimeForAction(plan.runtimeImage, action, plan.catalogRevision) ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan.approvedModelDigest) ||
     !Number.isSafeInteger(plan.memoryBytes) || plan.memoryBytes <= 0 ||
     !Number.isFinite(plan.cpus) || plan.cpus <= 0 ||

@@ -28,17 +28,17 @@ n8n stays running, but workflows cannot use the model until it is ready.
 
 ## Pick a starting model
 
-The managed catalog is a closed list of five Qwen models. Download sizes below are decimal GB calculated from Ollama registry manifest layers, observed 2026-09-26; allow additional disk for the Ollama image, n8n, Docker data, and other services. Qwen3/Qwen3.5 use Apache-2.0 model licenses; read the linked model card/license before use.
+The managed catalog is a closed list of five Qwen models. Download sizes below are decimal GB calculated from Ollama registry manifest layers for Linux, checked on 2026-12-22; allow additional disk for the Ollama image, n8n, Docker data, and other services. Qwen3/Qwen3.5 use Apache-2.0 model licenses; read the linked model card/license before use.
 
 | Typical capacity tier | Catalog choice | Quantization | Download | Planning memory / context | Starting use |
 |---|---|---|---:|---|---|
 | Hostinger KVM 1: 1 vCPU / 4 GB | `qwen3:0.6b` | Q4_K_M | 0.523 GB | about 2 GiB; 2,048 tokens | Experiment, short classification or narrow extraction; quality and latency are limited. |
-| Hostinger KVM 2: 2 vCPU / 8 GB | `qwen3.5:2b` | Q8_0 | 2.741 GB | about 5 GiB; 4,096 tokens | Light chat, classification, short extraction; use `qwen3:1.7b` if measured headroom is tight. |
-| Hostinger KVM 4: 4 vCPU / 16 GB | `qwen3.5:4b` | Q4_K_M | 3.390 GB | about 7 GiB; 4,096 tokens | More capable low-volume chat and extraction. |
-| Hostinger KVM 8: 8 vCPU / 32 GB | `qwen3.5:9b` | Q4_K_M | 6.594 GB | about 11 GiB; 8,192 tokens | Better quality and bounded multi-step workflows; still CPU inference. |
+| Hostinger KVM 2: 2 vCPU / 8 GB | `qwen3.5:2b` | Q8_0 | 2.683 GB | about 5 GiB; 4,096 tokens | Light chat, classification, short extraction; use `qwen3:1.7b` if measured headroom is tight. |
+| Hostinger KVM 4: 4 vCPU / 16 GB | `qwen3.5:4b` | Q4_K_M | 3.324 GB | about 7 GiB; 4,096 tokens | More capable low-volume chat and extraction. |
+| Hostinger KVM 8: 8 vCPU / 32 GB | `qwen3.5:9b` | Q4_K_M | 6.551 GB | about 11 GiB; 8,192 tokens | Better quality and bounded multi-step workflows; still CPU inference. |
 | Computer with 8 GB physical RAM | `qwen3:1.7b` | Q4_K_M | 1.359 GB | about 3.5 GiB; 2,048 tokens | Use only if Docker and n8n leave enough measured headroom; otherwise choose 0.6B. |
-| Computer with 16 GB physical RAM | `qwen3.5:4b` | Q4_K_M | 3.390 GB | about 7 GiB; 4,096 tokens | Personal chat and extraction if Docker's allocated memory is sufficient. |
-| Computer with 32 GB+ physical RAM | `qwen3.5:9b` | Q4_K_M | 6.594 GB | about 11 GiB; 8,192 tokens | Larger starting choice; verify memory and latency on the actual machine. |
+| Computer with 16 GB physical RAM | `qwen3.5:4b` | Q4_K_M | 3.324 GB | about 7 GiB; 4,096 tokens | Personal chat and extraction if Docker's allocated memory is sufficient. |
+| Computer with 32 GB+ physical RAM | `qwen3.5:9b` | Q4_K_M | 6.551 GB | about 11 GiB; 8,192 tokens | Larger starting choice; verify memory and latency on the actual machine. |
 
 “Planning memory” is the model-resource allowance used by the catalog, not measured peak RSS, a minimum, or a guarantee. Context length, runtime overhead, prompt size, Docker memory allocation, n8n, the host OS, and other workloads affect actual use. Relmio inspects Docker-visible memory, CPU, and available backing-filesystem space before showing the reviewed plan; tier marketing and physical host RAM are not substitutes for the engine's measured capacity. Neither a model tag nor a quantization label guarantees a particular token rate. There is no guaranteed tokens/second figure; benchmark your own workload.
 
@@ -205,7 +205,21 @@ a fresh n8n workflow succeeds or that a model gives useful answers.
 
 ## Download recovery, cache, and removal
 
-The selected model cache is stored in a Relmio-owned Docker volume. A failed or interrupted pull may leave partial blobs that continue to use disk after restart/retry; Relmio preserves the cache, but that does not guarantee that every interrupted transfer will resume from its previous byte. The catalog pins the full reviewed registry-manifest SHA-256 digest and quantization for each model. Acquisition verifies both before inference and model-ready status, including on first install; if an upstream mutable tag points to different content, it fails closed rather than accepting or automatically substituting that content. Status does not label the model ready until the acquisition completes and inference succeeds. From the local dashboard, choose **Review model retry**; on the dedicated VPS model page, choose **Review retry**. Both are reviewed actions for the same selected model, retain its cache, and do not silently switch model or quantization.
+### If a Qwen3.5 download failed in Relmio 0.25.1
+
+Ollama changed the files behind `qwen3.5:2b`, `qwen3.5:4b` and `qwen3.5:9b`.
+The new downloads no longer matched the checksums that Relmio 0.25.1
+approved, so it refused to run them. The old downloads are no longer
+available. If setup stopped before verification, [remove the model and set
+it up again](#replace-an-older-ollama-runtime). Retrying cannot fetch the
+old files. A completed install can still use its verified copy.
+
+New installs check the Linux llama.cpp manifest for each of these models.
+Ollama also lists an MLX version, which the Linux container does not use.
+
+### Retry or remove an installed model
+
+The selected model cache is stored in a Relmio-owned Docker volume. A failed or interrupted pull may leave partial blobs that continue to use disk after restart/retry; Relmio preserves the cache, but that does not guarantee that every interrupted transfer will resume from its previous byte. The catalog pins the full reviewed model manifest SHA-256 digest and quantization for each model. Acquisition verifies both before inference and model-ready status, including on first install; if an upstream mutable tag points to different content, it fails closed rather than accepting or automatically substituting that content. Status does not label the model ready until the acquisition completes and inference succeeds. From the local dashboard, choose **Review model retry**; on the dedicated VPS model page, choose **Review retry**. Both are reviewed actions for the same selected model, retain its cache, and do not silently switch model or quantization.
 
 On both local Docker and a VPS, new installs start the model runtime again when Docker restarts, unless you stop it yourself. Older installs that stay down after a Docker restart keep that setting. Choose **Review model retry** locally or **Review retry** on a VPS to start them again. The download helper is a one-time job and never restarts.
 
@@ -217,11 +231,13 @@ The repository includes a separate [Linux local-model acceptance harness](mainte
 
 ## Sources and limits
 
-Runtime behavior and model metadata change. The catalog's download sizes,
-quantizations and license links were read from the official [Qwen3 Ollama
-registry manifest](https://registry.ollama.ai/v2/library/qwen3/manifests/0.6b),
-[Qwen3.5 Ollama registry manifest](https://registry.ollama.ai/v2/library/qwen3.5/manifests/2b),
-and linked Qwen model cards on 2026-09-26. Ollama documents its [OpenAI
+On 2026-12-22 we checked the model manifests, layer sizes and quantization
+against the Ollama registry: [0.6B](https://registry.ollama.ai/v2/library/qwen3/manifests/0.6b),
+[1.7B](https://registry.ollama.ai/v2/library/qwen3/manifests/1.7b),
+[2B](https://registry.ollama.ai/v2/library/qwen3.5/manifests/2b),
+[4B](https://registry.ollama.ai/v2/library/qwen3.5/manifests/4b) and
+[9B](https://registry.ollama.ai/v2/library/qwen3.5/manifests/9b).
+Ollama documents its [OpenAI
 compatibility](https://docs.ollama.com/api/openai-compatibility),
 [authentication](https://docs.ollama.com/api/authentication), [Docker
 deployment](https://docs.ollama.com/docker), [cloud controls](https://docs.ollama.com/faq),
