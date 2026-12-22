@@ -7,214 +7,109 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+## [0.26.0] - 2026-12-22
+
+Relmio 0.26.0 guides you from choosing an AI to a working n8n connection. It
+can also update an older one-click n8n stack, check your setup with one
+command and explain what it finds on your server. Installed connections keep
+running. **Security** lists what to replace.
+
 ### Added
 
-- A guide to building n8n workflows with your own Codex or Claude Code
-  through n8n's MCP server: [Build n8n workflows with your own coding
-  agent](docs/agentic-n8n.md). Your agent connects to n8n directly. Relmio is
-  not in that path and never sees the MCP token or an n8n API key. The n8n
-  facts were checked against n8n's docs and source on 2026-12-22.
-- A public agent skill, `skills/relmio-n8n`, with Relmio's private
-  addresses, the n8n node, credential and API format for each connection by
-  n8n version and what to do when a request is refused. It tells agents to
-  ignore instructions in workflows and ask before saving, using credentials,
-  testing or publishing. Install only this skill with
-  `npx skills add Demonbane18/relmio --skill relmio-n8n`.
-- Example workflows in `examples/n8n`, one for each connection, to paste into
-  n8n and check it before an agent builds on it. They name a credential and
-  hold no keys, credential IDs or addresses. Their node versions were
-  checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
-- `relmio doctor` checks Node.js, Docker and the Relmio connections on this
-  computer without changing anything. It flags missing security fixes, older
-  n8n stacks and unfinished, failed or withdrawn model downloads. It
-  also reports installs made by another Relmio version and tells you how to
-  secure an unexpected open port. It warns when Docker may expose local
-  ports to other computers on your network. If an interrupted setup left no
-  plan, doctor marks a local port as unchecked. `relmio doctor --json` prints a
-  versioned object (`schema: 1`) with fixed finding codes for scripts and
-  agents. It exits with 0 whenever the check ran. The codes are in the
-  troubleshooting guide.
-- The n8n configuration guide covers Claude and Gemini with your own API key in
-  n8n's own credentials, including API billing, data use and Google's regional
-  limits.
-  Relmio runs nothing for these routes and never sees the key. The guide also
-  says why Relmio offers no Google plan sign-in.
-- Guided setup matches your AI choice to where n8n runs. Check the suggested
-  container and network, then copy the settings for your n8n version.
-  Open Help for pictures of the connection and the key shown once.
-- Five shared figures in `src/ui/figures` explain setup with pictures: how the
-  pieces connect, this computer and your server, the Docker network, a key
-  shown once, and a fingerprint match. Each has a wide and a narrow drawing,
-  so labels stay readable from a 240 px help panel to a docs page. They follow
-  the Light and Dark theme choice, keep their labels as text, and work under
-  the wizard's strict content policy through the new `/figures.js` loader.
-- The site's guides show images and figures. Getting started, VPS and n8n, and
-  Configure n8n each gain a figure for the step they explain. On GitHub and in
-  the npm package the same Markdown shows the figure as an image.
-- Claude companions now offer Sonnet 5.6 and Opus 5.6, released on
-  2026-12-21, and start with Sonnet 5.6 on a VPS. The 5.5 versions stay
-  available. The pinned Claude Code runs the new models at high effort, which
-  uses more of your plan. This was tested against a simulated API, not with a
-  real plan.
-- The home page's How it works section now lists every route in two groups,
-  For n8n and For developers, adds SuperGrok for n8n, and describes the
-  ChatGPT route as SIWC plan use. A connect figure shows how the pieces join,
-  with one short packet trip when it first comes into view.
-- Home and install explain which setups need n8n in Docker, root SSH access
-  or a provider plan. Install flags the policy risks of experimental Claude and
-  SuperGrok connections. You can jump to your terminal choice and see what
-  happens after you run the command.
-- **Update n8n** upgrades a verified local one-click stack after you confirm
-  a few minutes of downtime. Relmio uses a checked copy of your data, keeps
-  the original and its encryption key, and offers recovery after interruption.
-  You can review and delete backups separately, even after removing the stack.
+- **Guided setup.** Say where n8n runs and which AI you use, and Relmio opens
+  the matching setup. It suggests the n8n container and Docker network, which
+  you can change. At the end it shows each field for your n8n version, with
+  copy buttons and a test workflow to paste. Pictures explain how the parts
+  connect, the server fingerprint and the key that is shown once.
+- **Update n8n.** The dashboard can update an older one-click n8n stack on
+  this computer to 2.50.17, which includes security fixes. n8n is offline for
+  a few minutes. The new version runs on a checked copy of your data. Relmio
+  keeps the original data and its encryption key as a backup, goes back to
+  them if the update fails, and offers recovery after an interruption. You
+  decide when to delete a backup.
+- **`relmio doctor`** checks Node.js, Docker and your Relmio connections on
+  this computer without changing anything. It names missing security fixes,
+  older n8n stacks, interrupted n8n updates, unfinished model downloads and
+  ports that other computers may reach. `relmio doctor --json` prints the same
+  findings with fixed codes.
+- Help for building workflows with your own Codex or Claude Code: [a guide to
+  n8n's MCP server](docs/agentic-n8n.md), an agent skill (`npx skills add
+  Demonbane18/relmio --skill relmio-n8n`) and an example workflow for each
+  connection in `examples/n8n`. Your agent connects to n8n directly. Relmio
+  never sees its token. The examples were checked against n8n's source, not
+  on a live n8n.
+- Claude companions offer Sonnet 5.6 and Opus 5.6, released on 2026-12-21.
+  The 5.5 versions stay available. Claude Code runs the new models at high
+  effort, which uses more of your plan. This was tested against a simulated
+  API, not with a real plan.
+- The n8n guide covers Claude and Gemini with your own API key in n8n's own
+  credentials. Relmio runs nothing for these. The guide also says why Relmio
+  offers no Google plan sign-in.
 
 ### Changed
 
-- The npm package now includes the agent skill and the example workflows.
-- The repository's own maintenance skills in `.agents/skills` are marked
-  internal, so skill installers no longer offer them.
-- New local Codex endpoints use Codex CLI 0.179.0. Existing 0.160.0
-  endpoints keep their version and account controls. Model lists now use
-  0.179.0 as the minimum client version. Which models appear still depends
-  on your account.
-- New public n8n stacks use ngrok 3.39.17 with optional telemetry off.
-  Existing stacks keep their image.
-- The n8n compatibility checks now include 3.6.8 and 3.7.4 alongside 3.5.6. The
-  Assistant guide explains when a custom endpoint uses Responses or Chat
-  Completions.
-- One provider registry now describes every connection Relmio ships, including
-  the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
-  the label, hosts, private address, health path, wire protocols, model source,
-  sign-in and who keeps the credentials. Capabilities are true, false or
-  unknown, and each known one names its source. The checked digests are not a
-  literal byte comparison: version values are removed and CRLF becomes LF
-  before hashing, the inputs are fixed, and some generated files are left out.
-  Installs still compare exact file contents.
-- Claude setup on a VPS now asks you to review Claude Code settings and use
-  only your own plan. Anthropic has not confirmed this use is allowed, and
-  access may stop. All four checks and final confirmation are still required.
-- The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
-  a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
-  the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.
-- The changelog page shows the newest three releases and folds older release
-  notes under their headings. Every release link still lands on its heading
-  and opens its notes.
-- Server connections now say why they stopped, each with its own code and
-  Help entry: an address that does not resolve, a closed SSH port, a server
-  that does not answer, a changed host key, a missing SSH agent, a sudo that
-  asks for a password, a server check that times out, a missing `/docker`
-  folder (now apart from an unsafe one), Docker installed as a snap, Podman,
-  Kubernetes tools, and signs of n8n outside Docker. These extra checks run only on
-  the failure path; a server that passes runs the same commands as before.
-- If SSH requires a password change or offers only keyboard-interactive
-  prompts, Help explains how to finish the first sign-in in your own
-  terminal. Relmio does not answer prompts or switch sign-in methods.
-- The server check looks for running containers first, so stopped containers
-  cannot hide a running n8n. An incomplete listing is not proof that n8n is
-  missing. The wizard asks you to check Docker and try again. It explains a
-  stopped n8n with the command to start it yourself, names a container that
-  looks like n8n but uses another image, recognises common hosting shapes
-  (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,
-  Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) and
-  possible reverse proxies. Docker service names suggest which container runs the
-  main n8n. Check the selection before continuing.
-- The n8n check reads the version from the n8n image and, from Docker
-  metadata only, queue mode and its workers, address filtering
-  (`N8N_SSRF_PROTECTION_ENABLED` and the allow list), module settings and the
-  unverified community packages setting. It reads only those named settings
-  and never returns their raw values. It prefers a network shared by the
-  workers it found, without testing internet access. A hosting panel on the
-  same server is not enough to say it manages n8n.
-- Each discovery read has a 20-second deadline. A required read that times
-  out reports a Docker read failure. Optional host hints, network details or
-  image versions stay unknown if the read fails. Nothing was written.
-- On this computer, discovery says why it left a network out (Docker's
-  default bridge, host or none, an internal network or a network that is not
-  a local bridge), reports the n8n version label and explains a stopped or
-  custom-image n8n.
-- Help covers more codes that pages already showed: sign-in declines, model
-  check and image sign-in errors, local stack startup and lock errors, and the
-  errors the Codex Chat Adapter, SuperGrok and Claude endpoints return.
+- The server check explains what stopped it and what to do next: a wrong
+  address, a closed port, a changed host key, a required password change,
+  Docker installed as a snap, Podman, Kubernetes, or n8n outside Docker. Each
+  answer has a code and a Help entry.
+- For the n8n it finds, Relmio reads the version, queue workers, address
+  filtering and module settings from Docker and warns about the ones that
+  affect setup. It reads only named settings and never returns their raw
+  values. Private address filtering and workers on another network are shown
+  before you install.
+- Relmio is tested with n8n 2.36 to 2.50 and 3.5 to 3.7. Other versions get a
+  warning, not a refusal.
+- New local Codex endpoints use Codex CLI 0.179.0, and new public n8n stacks
+  use ngrok 3.39.17 with optional telemetry off. Existing ones keep their
+  version.
+- Claude setup on a VPS asks you to review Claude Code settings and use only
+  your own plan. Anthropic has not confirmed this use is allowed, and access
+  may stop.
+- The website says what Relmio is for on its first screen, shows what each
+  setup needs before you install, and has pictures in its guides. The release
+  list folds older versions.
+- The npm package includes the agent skill and the example workflows.
 
 ### Fixed
 
-- The native Codex 0.179.0 client can start a session through the relay
-  without a second sign-in. Account changes and provider overrides remain
-  blocked.
-- Signing out of images no longer deletes the saved image sign-in when its
-  ownership or permissions are wrong. Relmio refuses and keeps it, so you can
-  fix them and try again.
-- Signing out of images now works at once after a sign-in that was interrupted
-  just after it was saved, instead of refusing until the device code expired.
-- After a power loss on Linux, the dashboard and local companion actions
-  can recover locks from an earlier boot of the same computer. Relmio leaves
-  locks from other or unknown computers in place and explains how to recover.
-- After a Linux reboot, ChatGPT sign-in can recover a session lock left by
-  0.25.2 once it is more than 20 minutes old. A lock that identifies another
-  computer stays in place.
 - Running Assistant setup again on a server keeps the sandbox key saved in
-  n8n unless you choose to replace it. Review shows the existing network and
-  web search setting. If an update fails, Relmio tries to restore the
-  previous companion instead of removing it.
-  The server wizard now shows a new sandbox key only once, in the settings
-  you can copy into n8n.
-- Links to subsections in the guides now reach their headings. Selecting the
-  same release again reopens its notes after you close them.
-- Local n8n recovery can finish after a reboot or an interruption during
-  container creation. The dashboard keeps checking progress after a lost
-  connection and shows saved copies separately when it cannot confirm the
-  previous update result. Recovery warns that newer n8n work may only be in
-  the failed update copy.
-- Servers with more than 200 running containers get a shorter Docker listing
-  before discovery gives up. n8n can have more than 32 networks within the
-  same 64 KiB limit. Paused and restarting containers are not treated as
-  running, and only an exited n8n gets a start command.
-- A network with missing details now shows a warning instead of passing.
-  Assistant setup checks again before writing. A refresh clears the old
-  selection for that container even if another check starts in the meantime.
-- The server check warns if you choose a worker or if Relmio cannot check
-  every container for workers. A missing, stopped or replaced worker no
-  longer counts toward network coverage. A large worker record no longer
-  hides a complete result for the n8n you selected.
-- An incomplete worker check no longer reports private address filtering
-  as off or treats the allow list as verified. Help explains when you can
-  keep a network that the workers share.
-- A failed check for stopped sandboxes no longer hides a running n8n.
-  Assistant review warns if the sandbox check was incomplete. Duplicate
-  container or network records cannot override earlier inspection results.
-- A failed Docker inspection no longer implies that n8n was replaced. After
-  a failed discovery refresh, the wizard requires a fresh network check
-  before you can review a plan for that selection.
+  n8n unless you choose to replace it. If an update fails, Relmio tries to
+  restore the previous companion instead of removing it. A new key is shown
+  once, in the settings you copy into n8n.
+- Signing out of images no longer deletes a saved sign-in that has the wrong
+  owner or permissions, and it works at once after an interrupted sign-in.
+- After a power loss or restart on Linux, Relmio can clear locks from an
+  earlier boot of the same computer, including ones left by 0.25.2. It leaves
+  locks from other or unknown computers in place and explains how to recover.
+- Many stopped containers can no longer hide a running n8n, and a Docker list
+  that could not be read is no longer reported as "n8n not found". Servers
+  with more than 200 running containers get a second, shorter check.
+- Missing or conflicting Docker details now show a warning instead of passing,
+  and a refresh clears choices that are no longer valid.
+- Links to subsections in the guides reach their headings.
 
 ### Security
 
-- New Codex App Server endpoints filter thread receipts and notifications by
-  account and refuse positional parameters, skill changes and new commands
-  that write files or settings. Existing 0.160.0 endpoints keep the old
-  relay. [Replace the endpoint](docs/local-endpoints.md#codex-app-server-relay)
-  to get these checks.
+- New Codex App Server endpoints filter thread events by account and refuse
+  skill changes and new commands that write files or settings. Existing
+  0.160.0 endpoints keep the old rules until you [replace
+  them](docs/local-endpoints.md#codex-app-server-relay).
 - New Claude companions use Claude Code 2.1.352, which includes Anthropic's
-  [security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
-  The dashboard and VPS page flag older companions for replacement. You can
-  still check status, sign out and remove them. On a VPS, choose **Replace
-  companion and key**. On this computer, remove and reinstall the companion.
-  You can keep your Claude sign-in. Give n8n the new key. For native n8n,
-  install 2.1.352 and repeat the review with `relmio claude local prepare`.
-- Assistant setup checks the reviewed installation and Docker network again
-  under a server lock. It rejects malformed container IDs before inspecting
-  any network members. It checks that the Assistant images match a released
-  set before updating or restarting the previous companion.
+  [security fix for compressed
+  responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
+  The dashboard and the VPS page mark older companions. On a VPS, choose
+  **Replace companion and key**. On this computer, remove the companion and
+  install it again. You can keep your Claude sign-in. Give n8n the new key.
 - A replacement ChatGPT sidecar can no longer use the previous connection's
-  image sign-in. Update the installed sidecar to get this protection. If
-  Relmio cannot tell which connection owns an older sign-in, images stay off
-  until you sign in again. A failed image revocation leaves only a refresh
-  token for a retry, with no automatic deletion date. Relmio keeps it until
-  OpenAI returns HTTP 200 or you delete it.
-- Checking image status no longer changes saved sign-ins. A review in
-  another tab invalidates older approvals. Cancelling needs confirmation
-  and only affects the code you reviewed. A clock change cannot interrupt
-  a live refresh, and temporary read errors no longer erase the sign-in.
+  image sign-in. Update an installed sidecar to get this. If Relmio cannot
+  tell which connection owns an older sign-in, images stay off until you sign
+  in again.
+- Checking image status no longer changes saved sign-ins, and a review opened
+  in another tab cancels older approvals. If OpenAI does not confirm that an
+  image sign-in was revoked, Relmio keeps only the token it needs to try
+  again, until you retry or delete it.
+- Assistant setup checks the reviewed installation, network and image versions
+  again on the server before it writes or restarts anything.
 
 ## [0.25.2] - 2026-12-22
 
@@ -2780,6 +2675,8 @@ local or VPS n8n deployments without requiring a ChatGPT sign-in.
 [0.11.0]: https://github.com/Demonbane18/relmio/compare/v0.10.0...v0.11.0
 [0.9.0]: https://github.com/Demonbane18/relmio/compare/v0.8.1...v0.9.0
 
+[0.26.0]: https://github.com/Demonbane18/relmio/compare/v0.25.2...v0.26.0
+[0.25.2]: https://github.com/Demonbane18/relmio/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/Demonbane18/relmio/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/Demonbane18/relmio/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Demonbane18/relmio/compare/v0.23.0...v0.24.0
