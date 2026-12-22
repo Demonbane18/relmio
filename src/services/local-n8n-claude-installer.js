@@ -7,7 +7,7 @@ import {
   validateClaudeReview, createSafeLocalN8nClaudeSnapshot,
 } from "../domain/local-n8n-claude.js";
 import { CANDIDATE_VERSION, validModels } from "../claude/launcher.js";
-import { buildClaudeCompanionBundle, claudeArchFromMachine, claudeCompanionPin, parseClaudeAuthStatus, renewClaudeLaunchConfig } from "../claude/companion.js";
+import { buildClaudeCompanionBundle, claudeArchFromMachine, claudeBuildPin, claudeCompanionPin, parseClaudeAuthStatus, renewClaudeLaunchConfig } from "../claude/companion.js";
 import { validateDockerName } from "../domain/validation.js";
 import { runLocalProcess, validateLocalDockerHost, lockDownLocalPath } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
@@ -210,12 +210,20 @@ async function launchHash(deps, root, marker, path = join(root, "launch.json"), 
 }
 async function attestFiles(deps, root, marker, { skipLaunch = false } = {}) {
   const fs = deps.fileSystem;
+  let dockerfile;
+  let composeFile;
   for (const name of FILES) {
     for (let parent = dirname(join(root, name)); parent !== dirname(root); parent = dirname(parent)) directory(await stat(fs, parent));
     const entry = await stat(fs, join(root, name));
     if (!entry?.isFile?.() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size > 1024 * 1024) throw new Error("The managed Claude files are unsafe.");
-    if (name !== "launch.json" && sha(await fs.readFile(join(root, name))) !== marker.files[name]) throw new Error("The managed Claude files changed. Nothing was changed.");
+    if (name === "launch.json") continue;
+    const bytes = await fs.readFile(join(root, name));
+    if (sha(bytes) !== marker.files[name]) throw new Error("The managed Claude files changed. Nothing was changed.");
+    if (name === "Dockerfile") dockerfile = bytes.toString("utf8");
+    if (name === "compose.yml") composeFile = bytes.toString("utf8");
   }
+  const pin = claudeBuildPin(marker.arch, dockerfile, composeFile);
+  if (marker.launchConfig.version !== pin.version) throw new Error("The Claude approval does not match its build.");
   if (!skipLaunch) await launchHash(deps, root, marker);
 }
 // Docker keeps State.Running true while a container restarts, so the reported runtime reads Status, Restarting and Health.

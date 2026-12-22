@@ -6055,7 +6055,7 @@ async function handleApi(request, response, path, state) {
           ...(plan.review ? { review: plan.review } : {}),
         });
         createSafeVpsClaudePlan(fresh);
-        if (["action", "installId", "containerId", "networkId", "network", "arch", "executableSha256", "operationLockPath", "keepsClaudeLogin"]
+        if (["action", "installId", "containerId", "imageId", "networkId", "network", "arch", "version", "executableSha256", "operationLockPath", "keepsClaudeLogin"]
           .some((key) => fresh[key] !== plan[key]) || JSON.stringify(fresh.models) !== JSON.stringify(plan.models)) {
           throw new Error("The Claude companion or its n8n selection changed. Review a fresh plan.");
         }

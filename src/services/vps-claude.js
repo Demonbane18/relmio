@@ -10,7 +10,7 @@ import { INSTALL_ROOT, PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTE
 import { VPS_OPERATION_LOCKS } from "../domain/vps-build-state.js";
 import { assertVpsNetworkSupported } from "../domain/vps-network.js";
 import {
-  CLAUDE_COMPANION, buildClaudeCompanionBundle, claudeArchFromMachine, claudeCompanionPin,
+  CLAUDE_COMPANION, buildClaudeCompanionBundle, claudeArchFromMachine, claudeBuildPin, claudeCompanionPin,
   parseClaudeAuthStatus, renewClaudeLaunchConfig, reviewClaudeCompanion,
 } from "../claude/companion.js";
 import { CANDIDATE_VERSION, MODEL_RULES, validModels } from "../claude/launcher.js";
@@ -31,6 +31,7 @@ const ALLOWED_STATES = Object.freeze({
 });
 const REVIEW_FIELDS = Object.freeze(["officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled"]);
 const MAX_FILE_BYTES = 16 * 1024;
+const IMAGE_ID = /^sha256:[a-f0-9]{64}$/u;
 const DIRECTORIES = Object.freeze(["app", "app/src", "app/src/gateway", "app/src/claude"]);
 // Every bundle file except launch.json is hashed in the marker; renewals rewrite only launch.json.
 const FIXED_FILES = Object.freeze({
@@ -83,8 +84,8 @@ async function run(remote, command, input) {
 const tightenSharedFolder = (remote) => run(remote, SHARED_ROOT_TIGHTEN_COMMAND);
 
 // login.sh's environment without a terminal; status checks also skip nonessential traffic, like renew.sh.
-function claudeCommand({ container, marker, launchConfig }, args) {
-  const { executable } = claudeCompanionPin(marker.arch, launchConfig.version);
+function claudeCommand({ container, buildPin }, args) {
+  const { executable } = buildPin;
   const quiet = args === "auth status --json" ? " CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1" : "";
   return `docker exec -w /data/account/empty ${validateDockerObjectId(container?.Id, "Claude companion")} env -i HOME=/home/claude USER=claude LOGNAME=claude CLAUDE_CONFIG_DIR=/data/account/config PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp${quiet} ${executable} ${args}`;
 }
@@ -98,6 +99,10 @@ function requireReview(review) {
 
 function validateMarker(marker) {
   const keys = ["schemaVersion", "kind", "installId", "network", "arch", "models", "tokenSha256", "files"];
+  if (Object.hasOwn(marker ?? {}, "imageId")) {
+    if (marker.imageId !== null && (typeof marker.imageId !== "string" || !IMAGE_ID.test(marker.imageId))) throw fail();
+    keys.push("imageId");
+  }
   const files = Object.keys(FIXED_FILES);
   if (!marker || typeof marker !== "object" || Array.isArray(marker) || Object.keys(marker).length !== keys.length ||
     keys.some((key) => !Object.hasOwn(marker, key)) || marker.schemaVersion !== 1 || marker.kind !== "relmio-claude-companion" ||
@@ -185,6 +190,24 @@ function attestCompanion(container, marker, { running = true, version = CANDIDAT
   if (running && !reachable(container)) throw new Error(NOT_RUNNING);
 }
 
+async function inspectImageId(remote, pin) {
+  const id = await run(remote, `docker image inspect ${NAME}:${pin.version} --format '{{.Id}}'`);
+  if (!IMAGE_ID.test(id)) throw fail();
+  return id;
+}
+
+// Older markers have no image ID. Match Docker's immutable container image to the
+// tag in the verified Compose file, and to Compose's own image label when present.
+async function attestImage(remote, { marker, container, buildPin }) {
+  if (!buildPin || !container || container.Config?.Image !== `${NAME}:${buildPin.version}` ||
+      typeof container.Image !== "string" || !IMAGE_ID.test(container.Image) ||
+      (marker.imageId !== undefined && marker.imageId !== container.Image) ||
+      (marker.imageId === undefined && buildPin.version !== "2.1.317") ||
+      (Object.hasOwn(container.Config.Labels, "com.docker.compose.image") &&
+        container.Config.Labels["com.docker.compose.image"] !== container.Image) ||
+      await inspectImageId(remote, buildPin) !== container.Image) throw fail();
+}
+
 // Anything Relmio cannot recognize is "invalid" and refused; only Docker or SSH failures throw.
 async function inspectClaude(remote, now) {
   const listing = parseListing(await run(remote, LISTING));
@@ -213,25 +236,39 @@ async function inspectClaude(remote, now) {
   let marker;
   const markerText = await run(remote, `cat -- ${MARKER}`);
   try { marker = validateMarker(JSON.parse(markerText)); } catch { return invalid; }
-  const present = Object.keys(FIXED_FILES).filter((path) => entries.has(path));
+  const present = Object.keys(FIXED_FILES).filter((path) => entries.has(path) && path !== "Dockerfile" && path !== "compose.yml");
   if (present.length) {
     const sums = new Map((await run(remote, `cd ${ROOT} && sha256sum -- ${present.join(" ")}`)).split("\n")
       .map((line) => /^([a-f0-9]{64}) {2}(\S+)$/u.exec(line)).filter(Boolean).map((match) => [match[2], match[1]]));
     if (present.some((path) => sums.get(path) !== marker.files[path])) return invalid;
   }
+  const build = {};
+  for (const path of ["Dockerfile", "compose.yml"]) {
+    if (!entries.has(path)) continue;
+    if (entries.get(path).size > MAX_FILE_BYTES) return invalid;
+    const file = await remote.exec(`cat -- ${ROOT}/${path}`);
+    if (file.code !== 0) throw fail();
+    if (hash(file.stdout) !== marker.files[path]) return invalid;
+    build[path] = file.stdout;
+  }
+  let buildPin = null;
+  if (build.Dockerfile !== undefined && build["compose.yml"] !== undefined) {
+    try { buildPin = claudeBuildPin(marker.arch, build.Dockerfile, build["compose.yml"]); }
+    catch { return invalid; }
+  }
   let launchConfig = null;
-  if (entries.has("launch.json")) {
+  if (buildPin && entries.has("launch.json")) {
     const text = await run(remote, `cat -- ${ROOT}/launch.json`);
     try {
       const config = JSON.parse(text);
-      const pin = claudeCompanionPin(marker.arch, config.version);
-      renewClaudeLaunchConfig(config, now, pin.version);
-      if (config.executableSha256 === pin.executableSha256 &&
+      if (config?.version !== undefined && config.version !== buildPin.version) return invalid;
+      renewClaudeLaunchConfig(config, now, buildPin.version);
+      if (config.executableSha256 === buildPin.executableSha256 &&
         JSON.stringify(config.models) === JSON.stringify(marker.models)) launchConfig = config;
     } catch { /* An unreadable approval can only be replaced. */ }
   }
-  const complete = present.length === Object.keys(FIXED_FILES).length && entries.has("launch.json");
-  return { ...invalid, state: "installed", marker, launchConfig, complete };
+  const complete = Object.keys(FIXED_FILES).every(path => entries.has(path)) && entries.has("launch.json");
+  return { ...invalid, state: "installed", marker, buildPin, launchConfig, complete };
 }
 
 function publicPin(arch) {
@@ -257,7 +294,7 @@ export async function getVpsClaudeStatus({ remote, now = Date.now }) {
     installation: status.state === "installed" ? {
       installId: marker.installId, network: marker.network, arch: marker.arch, models: [...marker.models], expiresAt,
       approvalExpired: expiresAt === null || Date.parse(expiresAt) <= now(),
-      ...(launchConfig && launchConfig.version !== CANDIDATE_VERSION ? { securityRebuild: ["claude-code"] } : {}),
+      ...(status.buildPin && status.buildPin.version !== CANDIDATE_VERSION ? { securityRebuild: ["claude-code"] } : {}),
       container: containerState(status.container), endpoint: CLAUDE_COMPANION.endpoint,
     } : null,
     candidate,
@@ -295,9 +332,10 @@ async function boundary(remote, containerName, networkName, companionId) {
 }
 
 // Only auth status and sign-out can execute a historical pin, and only in its matching image.
-function attestAuthCompanion(status) {
-  if (!status.launchConfig) throw fail();
-  attestCompanion(status.container, status.marker, { version: status.launchConfig.version });
+async function attestAuthCompanion(remote, status) {
+  if (!status.complete || !status.launchConfig) throw fail();
+  attestCompanion(status.container, status.marker, { version: status.buildPin.version });
+  await attestImage(remote, status);
 }
 
 async function readAuthStatus(remote, status) {
@@ -341,17 +379,19 @@ export async function reviewVpsClaude({ remote, action, containerName = null, ne
     };
   }
   const { marker } = status;
-  const pin = claudeCompanionPin(marker.arch, status.launchConfig?.version);
+  const pin = status.buildPin ?? claudeCompanionPin(marker.arch);
   let expiresAt = null;
   if (action !== "remove" && !status.complete) throw new Error("This Claude companion is incomplete. Replace it first.");
-  if (action === "sign-out") attestAuthCompanion(status);
+  if (action === "sign-out") await attestAuthCompanion(remote, status);
   if (action === "renew") {
     if (!status.launchConfig || pin.version !== CANDIDATE_VERSION) throw new Error("This Claude approval cannot be renewed. Replace the companion to write a fresh one.");
     attestCompanion(status.container, marker, { running: false });
+    await attestImage(remote, status);
     expiresAt = renewClaudeLaunchConfig(status.launchConfig, now).qualification.expiresAt;
   }
   return {
     ...plan, network: marker.network, arch: marker.arch, models: [...marker.models], version: pin.version,
+    ...(action !== "remove" ? { imageId: status.container.Image, containerId: status.container.Id } : {}),
     executableSha256: pin.executableSha256, expiresAt, keepsClaudeLogin: action === "renew",
   };
 }
@@ -390,7 +430,7 @@ async function deploy(remote, plan, build, status, { now, entropy }) {
   if (!Buffer.isBuffer(id) || id.length !== 16) throw fail();
   const marker = validateMarker({
     schemaVersion: 1, kind: "relmio-claude-companion", installId: id.toString("hex"), network: plan.networkName,
-    arch: plan.arch, models: bundle.review.models, tokenSha256: bundle.keySha256,
+    arch: plan.arch, models: bundle.review.models, tokenSha256: bundle.keySha256, imageId: null,
     files: Object.fromEntries(bundle.files.filter((file) => file.path !== "launch.json").map((file) => [file.path, hash(file.contents)])),
   });
   // A definite failure removes this attempt. Replace keeps the login volume.
@@ -409,12 +449,14 @@ async function deploy(remote, plan, build, status, { now, entropy }) {
     if (written.state !== "installed" || written.marker.installId !== marker.installId || !written.complete || !written.launchConfig) throw fail();
     await run(remote, `${COMPOSE} config --quiet`);
     await build(`${COMPOSE} build ${NAME}`);
+    marker.imageId = await inspectImageId(remote, written.buildPin);
+    await remote.publishManagedFile(MARKER, `${JSON.stringify(marker)}\n`, 0o600);
     // The healthcheck runs every 60 seconds, so the first healthy report can take about a minute.
     const up = await remote.exec(`${COMPOSE} up -d --wait --wait-timeout 180 --no-build --force-recreate ${NAME}`);
     if (up.code !== 0) throw new Error("The Claude companion did not become healthy. Check its status, then replace or remove it.");
     const container = await inspectOptional(remote, "container", NAME);
     attestCompanion(container, marker, { running: false });
-    if (containerState(container) !== "running" || container.State.Health?.Status !== "healthy") throw fail();
+    if (container.Image !== marker.imageId || containerState(container) !== "running" || container.State.Health?.Status !== "healthy") throw fail();
     return { state: "installed", installId: marker.installId, clientKey: bundle.key, credentialShownOnce: true, expiresAt: bundle.expiresAt };
   } catch (error) {
     if (!wrote || error?.remoteOutcomeUnknown === true) throw error;
@@ -478,13 +520,15 @@ export async function applyVpsClaude({ remote, plan, confirmed }, { now = Date.n
     if (deploys) return deploy(remote, plan, build, status, { now, entropy });
     if (plan.action === "remove") return remove(remote, status);
     if (!status.complete || status.marker.network !== plan.network || !status.launchConfig ||
-        status.launchConfig.version !== plan.version || status.launchConfig.executableSha256 !== plan.executableSha256) throw fail();
+        status.buildPin.version !== plan.version || status.buildPin.executableSha256 !== plan.executableSha256 ||
+        status.container?.Image !== plan.imageId || status.container?.Id !== plan.containerId) throw fail();
     if (plan.action === "sign-out") {
-      attestAuthCompanion(status);
+      await attestAuthCompanion(remote, status);
       return signOut(remote, status);
     }
-    if (status.launchConfig.version !== CANDIDATE_VERSION) throw fail();
+    if (status.buildPin.version !== CANDIDATE_VERSION) throw fail();
     attestCompanion(status.container, status.marker, { running: false });
+    await attestImage(remote, status);
     return renew(remote, status, now);
   });
 }
@@ -492,7 +536,7 @@ export async function applyVpsClaude({ remote, plan, confirmed }, { now = Date.n
 export async function getVpsClaudeAuthStatus({ remote, now = Date.now }) {
   const status = await inspectClaude(remote, now);
   if (status.state !== "installed") throw new Error("Claude is not installed by this wizard. Refresh its status first.");
-  attestAuthCompanion(status);
+  await attestAuthCompanion(remote, status);
   return await readAuthStatus(remote, status);
 }
 
@@ -504,7 +548,9 @@ export async function discoverVpsClaudeModels({ remote, clientKey, now = Date.no
   if (status.state !== "installed" || status.marker.tokenSha256 !== hash(clientKey)) {
     throw new Error("That key does not belong to this Claude companion.");
   }
+  if (status.buildPin?.version !== CANDIDATE_VERSION || !status.launchConfig) throw fail();
   attestCompanion(status.container, status.marker);
+  await attestImage(remote, status);
   const result = parse(await run(remote, `docker exec -i ${validateDockerObjectId(status.container.Id, "Claude companion")} node -e ${quote(VPS_CLAUDE_MODELS_PROBE)}`, clientKey));
   if (result?.status === 401) throw new Error("The Claude companion did not accept this key.");
   if (result?.status !== 200 || !validModels(result.models)) throw new Error("The Claude companion did not answer. Check its status.");
