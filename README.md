@@ -40,10 +40,10 @@ of Terms compliance. The
 SuperGrok path. SpaceXSI (xAI) has not approved it, and whether its terms allow
 this use is unresolved.
 
-Relmio 0.25.2 is the current stable release. It moves to patched releases of
-Node.js, n8n, Ollama and `ws`, keeps local companions manageable after a Relmio
-or n8n update, and repairs local key rotation, ChatGPT account replacement and
-model setup. It is available through npm `latest` and the hosted installers.
+Relmio 0.26.0 is the current stable release. It guides you from choosing an AI
+to a working n8n connection, updates older one-click n8n stacks from the
+dashboard and adds `relmio doctor`. It is available through npm `latest` and
+the hosted installers.
 
 
 The local wizard's **Test AI Chat** console keeps partial response text visible
@@ -77,7 +77,7 @@ npx --yes --ignore-scripts relmio@latest
 
 Run this from your home directory or another trusted folder.
 
-`@latest` selects stable 0.25.2, including the setup guide. Hosted
+`@latest` selects stable 0.26.0, including the setup guide. Hosted
 installers use the same stable default.
 
 
