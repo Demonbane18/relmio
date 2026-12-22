@@ -21,6 +21,7 @@ import {
   LOCAL_IMAGE_MISSING,
   createLocalDeploymentPlan,
   createLocalDockerignore,
+  needsWsSecurityRebuild,
   securityRebuildReasons,
   validateInstallId,
   validateLocalPort,
@@ -37,10 +38,10 @@ import {
 } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { runCodexSiwcCommand } from "./codex-login.js";
-import { inspectLocalServiceImage } from "./local-maintenance.js";
+import { acceptLocalAuthHandoff, inspectLocalServiceImage } from "./local-maintenance.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
-  finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
+  finishAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
   validateSiwcHostId,
 } from "./siwc-session.mjs";
 import {
@@ -1629,13 +1630,19 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
   };
   const chat = marker.target === "codex-chat";
   const create = chat ? createCodexChatComposeFile : createCodexComposeFile;
-  // Exactly the file this version or an earlier release generated for this install.
-  const release = GENERATED_RELEASES.find(({ version }) => contents === create({ ...options, version }));
-  if (!release) throw new Error("The installed Codex Compose file changed.");
-  // Ownership does not need the Dockerfile; a missing or unreadable one counts as an older base.
+  // A checkout can share a published release's version and Compose bytes. Prefer the published
+  // release's reasons when the Dockerfile is older or unreadable. Neither file alone proves ownership.
   const dockerfile = await readComparedFile(fileSystem, join(installRoot, "Dockerfile"), "").catch(() => null);
-  return securityRebuildReasons(marker.target, release,
-    dockerfile === (chat ? createCodexChatDockerfile() : createCodexDockerfile()));
+  const current = dockerfile === (chat ? createCodexChatDockerfile() : createCodexDockerfile());
+  const matches = ({ version }) => contents === create({ ...options, version });
+  const release = current ? GENERATED_RELEASES.find(matches) : GENERATED_RELEASES.findLast(matches);
+  if (!release) throw new Error("The installed Codex Compose file changed.");
+  const reasons = securityRebuildReasons(marker.target, release, current);
+  if (!reasons.includes("codex-ws")) {
+    const lock = await readComparedFile(fileSystem, join(installRoot, "package-lock.json"), "").catch(() => null);
+    if (needsWsSecurityRebuild(lock)) reasons.push("codex-ws");
+  }
+  return reasons;
 }
 
 async function verifyWindowsManagedLocalEndpointPathSecurity({
@@ -3442,40 +3449,21 @@ export async function installLocalEndpoint(
             throw new Error("The resumed SIWC destination account changed.");
           }
         } else {
-        await validateReviewedCodexAccount(registration, binding);
-        const { handoffId } = await prepareAuthHandoff(registration, {
-          expectedGeneration: binding.generation,
-          target: destination, backgroundConsent: false,
-        });
-        await saveStage("handoff-pending");
-        const contents = await readAuthHandoff(registration, {
-          handoffId, expectedGeneration: binding.generation,
-        });
-        let accepted;
-        try {
-          accepted = await runSiwcCommand({
+          await validateReviewedCodexAccount(registration, binding);
+          const accepted = await acceptLocalAuthHandoff({
+            registration, binding, destination, backgroundConsent: false, saveStage,
+          }, input => runSiwcCommand({
             target: normalizedPlan.target, installRoot, dockerHost,
-            projectName, registrationId: binding.registrationId, command: "accept", input: contents,
+            projectName, registrationId: binding.registrationId, command: "accept", input,
             runProcess, fileSystem, platform, lockDownPath,
-          });
-        } catch (error) {
-          throw Object.assign(new Error("The Codex SIWC transfer outcome is unresolved. The source remains frozen; reconcile the destination before retrying."),
-            { remoteOutcomeUnknown: true });
-        }
-        if (accepted?.handoffId !== handoffId ||
-            accepted.account?.registrationId !== binding.registrationId ||
-            accepted.account?.ownerHostId !== destination.hostId ||
-            accepted.account?.ownerRuntimeId !== installId ||
-            accepted.account?.ownership !== "owned") {
-          throw new Error("The Codex SIWC receipt or destination account does not match. The source remains frozen.");
-        }
-        account = accepted.account;
-        preservedResult = { target: normalizedPlan.target, endpoint: normalizedPlan.endpoint,
-          protocol: normalizedPlan.protocol, clientCredential, credentialShownOnce: true,
-          models: [], account, runtimeState: "stopped", readiness: "unverified",
-          experimental: normalizedPlan.experimental, browserClients: normalizedPlan.browserClients };
-        await finishAuthHandoff(registration, { handoffId, receipt: accepted.receipt });
-        handoffCommitted = true;
+          }));
+          account = accepted.account;
+          preservedResult = { target: normalizedPlan.target, endpoint: normalizedPlan.endpoint,
+            protocol: normalizedPlan.protocol, clientCredential, credentialShownOnce: true,
+            models: [], account, runtimeState: "stopped", readiness: "unverified",
+            experimental: normalizedPlan.experimental, browserClients: normalizedPlan.browserClients };
+          await finishAuthHandoff(registration, { handoffId: accepted.handoffId, receipt: accepted.receipt });
+          handoffCommitted = true;
         }
         await saveStage("transferred");
         deploymentStarted = true;

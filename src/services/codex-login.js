@@ -9,6 +9,13 @@ import { inspectLocalServiceImage, withLocalMaintenanceCompose } from "./local-m
 const SERVICES = Object.freeze({ "codex-chatgpt": "codex", "codex-chat": "codex-chat" });
 const COMMANDS = new Set(["host", "accept", "receipt", "account", "account-live", "models", "sign-out", "disable-plan", "enable-plan"]);
 
+function validateInput(input) {
+  if (!Buffer.isBuffer(input) || input.length === 0 || input.length > 128 * 1024) {
+    throw new TypeError("The protected SIWC operation input is invalid.");
+  }
+  return input;
+}
+
 /** Run the installed, registration-scoped SIWC session manager in an owned Codex image. */
 export async function runCodexSiwcCommand({
   target, installRoot, dockerHost, projectName, command, input, registrationId,
@@ -25,16 +32,15 @@ export async function runCodexSiwcCommand({
   validateLocalDockerHost(dockerHost);
   const live = command === "account-live" || command === "models";
   if (!live && command !== "host") validateSiwcRegistrationId(registrationId);
-  if (input !== undefined && (!Buffer.isBuffer(input) || input.length === 0 || input.length > 128 * 1024)) {
-    throw new TypeError("The protected SIWC operation input is invalid.");
-  }
+  const deferred = command === "accept" && typeof input === "function";
+  if (input !== undefined && !deferred) validateInput(input);
   if (command === "receipt" && (!Buffer.isBuffer(input) || input.length > 8192)) {
     throw new TypeError("The handoff receipt request is invalid.");
   }
   const installation = { target, projectName, installRoot, dockerHost };
-  const execute = args => runProcess({
+  const execute = async args => runProcess({
     file: "docker", args, cwd: installRoot, dockerHost,
-    ...(input === undefined ? {} : { input }),
+    ...(input === undefined ? {} : { input: deferred ? validateInput(await input()) : input }),
   });
   const result = live
     ? await execute([

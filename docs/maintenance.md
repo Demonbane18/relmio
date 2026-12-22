@@ -41,10 +41,17 @@ the VPS installer checks them again before its first write and before the
 transfer, and a changed ID requires a new review. After a VPS install
 completes, status and sign-out need only the same SSH host identity and Docker
 network ID, so recreating n8n or changing the SSH login method does not block
-them. The wizard initializes the
-destination before freezing the source for transfer. The destination becomes
-the sole refresh owner after it returns an attested receipt; only then are
-source tokens cleared. If transfer or receipt is uncertain, leave the sender
+them.
+
+The wizard initializes the destination before freezing the source for
+transfer. For local Codex and the local ChatGPT sidecar, it also checks the
+image and prepares the temporary Compose file and its permissions first.
+If those steps fail, the original session stays active. Fix the problem,
+then review and resume the staged install with the same account.
+
+The destination becomes the sole refresh owner after it returns an attested
+receipt. Only then does Relmio clear the source tokens. If transfer or
+receipt is uncertain, leave the sender
 frozen and use the reviewed recovery below. Do not restore an old token
 backup, repeat the handoff blindly, or activate both copies.
 
@@ -187,15 +194,16 @@ exact files any release from 0.20.0 on generated, so status, sign-in,
 sign-out, key rotation and removal keep working. A file that was edited after
 setup still fails the check.
 
-Passing that check does not make the companion's runtime current. Every
-earlier release built its images on an older Node.js base, and before 0.25.1
-the Codex runtimes also pinned `ws` 8.22.0, which the 0.25.1 security entry in
-`CHANGELOG.md` fixes. The dashboard shows such a Codex, Codex Chat Adapter,
-SuperGrok, SuperGrok for n8n or local ChatGPT sidecar as **Replace with this
-version**, with the steps from the table in
+Passing that check does not make the companion's runtime current. Relmio
+0.25.1 and earlier used an older Node.js base. Both Codex endpoints and the
+local ChatGPT sidecar also included `ws` versions below 8.23.4, which lack
+denial-of-service fixes. SuperGrok does not include `ws`.
+
+The dashboard marks affected companions as **Replace with this version**.
+Follow the steps in
 [Node.js security floors and base images](#nodejs-security-floors-and-base-images).
-Until you replace it, available sign-out, key rotation and removal actions keep
-working while the runtime image is present. Relmio never stops it on its own.
+Sign-out, key rotation and removal stay available where supported while the
+runtime image is present. Relmio never stops the companion on its own.
 Relmio does not resume plan use on an affected Codex companion or local ChatGPT
 sidecar until it is replaced.
 
@@ -226,10 +234,12 @@ permissions. On Windows it restricts the directory's access control list (ACL)
 before writing and checks the file's ACL before starting the helper. If the
 filesystem cannot enforce those Windows permissions, the helper does not run.
 These protections do not isolate the file from other processes running as you
-or from administrators. Relmio removes the temporary directory on success or
-failure. An abrupt shutdown or a cleanup error can leave it behind. After
-checking that no helper is using it, you can remove that leftover temporary
-directory. Leave the managed installation and Docker volumes in place.
+or from administrators. Relmio tries to remove the temporary directory after
+each operation and retries if it is busy. If cleanup fails, you still see the
+operation's result, including any warning that revocation was not confirmed.
+An abrupt shutdown can also leave the directory behind. After checking that
+no helper is using it, you can remove that leftover temporary directory.
+Leave the managed installation and Docker volumes in place.
 
 These forms work with Compose 2.17.0. Docker's versioned references document
 [`--file` and `--project-name`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose.md),

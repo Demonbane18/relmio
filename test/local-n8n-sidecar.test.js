@@ -24,7 +24,7 @@ import { runSiwcHandoffCli } from "../src/services/siwc-handoff.mjs";
 import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
 } from "../src/services/siwc-session.mjs";
-import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { failLocalAcceptPreparation, withTestLocalSecurity } from "./helpers/local-security.js";
 import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const DOCKER_HOST = process.platform === "win32"
@@ -515,12 +515,39 @@ test("private n8n install transfers one session, returns one bearer and never to
     networkName: plan.networkName, registrationId, tokenSha256: createHash("sha256").update(result.clientCredential).digest("hex") }));
 });
 
+for (const fault of ["image", "file", "ACL", "checkpoint"]) {
+  test(`local n8n accept ${fault} failure leaves the source owned and ready to resume`, async t => {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+    const contextHost = "npipe:////./pipe/dockerDesktopLinuxEngine";
+    const runner = fakeDocker(destinationRoot, { contextHost });
+    const dependencies = { ...deps(homeDirectory, runner), ...failLocalAcceptPreparation(runner, fault) };
+    await assert.rejects(() => installLocalN8nSidecar({
+      plan: { ...plan, dockerHost: contextHost }, registration, backgroundConsent: consent, confirmed: true,
+    }, dependencies), error => !error.remoteOutcomeUnknown && (fault !== "image" || error.code === "local_image_missing"));
+    assert.equal((await readRegistration(registration)).handoff.state, "owned");
+    assert.equal(runner.calls.some(({ args }) => args.at(-1) === "accept"), false);
+    assert.equal((await getLocalN8nSidecarStatus(dependencies)).staging.stage, "prepared");
+    if (fault === "image") {
+      runner.setImageMissing(false);
+      const retry = { ...deps(homeDirectory, runner), platform: "win32" };
+      const resume = await reviewLocalN8nSiwcResume({ registration }, retry);
+      const installed = await installLocalN8nSidecar({
+        plan: resume.plan, registration, resume, backgroundConsent: consent, confirmed: true,
+      }, retry);
+      assert.equal(installed.account.ownerRuntimeId, installId);
+      assert.equal(runner.calls.filter(({ args }) => args.at(-1) === "accept").length, 1);
+    }
+  });
+}
+
 test("ambiguous Docker acceptance leaves source frozen without credential rollback", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const runner = fakeDocker(destinationRoot, { rejectAccept: true });
   await assert.rejects(() => installLocalN8nSidecar({
     plan, registration, backgroundConsent: consent, confirmed: true,
-  }, deps(homeDirectory, runner)), /unresolved/);
+  }, deps(homeDirectory, runner)), { remoteOutcomeUnknown: true });
+  assert.equal(runner.calls.filter(({ args }) => args.at(-1) === "accept").length, 1);
+  assert.equal((await readRegistration(registration)).handoff.exported, true);
   const [source] = await listRegistrations({ storageRoot: registration.storageRoot });
   assert.equal(source.ownership, "handoff-pending");
   await assert.rejects(() => getAccessToken(registration, { runtimeId: "wizard" }));
@@ -919,6 +946,26 @@ async function bridgeFromRelease(t, release) {
     remove: () => removeLocalN8nSidecar({ confirmed: true }, deps(homeDirectory, removing)),
   };
 }
+
+test("sidecar freshness compares the installed ws version against the security floor independently of Node", async t => {
+  const { installRoot, runner, status, manage } = await bridgeFromRelease(t, "0.25.1");
+  const path = join(installRoot, "package-lock.json");
+  const lock = JSON.parse(await readFile(path, "utf8"));
+  for (const version of ["8.23.4", "8.23.10", "8.24.0", "9.0.0", "invalid", null]) {
+    lock.packages["node_modules/ws"].version = version;
+    await writeFile(path, JSON.stringify(lock));
+    assert.equal((await status()).snapshot.securityRebuild, undefined, version);
+  }
+  for (const version of ["7.99.0", "8.9.0", "8.22.0", "8.23.1", "8.23.2", "8.23.3"]) {
+    lock.packages["node_modules/ws"].version = version;
+    await writeFile(path, JSON.stringify(lock));
+    assert.deepEqual((await status()).snapshot.securityRebuild, ["codex-ws"], version);
+  }
+  const paused = await manage("disable-plan", (await status()).snapshot.auth.account.generation);
+  const before = runner.calls.length;
+  await assert.rejects(() => manage("enable-plan", paused.account.generation), { code: "local_security_rebuild_required" });
+  assert.equal(runner.calls.length, before);
+});
 
 test("sidecar freshness warns about old Node and ws and refuses resume before Docker changes", async t => {
   const { installRoot, runner, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
