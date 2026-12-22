@@ -9,7 +9,7 @@ const MESSAGES = Object.freeze({
   "default-bridge": `The selected network is Docker's default bridge. Containers on it cannot find each other by name, so n8n could not reach the Relmio container. ${NEXT_STEP}`,
   host: `The selected network is Docker's host network. It has no container names, so n8n could not reach the Relmio container. ${NEXT_STEP}`,
   none: `The selected network is Docker's none network, which carries no traffic. ${NEXT_STEP}`,
-  internal: "The selected network is internal, so a container on it cannot reach the internet. Choose a network with outbound access, then check again.",
+  internal: "Docker marks the selected network as internal. Choose a network with outbound access, then check again.",
   "swarm-only": "The selected network is a Docker Swarm overlay that is not attachable or is reserved for ingress. A standalone Relmio container cannot join it. Choose an attachable, non-ingress network that n8n already uses, or ask your administrator to provide one.",
 });
 

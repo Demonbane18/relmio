@@ -7,6 +7,8 @@ import { runInNewContext } from "node:vm";
 
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
 import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+import { createSidecarHandler } from "../src/gateway/openai-oauth-sidecar.mjs";
+import { readCodexImagesCliResult } from "../src/domain/codex-images.js";
 import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
 import { wizardApiError } from "../src/ui/session.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
@@ -604,12 +606,20 @@ async function unconfirmedInstall() {
   return shown;
 }
 
-function refusedSsh({ authentication = false } = {}) {
+function refusedSsh({ authentication = false, changePassword = false, keyboardOnly = false } = {}) {
   const client = new EventEmitter();
   client.end = () => {};
-  client.connect = () => queueMicrotask(() => authentication
-    ? client.emit("error", Object.assign(new Error("synthetic refusal"), { level: "client-authentication" }))
-    : client.emit("ready"));
+  client.connect = config => {
+    assert.equal(config.hostVerifier("ab".repeat(32)), true);
+    if (changePassword) client.emit("change password", "private-prompt", () => assert.fail("must not answer"));
+    if (keyboardOnly) {
+      config.authHandler(null);
+      config.authHandler(["keyboard-interactive"]);
+    }
+    if (authentication || changePassword || keyboardOnly) {
+      client.emit("error", Object.assign(new Error("synthetic refusal"), { level: "client-authentication" }));
+    } else client.emit("ready");
+  };
   client.exec = (_command, callback) => {
     const stream = new EventEmitter();
     stream.stderr = new EventEmitter();
@@ -680,6 +690,47 @@ function failingInstallRemote(product, failure) {
     },
   };
 }
+
+test("first sign-in challenges select their own Help instead of generic request advice", async () => {
+  for (const [options, code] of [
+    [{ changePassword: true }, "ssh_password_change_required"],
+    [{ keyboardOnly: true }, "ssh_keyboard_interactive_required"],
+  ]) {
+    await assert.rejects(refusedSsh(options), error => {
+      assert.equal(error.code, code);
+      const shown = wizardApiError({ code: error.code, error: error.message }, 400);
+      assert.equal(lookupError(GUIDE_ERRORS, shown), GUIDE_ERRORS.codes[code]);
+      return true;
+    });
+  }
+});
+
+test("image failures route to image Help before generic ChatGPT recovery or HTTP status", async () => {
+  const credential = "synthetic-local-client-credential";
+  for (const [leaseError, expected, recovery] of [
+    ["images_reauthorize", "images_reauthorize", "reauthorize"],
+    ["unclassified", "images_unavailable", "retry-later"],
+  ]) {
+    const handler = createSidecarHandler({
+      registration: { storageRoot: "unused", registrationId: "fixture" }, runtimeId: "fixture",
+      tokenVerifier: createHash("sha256").update(credential).digest(), discovery: {},
+      getImagesLease: async () => { throw Object.assign(new Error("fixture"), { code: leaseError }); },
+      fetchImpl: () => assert.fail("no provider request"),
+    });
+    const response = await handler(new Request("http://local.test/v1/images/generations", {
+      method: "POST", headers: { host: "n8n-openai-oauth:10531", authorization: `Bearer ${credential}` },
+    }));
+    const result = await response.json();
+    assert.deepEqual([result.error.code, result.recovery], [expected, recovery]);
+    const failure = { ...result.error, recovery: result.recovery, status: response.status };
+    assert.equal(lookupError(GUIDE_ERRORS, failure), GUIDE_ERRORS.codes[expected]);
+    assert.equal(lookupError(GUIDE_ERRORS, { ...failure, code: undefined }), GUIDE_ERRORS.recovery[recovery]);
+  }
+  assert.throws(() => readCodexImagesCliResult({ code: 1, stdout: '{"error":"images_device_login_disabled"}' }), error => {
+    assert.equal(lookupError(GUIDE_ERRORS, error), GUIDE_ERRORS.codes.images_device_login_disabled);
+    return true;
+  });
+});
 
 test("typed refusals produced by real failures select their own guide entries", async t => {
   const producers = [

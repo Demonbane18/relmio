@@ -343,8 +343,11 @@ bypassed.
 
 Server pages show these codes when a connection, the read-only server check
 or n8n discovery stops, or when discovery explains its choice. **Help** shows
-the same next step. Relmio reads Docker metadata only: it never looks inside
-n8n, changes n8n or its networks, or runs a fix for you.
+the same next step. Discovery reads Docker metadata. If no official n8n or
+custom image that looks like n8n is running, it also checks host tools,
+Docker sockets, the n8n service and processes, and CasaOS and Umbrel
+directories. Only fixed hints return from that check. Discovery never runs
+commands inside n8n, changes n8n or its networks, or runs a fix for you.
 
 | Code | Meaning | Fix |
 |---|---|---|
@@ -355,6 +358,8 @@ n8n, changes n8n or its networks, or runs a fix for you.
 | `ssh_host_key_changed` | The server showed a different host key from the one you confirmed. | Stop. Check the server again and compare the fingerprint through your provider console before you sign in. |
 | `ssh_connect_failed` | The SSH connection failed after the identity check, for another reason. | Check the server again, then sign in. |
 | `ssh_agent_unavailable` | No local SSH agent with a loaded key was available, or the agent failed while signing. | Load your key with `ssh-add`, start Relmio from that terminal, or choose **Password**. |
+| `ssh_password_change_required` | The server requires a password change before it will let Relmio continue. | Finish the first sign-in in your own terminal and change the password there. Then check the server identity and connect again. |
+| `ssh_keyboard_interactive_required` | The server offers only keyboard-interactive prompts. Relmio cannot answer them or switch methods automatically. | Finish the first sign-in in your own terminal. Ask your administrator whether this account can use an approved password or SSH agent key without extra prompts. Do not weaken SSH settings. |
 | `vps_prereq_sudo` | The sudo check ran after a `sudo -n` probe failed, and sudo asked for a password. | Ask the administrator about passwordless sudo, or set up on this computer. Relmio never edits sudoers. |
 | `vps_prereq_timeout` | The read-only server checks took longer than 30 seconds. Nothing was written. | Connect again. |
 | `vps_prereq_docker_dir_missing` | The server has no `/docker` folder. Relmio does not create it. | Run `sudo install -d -o root -g root -m 0755 /docker` on your server, then connect again. |
@@ -362,7 +367,7 @@ n8n, changes n8n or its networks, or runs a fix for you.
 | `vps_prereq_podman` | The server has Podman and no Docker CLI. | Use the standard Docker Engine, or set up on this computer. |
 | `vps_prereq_kubernetes` | The server has Kubernetes tools and no Docker CLI. | Use **Hosting options** for Kubernetes. |
 | `n8n_native` | n8n runs as a system service or process outside Docker. | Move n8n to Docker with n8n's Compose guide; n8n 3 no longer supports npm installs. |
-| `vps_docker_read_failed` | Docker did not answer, returned incomplete or unreadable data, or exceeded 200 containers or 256 KiB in one list. A timeout here wrote nothing. | Check `docker ps` on the server, then retry discovery. Running and stopped containers have separate limits. |
+| `vps_docker_read_failed` | A required Docker read failed, the selected record was unreadable, or one list exceeded 200 containers or 256 KiB. Optional network or version checks can fail without stopping discovery. | Check `docker ps` on the server, then retry discovery. Running and stopped containers have separate limits. |
 | `n8n_not_found` | Docker runs no n8n container, and the server shows no other place n8n runs. | Start n8n in Docker from the official image, then check again. |
 | `n8n_stopped` | An official n8n container exists but is stopped. | Start it yourself, for example with `docker start` and its name. Relmio never starts n8n. |
 | `n8n_derived_image` | A running container looks like n8n but uses another image. Relmio lists official images only. | Nothing to fix for Relmio; that container cannot be selected. |
@@ -370,18 +375,18 @@ n8n, changes n8n or its networks, or runs a fix for you.
 | `vps_selection_stale` | The selected container or network is no longer what discovery found, for example after n8n was recreated. | Look for n8n again, choose again, then review. |
 | `n8n_main_auto_selected` | Several n8n containers run and the others are queue workers, so the main one was preselected. | Nothing to fix. You can still choose another. |
 | `n8n_selected_is_worker` | The selected container runs `worker`. | Choose the main n8n container. |
-| `n8n_panel_managed` | A hosting panel such as Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS or Umbrel manages n8n. Relmio is untested there. | Expect a panel redeploy to possibly move n8n to another network; check again after one. |
-| `n8n_network_auto_selected` | n8n is on several networks; the recommended one is shared by every n8n container and is not internal. | Nothing to fix. You can still choose another. |
+| `n8n_panel_managed` | Docker details for this n8n suggest a panel manages it. Relmio is untested there. | Check the network again after a panel redeploy. |
+| `n8n_network_auto_selected` | Relmio suggested one of the selected container's networks, preferring one shared by the workers it found. It did not test internet access. | Check that your workers can reach it and that it allows the outbound connections you need. You can choose another network. |
 | `n8n_network_default_bridge` | n8n is only on Docker's default bridge. | Run `docker network create relmio-n8n` and `docker network connect relmio-n8n <n8n container>` yourself, keep that network in your Compose file or panel, then check again. |
 | `n8n_network_host` | n8n uses the host network. | Move n8n to a user-defined network in your own deployment. Relmio publishes no host port. |
 | `n8n_network_internal_only` | n8n is only on internal networks. | Attach n8n to a network with outbound access. |
 | `n8n_network_swarm_only` | n8n is only on Swarm overlays that are not attachable or are ingress. | Provide an attachable network n8n already uses. |
 | `n8n_no_usable_network` | None of n8n's networks can carry a companion, for mixed reasons. | Attach n8n to a user-defined network. |
 | `n8n_network_not_local_bridge` | On this computer, the selected network is not a local bridge network. | Choose another network. |
-| `n8n_network_shared_overlay` | The recommended network is an attachable overlay that a panel shares with all its services. | Use it only if you trust every service on it. |
+| `n8n_network_shared_overlay` | Other services on this Docker overlay network may be able to reach the companion. | Use it only if you trust every service on it. |
 | `n8n_queue_worker_off_network` | Some queue workers are not on a network the main n8n uses. | Choose the network every worker shares, or attach the workers yourself. |
-| `n8n_queue_workers_elsewhere` | `EXECUTIONS_MODE=queue`, but no worker runs on this server. | Workers on other servers cannot reach the companion here. |
-| `n8n_queue_unverified` | Queue mode is on and a worker container could not be read. | Check that every worker shares the chosen network. |
+| `n8n_queue_workers_elsewhere` | `EXECUTIONS_MODE=queue`, but Relmio found no workers for this n8n on the server. | Check where your workers run and whether they can reach the selected network. |
+| `n8n_queue_unverified` | Another n8n container was missing, stopped, replaced or unreadable, or the check reached its limit of 15 peers or 64 KiB. | Check that every worker shares the chosen network. |
 | `n8n_ssrf_blocks_relmio` | `N8N_SSRF_PROTECTION_ENABLED=true` and the companion hostname is not in `N8N_SSRF_ALLOWED_HOSTNAMES`. | Add the hostname, for example `n8n-openai-oauth`, in your own n8n deployment and redeploy it yourself. |
 | `n8n_ssrf_unverified` | Address filtering is on or unreadable, and the allow list uses a wildcard, IP ranges or a file. | Check the allow list yourself. |
 | `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.42. | Send a test request after setup. |

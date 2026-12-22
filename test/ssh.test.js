@@ -205,11 +205,14 @@ test("authentication is explicit and exclusive with no forwarding or fallback", 
   assert.throws(() => buildVerifiedConnectionConfig({ ...options, useAgent: undefined }), /explicit/u);
   assert.throws(() => buildVerifiedConnectionConfig(options, { agent: "/fixture/agent" }), /exclusive/u);
   const agent = buildVerifiedConnectionConfig({ ...base, useAgent: true }, { agent: "/fixture/agent" });
-  assert.deepEqual(agent.authHandler, ["agent"]);
+  assert.equal(agent.authHandler(null), "agent");
+  assert.equal(agent.authHandler(null), false);
   assert.equal(Object.hasOwn(agent, "password"), false);
   assert.equal(agent.agentForward, false);
   assert.equal(agent.tryKeyboard, false);
-  assert.deepEqual(buildVerifiedConnectionConfig(options).authHandler, ["password"]);
+  const password = buildVerifiedConnectionConfig(options);
+  assert.equal(password.authHandler(null), "password");
+  assert.equal(password.authHandler(["publickey"]), false);
 });
 
 test("mixed authentication is rejected before agent resolution", async () => {
@@ -1112,14 +1115,50 @@ test("every probe refusal carries its own code and fits the browser limit", () =
   assert.equal(refusal(() => parseLoginUid({ code: 1, stdout: "" })).code, "vps_prereq_probe");
 });
 
-// SHA-256 of ADMIN_PROBE as released in 0.25.1, before the exit 80 to 85 hints.
-const RELEASED_PROBE_SHA256 = "7df60a7142911ee3d57164edcd7a5df8e060180395d4bab4e8acf3bd84e6c62f";
-
-test("the admin probe's new hints sit only on failure branches, so a passing host runs the released commands", () => {
-  const successPath = ADMIN_PROBE.replace(/ \|\| \{ (?:if [^;]+; then exit \d+; fi; )+exit (\d+); \}/gu, " || exit $1");
-  assert.notEqual(successPath, ADMIN_PROBE, "the probe has failure-branch hints");
-  assert.doesNotMatch(successPath, /exit 8\d/u);
-  assert.equal(createHash("sha256").update(successPath).digest("hex"), RELEASED_PROBE_SHA256);
+test("a passing admin probe reads the default Docker context without running failure hints", { skip: posixExecutionSkip }, () => {
+  // Only the filesystem predicates and absolute stat need redirecting. The
+  // real shell chooses branches, with an empty PATH and a fake root account.
+  const probe = ADMIN_PROBE.replaceAll("[ ", "check ").replaceAll(" ]", "").replaceAll("/usr/bin/stat", "stat");
+  const fakes = `
+    exec 3>&2
+    record() { echo "$*" >&3; }
+    command() { record "lookup $2"; echo "/usr/bin/$2"; }
+    uname() { record uname; echo Linux; }
+    id() { record id; echo 0; }
+    dd() { record "dd $*"; }
+    stat() { record "stat $*"; case "\${2:-}" in %u) echo 0;; %a) echo 755;; esac; }
+    check() {
+      case "$1" in
+        -d|-r|-S) return 0;;
+        -x) record "hint $*"; return 0;;
+        '!') case "$2" in -L|-e) return 0;; esac;;
+        -e) return 1;;
+      esac
+      test "$@"
+    }
+    ls() { record "ls $*"; }
+    systemctl() { record "systemctl $*"; }
+    docker() {
+      record "docker $*"
+      case "$1 $2" in
+        'context show') echo default;;
+        'context inspect') echo unix:///var/run/docker.sock;;
+        'info --format') echo '{"OSType":"linux","ServerVersion":"28.0.1","SecurityOptions":[]}';;
+        'compose version') echo 2.39.2;;
+        *) exit 1;;
+      esac
+    }
+  `;
+  const result = spawnSync(posixShell, ["-c", fakes + probe], { encoding: "utf8", env: { PATH: "/nonexistent", HOME: "/" } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(parseAdministrativeProbe({ code: result.status, stdout: result.stdout }).binary, "/usr/bin/docker");
+  assert.deepEqual(result.stderr.trim().split("\n"), [
+    "uname", "id", ...["stat", "dd", "sha256sum", "chmod", "cat", "dirname", "find", "awk", "rm", "rmdir", "mkdir"].map(name => `lookup ${name}`),
+    "dd --version", "stat --version", "stat -c %u /docker", "stat -c %a /docker", "lookup docker",
+    "stat -Lc %u /usr/bin/docker", "stat -Lc %a /usr/bin/docker", "docker context inspect --format {{.Endpoints.docker.Host}}",
+    "docker context show", "docker context inspect default --format {{.Endpoints.docker.Host}}", "stat -c %u /", "stat -c %a /",
+    "stat -Lc %u /var/run/docker.sock", "docker info --format {{json .}}", "docker compose version --short",
+  ]);
 });
 
 test("the admin probe parses as a shell script and its hints pick the exit for what the server has", { skip: posixExecutionSkip }, async t => {
@@ -1190,6 +1229,57 @@ test("only the exact cloud-init sentence becomes root sign-in guidance", async (
   await assert.rejects(() => connect(client), error => error.code === "ssh_root_login_disabled");
   assert.deepEqual(client.calls, [LOGIN_PROBE]);
   assert.equal(client.ended, true);
+});
+
+test("a forced password change ends sign-in without answering the prompt or retrying", async () => {
+  const client = new BoundaryClient();
+  let answered = false;
+  client.connect = config => {
+    client.config = config;
+    assert.ok(config.hostVerifier(digest));
+    client.emit("change password", "private-server-prompt", () => { answered = true; });
+    client.emit("error", ssh2Error({ level: "client-timeout" }));
+  };
+  await assert.rejects(() => connect(client), error =>
+    error.code === "ssh_password_change_required" && !error.message.includes("private-"));
+  assert.equal(answered, false);
+  assert.equal(client.ended, true);
+  assert.equal(Object.hasOwn(client.config, "password"), false);
+  assert.deepEqual(client.calls, []);
+});
+
+test("a password change that needs a terminal can also block the login UID command", async () => {
+  const stderr = "WARNING: Your password has expired.\nPassword change required but no TTY available.\n";
+  const client = new BoundaryClient({ login: { code: 1, stdout: "", stderr } });
+  await assert.rejects(() => connect(client), { code: "ssh_password_change_required" });
+  assert.deepEqual(client.calls, [LOGIN_PROBE]);
+  assert.equal(client.ended, true);
+  assert.equal(parseLoginUid({ code: 0, stdout: "0\n", stderr }), 0);
+  assert.throws(() => parseLoginUid({ code: 1, stdout: "", stderr: "Password change required? private-message" }),
+    { code: "vps_prereq_probe" });
+});
+
+test("only a keyboard-interactive-only offer gets terminal advice, with no second sign-in method", async () => {
+  for (const [offered, code] of [
+    [["keyboard-interactive"], "ssh_keyboard_interactive_required"],
+    [["password", "keyboard-interactive"], "ssh_auth_refused"],
+    [["publickey"], "ssh_auth_refused"],
+    [null, "ssh_auth_refused"],
+  ]) {
+    const client = new BoundaryClient();
+    const attempts = [];
+    client.connect = config => {
+      client.config = config;
+      assert.ok(config.hostVerifier(digest));
+      attempts.push(config.authHandler(null), config.authHandler(offered));
+      client.emit("error", ssh2Error({ level: "client-authentication" }));
+    };
+    await assert.rejects(() => connect(client), { code });
+    assert.deepEqual(attempts, ["password", false]);
+    assert.equal(client.config.tryKeyboard, false);
+    assert.equal(client.ended, true);
+    assert.deepEqual(client.calls, []);
+  }
 });
 
 test("a sign-in the server refuses has its own code and never ssh2's text", async () => {

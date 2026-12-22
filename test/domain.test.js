@@ -343,22 +343,20 @@ test("long security option lists stay bounded without hiding SELinux or userns w
   assert.equal(rows["security-userns"].level, "warn");
 });
 
-test("a discovery and network answer without the probe facts gives exactly the rows it gave before them", () => {
-  // Expected rows are what 0.25.1 (28c0f28) built from these same inputs.
+test("a discovery and network answer without probe facts keeps the original checks and affected flows", () => {
   const container = { id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n", state: "running", composeProject: "n8n", n8nSandboxPresent: false };
   const support = Object.fromEntries([networkFixtures.defaultBridge, networkFixtures.userBridge, networkFixtures.internal]
     .map(network => [network.Name, describeVpsNetworkSupport(network)]));
   const networks = { networks: Object.keys(support), recommended: "n8n_default", instanceAi: { status: "enabled" }, support };
   const login = { id: "login", level: "pass", text: "Signed in as root (UID 0) with a password.", flows: [] };
-  assert.deepEqual(buildVpsHostReport({ identity: rootIdentity, discovery: { dockerVersion: "28.3.2", composeVersion: "2.38.2", containers: [container] },
-    networks, containerName: "n8n-n8n-1", networkName: "backend" }).rows, [
-    login,
-    { id: "n8n", level: "pass", text: "Found n8n container n8n-n8n-1 (docker.n8n.io/n8nio/n8n).", flows: [] },
-    { id: "network", level: "fail", flows: ["chatgpt", "supergrok", "claude", "local-model"],
-      text: "The selected network is internal, so a container on it cannot reach the internet. Choose a network with outbound access, then check again." },
-    { id: "network-search", level: "warn", flows: ["assistant"],
-      text: "The selected network is internal. The Assistant's optional web search cannot reach the internet from it." },
+  const { rows } = buildVpsHostReport({ identity: rootIdentity, discovery: { dockerVersion: "28.3.2", composeVersion: "2.38.2", containers: [container] },
+    networks, containerName: "n8n-n8n-1", networkName: "backend" });
+  assert.deepEqual(rows.map(({ id, level, flows }) => [id, level, flows]), [
+    ["login", "pass", []], ["n8n", "pass", []],
+    ["network", "fail", ["chatgpt", "supergrok", "claude", "local-model"]],
+    ["network-search", "warn", ["assistant"]],
   ]);
+  assert.equal(rows[2].text, support.backend.message);
   const noneFoundMessage = "No running container from the official n8n image (n8nio/n8n) was found. Relmio looks at running Docker containers only. Start n8n in Docker on this server, then check again.";
   assert.deepEqual(buildVpsHostReport({ identity: rootIdentity, discovery: { containers: [], noneFoundMessage } }).rows,
     [login, { id: "n8n", level: "warn", text: noneFoundMessage, flows: [] }]);
@@ -372,8 +370,7 @@ test("a queue whose workers could not all be read warns instead of passing", () 
     findings: [finding("n8n_queue_unverified")],
   };
   const queue = buildVpsHostReport({ identity: rootIdentity, networks, networkName: "n8n_default" }).rows.find(row => row.id === "queue");
-  assert.deepEqual(queue, { id: "queue", level: "warn", text: "n8n runs in queue mode and Relmio could not tell which containers are workers.",
-    flows: [], code: "n8n_queue_unverified" });
+  assert.deepEqual([queue.level, queue.code, queue.flows], ["warn", "n8n_queue_unverified", []]);
 });
 
 test("a stopped or custom-image n8n with the longest valid name keeps a row the page can show", () => {

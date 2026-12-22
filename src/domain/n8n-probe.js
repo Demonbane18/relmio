@@ -53,7 +53,7 @@ const PANEL_IMAGES = [
   ["easypanel", /(?:^|\/)easypanel\/easypanel(?:[:@]|$)/u],
   ["caprover", /(?:^|\/)caprover\/caprover(?:[:@]|$)/u],
 ];
-const PANELS = new Set(["coolify", "dokploy", "easypanel", "caprover", "portainer", "casaos", "umbrel"]);
+const PANELS = new Set(["coolify", "caprover", "portainer", "casaos", "umbrel"]);
 export const PROXY_KINDS = Object.freeze(["traefik", "caddy", "nginx", "nginx-proxy", "nginx-proxy-manager", "haproxy", "swag", "cloudflared"]);
 const HINTS = new Set(["snap-docker", "podman", "kubernetes", "rootless-docker", "n8n-process", "casaos", "umbrel"]);
 const OTHER_RUNTIMES = [
@@ -180,25 +180,21 @@ export function parseHints(output) {
 }
 
 function detectPlatform({ resolved, sandboxProjects, subject, hints }) {
-  const running = resolved.filter((row) => row.state === "running" && row.image !== null);
-  const runs = (id) => running.some((row) => PANEL_IMAGES.find(([key]) => key === id)[1].test(row.image));
-  const names = new Set(resolved.map((row) => row.name));
   const rule = (id, signal) => ({ id, signals: signal ? [signal] : [] });
   if (subject?.directory === "hostinger") return rule("hostinger-n8n-template", "compose-dir");
   if (subject?.project && sandboxProjects.has(subject.project)) return rule("n8n-official-compose", "sandbox-service");
   if (subject?.directory === "digitalocean") return rule("digitalocean-1click", "compose-dir");
   if (subject?.coolify) return rule("coolify", "coolify-label");
-  for (const [id] of PANEL_IMAGES) if (runs(id)) return rule(id, "panel-image");
   if (subject?.swarmService?.startsWith("srv-captain--")) return rule("caprover", "swarm-service");
   if (subject?.directory === "portainer") return rule("portainer", "compose-dir");
   if (subject?.directory === "casaos") return rule("casaos", "compose-dir");
-  if (hints.includes("casaos")) return rule("casaos", "hint");
-  if (names.has("n8n_server_1") && names.has("n8n_app_proxy_1")) return rule("umbrel", "container-names");
-  if (hints.includes("umbrel")) return rule("umbrel", "hint");
+  if (subject?.name === "n8n_server_1" && resolved.some(row => row.name === "n8n_app_proxy_1")) return rule("umbrel", "container-names");
   if (subject) {
     return subject.project ? rule("compose-other", "compose-project")
       : subject.swarmService ? rule("swarm-other", "swarm-service") : rule("plain-docker-run", "no-compose");
   }
+  if (hints.includes("casaos")) return rule("casaos", "hint");
+  if (hints.includes("umbrel")) return rule("umbrel", "hint");
   for (const [hint, id] of [["kubernetes", "kubernetes"], ["podman", "podman"], ["rootless-docker", "rootless-docker"], ["n8n-process", "native-n8n"]]) {
     if (hints.includes(hint)) return rule(id, "hint");
   }
@@ -253,6 +249,10 @@ export function describeDiscovery({ resolved, sandboxProjects, containers, candi
   const pick = containers.find((container) => container.recommended) ?? candidates[0];
   const subject = pick ? resolved.find((row) => row.name === pick.name) ?? null : null;
   const platform = detectPlatform({ resolved, sandboxProjects, subject, hints });
+  // A panel image says what runs on the host, not who manages the selected n8n.
+  for (const [id, image] of PANEL_IMAGES) {
+    if (resolved.some(row => row.state === "running" && image.test(row.image))) platform.signals.push(id);
+  }
   const reverseProxy = detectReverseProxy(resolved);
   if (containers.some((container) => container.roleHint === "worker")) platform.signals.push("worker-service");
   platform.signals.push(...reverseProxy.kinds);
@@ -307,16 +307,17 @@ function readProbeLine(record, prefix, rest) {
   return true;
 }
 
-// One record per container, from `c <id>` to `end`. Output over 64 KiB, a
-// record without its end line, or a line the probe never prints marks that
-// container unknown. Oversized output is never read past the limit: the part
-// that fits names the containers, and the rest costs no work.
+// Keep complete records before the byte limit. A cut line cannot finish a
+// record, even if its prefix happens to spell "end".
 export function parseInstanceProbe(output) {
   if (typeof output !== "string") return [];
-  const oversized = output.length > MAX_PROBE_BYTES;
+  if (output.length > MAX_PROBE_BYTES || Buffer.byteLength(output) > MAX_PROBE_BYTES) {
+    const bytes = Buffer.from(output.slice(0, MAX_PROBE_BYTES)).subarray(0, MAX_PROBE_BYTES);
+    output = bytes.toString("utf8", 0, bytes.lastIndexOf(10) + 1);
+  }
   const records = [];
   let record = null;
-  for (const line of (oversized ? output.slice(0, MAX_PROBE_BYTES) : output).split("\n")) {
+  for (const line of output.split("\n")) {
     if (line === "") continue;
     const space = line.indexOf(" ");
     const prefix = space < 0 ? line : line.slice(0, space);
@@ -325,7 +326,7 @@ export function parseInstanceProbe(output) {
       record = {
         id: FULL_CONTAINER_ID.test(rest) ? rest : null, name: null, imageId: null, running: null,
         networks: [], commands: new Set(), env: new Map(), unreadable: new Set(), files: new Set(), present: new Set(),
-        complete: false, unknown: oversized || !FULL_CONTAINER_ID.test(rest),
+        complete: false, unknown: !FULL_CONTAINER_ID.test(rest),
       };
       records.push(record);
     } else if (record === null || record.complete) {
@@ -488,14 +489,22 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
     : record.commands.has("worker") ? "worker" : record.commands.has("webhook") ? "webhook"
       : ["worker", "webhook"].includes(hint(record)) ? hint(record) : "main");
   const own = discovered.get(selected.name);
-  const members = peers.filter((peer) => (own?.composeProject ?? null) !== null || ["worker", "webhook", "unknown"].includes(role(peer)));
+  // Peers include a slot for each discovered name, even beyond the inspect cap.
+  const live = peers.filter(peer => {
+    if (peer?.running !== true || peer.unknown) return false;
+    const expected = discovered.get(peer.name);
+    return !expected || (CONTAINER_ID.test(expected.id) && peer.id.startsWith(expected.id));
+  });
+  const incomplete = live.length !== peers.length;
+  const members = live.filter(peer => own?.composeProject || ["worker", "webhook"].includes(role(peer)));
   const workers = members.filter((peer) => role(peer) === "worker");
-  const considered = [selected, ...members.filter((peer) => !peer.unknown)];
+  const considered = [selected, ...members];
   const selectedRole = role(selected);
 
   const networks = selected.networks;
   const usable = networks.filter((network) => support[network]?.supported !== false);
-  const shared = usable.filter((network) => workers.every((worker) => worker.networks.includes(network)));
+  const observed = workers.length ? networks.filter(network => workers.every(worker => worker.networks.includes(network))) : [];
+  const shared = observed.filter(network => support[network]?.supported !== false);
   const pool = shared.length > 0 ? shared : usable.length > 0 ? usable : networks;
   const recommended = pool.includes("proxy") ? "proxy" : pool[0] ?? null;
   const offRecommendedNetwork = recommended === null ? []
@@ -518,7 +527,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
     topology: {
       mode, selectedRole,
       workers: { found: workers.length, offRecommendedNetwork },
-      sharedNetworks: networks.filter((network) => workers.every((worker) => worker.networks.includes(network))),
+      sharedNetworks: incomplete ? [] : observed,
     },
     ssrf: {
       protection,
@@ -541,17 +550,17 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
     const missing = usable.filter((network) => !shared.includes(network));
     if (shared.length === 0) {
       findings.push(finding("n8n_queue_worker_off_network", {
-        text: bounded("n8n_queue_worker_off_network", `Some n8n workers are not on ${recommended}, so workflows that run on them cannot reach Relmio.`),
+        text: bounded("n8n_queue_worker_off_network", `Some n8n workers are not on ${recommended}, so workflows that run on them may not reach Relmio.`),
       }));
     } else if (missing.length > 0) {
       findings.push(finding("n8n_queue_worker_off_network", {
-        text: bounded("n8n_queue_worker_off_network", `Some n8n workers are not on ${list(missing)}, so Relmio picked ${recommended}, which every worker shares.`),
+        text: bounded("n8n_queue_worker_off_network", `Some n8n workers are not on ${list(missing)}, so Relmio picked ${recommended}, which the workers it checked share.`),
         next: { kind: "auto", text: "You can still choose another network." },
       }));
     }
   }
   if (selectedRole === "worker") findings.push(finding("n8n_selected_is_worker"));
-  if (mode === "queue" && members.some((peer) => peer.unknown)) findings.push(finding("n8n_queue_unverified"));
+  if (incomplete) findings.push(finding("n8n_queue_unverified"));
   else if (mode === "queue" && workers.length === 0 && selectedRole !== "worker") findings.push(finding("n8n_queue_workers_elsewhere"));
   if (protection === "on" && (allowList === null || allowList.wildcard || ipRangesSet)) {
     findings.push(finding("n8n_ssrf_unverified", { flows: MODEL_FLOWS }));
@@ -579,7 +588,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   if (networks.length > 1 && recommended !== null && support[recommended]?.supported !== false &&
       !findings.some((item) => item.code === "n8n_queue_worker_off_network")) {
     findings.push(finding("n8n_network_auto_selected", {
-      text: bounded("n8n_network_auto_selected", `Relmio picked ${recommended} because every n8n container here shares it and it reaches the internet.`),
+      text: bounded("n8n_network_auto_selected", `Relmio suggested ${recommended} from the networks Docker lists for this n8n. Internet access was not tested.`),
     }));
   }
   return { recommended, instanceAi: { status: instanceAiStatus(selected, version) }, probe, findings };

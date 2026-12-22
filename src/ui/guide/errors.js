@@ -220,6 +220,26 @@ export const GUIDE_ERRORS = {
       ],
       targets: { ...SIGN_IN, "local-model-vps": "#ssh-privilege" },
     },
+    ssh_password_change_required: {
+      title: "Change your server password first",
+      say: "The server requires a password change before Relmio can continue.",
+      steps: [
+        "Finish your first sign-in in your own terminal and change the password there.",
+        "Then check the server identity and connect again in Relmio.",
+        SSH_RULES,
+      ],
+      targets: SIGN_IN,
+    },
+    ssh_keyboard_interactive_required: {
+      title: "Interactive sign-in required",
+      say: "The server offers only keyboard-interactive prompts, which Relmio cannot answer.",
+      steps: [
+        "Finish your first sign-in in your own terminal.",
+        "Ask the administrator whether this account can use a password or a key in your local SSH agent without extra prompts.",
+        SSH_RULES,
+      ],
+      targets: onServerPages("#ssh-authentication"),
+    },
     ssh_auth_refused: {
       title: "The server refused this sign-in",
       say: "The server did not accept this sign-in name with the password or SSH key that was offered.",
@@ -469,7 +489,7 @@ export const GUIDE_ERRORS = {
     },
     vps_docker_read_failed: {
       title: "Docker did not answer",
-      say: "Relmio could not read Docker's container list on this server.",
+      say: "Relmio could not read the required Docker details on this server.",
       steps: [
         "On the server, run docker ps. It must answer without an error.",
         "Start Docker Engine if it is stopped.",
@@ -538,8 +558,8 @@ export const GUIDE_ERRORS = {
       targets: CONTAINER,
     },
     n8n_panel_managed: {
-      title: "n8n is managed by a panel",
-      say: "This n8n is managed by a hosting panel, and Relmio is untested there.",
+      title: "A panel may manage n8n",
+      say: "Docker details suggest a hosting panel manages this n8n, and Relmio is untested there.",
       steps: [
         "The Relmio container stays outside the panel.",
         "A redeploy in the panel may move n8n to another network, so check again after one.",
@@ -547,8 +567,12 @@ export const GUIDE_ERRORS = {
     },
     n8n_network_auto_selected: {
       title: "Why this network was picked",
-      say: "Relmio picked this network because every n8n container here shares it and it reaches the internet.",
-      steps: ["You can still choose another network in the list."],
+      say: "Relmio suggested one of this n8n's Docker networks without testing internet access.",
+      steps: [
+        "Relmio prefers networks shared by the workers it found, then proxy when available.",
+        "Check that your workers can reach the network and that it allows the outbound connections you need.",
+        "You can still choose another network in the list.",
+      ],
       targets: NETWORK,
     },
     n8n_network_default_bridge: {
@@ -573,7 +597,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_network_internal_only: {
       title: "n8n is on an internal network",
-      say: "n8n is only on an internal network, so a Relmio container there could not reach the internet.",
+      say: "Docker marks all this n8n's networks as internal.",
       steps: ["Attach n8n to a network with outbound access in your own deployment.", "Then check again."],
       targets: NETWORK,
     },
@@ -596,14 +620,14 @@ export const GUIDE_ERRORS = {
       targets: { local: "#n8n-network" },
     },
     n8n_network_shared_overlay: {
-      title: "A shared panel network",
-      say: "This network is shared by every service of the hosting panel, so each of them could reach the Relmio container.",
+      title: "Check who shares this network",
+      say: "Other services on this Docker overlay network may be able to reach the Relmio container.",
       steps: ["Use this network only if you trust every service on it.", "Otherwise ask for a network that only n8n uses."],
       targets: NETWORK,
     },
     n8n_queue_worker_off_network: {
       title: "Workers are on another network",
-      say: "Some n8n workers are not on the selected network, so workflows that run on them cannot reach Relmio.",
+      say: "Some n8n workers are not on the selected network, so workflows that run on them may not reach Relmio.",
       steps: [
         "Choose a network that every worker shares, if the list has one.",
         "Otherwise attach the workers to the selected network in your own deployment, then check again.",
@@ -611,17 +635,14 @@ export const GUIDE_ERRORS = {
       targets: NETWORK,
     },
     n8n_queue_workers_elsewhere: {
-      title: "Workers run on another server",
-      say: "n8n runs in queue mode but no worker runs on this server.",
-      steps: [
-        "In queue mode, workers run the workflows, and workers on other servers cannot reach a private Relmio container here.",
-        "Run the workers on this server if they should use Relmio.",
-      ],
+      title: "No queue workers found",
+      say: "This n8n uses queue mode, but Relmio found no workers for it on this server.",
+      steps: ["Check where your workers run and whether they can reach the selected network."],
     },
     n8n_queue_unverified: {
       title: "Queue workers could not be checked",
-      say: "n8n runs in queue mode and Relmio could not tell which containers are workers.",
-      steps: ["Check that every n8n worker is on the network you choose.", "A worker on another network cannot reach Relmio."],
+      say: "Relmio could not check all the n8n containers for workers on the selected network.",
+      steps: ["Check that every n8n worker is on the network you choose.", "A worker on another network may not reach Relmio."],
     },
     n8n_ssrf_blocks_relmio: {
       title: "n8n blocks private addresses",

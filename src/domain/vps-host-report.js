@@ -2,6 +2,7 @@
 // discovery) into short rows for the VPS pages. Nothing here contacts the
 // server. A pass row repeats what Docker reported and proves nothing about a
 // later build; a fail row marks a flow that certainly cannot work.
+import { CONNECT_CODES } from "./connect-codes.js";
 import { PROXY_KINDS, RELMIO_HOSTNAMES, bounded } from "./n8n-probe.js";
 
 export const VPS_FLOWS = Object.freeze(["chatgpt", "assistant", "supergrok", "claude", "local-model"]);
@@ -156,16 +157,20 @@ function probeRows(networks, networkName) {
   } else rows.push(row("n8n-version", "pass", `n8n reports version ${version}.`));
 
   const topology = probe.topology;
+  if (topology?.selectedRole === "worker") {
+    const { say, next } = CONNECT_CODES.n8n_selected_is_worker;
+    rows.push(row("selected-worker", "warn", `${say} ${next.text}`, [], "n8n_selected_is_worker"));
+  }
   const found = Number.isSafeInteger(topology?.workers?.found) ? topology.workers.found : 0;
   const shared = Array.isArray(topology?.sharedNetworks) ? topology.sharedNetworks : [];
   if (hasFinding(networks, "n8n_queue_unverified")) {
-    rows.push(row("queue", "warn", "n8n runs in queue mode and Relmio could not tell which containers are workers.", [], "n8n_queue_unverified"));
+    rows.push(row("queue", "warn", CONNECT_CODES.n8n_queue_unverified.say, [], "n8n_queue_unverified"));
   } else if (topology?.mode === "queue" && found > 0 && networkName !== null && !shared.includes(networkName)) {
-    rows.push(row("queue", "warn", `Some n8n workers are not on ${networkName}, so workflows that run on them cannot reach Relmio.`, [], "n8n_queue_worker_off_network"));
+    rows.push(row("queue", "warn", `Some n8n workers are not on ${networkName}, so workflows that run on them may not reach Relmio.`, [], "n8n_queue_worker_off_network"));
   } else if (topology?.mode === "queue" && found > 0) {
-    rows.push(row("queue", "pass", `n8n runs in queue mode with ${found} ${found === 1 ? "worker" : "workers"} on this server${networkName === null ? "" : ", all on the selected network"}.`));
+    rows.push(row("queue", "pass", `Relmio found ${found} ${found === 1 ? "worker" : "workers"} for this n8n${networkName === null ? "" : " on the selected network"}.`));
   } else if (hasFinding(networks, "n8n_queue_workers_elsewhere")) {
-    rows.push(row("queue", "warn", "n8n runs in queue mode but no worker runs on this server. Workers elsewhere cannot reach Relmio.", [], "n8n_queue_workers_elsewhere"));
+    rows.push(row("queue", "warn", CONNECT_CODES.n8n_queue_workers_elsewhere.say, [], "n8n_queue_workers_elsewhere"));
   }
 
   const ssrf = probe.ssrf;
@@ -200,7 +205,7 @@ function networkRows(networks, networkName) {
     return support.reason === "internal"
       ? [
         row("network", "fail", support.message, OUTBOUND_FLOWS),
-        row("network-search", "warn", "The selected network is internal. The Assistant's optional web search cannot reach the internet from it.", ["assistant"]),
+        row("network-search", "warn", "Docker marks this network as internal. The Assistant's optional web search needs a network with outbound access.", ["assistant"]),
       ]
       : [row("network", "fail", support.message)];
   }

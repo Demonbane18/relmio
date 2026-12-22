@@ -111,6 +111,10 @@ export function parseLoginUid(result) {
   if (redirected) {
     throw refuse("ssh_root_login_disabled", `This server refuses root sign-in and asks for the user "${redirected}" instead. Only the self-hosted model setup can use that account, with passwordless sudo. The other setups need root.`);
   }
+  // OpenSSH can accept the credential but refuse non-interactive commands.
+  if (result.code !== 0 && /^Password change required but no TTY available\.$/mu.test(result.stderr)) {
+    throw refuse("ssh_password_change_required", CONNECT_CODES.ssh_password_change_required.say);
+  }
   if (result.code !== 0 || !/^(0|[1-9][0-9]{0,9})\n?$/u.test(result.stdout)) throw fail();
   const uid = Number(result.stdout.trim());
   if (uid > 4294967294) throw fail();

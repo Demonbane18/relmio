@@ -5825,8 +5825,9 @@ async function handleApi(request, response, path, state) {
     return;
   }
 
-  if (path === "/api/discover") {
+  if (path === "/api/discover" || path === "/api/networks") {
     rejectActiveVpsMutation(state);
+    const inventory = path === "/api/discover";
     const connectionUse = acquireVpsConnectionUse(state);
     const { connection } = connectionUse;
     const sessionSnapshot = {
@@ -5834,42 +5835,27 @@ async function handleApi(request, response, path, state) {
       lifecycleGeneration: state.vpsLifecycleGeneration,
       discoveryGeneration: beginVpsDiscoveryRefresh(state),
     };
+    let result;
     try {
-      const discovery = await state.services.discoverN8n(connection);
-      requireUnchangedVpsSession(state, sessionSnapshot);
-      state.discovery = discovery;
-      state.networksByContainer.clear();
-      invalidateVpsPlans(state);
-      sendJson(response, 200, state.discovery);
+      if (inventory) result = await state.services.discoverN8n(connection);
+      else {
+        requireDiscoveredContainer(state, body.containerName);
+        result = await state.services.discoverNetworks(connection, body.containerName,
+          { group: discoveredGroup(state, body.containerName) });
+      }
     } finally {
       connectionUse.release();
-    }
-    return;
-  }
-
-  if (path === "/api/networks") {
-    rejectActiveVpsMutation(state);
-    const connectionUse = acquireVpsConnectionUse(state);
-    const { connection } = connectionUse;
-    const sessionSnapshot = {
-      connection,
-      lifecycleGeneration: state.vpsLifecycleGeneration,
-      discoveryGeneration: beginVpsDiscoveryRefresh(state),
-    };
-    try {
-      requireDiscoveredContainer(state, body.containerName);
-      const networks = await state.services.discoverNetworks(
-        connection,
-        body.containerName,
-        { group: discoveredGroup(state, body.containerName) },
-      );
+      // A failed read revokes the old eligibility. A superseded read must
+      // neither publish nor evict a newer request's result or reviewed plans.
       requireUnchangedVpsSession(state, sessionSnapshot);
-      state.networksByContainer.set(body.containerName, networks);
+      if (inventory) {
+        state.discovery = result ?? null;
+        state.networksByContainer.clear();
+      } else if (result) state.networksByContainer.set(body.containerName, result);
+      else state.networksByContainer.delete(body.containerName);
       invalidateVpsPlans(state);
-      sendJson(response, 200, networks);
-    } finally {
-      connectionUse.release();
     }
+    sendJson(response, 200, result);
     return;
   }
 

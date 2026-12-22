@@ -222,6 +222,24 @@ test("the instance probe takes validated container names only, at most 16", () =
   }
 });
 
+test("the instance formatter omits private data before SSH returns its stdout", async () => {
+  const host = fakeDockerHost({ containers: [n8n({
+    cmd: ["worker", "private-argument"],
+    env: ["EXECUTIONS_MODE=queue", "N8N_ENABLED_MODULES_FILE=/private/modules", "N8N_SSRF_ALLOWED_IP_RANGES=private-ranges",
+      "N8N_ENCRYPTION_KEY=private-value", "N8N_DISABLED_MODULES=one=two"],
+  })] });
+  const command = createInstanceProbeCommand(["n8n-n8n-1"]);
+  const { stdout } = await host.exec(command);
+  assert.doesNotMatch(stdout, /private|N8N_ENCRYPTION_KEY/u);
+  assert.match(stdout, /^env EXECUTIONS_MODE "queue"$/mu);
+  assert.match(stdout, /^env N8N_DISABLED_MODULES "one=two"$/mu);
+  assert.match(stdout, /^file N8N_ENABLED_MODULES_FILE$/mu);
+  assert.match(stdout, /^set N8N_SSRF_ALLOWED_IP_RANGES$/mu);
+  // Positive control: an extra print must reach the wire even with unchanged allowlists.
+  const unsafe = command.replace("' n8n-n8n-1", "{{range .Config.Env}}{{println .}}{{end}}' n8n-n8n-1");
+  assert.match((await host.exec(unsafe)).stdout, /private-value/u);
+});
+
 test("discoverNetworks reads the instance in three commands and prefers proxy", async () => {
   const remote = fakeDockerHost({
     containers: [n8n({ networks: ["n8n_default", "proxy"], env: ["N8N_ENABLED_MODULES=core, instance-ai, queue"] })],
@@ -282,6 +300,45 @@ test("networks that cannot carry a Relmio container are marked and never recomme
   const empty = await networks([]);
   assert.deepEqual([empty.networks, empty.recommended, empty.support], [[], null, {}]);
 });
+
+test("only a missing selected container, not a failed or unreadable inspect, proves removal", async () => {
+  for (const failure of [
+    { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" },
+    { code: 1, stdout: "", stderr: "Error: No such container: peer" },
+    { code: 0, stdout: "malformed" },
+  ]) {
+    const remote = fakeDockerHost({ fail: { "docker container inspect": failure } });
+    await assert.rejects(() => discoverNetworks(remote, "main"), { code: "vps_docker_read_failed" });
+  }
+  const missing = { code: 1, stdout: "", stderr: "Error response from daemon: No such container: main\n" };
+  await assert.rejects(() => discoverNetworks(fakeDockerHost({ fail: { "docker container inspect": missing } }), "main"),
+    { code: "vps_selection_stale" });
+});
+
+for (const [kind, changes] of [
+  ["missing", null],
+  ["stopped", { running: false }],
+  ["replaced", { id: "c3d4e5f6a7b8" }],
+  ["oversized", { env: ["N8N_ENABLED_MODULES=" + "x".repeat(70 * 1024)] }],
+]) {
+  test(`${kind} peers cannot override the selected record or count toward worker coverage`, async () => {
+    const main = n8n({ name: "main", project: "app", networks: ["app", "proxy"], env: ["EXECUTIONS_MODE=queue"] });
+    const worker = n8n({ id: "b2c3d4e5f6a7", name: "worker", project: "app", service: "worker",
+      cmd: ["worker"], networks: ["app"], env: ["N8N_SSRF_PROTECTION_ENABLED=true"] });
+    const remote = fakeDockerHost({ containers: [main, worker], versions: { [imageId]: "2.40.7" } });
+    const { containers: group } = await discoverN8n(remote);
+    if (changes) Object.assign(worker, changes);
+    else worker.name = "gone";
+    const result = await discoverNetworks(remote, main.name, { group });
+    assert.equal(result.instanceAi.status, "enabled");
+    assert.equal(result.recommended, "proxy");
+    assert.equal(result.probe.ssrf.protection, "off");
+    assert.equal(result.probe.topology.workers.found, 0);
+    assert.deepEqual(result.probe.topology.sharedNetworks, []);
+    assert.ok(result.findings.some(item => item.code === "n8n_queue_unverified"));
+    assert.ok(!result.findings.some(item => item.code === "n8n_queue_workers_elsewhere"));
+  });
+}
 
 test("a selection that is gone, stopped or replaced since discovery is stale", async () => {
   const group = [{ id: "a1b2c3d4e5f6", name: "n8n-n8n-1", composeProject: null }];

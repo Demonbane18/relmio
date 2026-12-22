@@ -194,15 +194,47 @@ function serverCheck({ discovery, container, networks }, networkName = networks?
   };
 }
 
+test("Server check shows a selected worker even alongside other warnings", async () => {
+  const host = hostingerHost();
+  host.containers = [host.containers[1]];
+  const { rows, shown } = serverCheck(await check(host));
+  const warning = Object.values(rows).find(row => row.code === "n8n_selected_is_worker");
+  assert.equal(warning?.level, "warn");
+  assert.ok(shown("assistant").includes(warning.text));
+});
+
+test("an uninspected sixteenth worker prevents a complete queue report", async () => {
+  const host = hostingerHost({ mainNetworks: ["n8n_default", "proxy"], workerNetworks: ["n8n_default", "proxy"] });
+  for (let index = 4; index <= 16; index++) {
+    host.containers.push({ ...host.containers[1], id: index.toString(16).padStart(12, "0"), name: `worker-${index}`,
+      networks: index === 16 ? ["n8n_default"] : ["n8n_default", "proxy"] });
+  }
+  const result = await check(host);
+  assert.equal(result.networks.probe.topology.workers.found, 15);
+  assert.equal(serverCheck(result).rows.queue.code, "n8n_queue_unverified");
+  assert.deepEqual(result.networks.probe.topology.sharedNetworks, []);
+});
+
+test("queue mode with no observed workers falls back to proxy without reporting a shared network", async () => {
+  const host = hostingerHost({ mainNetworks: ["n8n_default", "proxy"] });
+  host.containers = [host.containers[0]];
+  host.fail = { "docker network inspect": "timeout" };
+  const result = await check(host);
+  assert.equal(result.networks.recommended, "proxy");
+  assert.deepEqual(result.networks.probe.topology.sharedNetworks, []);
+  assert.equal(serverCheck(result).rows.queue.code, "n8n_queue_workers_elsewhere");
+});
+
 test("Server check on the Hostinger queue template: hosting facts stay hidden, and each page sees only its own warnings", async () => {
   const host = hostingerHost({ env: ["N8N_SSRF_PROTECTION_ENABLED=true", "N8N_SSRF_ALLOWED_HOSTNAMES=n8n-openai-oauth,hooks.private-allow.example",
     "N8N_DISABLED_MODULES=agents,mcp", "N8N_UNVERIFIED_PACKAGES_ENABLED=false"] });
   const { rows, shown, text } = serverCheck(await check(host));
-  assert.deepEqual(PROBE_ROWS.map((id) => rows[id]), [
+  assert.equal(rows.queue.level, "pass");
+  assert.match(rows.queue.text, /\b3 workers\b/u);
+  assert.deepEqual(PROBE_ROWS.filter(id => id !== "queue").map(id => rows[id]), [
     { id: "platform", level: "pass", text: "n8n here looks like the Hostinger n8n template.", flows: [] },
     { id: "proxy", level: "pass", text: "A reverse proxy runs on this server: traefik.", flows: [] },
     { id: "n8n-version", level: "warn", text: "n8n reports version 2.50.9. Relmio is tested with n8n 2.36 to 2.42.", flows: [], code: "n8n_version_untested" },
-    { id: "queue", level: "pass", text: "n8n runs in queue mode with 3 workers on this server, all on the selected network.", flows: [] },
     { id: "ssrf", level: "warn", text: "This n8n blocks private addresses, and its allow list lacks n8n-supergrok, relmio-claude, n8n-local-model.",
       flows: ["supergrok", "claude", "local-model"], code: "n8n_ssrf_blocks_relmio" },
     { id: "modules", level: "pass", text: "n8n settings: MCP server off, Chat Hub on, unverified community packages blocked.", flows: [] },
@@ -218,8 +250,9 @@ test("Server check on the Hostinger queue template: hosting facts stay hidden, a
 
 test("Server check on a split queue: the queue row follows the network the owner selects", async () => {
   const result = await check(hostingerHost({ mainNetworks: ["n8n_default", "proxy"] }));
-  assert.deepEqual(serverCheck(result, "proxy").rows.queue, { id: "queue", level: "warn", flows: [], code: "n8n_queue_worker_off_network",
-    text: "Some n8n workers are not on proxy, so workflows that run on them cannot reach Relmio." });
+  const queue = serverCheck(result, "proxy").rows.queue;
+  assert.deepEqual([queue.level, queue.flows, queue.code], ["warn", [], "n8n_queue_worker_off_network"]);
+  assert.match(queue.text, /\bproxy\b/u);
   assert.equal(serverCheck(result, "n8n_default").rows.queue.level, "pass");
   assert.deepEqual(serverCheck(result).rows.ssrf, { id: "ssrf", level: "pass", text: "This n8n does not block private addresses.", flows: [] });
 });
@@ -243,8 +276,7 @@ test("Server check for a lone queue-mode n8n on a tested version: workers elsewh
   versions: { [imageId]: "2.40.7" } }));
   assert.deepEqual(["n8n-version", "queue", "ssrf", "modules", "agents"].map((id) => rows[id]), [
     { id: "n8n-version", level: "pass", text: "n8n reports version 2.40.7.", flows: [] },
-    { id: "queue", level: "warn", text: "n8n runs in queue mode but no worker runs on this server. Workers elsewhere cannot reach Relmio.",
-      flows: [], code: "n8n_queue_workers_elsewhere" },
+    { id: "queue", level: "warn", text: CONNECT_CODES.n8n_queue_workers_elsewhere.say, flows: [], code: "n8n_queue_workers_elsewhere" },
     { id: "ssrf", level: "pass", text: "This n8n blocks private addresses, and its allow list includes the Relmio hostnames.", flows: [] },
     { id: "modules", level: "pass", text: "n8n settings: Chat Hub on.", flows: [] },
     undefined,

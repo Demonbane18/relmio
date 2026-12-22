@@ -162,7 +162,7 @@ export async function getSshCapabilities(options) {
   return (await resolveSshAgent(options)).capability;
 }
 
-export function buildVerifiedConnectionConfig(options, { agent } = {}) {
+export function buildVerifiedConnectionConfig(options, { agent, onKeyboardOnly } = {}) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new TypeError("SSH connection options are invalid.");
   }
@@ -184,6 +184,7 @@ export function buildVerifiedConnectionConfig(options, { agent } = {}) {
       : null
     : { password: validatePassword(options.password) };
   if (!auth) throw connectError("ssh_agent_unavailable");
+  let attempted = false;
   return {
     host: validateHostname(host), port: validatePort(port),
     username: validateUsername(username), ...auth,
@@ -192,9 +193,16 @@ export function buildVerifiedConnectionConfig(options, { agent } = {}) {
       try { return fingerprintsMatch(formatSha256Fingerprint(hexDigest), fingerprint); }
       catch { return false; }
     },
-    // Restrict ssh2's authentication sequence, rather than relying only on
-    // missing credential properties to suppress implicit authentication.
-    authHandler: [useAgent ? "agent" : "password"],
+    // ssh2 supplies remaining methods on refusal, when available. Report a
+    // challenge but never try a second method, even if the list is missing.
+    authHandler(methods) {
+      if (attempted) {
+        if (methods?.length === 1 && methods[0] === "keyboard-interactive") onKeyboardOnly?.();
+        return false;
+      }
+      attempted = true;
+      return useAgent ? "agent" : "password";
+    },
     agentForward: false,
     readyTimeout: 15_000, keepaliveInterval: 10_000, keepaliveCountMax: 3,
     tryKeyboard: false,
@@ -544,7 +552,11 @@ export async function connectVerified(
     try { agent = (await resolveAgent()).agent; }
     catch { throw connectError("ssh_agent_unavailable"); }
   }
-  const config = buildVerifiedConnectionConfig(options, { agent: agent ?? undefined });
+  let challenge;
+  const config = buildVerifiedConnectionConfig(options, {
+    agent: agent ?? undefined,
+    onKeyboardOnly: () => { challenge = "ssh_keyboard_interactive_required"; },
+  });
   // Remember a refused host key: the pinned verifier answers false, then ssh2
   // reports only a generic handshake error.
   const pinned = config.hostVerifier;
@@ -562,16 +574,23 @@ export async function connectVerified(
         if (settled) return;
         settled = true;
         client.end();
+        if (identityChanged || challenge) {
+          reject(connectError(identityChanged ? "ssh_host_key_changed" : challenge));
+          return;
+        }
         // ssh2 marks a sign-in the server refused; its own text is never shown.
         reject(error?.level === "client-authentication"
           ? Object.assign(new Error(needsAgent
             ? "The server refused every key in your SSH agent for this username. Check the username, add the right key with ssh-add, then try again."
             : "The server refused this username and password. Check both. Many cloud servers turn off password or root sign-in; there, choose the SSH agent option and sign in with your key."),
           { code: "ssh_auth_refused" })
-          : connectError(identityChanged ? "ssh_host_key_changed"
-            : error?.level === "agent" ? "ssh_agent_unavailable"
-              : transportFailureCode(error, "ssh_connect_failed")));
+          : connectError(error?.level === "agent" ? "ssh_agent_unavailable"
+            : transportFailureCode(error, "ssh_connect_failed")));
       };
+      client.once("change password", () => {
+        challenge = "ssh_password_change_required";
+        fail();
+      });
       client.once("ready", () => { if (!settled) { settled = true; resolve(); } });
       client.on("error", fail);
       client.once("close", () => fail());

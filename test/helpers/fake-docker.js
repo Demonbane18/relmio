@@ -1,8 +1,7 @@
 // A stand-in for the Docker CLI on a server. It answers only the read-only
 // commands discovery sends, and renders each answer the way Docker renders that
-// command's --format template, from a host description. The instance probe's
-// environment allowlist is read from the command itself, so a template that
-// printed more would make this fake print more too.
+// command's --format template, from a host description. Only the instance
+// probe evaluates the template; the other commands have fixed responses.
 //
 // host = {
 //   dockerVersion?, composeVersion?, hints?: ["podman", ...], fail?: { [prefix]: result | "timeout" },
@@ -14,30 +13,82 @@
 const fullId = (id) => id.padEnd(64, "0");
 const namesAfterFormat = (command) => command.slice(command.lastIndexOf("' ") + 2).split(" ").filter(Boolean);
 
-function probeAllowlists(command) {
-  const lists = [...command.matchAll(/eq \$key((?: "[A-Z0-9_]+")+)\}\}/gu)]
-    .map(([, keys]) => [...keys.matchAll(/"([A-Z0-9_]+)"/gu)].map(([, key]) => key));
-  if (lists.length !== 3) throw new Error("Unexpected instance probe template.");
-  return { values: lists[0], files: lists[1], presence: lists[2] };
+// Interpret the small Docker Go-template subset used by the instance check.
+// Keep the values, conditions and print expressions in the real template.
+// An unsupported expression must fail the test, never silently suppress output.
+const functions = {
+  println: (...args) => `${args.join(" ")}\n`,
+  json: value => JSON.stringify(value),
+  eq: (value, ...choices) => choices.includes(value),
+  split: (value, delimiter) => value.split(delimiter),
+  join: (values, delimiter) => values.join(delimiter),
+  slice: (values, start) => values.slice(start),
+  index: (values, index) => values[index],
+};
+
+function expression(text, scope) {
+  const tokens = text.match(/"[^"]*"|[()]|[^\s()]+/gu);
+  let position = 0;
+  function call() {
+    const name = tokens[position++];
+    if (!Object.hasOwn(functions, name)) throw new Error(`Unsupported template function: ${name}`);
+    const args = [];
+    while (position < tokens.length && tokens[position] !== ")") {
+      const token = tokens[position++];
+      if (token === "(") {
+        args.push(call());
+        if (tokens[position++] !== ")") throw new Error("Unclosed template expression.");
+      } else if (Object.hasOwn(scope, token)) args.push(scope[token]);
+      else args.push(JSON.parse(token));
+    }
+    return functions[name](...args);
+  }
+  const result = call();
+  if (position !== tokens.length) throw new Error("Unexpected template expression.");
+  return result;
 }
 
-function renderRecord(container, allow) {
-  const lines = [
-    `c ${fullId(container.id)}`,
-    `name ${JSON.stringify(`/${container.name}`)}`,
-    `image ${JSON.stringify(container.imageId ?? `sha256:${"e".repeat(64)}`)}`,
-    `running ${container.running ?? (container.state ?? "running") === "running"}`,
-    ...(container.networks ?? []).map((network) => `net ${JSON.stringify(network)}`),
-    ...(container.cmd ?? []).filter((token) => ["worker", "webhook", "start"].includes(token)).map((token) => `cmd ${token}`),
-  ];
-  for (const entry of container.env ?? []) {
-    const [key, ...rest] = entry.split("=");
-    if (allow.values.includes(key)) lines.push(`env ${key} ${JSON.stringify(rest.join("="))}`);
-    else if (allow.files.includes(key)) lines.push(`file ${key}`);
-    else if (allow.presence.includes(key)) lines.push(`set ${key}`);
+function probeFormatter(command) {
+  const template = command.split("'")[1];
+  const stack = [[]];
+  for (const action of template.slice(2, -2).split("}}{{")) {
+    if (action === "end") { stack.pop(); continue; }
+    const node = { action };
+    stack.at(-1).push(node);
+    if (/^(?:range|if) /u.test(action)) stack.push(node.body = []);
   }
-  lines.push("end");
-  return lines.join("\n");
+  if (stack.length !== 1) throw new Error("Unbalanced probe template.");
+
+  function render(nodes, scope, active = true) {
+    let output = "";
+    for (const { action, body } of nodes) {
+      if (action.startsWith("else if ")) {
+        if (active) break;
+        active = expression(action.slice(8), scope);
+      } else if (active) {
+        if (action.startsWith("range ")) {
+          const [field, binding] = action.slice(6).split(" := ").reverse();
+          for (const [key, value] of Object.entries(scope[field])) {
+            const local = { ...scope, ".": value };
+            if (binding) local[binding.split(",")[0]] = key;
+            output += render(body, local);
+          }
+        } else if (action.startsWith("if ")) output += render(body, scope, expression(action.slice(3), scope));
+        else if (action.startsWith("$")) {
+          const [key, value] = action.split(" := ");
+          scope[key] = expression(value, scope);
+        } else output += expression(action, scope);
+      }
+    }
+    return output;
+  }
+
+  return container => render(stack[0], {
+    ".Id": fullId(container.id), ".Name": `/${container.name}`, ".Image": container.imageId ?? `sha256:${"e".repeat(64)}`,
+    ".State.Running": container.running ?? (container.state ?? "running") === "running",
+    ".NetworkSettings.Networks": Object.fromEntries((container.networks ?? []).map(name => [name, {}])),
+    ".Config.Cmd": container.cmd ?? [], ".Config.Env": container.env ?? [],
+  });
 }
 
 export function fakeDockerHost(host = {}) {
@@ -71,10 +122,12 @@ export function fakeDockerHost(host = {}) {
     }
     if (command.startsWith("[ -x /snap/bin/docker ]")) return { code: 0, stdout: (host.hints ?? []).map((hint) => `hint ${hint}\n`).join("") };
     if (command.startsWith("docker container inspect --format '{{println \"c\" .Id}}")) {
-      const allow = probeAllowlists(command);
+      const format = probeFormatter(command);
       const names = namesAfterFormat(command);
       const found = names.map((name) => containers.find((container) => container.name === name)).filter(Boolean);
-      return { code: found.length === names.length ? 0 : 1, stdout: found.map((container) => `${renderRecord(container, allow)}\n`).join("") };
+      const missing = names.filter(name => !found.some(container => container.name === name));
+      return { code: missing.length ? 1 : 0, stdout: found.map(format).join("\n"),
+        stderr: missing.map(name => `Error: No such container: ${name}\n`).join("") };
     }
     if (command.startsWith("docker network inspect --format ")) {
       return { code: 0, stdout: namesAfterFormat(command).map((name) => {

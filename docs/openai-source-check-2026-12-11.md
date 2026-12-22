@@ -366,7 +366,7 @@ Only what is new is listed. Everything else is as "Data handling and receiving p
 
 | Item | Reads | Stores | Transmits | Logs | OAuth scopes | New receiving parties |
 | --- | --- | --- | --- | --- | --- | --- |
-| #145 | VPS Docker metadata only; see (f). On this computer, one optional `docker ps` when no n8n runs, and the version label from an inspect Relmio already made (`src/services/local-n8n-sidecar-installer.js:713-716,853-865`). No sign-in file, token or registration. | Wizard memory only (`src/web/server.js:5835`). | Command output over the existing SSH session to the wizard; a summary to the owner's browser (`src/services/discovery.js:95-106,205-212`; `src/web/server.js:2562-2591`). | No new log line. SSH failures map to codes from the library's `code` and `level` only (`src/infrastructure/ssh.js:51-61`). | Unchanged | None |
+| #145 | VPS Docker metadata and conditional host hints; see (f). On this computer, one optional `docker ps` when no n8n runs, and the version label from an inspect Relmio already made (`src/services/local-n8n-sidecar-installer.js:713-716,853-865`). No sign-in file, token or registration. | Wizard memory only (`src/web/server.js:5835`). | Command output over the existing SSH session to the wizard; a summary to the owner's browser (`src/services/discovery.js:95-106,205-212`; `src/web/server.js:2562-2591`). | No new log line. SSH failures map to local codes. | Unchanged | None |
 | #142 | The same installed files as before, compared against more releases (`src/services/local-installer.js:1591-1614,2067-2099`; `src/services/local-n8n-supergrok-installer.js:170-174`). | Nothing new | Nothing new | Nothing new | Unchanged | None |
 | #146 | Figures from Relmio's own origin (`src/ui/figures.js:22-23`; `src/web/server.js:1718,1733-1742`). The site copies no documentation image (`web/app/docs/generated-content.ts:104-105`). | Nothing | Nothing | Nothing | Unchanged | None |
 | #143 | No runtime change. The guide has the owner's Codex or Claude Code sign in to n8n's MCP server with n8n's own OAuth (`docs/agentic-n8n.md:66-69,100-107`). | The npm package gains `skills` and `examples` (`package.json:48-49`). | When run in n8n, the ChatGPT example sends one fixed prompt along the existing sidecar path (`examples/n8n/chatgpt-plan.json:12-35`). | Nothing new | Unchanged | None for Relmio |
@@ -374,6 +374,22 @@ Only what is new is listed. Everything else is as "Data handling and receiving p
 | #139 | As in (d) | As in (d) | As in (d); the macOS and Linux installer now refuses download redirects | As in (d) | Unchanged | None |
 
 ### (f) #145: read-only server discovery and coded failures
+
+**Recheck, 2026-12-22.** Read [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[models](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/). When neither an
+official n8n nor a custom image that looks like it is running, discovery
+also checks host tools, Docker sockets, an n8n service or process and
+CasaOS or Umbrel directories. Only fixed hints come back over SSH. The
+local wizard holds the results in memory and sends summaries to the
+owner's browser. It does not log the raw results or SSH prompts. This
+check requests no OAuth scopes and sends nothing to OpenAI or another
+provider. It cannot verify ChatGPT identity, separate plan permission,
+model or TTS access. The Terms require local, user-controlled persistent
+token storage. This check does not establish permission for VPS storage
+or use of the bridge.
 
 **Observed, what the new probes read on a VPS.**
 

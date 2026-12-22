@@ -142,6 +142,18 @@ test("host shapes give their candidates, platform and findings", () => {
   assert.equal(discover([]).findings[0].code, "n8n_not_found");
 });
 
+test("a panel on the same server is not evidence that it manages this n8n", () => {
+  const panel = row("b2c3d4e5f6a7", "coolify", "ghcr.io/coollabsio/coolify:4");
+  const plain = discover([row("a1b2c3d4e5f6", "n8n", "n8nio/n8n"), panel,
+    row("d4e5f6a7b8c9", "n8n_server_1", "n8nio/n8n"), row("e5f6a7b8c9d0", "n8n_app_proxy_1", "proxy")]);
+  assert.equal(plain.platform.id, "plain-docker-run");
+  assert.ok(plain.platform.signals.includes("coolify"));
+  assert.deepEqual(plain.findings, []);
+  const stack = discover([row("a1b2c3d4e5f6", "n8n", "n8nio/n8n", { workingDir: "/data/compose/23" }), panel]);
+  assert.equal(stack.platform.id, "portainer");
+  assert.equal(stack.findings[0].code, "n8n_panel_managed");
+});
+
 test("hints are fixed words from a short allowlist", () => {
   assert.deepEqual(parseHints("hint podman\nhint podman\nhint kubernetes\nhint private-path /etc\nhint $(id)\nnoise\nhint n8n-process\n"),
     ["podman", "kubernetes", "n8n-process"]);
@@ -157,7 +169,6 @@ test("the instance probe parser rejects any line the template never prints", () 
     assert.equal([...parsed.env.values()].some((value) => value.includes("private")), false, line);
   }
   assert.equal(parseInstanceProbe(probeRecord().replace("\nend", ""))[0].unknown, true, "a record needs its end line");
-  assert.equal(parseInstanceProbe(`${probeRecord()}\n${" ".repeat(70 * 1024)}`)[0].unknown, true, "oversized output");
   // Oversized output is never read past the limit, and no record keeps more networks than the cap.
   const flood = Array.from({ length: 9000 }, (_, index) => `net "n${index}"`).join("\n");
   const oversized = parseInstanceProbe(`${probeRecord().replace("\nend", `\n${flood}\nend`)}\n${probeRecord({ id: "f".repeat(64), name: "late" })}`);
@@ -166,6 +177,14 @@ test("the instance probe parser rejects any line the template never prints", () 
   const crowded = record({ networks: Array.from({ length: 33 }, (_, index) => `net${index}`) });
   assert.deepEqual([crowded.unknown, crowded.networks.length], [true, 32], "more networks than the cap");
   assert.equal(record({ networks: Array.from({ length: 32 }, (_, index) => `net${index}`) }).unknown, false);
+});
+
+test("the instance probe accepts exactly 64 KiB, never a complete line past the UTF-8 boundary", () => {
+  const multibyte = probeRecord({ env: INSTANCE_ENV_KEYS.values.map(key => `${key}=${"界".repeat(3500)}`) });
+  const prefix = multibyte.replace("\nend", "\n");
+  const exact = prefix + "\n".repeat(64 * 1024 - Buffer.byteLength(prefix) - 3) + "end";
+  assert.equal(parseInstanceProbe(exact)[0].unknown, false);
+  assert.equal(parseInstanceProbe(`\n${exact}`)[0].unknown, true);
 });
 
 test("secret-looking environment values never leave the probe", () => {

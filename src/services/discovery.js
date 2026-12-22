@@ -21,8 +21,8 @@ const RUNNING_FACTS = `docker ps --filter status=running ${FACTS_FORMAT}`;
 const NON_RUNNING = `docker ps --all ${NON_RUNNING_STATES.map((state) => `--filter status=${state}`).join(" ")}`;
 const STOPPED_FACTS = `${NON_RUNNING} ${FACTS_FORMAT}`;
 const STOPPED_SANDBOXES = `${NON_RUNNING} --filter label=com.docker.compose.service=${N8N_SANDBOX_SERVICE} ${FACTS_FORMAT}`;
-// Runs only when Docker has no running n8n at all, to say where n8n may be
-// instead. It prints fixed words and reads no process list or file contents.
+// When no official or custom-image n8n is running, check host tools, sockets,
+// services, processes and directories. Only fixed hints go back over SSH.
 const NOTHING_FOUND_HINTS = [
   "[ -x /snap/bin/docker ] && echo hint snap-docker",
   "command -v podman >/dev/null 2>&1 && echo hint podman",
@@ -200,17 +200,21 @@ export async function discoverNetworks(remote, containerName, { group = [] } = {
   for (const container of Array.isArray(group) ? group : []) {
     try { discovered.set(validateDockerName(container?.name), container); } catch { /* not a usable name */ }
   }
-  const peerNames = [...discovered.keys()].filter((name) => name !== selectedName).slice(0, MAX_PROBE_NAMES - 1);
-  const result = await readOnly(remote, createInstanceProbeCommand([selectedName, ...peerNames]));
+  const peerNames = [...discovered.keys()].filter((name) => name !== selectedName);
+  const result = await readOnly(remote, createInstanceProbeCommand([selectedName, ...peerNames.slice(0, MAX_PROBE_NAMES - 1)]));
   const records = new Map(parseInstanceProbe(result.stdout).filter((record) => record.name !== null)
     .map((record) => [record.name, record]));
   const selected = records.get(selectedName);
   const expectedId = discovered.get(selectedName)?.id;
-  if (!selected || selected.running === false ||
-      (CONTAINER_ID.test(expectedId ?? "") && selected.id !== null && !selected.id.startsWith(expectedId))) {
+  if (!selected) {
+    const missing = result.code !== 0 && result.stderr?.split("\n").some(line =>
+      /^(?:Error(?: response from daemon)?: )?No such (?:object|container): (.+)$/u.exec(line.trim())?.[1] === selectedName);
+    throw connectError(missing ? "vps_selection_stale" : "vps_docker_read_failed");
+  }
+  if (selected.unknown || selected.running === null) throw connectError("vps_docker_read_failed");
+  if (!selected.running || (CONTAINER_ID.test(expectedId ?? "") && !selected.id.startsWith(expectedId))) {
     throw connectError("vps_selection_stale");
   }
-  if (selected.unknown) throw connectError("vps_docker_read_failed");
   const { networks } = selected;
   const [details, images] = await Promise.all([
     networks.length === 0 ? null : optionalRead(remote, createInspectNetworkDetailsCommand(networks)),
@@ -222,7 +226,7 @@ export async function discoverNetworks(remote, containerName, { group = [] } = {
   const version = images?.code === 0 ? parseImageVersions(images.stdout).get(selected.imageId) ?? null : null;
   const summary = summarizeInstance({
     selected,
-    peers: peerNames.map((name) => records.get(name)).filter(Boolean),
+    peers: peerNames.map((name) => records.get(name)),
     discovered,
     support,
     overlays: new Set(networks.filter((name) => networkRecords.get(name).Driver === "overlay")),

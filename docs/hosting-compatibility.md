@@ -38,10 +38,11 @@ Kubernetes (`vps_prereq_kubernetes`), rootless Docker
 that takes longer than 30 seconds (`vps_prereq_timeout`). These run only when
 an earlier check already failed. Discovery then recognises hosting panels and
 templates (Hostinger, n8n's own Compose setup, DigitalOcean, Coolify,
-Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) as guidance only:
-a panel adds a warning, never a refusal or a bypass. On a panel network
-shared by every service, `n8n_network_shared_overlay` warns that each of
-them could reach the companion. Kubernetes and native n8n stay outside the
+Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) as guidance only.
+A panel image alone does not show that it manages n8n. If Docker details
+tie n8n to a panel, Relmio warns without refusing setup. On an overlay
+network, `n8n_network_shared_overlay` warns that other services on that
+network may reach the companion. Kubernetes and native n8n stay outside the
 managed path; use the Hosting options bundles or move n8n to Docker.
 
 ### Claude companion

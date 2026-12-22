@@ -16,6 +16,9 @@ checks the registry separately after publication.
   folder (now apart from an unsafe one), Docker installed as a snap, Podman,
   Kubernetes, and n8n running without Docker. These extra checks run only on
   the failure path; a server that passes runs the same commands as before.
+- If SSH requires a password change or offers only keyboard-interactive
+  prompts, Help explains how to finish the first sign-in in your own
+  terminal. Relmio does not answer prompts or switch sign-in methods.
 - The server check looks for running containers first, so stopped containers
   cannot hide a running n8n. An incomplete listing is not proof that n8n is
   missing. The wizard asks you to check Docker and try again. It explains a
@@ -29,12 +32,12 @@ checks the registry separately after publication.
   metadata only, queue mode and its workers, address filtering
   (`N8N_SSRF_PROTECTION_ENABLED` and the allow list), module settings and the
   unverified community packages setting. It reads only those named settings
-  and never returns their raw values. It recommends the network every worker
-  shares and warns when workers, address filtering, the n8n version or a
-  hosting panel may stop a companion. These are warnings; no install that
-  worked before is refused.
-- Discovery reads time out after 20 seconds and report that Docker did not
-  answer, without an unknown-outcome warning, because nothing was written.
+  and never returns their raw values. It prefers a network shared by the
+  workers it found, without testing internet access. A hosting panel on the
+  same server is not enough to say it manages n8n.
+- Each discovery read has a 20-second deadline. A required read that times
+  out reports a Docker read failure. Optional host hints, network details or
+  image versions stay unknown if the read fails. Nothing was written.
 - On this computer, discovery says why it left a network out (Docker's
   default bridge, host or none, an internal network or a network that is not
   a local bridge), reports the n8n version label and explains a stopped or
@@ -42,6 +45,16 @@ checks the registry separately after publication.
 - Help covers more codes that pages already showed: sign-in declines, model
   check and image sign-in errors, local stack startup and lock errors, and the
   errors the Codex Chat Adapter, SuperGrok and Claude endpoints return.
+
+### Fixed
+
+- The server check warns if you choose a worker or if Relmio cannot check
+  every container for workers. A missing, stopped or replaced worker no
+  longer counts toward network coverage. A large worker record no longer
+  hides a complete result for the n8n you selected.
+- A failed Docker inspection no longer implies that n8n was replaced. After
+  a failed discovery refresh, the wizard requires a fresh network check
+  before you can review a plan for that selection.
 
 ## [0.25.2] - 2026-12-22
 

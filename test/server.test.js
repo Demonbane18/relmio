@@ -2581,6 +2581,50 @@ test("pending VPS discovery invalidates an assistant plan before it can mutate t
   }
 });
 
+test("failed network refresh evicts Assistant eligibility only for the current discovery", async t => {
+  const { services } = createServices();
+  const started = deferred();
+  const release = deferred();
+  let failure;
+  for (const name of ["discoverN8n", "discoverNetworks"]) {
+    const read = services[name];
+    services[name] = async () => {
+      if (!failure) return read();
+      const code = failure;
+      started.resolve();
+      await release.promise;
+      throw Object.assign(new Error("Inspection failed."), { code });
+    };
+  }
+  const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+  t.after(() => { release.resolve(); return wizard.close(); });
+  const setup = await prepareVpsNetwork(wizard.origin);
+  const post = (path, body) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body });
+  const refresh = () => post("/api/networks", JSON.stringify({ containerName: "n8n-n8n-1" }));
+  const discover = () => post("/api/discover", "{}");
+  const review = () => post("/api/assistant/plan", setup.planBody);
+  failure = "vps_selection_stale";
+  const late = refresh();
+  await started.promise;
+  failure = null;
+  assert.equal((await refresh()).status, 200);
+  release.resolve();
+  assert.ok(!(await late).ok);
+  assert.equal((await review()).status, 200);
+  for (const [request, code] of [[refresh, "vps_selection_stale"], [refresh, "vps_docker_read_failed"], [discover, "vps_docker_read_failed"]]) {
+    failure = code;
+    const response = await request();
+    assert.equal((await response.json()).code, code);
+    const refused = await review();
+    assert.equal(refused.status, 400);
+    assert.equal((await refused.json()).code, "vps_selection_stale");
+    failure = null;
+    if (request === discover) assert.equal((await discover()).status, 200);
+    assert.equal((await refresh()).status, 200);
+    assert.equal((await review()).status, 200);
+  }
+});
+
 test("pending VPS discovery invalidates an assistant plan for containers and networks", async (t) => {
   for (const kind of ["containers", "networks"]) {
     await t.test(kind, async (subtest) => {
