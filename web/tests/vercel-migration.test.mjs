@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
+import { load } from "js-yaml";
 import ts from "typescript";
 import nextConfig from "../next.config.ts";
 import { preparedReleaseVersion } from "../app/project-version.ts";
@@ -35,13 +36,12 @@ test("runs web quality gates in GitHub CI for repository-driven deploys", async 
   const packageJson = JSON.parse(packageJsonSource);
 
   assert.equal(packageJson.scripts.typecheck, "tsc --noEmit");
-  assert.match(workflow, /web-quality:/u);
-  assert.match(workflow, /working-directory: web/u);
-  assert.match(workflow, /run: npm run lint/u);
-  assert.match(workflow, /run: npm run typecheck/u);
-  assert.match(workflow, /run: npm run build:vercel/u);
-  assert.match(workflow, /run: npm test/u);
-  assert.match(workflow, /run: npm audit --omit=dev --audit-level=high/u);
+  const job = load(workflow).jobs["web-quality"];
+  assert.equal(job.defaults.run["working-directory"], "web");
+  const required = job.steps.filter((step) => !step["continue-on-error"]).map((step) => step.run);
+  for (const command of ["npm run lint", "npm run typecheck", "npm run build:vercel", "npm test", "npm audit --audit-level=high"]) {
+    assert.ok(required.includes(command), `missing blocking web check: ${command}`);
+  }
 });
 
 test("the website fallback names the current stable package release", async () => {

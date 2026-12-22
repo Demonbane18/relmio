@@ -17,6 +17,8 @@ const localBindingConfig = {
   // Production is this Worker on its custom domain; the workers.dev address is off.
   routes: [{ pattern: "relmio.jpfusin.tech", custom_domain: true }],
   workers_dev: false,
+  // HTTP must reach the redirect before Cloudflare can serve a matching file.
+  assets: { binding: "ASSETS", run_worker_first: true },
   d1_databases: d1
     ? [
         {

@@ -1,0 +1,7 @@
+/*
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  X-Content-Type-Options: nosniff
+
+# Keep vinext's default cache policy for hashed build assets.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

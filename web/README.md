@@ -34,7 +34,8 @@ npm audit --audit-level=high
 `npm test` checks the generated UI kit and docs, builds the Vinext application
 that ships to Cloudflare, and tests its rendered pages and behavior.
 `npm run build:vercel` builds the Next.js application kept for a return to
-Vercel.
+Vercel. Run the full audit because the Worker bundles code from development
+dependencies, including the React Server Components decoder.
 
 ## Home connections
 
@@ -78,9 +79,20 @@ nonce Content Security Policy from `proxy.ts`. The tracked
 `.openai/hosting.json` file supplies the storage binding names to
 `vite.config.ts`.
 
-To return to Vercel, resume the Vercel project, then in Cloudflare DNS replace
-the Worker's custom domain on `relmio` with the CNAME Vercel shows.
-`vercel.json` still selects Next.js and runs `npm run build:vercel`.
+The Worker redirects HTTP requests for `relmio.jpfusin.tech` to HTTPS before
+serving pages or static files, including the installers. Local previews still
+work over HTTP.
+
+To return to Vercel:
+
+1. Resume the paused project and verify the fallback build. `vercel.json`
+   selects Next.js and runs `npm run build:vercel`.
+2. In Cloudflare Workers & Pages, open `relmio-web`, then **Settings** >
+   **Domains & Routes**. Detach the `relmio.jpfusin.tech` custom domain.
+3. Once Cloudflare releases the managed DNS record, restore the `relmio` CNAME
+   in Cloudflare DNS using the target Vercel shows. Verify HTTPS and the three
+   installers. Remove the custom domain from `vite.config.ts` before deploying
+   the Worker again or it will try to reclaim the hostname.
 
 ## Generated documentation
 
