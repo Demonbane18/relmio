@@ -72,7 +72,8 @@ const hostReport = () => ({
 const sshSession = createCredentialSshGuard({ token, hostReport, onIdentityDecision() { sshIdentityDecision++; }, onMismatch() {
   invalidateReviewedPlan();
   clearEndedVpsConnectionState();
-  showStep(2);
+  if (state.step === 5) showVpsImagesIdentityWarning();
+  else showStep(2);
 } });
 setCredentialInputsEnabled(false);
 initWizardTopbar({
@@ -973,8 +974,14 @@ async function api(path, { method = "GET", body } = {}) {
     error.oauthRetryBlocked = result.retryBlocked === true;
     throw error;
   }
-  if (path === "/api/siwc/vps/status") await sshSession.adoptCurrent();
-  else await sshSession.after(path, result);
+  try {
+    if (path === "/api/siwc/vps/status") await sshSession.adoptCurrent();
+    else await sshSession.after(path, result);
+  } catch (error) {
+    // Install, resume and replacement share this receipt. Only pending images need an SSH recheck.
+    if (path !== "/api/install") throw error;
+    return { ...result, sshIdentityUnverified: true };
+  }
   return result;
 }
 
@@ -2214,7 +2221,16 @@ function stopVpsOwnerImagesPolling() {
   state.vpsImagesTimer = null;
 }
 
+function showVpsImagesIdentityWarning() {
+  element("result-images").hidden = false;
+  element("result-images").className = "rm-callout rm-callout--warning";
+  element("result-images-pending").hidden = true;
+  element("result-images-status").textContent =
+    "Relmio could not verify the SSH identity. Save the key and reconnect before managing this server.";
+}
+
 function renderVpsInstallImages(result) {
+  if (result.sshIdentityUnverified) return showVpsImagesIdentityWarning();
   element("result-images").hidden = !result.images && !result.imagesFailure;
   if (result.images) {
     renderVpsOwnerImages(result.images, true, "ready");
@@ -2280,6 +2296,7 @@ function scheduleVpsOwnerImagesPoll(generation, delay = 5_000) {
 
 // The server detaches SSH after a finished sign-in; Ready must keep the one-time key in view.
 async function endVpsOwnerImagesSession() {
+  if (!sshSession.adoptedIdentity()) return;
   const ready = state.vpsImagesSurface === "ready";
   await api("/api/disconnect", { method: "POST", body: {} }).catch(() => {});
   clearEndedVpsConnectionState({ preserveOwner: !ready });
@@ -2341,8 +2358,9 @@ async function changeVpsOwnerImages(action, button, confirmId) {
       element("vps-owner-images-status").textContent = message;
       setMessage(message);
     }
-  } catch (error) { showError(error); }
-  finally {
+  } catch (error) {
+    if (!ready || !error.sshIdentityUnverified) showError(error);
+  } finally {
     if (action === "sign-out" || action === "login-cancel") await endVpsOwnerImagesSession();
   }
 }
