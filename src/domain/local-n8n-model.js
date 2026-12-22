@@ -3,7 +3,7 @@ import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateDockerName } from "./validation.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
 import { NODE_24_IMAGE, validateInstallId } from "./local-endpoints.js";
-import { getProviderTargetBinding } from "./provider-lifecycle.js";
+import { getProviderTargetBinding, privateBaseUrl } from "./provider-lifecycle.js";
 import { getLocalModelDefinition } from "../local-model/catalog.mjs";
 // Keep this standalone helper asset byte-for-byte for interrupted 0.25.1 bootstraps.
 import { getLocalModelDefinition as getPreviousModel } from "../local-model/catalog-2026-09-26.mjs";
@@ -11,9 +11,10 @@ import { LOCAL_MODEL_RUNTIME_IMAGE, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, modelRun
 
 export { getLocalModelDefinition, LOCAL_MODEL_CATALOG } from "../local-model/catalog.mjs";
 export const LOCAL_N8N_MODEL_TARGET = "n8n-local-model";
-export const LOCAL_N8N_MODEL_HOSTNAME = "n8n-local-model";
-export const LOCAL_N8N_MODEL_PORT = 11434;
-export const LOCAL_N8N_MODEL_ENDPOINT = "http://n8n-local-model:11434/v1";
+const BINDING = getProviderTargetBinding(LOCAL_N8N_MODEL_TARGET);
+export const LOCAL_N8N_MODEL_HOSTNAME = BINDING.address.host;
+export const LOCAL_N8N_MODEL_PORT = BINDING.address.port;
+export const LOCAL_N8N_MODEL_ENDPOINT = privateBaseUrl(LOCAL_N8N_MODEL_TARGET);
 export { LOCAL_MODEL_RUNTIME_IMAGE };
 export const LOCAL_MODEL_HELPER_IMAGE = NODE_24_IMAGE;
 const GIB = 1024 ** 3;
@@ -68,12 +69,11 @@ function resourceBudget(model, value) {
 }
 
 export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContainerName, dockerNetworkId, networkName, modelId, hostResources }, runtimeImage = LOCAL_MODEL_RUNTIME_IMAGE) {
-  const binding = getProviderTargetBinding(LOCAL_N8N_MODEL_TARGET);
   const model = modelForRuntime(modelId, runtimeImage);
   return {
     kind: LOCAL_N8N_MODEL_TARGET, target: LOCAL_N8N_MODEL_TARGET,
-    label: binding.label, endpoint: LOCAL_N8N_MODEL_ENDPOINT, baseUrl: LOCAL_N8N_MODEL_ENDPOINT,
-    protocol: binding.protocol, upstreamAuth: binding.upstreamAuth,
+    label: BINDING.label, endpoint: LOCAL_N8N_MODEL_ENDPOINT, baseUrl: LOCAL_N8N_MODEL_ENDPOINT,
+    protocol: BINDING.protocol, upstreamAuth: BINDING.upstreamAuth,
     dockerHost: validateLocalDockerHost(dockerHost),
     n8nContainerId: validateDockerObjectId(n8nContainerId, "n8n container"),
     n8nContainerName: validateDockerName(n8nContainerName),
@@ -83,7 +83,7 @@ export function createLocalN8nModelPlan({ dockerHost, n8nContainerId, n8nContain
     modelId: model.id, catalogRevision: model.observedAt,
     approvedModelDigest: model.manifestDigest,
     runtimeImage, ...resourceBudget(model, hostResources),
-    authentication: "none", apiKeyPlaceholder: "local-only", responsesApi: false,
+    authentication: "none", apiKeyPlaceholder: BINDING.apiKeyPlaceholder, responsesApi: false,
     cloudEnabled: false, experimental: true,
   };
 }

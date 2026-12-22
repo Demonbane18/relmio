@@ -39,6 +39,8 @@ import {
   resolveLocalN8nStackInstallRoot,
   resumeLocalN8nStack as resumeLocalN8nStackService,
 } from "../src/services/local-n8n-stack-installer.js";
+import { runDoctor } from "../src/services/doctor.js";
+import { getLocalDashboardStatus } from "../src/services/local-dashboard.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
 import {
   LEGACY_STACK_COMPOSE,
@@ -3765,6 +3767,34 @@ const LEGACY_RUNTIME = {
   n8nPublishedPort: LEGACY_STACK_N8N_PORT,
   ngrokPublishers: [{ URL: "127.0.0.1", PublishedPort: LEGACY_STACK_INSPECTOR_PORT, TargetPort: 4040, Protocol: "tcp" }],
 };
+
+test("doctor checks the published inspector against the owned stack generation", async t => {
+  for (const legacy of [false, true]) {
+    const homeDirectory = await testHome(t);
+    if (legacy) await writeLegacyStack(homeDirectory);
+    else await writeManagedStackMarker(homeDirectory, { n8nPort: LEGACY_STACK_N8N_PORT });
+    const { runner } = createStackRunner({
+      ...LEGACY_RUNTIME, initialServiceStates: { n8n: "running", ngrok: "running" },
+    });
+    const report = await runDoctor({
+      relmioVersion: "0.26.0", nodeVersion: process.versions.node, nodePatched: true, homeDirectory, env: {},
+      getDockerStatus: async () => ({ dockerAvailable: true, dockerHost: DOCKER_HOST }),
+      getDashboardStatus: options => getLocalDashboardStatus({ ...options, inspectLocalN8nStack: getLocalN8nStackStatus }),
+      runProcess: spec => {
+        if (spec.args[0] !== "ps" || spec.args[1] !== "--filter") return runner(spec);
+        const stdout = spec.args.includes("label=io.relmio.managed=true") ? [
+          `local-n8n-stack|n8n|127.0.0.1:${LEGACY_STACK_N8N_PORT}->5678/tcp`,
+          `local-n8n-stack|ngrok|127.0.0.1:${LEGACY_STACK_INSPECTOR_PORT}->4040/tcp`,
+        ].join("\n") : "";
+        return { code: 0, stdout };
+      },
+    });
+    const codes = report.findings.map(finding => finding.code);
+    assert.ok(codes.includes("n8n_update_available"));
+    assert.ok(!codes.includes("published_ports_unchecked"));
+    assert.equal(codes.includes("published_port_unexpected"), !legacy);
+  }
+});
 
 test("a stack with the prior ngrok agent and no published inspector resumes and removes without an upgrade", async t => {
   const homeDirectory = await testHome(t);

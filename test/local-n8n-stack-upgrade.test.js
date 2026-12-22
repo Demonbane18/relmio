@@ -748,6 +748,17 @@ test("recovery removes a new container that Docker finished creating after the r
   assert.deepEqual(f.violations, []);
 });
 
+test("doctor expects an ngrok inspector port only on upgraded stacks that were created with one", async t => {
+  for (const [version, legacyInspector] of [["0.22.0", true], ["0.25.1", false]]) {
+    const f = await fixture(t, version);
+    assert.equal((await f.apply()).outcome, "updated");
+    const plans = [];
+    await getLocalN8nStackStatus({ ...f.deps, onPublicationPlan: (target, plan) => plans.push(plan) });
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].legacyInspector, legacyInspector, version);
+  }
+});
+
 test("saved results do not report n8n ready after it stops or is removed", async t => {
   const f = await fixture(t);
   await f.apply();
