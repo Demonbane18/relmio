@@ -344,6 +344,16 @@ test("VPS model readiness requires completed inference, not just a healthy liste
   await assert.rejects(() => getVpsLocalModelOperationStatus({ remote: foreign.remote, installId: foreign.marker.installId }));
 });
 
+test("VPS accepts a legacy non-restarting runtime but refuses an unexpected runtime or helper restart policy", async () => {
+  const { remote, runtime, helper } = installedFixture();
+  assert.equal((await inspectVpsLocalModel({ remote, ...selection })).state, "model-ready");
+  runtime.HostConfig.RestartPolicy.Name = "always";
+  await assert.rejects(() => inspectVpsLocalModel({ remote, ...selection }));
+  runtime.HostConfig.RestartPolicy.Name = "no";
+  helper.HostConfig.RestartPolicy.Name = "unless-stopped";
+  await assert.rejects(() => inspectVpsLocalModel({ remote, ...selection }));
+});
+
 test("effective runtime and helper CPU/swap limits must match the reviewed budgets", async () => {
   for (const [resource, field, changed] of [
     ["runtime", "NanoCpus", 9_000_000_000], ["runtime", "MemorySwap", 0],
@@ -505,7 +515,11 @@ function installFixture({ failStep, foreignImage = false } = {}) {
       remote.calls.push(command);
       return { code: 0, stdout: prior.helper.Id };
     }
-    if (command.includes(" up -d --wait ")) runtimeCreated = true;
+    if (command.includes(" up -d --wait ")) {
+      const compose = uploads.find(item => item.path.endsWith("/compose.yaml")).contents;
+      prior.runtime.HostConfig.RestartPolicy.Name = /^    restart: "?([^"\n]+)"?$/mu.exec(compose)[1];
+      runtimeCreated = true;
+    }
     if (command.startsWith("docker logs --tail 12 ")) return { code: 0, stdout: prior.record };
     if (command.includes(".local-model-operation.lock") && command.includes("mkdir")) return { code: 0, stdout: "22:33" };
     if (command.includes("BUILDX_CONFIG=") || command.includes("state_guard()")) {

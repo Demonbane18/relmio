@@ -167,7 +167,8 @@ function attestContainer(item, marker, helper) {
       !noPublication(item) || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 ||
       item.NetworkSettings.Networks[marker.networkName]?.NetworkID !== marker.networkId ||
       host?.ReadonlyRootfs !== true || !host.CapDrop?.includes("ALL") ||
-      !hasEnabledNoNewPrivileges(host.SecurityOpt) || host.RestartPolicy?.Name !== "no" ||
+      !hasEnabledNoNewPrivileges(host.SecurityOpt) ||
+      (host.RestartPolicy?.Name !== "no" && (helper || host.RestartPolicy?.Name !== "unless-stopped")) ||
       host.Memory !== (helper ? 268435456 : budget.memoryBytes) ||
       host.MemorySwap !== (helper ? 268435456 : budget.memoryBytes) ||
       host.NanoCpus !== (helper ? 500000000 : Math.round(budget.cpus * 1e9)) ||
