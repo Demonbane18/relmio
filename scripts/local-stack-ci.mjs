@@ -108,7 +108,9 @@ async function composeConfig() {
 
 const LIVE_PORT = 5679;
 
-export async function verifyLiveN8n(fetchImpl = fetch) {
+const SANDBOX_READY_MS = 5 * 60_000;
+
+export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBOX_READY_MS, retryMs = 5_000 } = {}) {
   const headers = { "content-type": "application/json", "browser-id": randomBytes(16).toString("hex") };
   const request = async (path, body, timeoutMs = 30_000) => {
     const response = await fetchImpl(`http://127.0.0.1:${LIVE_PORT}${path}`, {
@@ -143,10 +145,19 @@ export async function verifyLiveN8n(fetchImpl = fetch) {
   if (assistant?.data?.sandboxEnabled !== true || assistant.data.sandboxProvider !== "n8n-sandbox") {
     throw new Error("n8n Assistant does not have the local sandbox enabled.");
   }
-  // n8n 2.50 starts a workspace, runs `printf ok`, checks its exit code and destroys it.
-  // The first run pulls the inner image. A failed command can still return HTTP 200.
-  const result = await request("/rest/assistant/settings/verify/sandbox", {}, 310_000);
-  if (result?.data?.ok !== true) throw new Error("n8n Assistant sandbox execution failed.");
+  // n8n 2.50 starts a workspace, runs `printf ok`, checks its exit code and destroys it. A failed
+  // command still returns HTTP 200, with n8n's own sanitized reason. The runner pulls its inner image
+  // after the stack is healthy, so early attempts can fail until that is done.
+  const deadline = Date.now() + sandboxReadyMs;
+  for (;;) {
+    const result = await request("/rest/assistant/settings/verify/sandbox", {}, 310_000);
+    if (result?.data?.ok === true) return;
+    if (Date.now() >= deadline) {
+      const { failure, error } = result?.data ?? {};
+      throw new Error(`n8n Assistant sandbox execution failed: ${JSON.stringify({ failure, error }).slice(0, 500)}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+  }
 }
 
 async function readMarker(homeDirectory) {

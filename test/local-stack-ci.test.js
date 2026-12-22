@@ -21,7 +21,8 @@ function stackApi(override = {}) {
       return Response.json({ data: { sandboxEnabled: true, sandboxProvider: "n8n-sandbox" } });
     }
     if (pathname === "/rest/assistant/settings/verify/sandbox" && options.method === "POST") {
-      return Response.json({ data: override.verification ?? { ok: true, startupMs: 1200 } });
+      const verification = override.verifications?.shift() ?? override.verification;
+      return Response.json({ data: verification ?? { ok: true, startupMs: 1200 } });
     }
     return new Response(null, { status: 404 });
   };
@@ -34,6 +35,12 @@ test("live stack check requires readiness, the pinned server, a working owner se
     { setupPending: true }, { version: "2.42.5" },
     { verification: { ok: false, failure: "provider_error" } }, { verification: { status: "ok" } },
   ]) {
-    await assert.rejects(verifyLiveN8n(stackApi(failure)));
+    await assert.rejects(verifyLiveN8n(stackApi(failure), { sandboxReadyMs: 0 }));
   }
+});
+
+test("live stack check waits for the sandbox runner and reports n8n's reason when it never works", async () => {
+  const starting = { ok: false, failure: "unreachable", error: "no runner is available" };
+  await verifyLiveN8n(stackApi({ verifications: [starting, starting] }), { retryMs: 1 });
+  await assert.rejects(verifyLiveN8n(stackApi({ verification: starting }), { sandboxReadyMs: 0 }), /no runner is available/u);
 });
