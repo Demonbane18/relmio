@@ -68,6 +68,11 @@ const pages = [
     sourcePath: "docs/ai-assistant.md",
   },
   {
+    slug: "agentic-n8n",
+    title: "Build with your coding agent",
+    sourcePath: "docs/agentic-n8n.md",
+  },
+  {
     slug: "troubleshooting",
     title: "Troubleshooting",
     sourcePath: "docs/troubleshooting.md",

@@ -1,6 +1,8 @@
 ---
 name: maintain-relmio-installers
 description: Maintain Relmio's macOS/Linux, PowerShell, CMD, NPX, browser-wizard, installer documentation, and native CI surfaces together. Use for planned installer changes and parity audits; use installer-reliability for a specific reported failure.
+metadata:
+  internal: "true"
 ---
 
 # Maintain Relmio installers

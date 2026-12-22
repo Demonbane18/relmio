@@ -1,6 +1,8 @@
 ---
 name: smoke-test-evidence
 description: Guide or run browser smoke tests, capture cropped screenshots of successes and failures, and write an evidence report with verified Google Drive storage. Use for manual or agent-operated test sessions and screenshot documentation.
+metadata:
+  internal: "true"
 ---
 
 # Smoke test evidence

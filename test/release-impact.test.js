@@ -23,7 +23,8 @@ test("every tracked file maps to a known area through an explicit rule", () => {
 });
 
 test("docs-only is exact", () => {
-  for (const paths of [["docs/faq.md"], ["README.md", "CHANGELOG.md", "npm/README.md"], ["docs/images/setup/00-install-methods.png"]]) {
+  for (const paths of [["docs/faq.md"], ["README.md", "CHANGELOG.md", "npm/README.md"], ["docs/images/setup/00-install-methods.png"],
+    ["skills/relmio-n8n/SKILL.md", "examples/n8n/claude.json"]]) {
     assert.equal(classifyPaths(paths).docsOnly, true, paths.join(" "));
   }
   for (const paths of [["AGENTS.md"], ["docs/faq.md", "web/app/page.tsx"], ["docs/faq.md", "src/cli.js"], ["LICENSE"], ["src/docs.md"]]) {

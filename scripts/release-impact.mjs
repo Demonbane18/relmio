@@ -22,11 +22,12 @@ export const RULES = [
   [/^test\/integration\/n8n-nodes\//u, ["ci", "sidecar"]],
   [/^(test|dev|qa)\//u, ["ci"]],
 
-  // Documentation. LICENSE and NOTICE ship in the npm package.
+  // Documentation. LICENSE and NOTICE ship in the npm package. The docs checks also validate the
+  // public agent skill's package entry and the n8n example workflows.
   [/^(LICENSE|NOTICE)$/u, ["docs", "packaging"]],
   [/^[^/]+\.md$/u, ["docs"]],
   [/^npm\/README\.md$/u, ["docs"]],
-  [/^(docs|design-system|tasks|\.impeccable|\.hallmark)\//u, ["docs"]],
+  [/^(docs|design-system|tasks|skills|examples|\.impeccable|\.hallmark)\//u, ["docs"]],
 
   // Hosted website and the installers it serves.
   [/^web\/public\/install\./u, ["installers"]],
