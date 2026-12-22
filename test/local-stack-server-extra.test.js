@@ -133,6 +133,27 @@ test("an attempt that fails before it starts is not hidden behind an older resul
   assert.doesNotMatch(JSON.stringify(body), /secret-value/u);
 });
 
+test("a failed attempt never hides an update that another Relmio window finished later", async t => {
+  const saved = (pending, id, outcome) => ({ pending, phase: "starting", operationId: id, fromVersion: "2.42.5", toVersion: "2.50.17",
+    backups: [], ...(pending ? {} : { outcome, stackState: "running" }) });
+  const newer = "f".repeat(32);
+  for (const [first, hidden] of [[saved(false, operationId, "restored"), true], [{ pending: false, backups: [] }, true], [saved(true, newer), false]]) {
+    let status = first;
+    const wizard = await startWizard(t, {
+      reviewLocalN8nStackUpgrade: async () => review,
+      upgradeLocalN8nStack: async () => { throw Object.assign(new Error("busy"), { code: "BUSY" }); },
+      getLocalN8nStackUpgradeStatus: async () => status,
+    });
+    const read = async () => (await request(wizard, upgradePath + "status")).body;
+    const { reviewId } = (await request(wizard, upgradePath + "plan", {})).body;
+    assert.equal((await request(wizard, upgradePath + "apply", { reviewId, confirmed: true })).status, 202);
+    if (hidden) assert.deepEqual([(await read()).code, (await read()).outcome], ["BUSY", undefined]);
+    status = saved(false, newer, "updated");
+    const { code, outcome } = await read();
+    assert.deepEqual([code, outcome], [undefined, "updated"]);
+  }
+});
+
 test("lock release warnings preserve the completed result and failed copies are labeled separately", async t => {
   const failedCopy = { ...backup, failed: true, bytes: null, volume: `relmio-n8n-data-${"a".repeat(32)}-${operationId}` };
   const result = { pending: false, outcome: "restored", operationId, backups: [failedCopy] };

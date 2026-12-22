@@ -3850,7 +3850,9 @@ async function stackUpgradeStatus(state) {
     if (!failure || (failure.operationId && failure.operationId !== durable.operationId)) return durable;
     if (durable.pending) return { ...durable, ...(failure.recoveryFailed ? { recoveryFailed: true } : {}) };
     if (failure.recoveryFailed) return durable;
-    // An attempt that failed before it began has no operation. An older saved outcome says nothing about it.
+    // An attempt that failed before it began has no operation. The result saved before it says nothing
+    // about it, but a newer one, such as an update from another Relmio window, replaces it.
+    if (!failure.operationId && failure.before !== null && failure.before !== durable.operationId) return durable;
     if (!failure.operationId) return { pending: false, backups: durable.backups, code: failure.code, error: failure.error };
     return { ...durable, code: failure.code, error: failure.error };
   } catch (error) { throw stackUpgradeError(error?.code); }
@@ -3916,10 +3918,16 @@ async function handleStackUpgrade(state, response, path, body) {
         toVersion: toVersion ?? (recovering ? undefined : plan.review.toVersion) }), recovering };
     };
     onProgress({ phase: "checking" });
+    // The finished operation saved before this attempt: undefined for none, null if it could not be read.
+    let before = null;
     // The server owns this operation. A closed HTTP connection must not cancel it.
-    Promise.resolve().then(() => recovering
-      ? state.services.recoverLocalN8nStackUpgrade({ confirmed: true, onProgress })
-      : state.services.upgradeLocalN8nStack({ review: plan.review, confirmed: true, onProgress }))
+    Promise.resolve().then(async () => {
+      const saved = await state.services.getLocalN8nStackUpgradeStatus().catch(() => null);
+      if (saved) before = saved.pending ? undefined : saved.operationId;
+      return recovering
+        ? state.services.recoverLocalN8nStackUpgrade({ confirmed: true, onProgress })
+        : state.services.upgradeLocalN8nStack({ review: plan.review, confirmed: true, onProgress });
+    })
       .then(result => {
         const status = safeStackUpgradeStatus(result);
         if (status.code || status.outcome === "recovery-required") {
@@ -3930,7 +3938,7 @@ async function handleStackUpgrade(state, response, path, body) {
         const failure = stackUpgradeError(error?.code);
         const unchanged = !recovering && ["REVIEW_REQUIRED", "ATTESTATION_FAILED", "UNSUPPORTED_STACK", "INSUFFICIENT_SPACE", "BUSY"]
           .includes(failure.code);
-        state.stackUpgradeFailure = { code: failure.code, recoveryFailed: recovering,
+        state.stackUpgradeFailure = { code: failure.code, before, recoveryFailed: recovering,
           error: unchanged ? `${failure.message} Nothing was changed.` : failure.message };
       }).finally(() => {
         state.stackUpgradeProgress = null;
