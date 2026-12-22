@@ -31,8 +31,8 @@ npx --yes --ignore-scripts relmio@latest
 ```
 
 That command opens the foreground wizard without creating persistent dashboard
-state. On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
-a VPS or **Set up on this computer** for local setup. It is safe to start on a
+state. On **Choose your setup**, answer where your n8n runs and which AI you
+want to use, then open the setup that matches. It is safe to start on a
 computer with no Relmio files and no local n8n stack; prerequisite checks and
 actionable errors appear in the browser. NPX does not put `relmio` on your
 PATH. For a persistent dashboard, repeat the full command with an explicit

@@ -9,7 +9,8 @@ API key, which need no Relmio companion.
 
 ## Before setup
 
-1. Open the Relmio wizard and select **n8n with ChatGPT sign-in**.
+1. Open the Relmio wizard. Answer where your n8n runs, choose **ChatGPT plan**
+   and open **n8n with ChatGPT sign-in**.
 2. Create a fresh Relmio sign-in or select one of your saved registrations.
    Personal Codex credentials are not imported, and matching email addresses do
    not merge registrations.
