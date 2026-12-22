@@ -114,7 +114,17 @@ use your Grok account through the companion, including scheduled and webhook
 runs. SpaceXSI's terms do not allow making your account available to anyone
 else, and its Acceptable Use Policy prohibits unauthorized automated access.
 Whether this companion fits those terms is unresolved. On The X Subscription,
-usage counts against your weekly pool and can draw prepaid credit after it.
+Grok usage beyond the weekly pool can draw on prepaid credit. Third-party
+models send data to their provider and use prepaid credit from the first
+request, even with weekly usage left. Relmio labels every listed model `xai`.
+Check the actual provider before use. Whether this CLI lists third-party
+models and how the proxy is billed remain unknown.
+
+Under the [X-Subscription Terms](https://spacexsi.com/legal/x-subscription-terms-of-service)
+of December 21, 2026, SpaceXSI may use content to train its own or third-party
+models, subject to disclosures or user settings. Safety, security and
+evaluation uses can continue after an opt-out. Whether the proxy follows
+that setting is unknown. See the [December 22 addendum](xai-source-check-2026-12-11.md#addendum-2026-12-22).
 
 During the VPS handoff, the user's first Chat
 test returned `404 not_found` with Responses API on. The user reported that Chat

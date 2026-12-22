@@ -30,7 +30,7 @@ The website's `/api/chat` remains off and returns `410 Gone`; local setup does
 not enable hosted chat. See the
 [full GitHub guide](https://github.com/Demonbane18/relmio/blob/main/README.md)
 and the
-[2026-12-11 OpenAI source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-11.md)
+[2026-12-22 OpenAI source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-22.md)
 for the current comparison. The
 [2026-12-02 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-02.md),
 [2026-11-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-11-11.md),
@@ -184,12 +184,13 @@ automatically; inspect the retained resources.
 OpenAI documents dynamic registration for local open-source apps without a
 partner-issued client ID or client secret. Its
 [Usage Policies](https://openai.com/policies/usage-policies/), effective
-November 20, 2026, require prior review and approval for services that give
-third parties direct access to OpenAI models. An app does not need that review
+December 17, 2026, require prior review and approval for services that give
+third parties direct access to OpenAI models. This rule took effect on
+November 20, 2026. An app does not need that review
 merely because it uses models for its own features. The source check does not
 establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved
 it. [Service Terms](https://openai.com/policies/service-terms/) section 15,
-updated November 13, 2026, incorporates the
+updated December 14, 2026, incorporates the
 [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 The user still separately grants ChatGPT plan use and confirms the first-use
@@ -203,7 +204,7 @@ user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
 VPS storage. See the [VPS guide](https://relmio.jpfusin.tech/docs/vps-and-n8n)
 and the
-[2026-12-11 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-11.md).
+[2026-12-22 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-22.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -473,8 +474,9 @@ API key: <one-time Relmio bearer shown by the wizard>
 Use Responses API: On
 ```
 
-The sidecar lists the selected account's text models. OpenAI filters its
-catalog by an undocumented `client_version` parameter, so the sidecar asks as
+The sidecar lists the selected account's text models. OpenAI documents
+`client_version` for Codex-compatible gateways, but not how it filters the
+public SIWC catalog by version. The sidecar asks as
 the newest stable Codex release on npm, never below Relmio's pin (0.160.0). It
 checks npm about every 12 hours, when n8n next asks for models. That
 request sends no credentials; `registry.npmjs.org` sees the sidecar host's IP
@@ -502,15 +504,17 @@ Relmio sends supported requests to `/v1/responses`. The
 `/v1/chat/completions` compatibility route translates text messages and
 function tools into a Responses request. Function tools go upstream in one
 `additional_tools` item, and n8n runs the tools itself. The route allows up to
-32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
+128 tools per list, 32 tool calls per message or response,
+128 KiB of arguments per call, and 2 MiB of streamed arguments
 in total. It sends system messages upstream as developer messages and rejects
 a named `tool_choice`, tool namespaces, custom tools in streamed requests,
 and inputs it cannot preserve. On the Responses route, a system message can
 contain text or a nonempty list of `input_text` parts. Extra fields are
 refused before the sidecar sends the message as a developer instruction.
-Chat clients receive only final-answer text. The Responses route passes OpenAI's events
-through unchanged, except failure events, which it rewrites with a safe
-error. On 2026-10-05 a two-turn LangChain tool test passed through the real
+Chat clients receive only final-answer text. The sidecar refuses unsupported
+media and tool history before sending the request. The Responses route passes
+through OpenAI's events but replaces failures and explicit stream errors with
+safe errors. On 2026-10-05 a two-turn LangChain tool test passed through the real
 gateway on one ChatGPT account, streaming over both routes. That is not a
 guarantee for other accounts or models. Audio, video, Files routes, stored
 conversations, moderation, the Responses `image_generation` tool, and
@@ -607,11 +611,13 @@ Sandbox and SearXNG stay off the host network. See the
 ### I want to use SuperGrok
 
 Relmio's experimental adapter for your Grok account (called **SuperGrok** in
-these docs) signs in through the official Grok CLI's device sign-in. Requests
-count against that account's plan. On The X Subscription, Grok and Grok Build
-share one weekly usage pool, and usage beyond it is paid from prepaid credit if
-you have credit or Auto Top-up; you can set a monthly cap in your Grok billing
-settings. Local apps and n8n use `/v1/chat/completions` and a separate local
+these docs) signs in through the official Grok CLI's device sign-in. On The X
+Subscription, Grok and Grok Build share a weekly pool. Extra usage can draw on
+prepaid credit or Auto Top-up. Set a monthly cap in your Grok billing settings.
+Third-party models send data to their provider and use prepaid credit from
+the first request. Relmio labels every model `xai`, so check the provider
+before use. Billing for this proxy is unconfirmed.
+Local apps and n8n use `/v1/chat/completions` and a separate local
 Relmio bearer. On September 6, 2026, one account's catalog listed `grok-4.6`
 and `grok-4.5`. SpaceXSI now also lists Grok 4.7 for Grok Build, so use the
 names your own catalog returns. A listed model is not proof that it supports

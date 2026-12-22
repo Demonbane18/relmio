@@ -373,8 +373,9 @@ conversational contract for a trusted local backend.
   does not grant plan permission or allow sharing the account. Use the
   credential only for the authenticated user's approved workflows in that n8n.
 - Tool definitions, arguments, and results from n8n pass through the sidecar
-  to OpenAI; the sidecar never executes a tool. A request can list up to 128
-  tools. The Chat Completions route limits a request to 32 tool calls,
+  to OpenAI; the sidecar never executes a tool. Each list, including each
+  namespace and `additional_tools` list, can contain up to 128 tools.
+  Chat Completions allows up to 32 tool calls per message or response,
   128 KiB of arguments per call, and 2 MiB of streamed arguments in total.
   Reasoning output items are never returned to Chat Completions clients.
 - The raw Codex App Server target uses a trusted local bearer and has a
@@ -390,13 +391,15 @@ conversational contract for a trusted local backend.
 - The generated Codex App Server configuration disables agent spawning and
   request/stream retries. The relay rejects deferred tool search, hosted
   connector/MCP OAuth, account/auth RPCs, marketplace/plugin/configuration
-  mutations, per-thread provider/model/fallback overrides, and path/history/
+  mutations, per-thread provider/configuration/fallback overrides, and path/history/
   rollout selectors on resume/fork. Supported inline function/custom and local
   direct tools remain inside the high-trust boundary; this is not full App
   Server/MCP/agent parity.
 - Successful threads are stored in a protected per-registration/runtime
-  binding. A resume after restart must match that identity and model; unknown
-  or foreign thread IDs fail closed.
+  binding. A resume must match that identity. Unknown or foreign thread IDs
+  fail closed. A resume or turn can specify another catalog model. The binding
+  keeps the original model, so a later resume without an explicit model can
+  fail if the original leaves the catalog.
 
 - Local API callers do not receive provider tokens through the gateway
   protocol, responses, errors, or deliberate logs.
@@ -551,11 +554,17 @@ sign-in and sign-out, and Relmio's handler for requests.
   fixed codes. n8n's execution history may keep prompts and replies, depending
   on your n8n settings.
 - **Provider side.** SpaceXSI receives sign-in, sign-out and inference traffic
-  under the terms of your Grok plan. On consumer plans you choose whether your
-  content trains its models, and SpaceXSI may still use content for safety,
-  security and evaluation after an opt-out. SpaceXSI does not say whether CLI
-  proxy requests follow that setting. Zero data retention is a team or
-  enterprise setting.
+  under the terms of your Grok plan. The ordinary Consumer Terms offer a
+  training choice. Under the [X-Subscription Terms](https://spacexsi.com/legal/x-subscription-terms-of-service)
+  of December 21, 2026, SpaceXSI may use content to train its own or third-party
+  models, subject to disclosures or user settings. Safety, security and
+  evaluation uses can continue after an opt-out. Whether the CLI proxy follows
+  that setting is unknown. Zero data retention is a team or enterprise setting.
+- **Model provider and charges.** On The X Subscription, third-party models
+  send data to their provider and use prepaid credit from the first request,
+  even with weekly usage left. Relmio marks every listed model `owned_by: xai`.
+  That label does not identify the provider. Whether this CLI catalog includes
+  third-party models and how the proxy is billed remain unknown.
 
 ### AI Assistant companion image integrity
 
@@ -590,7 +599,10 @@ Before a test, the browser obtains an ephemeral RSA-OAEP SHA-256 public key
 from the local wizard, clears the credential input, and retains only ciphertext
 and key ID in page memory. The matching private key remains only in the local
 server's in-memory, time-limited, bounded session map and can be invalidated
-explicitly. Prompts and transcript are not persisted server-side.
+explicitly. The wizard does not persist prompts or the transcript. **Forget
+tester** invalidates the wizard's key and clears the browser transcript.
+Codex may keep its own thread history in the connection's `codex-state`
+Docker volume. Docker administrators can read it and backups may retain it.
 
 The Test AI Chat interface distinguishes connection setup, waiting for the
 first text, active streaming, completion, interruption, and failure. Its atomic
@@ -877,7 +889,7 @@ model may repeat its content. Share the key only with trusted callers.
 
 ### Policy evidence and scope
 
-The [2026-12-11 source check](openai-source-check-2026-12-11.md) compares
+The [2026-12-22 source check](openai-source-check-2026-12-22.md) compares
 OpenAI's current sources with Relmio's implementation. The
 [2026-12-02](openai-source-check-2026-12-02.md) and
 [2026-11-11](openai-source-check-2026-11-11.md) source checks are historical.
@@ -886,9 +898,9 @@ OpenAI's current sources with Relmio's implementation. The
 | --- | --- |
 | OpenAI documents dynamic registration for local open-source apps without a partner-issued client ID or client secret. | Relmio verifies identity, checks the separate ChatGPT plan grant, and uses the public Responses API. Eligibility, plan permission, model access, and successful inference are separate checks. |
 | The website's `/api/chat` returns `410 Gone`; the local path does not enable it. OpenAI's public cookbook request-access note applies to paid or remotely hosted apps. | Hosted site work is outside this migration. |
-| SIWC Terms §1, effective November 4, 2026, says persistent authentication tokens must be local and user-controlled, not in a remote or managed environment. The self-hosted VM guide describes a protected transfer. [Service Terms](https://openai.com/policies/service-terms/) section 15, updated November 13, 2026, incorporates the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). | Those texts do not resolve persistent VPS storage. No provider-approval claim is made. |
+| SIWC Terms §1, effective November 4, 2026, says persistent authentication tokens must be local and user-controlled, not in a remote or managed environment. The self-hosted VM guide describes a protected transfer. [Service Terms](https://openai.com/policies/service-terms/) section 15, updated December 14, 2026, incorporates the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). | Those texts do not resolve persistent VPS storage. No provider-approval claim is made. |
 | SIWC Terms §3.1, effective November 4, 2026, limits plan use to the authenticated user's activity or expressly authorized automation, on a runtime only that user controls, inside the connected application. A consent checkbox does not authorize another person's triggers or unrelated-tool access. | Whether an OpenAI-compatible endpoint for n8n fits that rule is open. This review claims no Terms compliance. |
-| OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/), effective November 20, 2026, require prior review and approval for services that give third parties direct access to OpenAI models. An app does not need that review merely because it uses models for its own features. | The source check does not establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved it. |
+| OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/), effective December 17, 2026, require prior review and approval for services that give third parties direct access to OpenAI models. This rule took effect on November 20, 2026. An app does not need that review merely because it uses models for its own features. | The source check does not establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved it. |
 
 These findings are source observations, not legal advice, runtime acceptance,
 or an interpretation of an owner's separate hosted application.
@@ -904,7 +916,7 @@ Relmio applies the documented distinctions as engineering controls:
 - The n8n AI Assistant's **OpenAI** provider uses an operator's Platform API
   key entered directly in n8n; Relmio never receives it. Pointing the
   Assistant at the SIWC sidecar is the owner's choice and stays open under
-  SIWC Terms §2. It passed one live test on 2026-10-07, on one account and
+  SIWC Terms §3.1. It passed one live test on 2026-10-07, on one account and
   model; see [AI Assistant](ai-assistant.md#optional-chatgpt-plan-sidecar).
 - Consent to background workflow use is separate from the ChatGPT plan grant.
 

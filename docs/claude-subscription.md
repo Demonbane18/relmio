@@ -107,10 +107,13 @@ Max, Ultra and Team plans include
 [monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)
 once you link a Console organization: $100 on Max, $200 on Ultra, and $20 or
 $100 per seat on Team, pooled up to $500. "Free, Pro, and Enterprise plans
-aren't eligible." The balance "Doesn't roll over". When it runs out, "API
-requests stop until your next monthly credits arrive" unless the organization
-has bought credits or turned on auto-reload. The credits do not pay for your
-plan's own usage, interactive Claude Code or linked billing.
+aren't eligible." New subscribers must wait seven days on an eligible plan.
+The organization shares the balance, which does not roll over. If Anthropic
+sales invoices your organization, usage beyond the credits is billed as usual.
+Otherwise API requests stop until the next monthly grant unless the organization
+has bought credits or turned on auto-reload. Monthly API credits are separate
+from subscription usage credits. They do not pay for your plan's own usage,
+interactive Claude Code or linked billing.
 
 Set up the key with n8n's
 [Anthropic credentials guide](https://docs.n8n.io/integrations/builtin/credentials/anthropic).
@@ -159,8 +162,10 @@ including actions they take "through tools, browsers, or connected systems".
   yourself with Anthropic's
   [installer for a specific version](https://code.claude.com/docs/en/setup#install-a-specific-version).
   The Docker companion downloads it for you. Relmio refuses any other version.
-- Your own Claude plan that includes Claude Code. Relmio has been tested with
-  a Max plan only. Turn extra usage off first.
+- Your own Claude plan that includes Claude Code. Anthropic lists
+  [Pro, Max and Ultra](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan)
+  as eligible for Claude Code. Relmio has been tested only on Max. Turn extra
+  usage off first.
 - n8n that you host yourself: native n8n on the same computer, or n8n in
   Docker on a VPS or on this computer. n8n Cloud cannot reach the adapter.
 - For n8n in Docker: Docker Engine with Compose, the name of the Docker network

@@ -281,8 +281,9 @@ How the sidecar handles the Assistant's requests:
 - When a streamed response fails or is cut off, the sidecar sends the error
   in OpenAI's format, so the Assistant gets the real error instead of a
   validation error or an empty answer.
-- One request can list up to 128 tools, including tools from MCP servers. A
-  request with more is refused.
+- Each list can contain up to 128 tools, including tools from MCP servers.
+  This limit applies separately to each namespace and `additional_tools` list.
+  Chat Completions allows 32 tool calls per message or response.
 
 If the model check fails with
 `This Responses parameter is unavailable with ChatGPT plan usage.`, the
@@ -309,7 +310,7 @@ memory.
 
 The sidecar still refuses other request fields and tools it cannot keep, so
 some Assistant features may fail. OpenAI hasn't said whether this use fits its
-Sign in with ChatGPT terms; SIWC Terms §2 limits use to the connected
+Sign in with ChatGPT terms; SIWC Terms §3.1 limits use to the connected
 application. See the
 [2026-10-06 source check](openai-source-check-2026-10-06.md#addendum-automatic-model-discovery)
 and the
