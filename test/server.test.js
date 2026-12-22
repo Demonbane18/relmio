@@ -4554,14 +4554,23 @@ test("the Assistant review warns when n8n's agents module is off and refuses mod
   }
 });
 
-test("a running container the list could not read leaves the worker and address checks unverified", async t => {
-  // Docker accepts names longer than Relmio reads, so this worker's row is dropped from the list.
+test("a running container that discovery could not identify leaves the worker and address checks unverified", async t => {
   const n8n = { image: "docker.n8n.io/n8nio/n8n:2.50.9", project: "n8n", networks: ["proxy"] };
   const main = { ...n8n, id: "a1b2c3d4e5f6", name: "n8n-n8n-1", service: "n8n", env: [] };
-  const worker = { ...n8n, id: "b1c2d3e4f5a6", name: "w".repeat(129), service: "n8n-worker", cmd: ["worker"],
+  const worker = { ...n8n, id: "b1c2d3e4f5a6", name: "n8n-worker-1", service: "n8n-worker", cmd: ["worker"],
     env: ["N8N_SSRF_PROTECTION_ENABLED=true"] };
-  for (const [containers, protection, unverified] of [[[main], "off", false], [[main, worker], "unknown", true]]) {
-    const remote = Object.assign(fakeDockerHost({ containers }), { close() {} });
+  // Docker accepts names longer than Relmio reads, so this worker's row is dropped from the list.
+  const longName = { ...worker, name: "w".repeat(129) };
+  // Docker lists an image ID once its tag moved, and Relmio then looks up the image name.
+  const moved = { ...worker, image: "9f8e7d6c5b4a", configImage: n8n.image };
+  const lookupFails = { "docker container inspect --format '{{.Id}}|{{.Config.Image}}'": { code: 1, stdout: "" } };
+  for (const [containers, fail, protection, unverified] of [
+    [[main], {}, "off", false],
+    [[main, longName], {}, "unknown", true],
+    [[main, moved], {}, "on", false],
+    [[main, moved], lookupFails, "unknown", true],
+  ]) {
+    const remote = Object.assign(fakeDockerHost({ containers, fail }), { close() {} });
     const { services } = createServices();
     Object.assign(services, { connectVerified: async request => verifiedSshFixture(request, remote), discoverN8n, discoverNetworks });
     const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
