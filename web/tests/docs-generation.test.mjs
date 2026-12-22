@@ -52,6 +52,7 @@ test("normalizes generated Markdown content to LF across host checkouts", async 
         "vps-supergrok.md",
         "claude-subscription.md",
         "ai-assistant.md",
+        "agentic-n8n.md",
         "troubleshooting.md",
         "faq.md",
         "security.md",
