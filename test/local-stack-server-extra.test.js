@@ -132,6 +132,38 @@ test("lock release warnings preserve the completed result and failed copies are 
   assert.doesNotMatch(JSON.stringify(status.body), /secret-value/u);
 });
 
+test("recovery and backup deletion allow a dashboard reload without cancelling the operation", async t => {
+  const recovery = Promise.withResolvers();
+  const deletion = Promise.withResolvers();
+  const deletionStarted = Promise.withResolvers();
+  let pending = true;
+  t.after(() => { recovery.resolve(); deletion.resolve(); });
+  const wizard = await startWizard(t, {
+    getLocalN8nStackUpgradeStatus: async () => ({ pending, toVersion: "2.42.5", backups: [] }),
+    recoverLocalN8nStackUpgrade: async () => {
+      await recovery.promise;
+      pending = false;
+      return { pending, toVersion: "2.42.5", backups: [] };
+    },
+    deleteLocalN8nStackBackup: async () => {
+      deletionStarted.resolve();
+      await deletion.promise;
+      return { operationId, deleted: true };
+    },
+  });
+  const action = (name, body) => request(wizard, upgradePath + name, body);
+  assert.equal((await action("recover", { confirmed: true })).status, 202);
+  assert.equal((await action("status")).body.recovering, true);
+  assert.equal((await request(wizard, "/api/local/discard", {})).status, 200);
+  recovery.resolve();
+  assert.equal((await action("status")).body.toVersion, "2.42.5");
+  const deleting = action("delete-backup", { operationId, confirmed: true });
+  await deletionStarted.promise;
+  assert.equal((await request(wizard, "/api/local/discard", {})).status, 200);
+  deletion.resolve();
+  assert.equal((await deleting).status, 200);
+});
+
 test("preview rejects every upgrade operation before a live service can run", async t => {
   const wizard = await startIsolatedWizard({ sessionToken, previewMode: true });
   t.after(() => wizard.close());
@@ -156,6 +188,7 @@ test("upgrade routes require session, origin, exact confirmations and redact une
   assert.equal(cross.status, 403);
   const denied = await action("plan", {});
   assert.equal(denied.body.code, "INSUFFICIENT_SPACE");
+  assert.match(denied.body.error ?? denied.body.message, /Nothing was changed/u);
   assert.doesNotMatch(JSON.stringify(denied.body), /secret-value/u);
   for (const invalid of [{}, { confirmed: false }, { confirmed: true, path: "bad" }]) {
     assert.equal((await action("recover", invalid)).status, 400);
@@ -163,9 +196,10 @@ test("upgrade routes require session, origin, exact confirmations and redact une
   }
   assert.equal((await action("delete-backup", { operationId: "../other", confirmed: true })).status, 400);
   assert.deepEqual(calls, []);
-  assert.equal((await action("recover", { confirmed: true })).body.outcome, "restored");
+  assert.equal((await action("recover", { confirmed: true })).status, 202);
   assert.deepEqual((await action("delete-backup", { operationId, confirmed: true })).body, { operationId, deleted: true });
-  assert.deepEqual(calls, [{ confirmed: true }, { operationId, confirmed: true }]);
+  assert.equal(calls[0].confirmed, true);
+  assert.deepEqual(calls[1], { operationId, confirmed: true });
 });
 
 test("dashboard gives only recovery for interrupted updates and only offers updates to healthy stacks", async t => {

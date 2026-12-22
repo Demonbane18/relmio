@@ -3757,6 +3757,7 @@ const STACK_UPGRADE_ERRORS = {
   BUSY: [409, "Another local change is running. Check its status before trying again."],
   UPGRADE_PENDING: [409, "An n8n update is unfinished. Open its status to continue."],
   UPGRADE_FAILED: [502, "The n8n update failed. Check Docker and refresh the dashboard."],
+  UPGRADE_UNCHANGED: [502, "The n8n update could not start. Nothing was changed."],
   RECOVERY_REQUIRED: [409, "Start Docker, then choose Recover update. Keep both copies of the data."],
   BACKUP_REFUSED: [409, "Relmio could not verify an unused backup. Keep it and check whether a container still uses it."],
   LOCAL_N8N_LIFECYCLE_LOCK_RELEASE: [409, "Restart Relmio before making another change to this stack."],
@@ -3781,16 +3782,17 @@ function safeStackBackups(items) {
 }
 
 function safeStackUpgradeStatus(value) {
-  const { pending, phase, outcome, operationId, fromVersion, toVersion, code, backups = [] } = value;
+  const { pending, phase, outcome, operationId, fromVersion, toVersion, code, stackState, backups = [] } = value;
   if (typeof pending !== "boolean" || (phase !== undefined && !STACK_PHASES.has(phase)) ||
       (operationId !== undefined && !validStackOperationId(operationId)) ||
       (fromVersion !== undefined && (typeof fromVersion !== "string" || !Object.hasOwn(LOCAL_N8N_PINS, fromVersion))) ||
-      (toVersion !== undefined && toVersion !== LOCAL_N8N_VERSION) ||
+      (toVersion !== undefined && (typeof toVersion !== "string" || !Object.hasOwn(LOCAL_N8N_PINS, toVersion))) ||
+      (stackState !== undefined && !["removed", "stopped", "running", "unverified"].includes(stackState)) ||
       (pending ? ![undefined, "recovery-required"].includes(outcome) : ![undefined, "updated", "restored"].includes(outcome))) {
     throw stackUpgradeError();
   }
   const error = code && stackUpgradeError(code);
-  return { pending, phase, outcome, operationId, fromVersion, toVersion, backups: safeStackBackups(backups),
+  return { pending, phase, outcome, operationId, fromVersion, toVersion, stackState, backups: safeStackBackups(backups),
     ...(error ? { code: error.code, error: error.message } : {}) };
 }
 
@@ -3798,10 +3800,11 @@ async function stackUpgradeStatus(state) {
   if (state.stackUpgradeProgress) return state.stackUpgradeProgress;
   try {
     const durable = safeStackUpgradeStatus(await state.services.getLocalN8nStackUpgradeStatus());
-    if (durable.pending || !state.stackUpgradeFailure) return durable;
     const failure = state.stackUpgradeFailure;
-    if (failure.operationId && failure.operationId !== durable.operationId) return durable;
-    return { ...failure, backups: durable.backups };
+    if (!failure || (failure.operationId && failure.operationId !== durable.operationId)) return durable;
+    if (durable.pending) return { ...durable, ...(failure.recoveryFailed ? { recoveryFailed: true } : {}) };
+    if (failure.recoveryFailed) return durable;
+    return { ...durable, code: failure.code, error: failure.error };
   } catch (error) { throw stackUpgradeError(error?.code); }
 }
 
@@ -3825,7 +3828,11 @@ async function handleStackUpgrade(state, response, path, body) {
     state.stackUpgradeReview = null;
     let review;
     try { review = await state.services.reviewLocalN8nStackUpgrade(); }
-    catch (error) { throw stackUpgradeError(error?.code); }
+    catch (error) {
+      const failure = stackUpgradeError(error?.code);
+      failure.message += " Nothing was changed.";
+      throw failure;
+    }
     requireCurrentLocalDashboardGeneration(state, generation);
     assertUpgradeIdle(state);
     const { fromVersion, toVersion, bytes, freeBytes, publicAccess } = review ?? {};
@@ -3839,7 +3846,11 @@ async function handleStackUpgrade(state, response, path, body) {
   }
   const plan = state.stackUpgradeReview;
   if (action === "apply" && (!plan || !tokenMatches(body.reviewId, plan.reviewId) ||
-      plan.generation !== generation || Date.now() >= plan.expiresAt)) throw stackUpgradeError("REVIEW_REQUIRED");
+      plan.generation !== generation || Date.now() >= plan.expiresAt)) {
+    const failure = stackUpgradeError("REVIEW_REQUIRED");
+    failure.message += " Nothing was changed.";
+    throw failure;
+  }
   state.stackUpgradeReview = null;
   state.stackUpgradeFailure = null;
   state.localDashboardGeneration++;
@@ -3848,40 +3859,49 @@ async function handleStackUpgrade(state, response, path, body) {
   state.localInstalledTarget = null;
   state.localAssistantSearxngReview = null;
   state.localModelActionReview = null;
-  if (action === "apply") {
-    const onProgress = ({ phase, operationId }) => {
-      state.stackUpgradeProgress = safeStackUpgradeStatus({ pending: true, phase, operationId,
-        fromVersion: plan.review.fromVersion, toVersion: plan.review.toVersion });
+  state.stackOperationInFlight = true;
+  if (action !== "delete-backup") {
+    const recovering = action === "recover";
+    const onProgress = ({ phase, operationId, fromVersion, toVersion }) => {
+      state.stackUpgradeProgress = { ...safeStackUpgradeStatus({ pending: true, phase, operationId,
+        fromVersion: fromVersion ?? (recovering ? undefined : plan.review.fromVersion),
+        toVersion: toVersion ?? (recovering ? undefined : plan.review.toVersion) }), recovering };
     };
     onProgress({ phase: "checking" });
     // The server owns this operation. A closed HTTP connection must not cancel it.
-    Promise.resolve().then(() => state.services.upgradeLocalN8nStack({ review: plan.review, confirmed: true, onProgress }))
+    Promise.resolve().then(() => recovering
+      ? state.services.recoverLocalN8nStackUpgrade({ confirmed: true, onProgress })
+      : state.services.upgradeLocalN8nStack({ review: plan.review, confirmed: true, onProgress }))
       .then(result => {
         const status = safeStackUpgradeStatus(result);
-        if (status.code) state.stackUpgradeFailure = status;
+        if (status.code || status.outcome === "recovery-required") {
+          state.stackUpgradeFailure = { ...status, recoveryFailed: recovering && status.pending };
+        }
       })
       .catch(error => {
         const failure = stackUpgradeError(error?.code);
-        state.stackUpgradeFailure = { pending: false, code: failure.code, error: failure.message, backups: [] };
+        const unchanged = !recovering && ["REVIEW_REQUIRED", "ATTESTATION_FAILED", "UNSUPPORTED_STACK", "INSUFFICIENT_SPACE", "BUSY"]
+          .includes(failure.code);
+        state.stackUpgradeFailure = { code: failure.code, recoveryFailed: recovering,
+          error: unchanged ? `${failure.message} Nothing was changed.` : failure.message };
       }).finally(() => {
         state.stackUpgradeProgress = null;
+        state.stackOperationInFlight = false;
         state.localInstallInFlight = false;
       });
     sendJson(response, 202, state.stackUpgradeProgress);
     return;
   }
   try {
-    if (action === "recover") {
-      const result = await state.services.recoverLocalN8nStackUpgrade({ confirmed: true });
-      sendJson(response, 200, safeStackUpgradeStatus(result));
-    } else {
-      const { operationId } = body;
-      const result = await state.services.deleteLocalN8nStackBackup({ operationId, confirmed: true });
-      if (result?.deleted !== true || result.operationId !== operationId) throw stackUpgradeError("BACKUP_REFUSED");
-      sendJson(response, 200, { operationId, deleted: true });
-    }
+    const { operationId } = body;
+    const result = await state.services.deleteLocalN8nStackBackup({ operationId, confirmed: true });
+    if (result?.deleted !== true || result.operationId !== operationId) throw stackUpgradeError("BACKUP_REFUSED");
+    sendJson(response, 200, { operationId, deleted: true });
   } catch (error) { throw stackUpgradeError(error?.code); }
-  finally { state.localInstallInFlight = false; }
+  finally {
+    state.stackOperationInFlight = false;
+    state.localInstallInFlight = false;
+  }
 }
 
 async function handleApi(request, response, path, state) {
@@ -4635,8 +4655,8 @@ async function handleApi(request, response, path, state) {
     return;
   }
   if (path === "/api/local/discard") {
-    // Reloading or opening another tab while the server updates n8n is read-only.
-    if (state.stackUpgradeProgress) {
+    // Reloading or opening another tab during a stack operation is read-only.
+    if (state.stackOperationInFlight) {
       sendJson(response, 200, { discarded: true });
       return;
     }
@@ -5255,6 +5275,7 @@ async function handleApi(request, response, path, state) {
       }
 
       state.localInstallInFlight = true;
+      state.stackOperationInFlight = pending.plan.kind === "local-n8n-stack";
       acquiredInstallLock = true;
       state.localPlan = null;
       state.localAssistantSearxngReview = null;
@@ -5383,6 +5404,7 @@ async function handleApi(request, response, path, state) {
       sendJson(response, 200, safeResult);
     } finally {
       if (acquiredInstallLock) {
+        state.stackOperationInFlight = false;
         state.localInstallInFlight = false;
       }
       body.ngrokAuthtoken = undefined;
@@ -5706,12 +5728,14 @@ async function handleApi(request, response, path, state) {
     state.localPlan = null;
     state.localAssistantSearxngReview = null;
     state.localInstalledTarget = null;
+    state.stackOperationInFlight = true;
     try {
       const result = await state.services.resumeLocalN8nStack({
         confirmed: true,
       });
       sendJson(response, 200, createSafeLocalN8nStackResumeResult(result));
     } finally {
+      state.stackOperationInFlight = false;
       state.localInstallInFlight = false;
     }
     return;
@@ -5737,12 +5761,14 @@ async function handleApi(request, response, path, state) {
     state.localPlan = null;
     state.localAssistantSearxngReview = null;
     state.localInstalledTarget = null;
+    state.stackOperationInFlight = true;
     try {
       const result = await state.services.removeLocalN8nStack({
         confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION,
       });
       sendJson(response, 200, createSafeLocalN8nStackRemovalResult(result));
     } finally {
+      state.stackOperationInFlight = false;
       state.localInstallInFlight = false;
     }
     return;
@@ -7290,6 +7316,7 @@ export async function startWizardServer({
     localModelActionReview: null,
     stackUpgradeReview: null,
     stackUpgradeProgress: null,
+    stackOperationInFlight: false,
     stackUpgradeFailure: null,
     vpsMutationInFlight: false,
     vpsMutationLock: null,

@@ -675,6 +675,29 @@ test("a short-lived writer after the copy forces restoration before the candidat
   assert.deepEqual(f.violations, []);
 });
 
+test("recovery adopts its created source after losing the Docker reply", async t => {
+  const f = await fixture(t);
+  f.migrationFails = true;
+  const run = f.deps.runProcess;
+  let createCount = 0;
+  f.deps.runProcess = async spec => {
+    const result = await run(spec);
+    if (spec.args.includes("up") && ++createCount === 2) {
+      f.offline = true;
+      throw new Error("Docker reply lost after creating the original service");
+    }
+    return result;
+  };
+  assert.equal((await f.apply()).outcome, "recovery-required");
+  assert.equal(f.current.State.Status, "created");
+  const restoredId = f.current.Id;
+  f.offline = false;
+  assert.equal((await recover({ ...f.deps, confirmed: true })).outcome, "restored");
+  assert.equal(f.current.Id, restoredId);
+  assert.equal(f.current.State.Running, true);
+  assert.deepEqual(f.violations, []);
+});
+
 test("recovery starts stopped legacy services before and after the commit point", async t => {
   const baseline = await fixture(t, "0.10.0");
   await baseline.apply();
@@ -708,14 +731,18 @@ test("saved results do not report n8n ready after it stops or is removed", async
   assert.equal(result.backups.length, 1);
 });
 
-test("a finished result from a prior pin is readable, and an unreadable result is not pending", async t => {
+test("a prior pinned upgrade can be recovered, and an unreadable finished result is not pending", async t => {
   const f = await fixture(t, "0.10.0");
-  await f.apply();
-  const path = join(f.local, "n8n-stack-upgrade-result.json");
-  const record = JSON.parse(await fs.readFile(path, "utf8"));
-  await fs.writeFile(path, JSON.stringify({ ...record, toVersion: "2.42.5" }));
+  Object.assign(f, { fault: 3, after: false });
+  assert.equal((await f.apply()).outcome, "recovery-required");
+  f.offline = false;
+  const journal = join(f.local, "n8n-stack-upgrade.json");
+  const record = JSON.parse(await fs.readFile(journal, "utf8"));
+  await fs.writeFile(journal, JSON.stringify({ ...record, toVersion: "2.42.5" }));
+  assert.equal((await recover({ ...f.deps, confirmed: true })).outcome, "restored");
   assert.equal((await status(f.deps)).toVersion, "2.42.5");
-  await fs.writeFile(path, "unreadable");
+  assert.equal((await status(f.deps)).outcome, "restored");
+  await fs.writeFile(join(f.local, "n8n-stack-upgrade-result.json"), "unreadable");
   assert.equal((await status(f.deps)).pending, false);
 });
 

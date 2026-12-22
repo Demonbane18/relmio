@@ -74,7 +74,8 @@ test("n8n review is explicit, includes the public link warning and shows live ph
   ] };
   const page = updatePage([{ fromVersion: "2.42.5", toVersion: "2.50.17", publicAccess: "ngrok",
     bytes: 1048576, freeBytes: 4294967296, reviewId: "12345678-0123-4567-8901-123456789012" },
-    { pending: true, phase: "downloading", backups: [] }, { pending: true, phase: "verifying", backups: [] }, result]);
+    { pending: true, phase: "downloading", backups: [] }, new Error("Network lost"),
+    { pending: true, phase: "verifying", backups: [] }, result]);
   await page.view("upgrade");
   const field = page.element("stack-update-confirm");
   const button = page.element("stack-update-submit");
@@ -89,6 +90,8 @@ test("n8n review is explicit, includes the public link warning and shows live ph
   page.change("stack-update-confirm");
   await page.click("stack-update-submit");
   assert.match(page.element("stack-update-status").textContent, /Downloading/u);
+  await page.poll();
+  assert.match(page.element("stack-update-status").textContent, /Reconnecting/u);
   await page.poll();
   assert.match(page.element("stack-update-status").textContent, /Verifying/u);
   await page.poll();
@@ -114,10 +117,32 @@ test("an interrupted update offers recovery without a new review or removal", as
     { pending: false, outcome: "restored", fromVersion: "2.42.5", backups: [] }]);
   await page.view("recover-upgrade");
   assert.equal(page.element("stack-update-submit").textContent, "Recover update");
+  assert.match(page.element("stack-update-status").textContent, /work.*may be missing/iu);
   assert.equal(page.element("stack-backup").hidden, true);
   await page.click("stack-update-submit");
   assert.deepEqual(JSON.parse(JSON.stringify(page.requests[1])), ["recover", { confirmed: true }]);
   assert.match(page.events.at(-1), /restored/u);
+});
+
+test("failed recovery explains where to find data, and failed copies warn about newer work before deletion", async () => {
+  const backup = { operationId: "a".repeat(32), failed: true, version: "2.50.17", bytes: null, ageMs: 0 };
+  const page = updatePage([
+    { pending: true, outcome: "recovery-required" },
+    { pending: true, recovering: true, phase: "checking" },
+    { pending: true, outcome: "recovery-required", recoveryFailed: true },
+    { pending: false, stackState: "stopped", backups: [backup] },
+  ]);
+  await page.view("recover-upgrade");
+  await page.click("stack-update-submit");
+  await page.poll();
+  assert.match(page.element("stack-update-status").textContent, /original data.*Docker.*n8n-backups/iu);
+  assert.equal(page.element("stack-update-help").hidden, false);
+  await page.view("upgrade-status");
+  assert.equal(page.element("stack-update-title").textContent, "Saved copies");
+  assert.match(page.element("stack-update-status").textContent, /stopped/u);
+  assert.match(page.element("stack-backup-detail").textContent, /may contain newer work/u);
+  await page.click("stack-backup-delete");
+  assert.match(page.element("stack-update-status").textContent, /may contain newer work/u);
 });
 
 function planHarness(publicLink) {

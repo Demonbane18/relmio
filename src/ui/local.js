@@ -1797,7 +1797,7 @@ function stackBackupLabel(item) {
     item.ageMs >= 3600000 ? ["hour", 3600000] : ["minute", 60000];
   const amount = Math.floor(item.ageMs / duration);
   const age = amount ? `${amount} ${unit}${amount === 1 ? "" : "s"} ago` : "just now";
-  return `${item.failed ? "Failed update" : "n8n"} ${item.version} · ${stackBytes(item.bytes)} · ${age}`;
+  return `${item.failed ? "Failed update copy (may contain newer work)" : "n8n"} ${item.version} · ${stackBytes(item.bytes)} · ${age}`;
 }
 
 function updateScreen(title, status, action = null) {
@@ -1821,6 +1821,7 @@ function updateScreen(title, status, action = null) {
   submit.className = `rm-button rm-push rm-button--${action === "delete-backup" ? "danger" : "primary"}`;
   submit.textContent = action === "recover" ? "Recover update" : action === "apply" ? "Update n8n" : "Delete backup";
   element("stack-update-status").textContent = status;
+  element("stack-update-help").hidden = true;
   if (view.heading !== title) {
     view.heading = title;
     heading.textContent = title;
@@ -1832,7 +1833,7 @@ function selectStackBackup() {
   const view = state.stackUpdate;
   const item = view.backups[Number(element("stack-backup-select").value)];
   view.operationId = item.operationId;
-  element("stack-backup-title").textContent = item.failed ? "Failed update copy" : "Kept backup";
+  element("stack-backup-title").textContent = item.failed ? "Failed update copy (may contain newer work)" : "Kept backup";
   element("stack-backup-detail").textContent = stackBackupLabel(item);
   element("stack-backup-location").textContent = item.location;
   element("stack-backup-volume").textContent = item.volume;
@@ -1841,13 +1842,25 @@ function selectStackBackup() {
 function showStackResult(result) {
   const view = state.stackUpdate;
   if (result.outcome === "recovery-required") {
-    updateScreen("Recovery needed", "Start Docker, then recover this update. Keep both copies of your data.", "recover");
+    const warning = "Work done in n8n since the update began may be missing afterwards.";
+    const message = result.recoveryFailed
+      ? "Recovery did not finish. Your original data is kept in Docker. Keep the Docker data volumes and the files in ~/.relmio/local/n8n-backups/."
+      : "Start Docker, then recover this update. Keep both copies of your data.";
+    updateScreen("Recovery needed", `${message} ${warning}`, "recover");
+    element("stack-update-help").hidden = !result.recoveryFailed;
     globalThis.relmioGuide?.error?.({ code: "RECOVERY_REQUIRED" });
     return;
   }
   if (result.pending === true) {
     if (!Object.hasOwn(STACK_UPDATE_PHASES, result.phase)) throw dashboardContractError();
-    updateScreen("Updating n8n", `${STACK_UPDATE_PHASES[result.phase]}. You can close this tab. Leave Relmio and Docker running.`, "progress");
+    const recoveryPhase = {
+      checking: "Checking the saved update",
+      updating: "Restoring the previous n8n version",
+      starting: "Checking that n8n is ready",
+    };
+    const phase = (result.recovering && recoveryPhase[result.phase]) || STACK_UPDATE_PHASES[result.phase];
+    updateScreen(result.recovering ? "Recovering n8n" : "Updating n8n",
+      `${phase}. You can close this tab. Leave Relmio and Docker running.`, "progress");
     view.timer = window.setTimeout(() => requestStackUpdate(view, "status"), 2000);
     return;
   }
@@ -1858,11 +1871,18 @@ function showStackResult(result) {
   const updated = result.outcome === "updated";
   const restored = result.outcome === "restored";
   const untouched = restored && ["checking", "downloading"].includes(result.phase);
-  const title = updated ? "n8n updated" : untouched ? "n8n was not updated" : restored ? "Previous version restored" : "n8n update status";
+  const title = updated ? "n8n updated" : untouched ? "n8n was not updated" : restored ? "Previous version restored"
+    : result.backups?.length ? "Saved copies" : "n8n update status";
+  const stackMessage = {
+    removed: "The local stack is no longer installed.",
+    stopped: "n8n is stopped.",
+    running: "n8n is running, but it does not match the saved update.",
+    unverified: "Relmio could not verify the current stack.",
+  }[result.stackState];
   const message = updated ? `n8n ${result.toVersion} is ready. Check your workflows before relying on them.`
-    : untouched ? `Relmio could not get the new version ready, so nothing was changed. n8n ${result.fromVersion} is still running. Check your internet connection, then try again.`
+    : untouched ? `Nothing was changed. n8n ${result.fromVersion} is still running.`
     : restored ? `The update did not finish. n8n ${result.fromVersion} is running on your previous data.`
-    : result.error || "There is no pending update.";
+    : [result.error, stackMessage].filter(Boolean).join(" ") || "There is no pending update.";
   updateScreen(title, result.code === "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE" ? `${message} ${result.error}` : message);
   if (result.code) globalThis.relmioGuide?.error?.({ code: result.code });
   if (!result.backups?.length) return;
@@ -1899,12 +1919,18 @@ async function requestStackUpdate(view, action, body) {
       if (result.deleted !== true || result.operationId !== view.operationId) throw dashboardContractError();
       await requestStackUpdate(view, "status");
       if (view === state.stackUpdate && view.action === null) {
-        element("stack-update-status").textContent = "Backup deleted. Your running data was not changed.";
+        const status = element("stack-update-status");
+        status.textContent = `Backup deleted. ${status.textContent}`;
       }
     } else showStackResult(result);
   } catch (error) {
     if (view !== state.stackUpdate) return;
     if (["UPGRADE_PENDING", "BUSY"].includes(error.code) && action !== "status") return requestStackUpdate(view, "status");
+    if (action === "status") {
+      element("stack-update-status").textContent = "Reconnecting. The update may still be running.";
+      view.timer = window.setTimeout(() => requestStackUpdate(view, "status"), 2000);
+      return;
+    }
     updateScreen("Check the n8n update", error.message);
     globalThis.relmioGuide?.error?.(error);
   }
@@ -1924,7 +1950,10 @@ async function showStackUpdate(action) {
 
 element("stack-backup-select").addEventListener("change", selectStackBackup);
 element("stack-backup-delete").addEventListener("click", () => {
-  updateScreen("Delete backup?", "This removes the selected Docker volume, saved key and settings. You cannot undo it.", "delete-backup");
+  const view = state.stackUpdate;
+  const item = view.backups.find(backup => backup.operationId === view.operationId);
+  const warning = item.failed ? " This copy may contain newer work." : "";
+  updateScreen("Delete backup?", `This removes the selected Docker volume, saved key and settings. You cannot undo it.${warning}`, "delete-backup");
 });
 element("stack-update-confirm").addEventListener("change", () => {
   element("stack-update-submit").disabled = !element("stack-update-confirm").checked;

@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { NODE_24_IMAGE } from "../domain/local-endpoints.js";
 import {
-  LOCAL_N8N_STACK_TARGET, LOCAL_N8N_VERSION, STACK_TEMPLATES, getLocalN8nStackServiceNames, localN8nPin, stackDataVolume,
+  LOCAL_N8N_PINS, LOCAL_N8N_STACK_TARGET, LOCAL_N8N_VERSION, STACK_TEMPLATES,
+  getLocalN8nStackServiceNames, localN8nPin, stackDataVolume,
   validStackOperationId, validateLocalN8nStackMarker, validateStackInspector,
 } from "../domain/local-n8n-stack.js";
 import { lockDownLocalPath, runLocalProcess } from "../infrastructure/local-process.js";
@@ -233,7 +234,8 @@ function candidate(j) {
 
 function validatedJournal(j) {
   requireEvidence(j.schemaVersion === 1 && validStackOperationId(j.operationId) && PHASES.includes(j.phase) &&
-    Number.isSafeInteger(j.createdAt) && j.createdAt > 0 && localN8nPin(j.toVersion) &&
+    Number.isSafeInteger(j.createdAt) && j.createdAt > 0 &&
+    typeof j.toVersion === "string" && Object.hasOwn(LOCAL_N8N_PINS, j.toVersion) &&
     validDigest(j.source.id) && validDigest(j.source.volume) && validDigest(j.source.keyHash) && validDigest(j.source.filesHash) &&
     validDigest(j.source.runtime) && (j.restoredId === undefined || validDigest(j.restoredId)) &&
     (j.candidateId === undefined || validDigest(j.candidateId)) && (j.working === undefined || validDigest(j.working)) &&
@@ -487,6 +489,8 @@ async function settleFailedCopy(ctx, j) {
 async function reconcile(base) {
   const j = JSON.parse(await readPrivate(base, base.journal));
   const ctx = await stackContext(base, validatedJournal(j));
+  const report = phase => ctx.onProgress?.({ ...summary(j), phase });
+  await report("checking");
   const raw = await readPrivate(ctx, join(ctx.cwd, MARKER));
   const compose = await readPrivate(ctx, join(ctx.cwd, COMPOSE));
   const previous = renderStackCompose(ctx.marker, j.source.spec);
@@ -500,6 +504,7 @@ async function reconcile(base) {
     requireEvidence(raw === json(updated.marker));
     await verifyOriginal(ctx, j);
     const c = await attestContainer(updated, next.spec, next, j.candidateId);
+    await report("starting");
     await startStoppedCompanions(updated);
     if (!c.State.Running) {
       requireEvidence(["exited", "created"].includes(c.State.Status));
@@ -526,6 +531,7 @@ async function reconcile(base) {
         j.candidateId = id;
         await persist(ctx, j, "create-candidate");
       }
+      await report("updating");
       if (c.State.Running) {
         await persist(ctx, j, "stop-candidate");
         await docker(ctx, ["stop", "--time", "180", id], undefined, 210000);
@@ -549,6 +555,7 @@ async function reconcile(base) {
   }
   if (!sourceId) {
     requireEvidence(next);
+    await report("updating");
     await persist(ctx, j, "restore-source");
     sourceId = await create(ctx, j, j.source);
     j.restoredId = sourceId;
@@ -563,6 +570,7 @@ async function reconcile(base) {
     source = await attestContainer(ctx, j.source.spec, j.source, sourceId);
     requireEvidence(!source.State.Running && source.State.Status === "exited");
   }
+  await report("starting");
   await startStoppedCompanions(ctx);
   if (!source.State.Running) {
     requireEvidence(["exited", "created"].includes(source.State.Status));
@@ -628,14 +636,19 @@ export async function upgradeLocalN8nStack(options = {}) {
   if (!plan) throw new UpgradeError("REVIEW_REQUIRED");
   return safe(options, base => withStackLock(base, async () => {
     await options.onProgress?.({ phase: "checking" });
-    const { ctx, binding, key, compose } = await preflight(base);
+    const { ctx, binding, key, compose } = await preflight(base).catch(error => {
+      if (error instanceof UpgradeError || error?.code === "UPGRADE_PENDING") throw error;
+      throw new UpgradeError("ATTESTATION_FAILED");
+    });
     if (ctx.now() >= plan.expires || fingerprint(binding) !== plan.binding) throw new UpgradeError("REVIEW_REQUIRED");
     const operationId = (options.randomBytes ?? randomBytes)(16).toString("hex");
     requireEvidence(validStackOperationId(operationId));
     const j = { schemaVersion: 1, operationId, source: binding, toVersion: LOCAL_N8N_VERSION, createdAt: ctx.now(), phase: "checking" };
     try { return await apply({ ...ctx, onProgress: options.onProgress }, j, key, compose); }
     catch {
-      if (!await exists(ctx.fileSystem, ctx.journal)) throw new UpgradeError("UPGRADE_FAILED");
+      if (!await exists(ctx.fileSystem, ctx.journal)) {
+        throw new UpgradeError(j.step === "prepare" ? "UPGRADE_UNCHANGED" : "UPGRADE_FAILED");
+      }
       try {
         const result = await reconcile(base);
         return result.outcome === "updated" ? result : { ...result, code: "UPGRADE_FAILED" };
@@ -648,7 +661,8 @@ export async function recoverLocalN8nStackUpgrade(options = {}) {
   confirm(options);
   return safe(options, ctx => withStackLock(ctx, async () => {
     if (!await exists(ctx.fileSystem, ctx.journal)) return readStatus(ctx);
-    try { return await reconcile(ctx); } catch { return outcomeRequired; }
+    try { return await reconcile({ ...ctx, onProgress: options.onProgress }); }
+    catch { return outcomeRequired; }
   }), "RECOVERY_REQUIRED");
 }
 
