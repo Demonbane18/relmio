@@ -8,11 +8,13 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ReactMarkdown from "react-markdown";
 import {
   changelogReleases,
   guideSummary,
@@ -22,6 +24,8 @@ import {
 } from "../app/docs/markdownText.ts";
 
 const execFileAsync = promisify(execFile);
+// The copied generator must resolve the same Markdown packages as the site.
+const fixturePrefix = fileURLToPath(new URL("./relmio-docs-", import.meta.url));
 
 const guideNames = [
   "getting-started.md",
@@ -68,7 +72,7 @@ async function writeFixture(fixtureRoot, files = {}) {
 }
 
 test("normalizes generated Markdown content to LF across host checkouts", async () => {
-  const fixtureRoot = await mkdtemp(join(tmpdir(), "relmio-docs-generation-"));
+  const fixtureRoot = await mkdtemp(fixturePrefix);
 
   try {
     const generatorPath = await writeFixture(fixtureRoot);
@@ -135,7 +139,7 @@ function pngHeader(width, height) {
 }
 
 test("points guide images at the site: shared figures by name, other images copied with their size", async () => {
-  const fixtureRoot = await mkdtemp(join(tmpdir(), "relmio-docs-images-"));
+  const fixtureRoot = await mkdtemp(fixturePrefix);
   const guide = (body) => ({ "docs/getting-started.md": `# Start\n\n${body}\n` });
   const generate = (generatorPath, ...args) => execFileAsync(process.execPath, [generatorPath, ...args]);
 
@@ -185,6 +189,52 @@ test("points guide images at the site: shared figures by name, other images copi
     }
   } finally {
     await rm(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("resolves reference images and sorts copied sizes without changing Markdown examples", async () => {
+  const root = await mkdtemp(fixturePrefix);
+  const examples = [
+    "Use `![Example](images/inline.png)` or `![Example](getting-started.md)`.",
+    "",
+    "    ![Example](images/indented.png)",
+    "",
+    "> ```md",
+    "> ![Example](images/quoted.png)",
+    "> ```",
+  ].join("\n");
+  try {
+    const generator = await writeFixture(root, {
+      "docs/getting-started.md": [
+        "![Last][Z]", "", "![First][]", "", "![First]", "", "[Link][z]", "",
+        "![Diagram][fig]", "", "[fig]: ../src/ui/figures/connect.svg",
+        '[z]: images/z.png "Last"', "[first]: <images/a b.png>", "", examples,
+      ].join("\n"),
+      "docs/images/z.png": pngHeader(90, 80),
+      "docs/images/a b.png": pngHeader(30, 20),
+      "src/ui/figures/connect.svg": '<svg width="640" height="200"/>',
+    });
+    await execFileAsync(process.execPath, [generator]);
+    const { documentationBySlug, documentationImages } = await import(
+      pathToFileURL(join(root, "web/app/docs/generated-content.ts")).href
+    );
+    const { content } = documentationBySlug.get("getting-started");
+    const html = renderToStaticMarkup(createElement(ReactMarkdown, null, content));
+    const sources = Array.from(html.matchAll(/<img [^>]*src="([^"]+)"/gu), ([, src]) => src);
+    assert.deepEqual(sources, [
+      "/docs-images/images/z.png", "/docs-images/images/a%20b.png", "/docs-images/images/a%20b.png", "/figures/connect.svg",
+    ]);
+    assert.ok(html.includes('title="Last"'));
+    assert.ok(html.includes('href="images/z.png"'), "ordinary links still use the original definition");
+    assert.ok(content.includes(examples), "code samples remain unchanged");
+    assert.deepEqual(Object.entries(documentationImages), [
+      ["/docs-images/images/a%20b.png", { width: 30, height: 20 }],
+      ["/docs-images/images/z.png", { width: 90, height: 80 }],
+    ]);
+    assert.deepEqual(await readFile(join(root, "web/public/docs-images/images/z.png")), pngHeader(90, 80));
+    await execFileAsync(process.execPath, [generator, "--check"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

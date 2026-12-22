@@ -616,6 +616,10 @@ test("renders a command-first self-hosted n8n install page", async () => {
   ]);
   assert.match(html, /Install Relmio on your computer\./);
   assertSharedTopBar(html, "Install");
+  const jump = html.indexOf('href="#install-command"');
+  const checklist = html.indexOf('id="what-you-need-title"');
+  assert.ok(jump > 0 && jump < checklist && checklist < html.indexOf('id="install-command"'),
+    "visitors can jump over prerequisites to the installer");
   assert.match(html, /Self-hosted n8n/);
   assert.doesNotMatch(html, /Hostinger VPS/);
   assert.match(

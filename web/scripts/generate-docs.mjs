@@ -2,6 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { toMarkdown } from "mdast-util-to-markdown";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { visit } from "unist-util-visit";
 import { markdownSections } from "../app/docs/markdownText.ts";
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -121,7 +126,7 @@ function normalizeLineEndings(markdown) {
   return markdown.replace(/\r\n?/gu, "\n");
 }
 
-const imagePattern = /!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/gu;
+const parser = unified().use(remarkParse).use(remarkGfm);
 
 /** Width and height of a PNG or SVG, so the rendered image reserves its space. */
 function imageSize(path, contents) {
@@ -144,43 +149,57 @@ function imageSize(path, contents) {
     public/docs-images and its size recorded. Every image needs alt text. The
     Markdown keeps relative paths, so GitHub and the npm package show the same
     files. Code blocks are left alone. */
-function rewriteImages(markdown, sourcePath, images, copies) {
-  let fence = null;
-  return markdown.split("\n").map((line) => {
-    const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
-    if (marker) {
-      if (fence === null) fence = marker;
-      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
-      return line;
+function rewriteGuide(markdown, sourcePath, images, copies) {
+  const tree = parser.parse(markdown);
+  const definitions = new Map();
+  visit(tree, "definition", (node) => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
+  });
+
+  // Replace only the image spans. A reference definition can also serve a
+  // regular link, and code samples must remain byte-for-byte unchanged.
+  let result = "";
+  let cursor = 0;
+  visit(tree, ["image", "imageReference", "inlineCode", "code"], (node) => {
+    const { start, end } = node.position;
+    result += rewriteRepositoryLinks(markdown.slice(cursor, start.offset));
+    cursor = end.offset;
+    if (node.type === "inlineCode" || node.type === "code") {
+      result += markdown.slice(start.offset, end.offset);
+      return;
     }
-    if (fence !== null) return line;
-    return line.replace(imagePattern, (match, alt, target, title = "") => {
-      if (alt.trim() === "") throw new Error(`${sourcePath}: the image ${target} needs alt text.`);
-      if (/^[a-z][a-z0-9+.-]*:|^\//iu.test(target)) {
-        throw new Error(`${sourcePath}: the image ${target} must use a relative path in the repository.`);
+    const { url: target, title } = node.type === "image" ? node : definitions.get(node.identifier);
+    if (!node.alt?.trim()) throw new Error(`${sourcePath}: the image ${target} needs alt text.`);
+    if (/^[a-z][a-z0-9+.-]*:|^\//iu.test(target)) {
+      throw new Error(`${sourcePath}: the image ${target} must use a relative path in the repository.`);
+    }
+    const file = resolve(repositoryRoot, dirname(sourcePath), target.split("#", 1)[0]);
+    let url;
+    if (dirname(file) === figuresRoot) {
+      const name = basename(file, ".svg");
+      if (extname(file) !== ".svg" || name.endsWith("-narrow") || !existsSync(file)) {
+        throw new Error(`${sourcePath}: ${target} is not a shared figure. Point at src/ui/figures/<name>.svg.`);
       }
-      const file = resolve(repositoryRoot, dirname(sourcePath), target.split("#", 1)[0]);
-      if (dirname(file) === figuresRoot) {
-        const name = basename(file, ".svg");
-        if (extname(file) !== ".svg" || name.endsWith("-narrow") || !existsSync(file)) {
-          throw new Error(`${sourcePath}: ${target} is not a shared figure. Point at src/ui/figures/<name>.svg.`);
-        }
-        return `![${alt}](/figures/${name}.svg${title})`;
-      }
+      url = `/figures/${name}.svg`;
+    } else {
       const local = relative(docsRoot, file);
       if (local.startsWith("..") || !existsSync(file)) {
         throw new Error(`${sourcePath}: the image ${target} must be a file under docs/.`);
       }
-      const contents = readFileSync(file);
-      const url = `/docs-images/${local.split(sep).join("/")}`;
-      images[url] = imageSize(file, contents);
-      copies.set(resolve(imagesRoot, local), contents);
-      return `![${alt}](${url}${title})`;
-    });
-  }).join("\n");
+      url = `/docs-images/${local.split(sep).map(encodeURIComponent).join("/")}`;
+      if (!images.has(url)) {
+        const contents = readFileSync(file);
+        images.set(url, imageSize(file, contents));
+        copies.set(resolve(imagesRoot, local), contents);
+      }
+    }
+    result += toMarkdown({ type: "image", alt: node.alt, url, title }).trimEnd();
+  });
+  return result + rewriteRepositoryLinks(markdown.slice(cursor));
 }
 
 function renderGeneratedModule(entries, changelogContent, images) {
+  const sizes = Object.fromEntries([...images.keys()].sort().map((url) => [url, images.get(url)]));
   return `/*
  * @generated from repository Markdown by web/scripts/generate-docs.mjs.
  * DO NOT EDIT. Edit the listed docs/*.md source and run npm run docs:generate.
@@ -191,7 +210,7 @@ export const documentationPages = ${JSON.stringify(entries, null, 2)} as const;
 export const changelogContent = ${JSON.stringify(changelogContent)};
 
 /** Size of each copied image, by its site path. Shared figures are not listed. */
-export const documentationImages: Readonly<Record<string, { width: number; height: number }>> = ${JSON.stringify(images, null, 2)};
+export const documentationImages: Readonly<Record<string, { width: number; height: number }>> = ${JSON.stringify(sizes, null, 2)};
 
 export type DocumentationSlug = (typeof documentationPages)[number]["slug"];
 
@@ -210,18 +229,14 @@ function renderSectionIndex(entries) {
 }
 
 async function generate() {
-  const images = {};
+  const images = new Map();
   const copies = new Map();
   const [entries, changelogContent] = await Promise.all([
     Promise.all(
       pages.map(async (page) => ({
         ...page,
-        content: rewriteImages(
-          rewriteRepositoryLinks(
-            normalizeLineEndings(
-              await readFile(resolve(repositoryRoot, page.sourcePath), "utf8"),
-            ),
-          ),
+        content: rewriteGuide(
+          normalizeLineEndings(await readFile(resolve(repositoryRoot, page.sourcePath), "utf8")),
           page.sourcePath,
           images,
           copies,

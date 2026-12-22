@@ -24,8 +24,8 @@ checks the registry separately after publication.
   with one short packet trip when it first comes into view.
 - Home and install show What you need: self-hosted n8n in Docker, root SSH
   sign-in for setups on your server, Docker for local setups, and your own
-  plan, or no plan for a local model. Install also draws what happens after
-  the command in three frames.
+  plan, or no plan for a local model. On the install page you can jump to
+  your terminal choice and see what happens after you run the command.
 
 ### Changed
 

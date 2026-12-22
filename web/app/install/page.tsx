@@ -43,6 +43,12 @@ export default function InstallPage() {
               inspects the target first. You approve the exact plan before it writes to your server.
             </p>
           </div>
+          <div className="rm-cluster">
+            <a className="rm-button rm-button--primary" href="#install-command">
+              Choose your terminal
+              <Icon name="terminal" size="sm" />
+            </a>
+          </div>
         </section>
 
         <WhatYouNeed headingLevel={2} />
