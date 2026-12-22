@@ -65,6 +65,7 @@ const guideComponents: Components = {
   ...sharedComponents,
   h2: ({ children }) => <h2 id={headingId(children)}>{children}</h2>,
   h3: ({ children }) => <h3 id={headingId(children)}>{children}</h3>,
+  h4: ({ children }) => <h4 id={headingId(children)}>{children}</h4>,
 };
 
 const changelogComponents: Components = {

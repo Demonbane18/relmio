@@ -41,13 +41,23 @@ download() {
 }
 
 cleanup() {
+  cleanup_status=$?
   if [ -n "$temporary_directory" ] && [ -d "$temporary_directory" ]; then
-    rm -rf -- "$temporary_directory"
+    for attempt in 1 2 3; do
+      if rm -rf -- "$temporary_directory" 2>/dev/null; then
+        return "$cleanup_status"
+      fi
+      if [ "$attempt" -lt 3 ]; then
+        sleep 1 2>/dev/null || break
+      fi
+    done
+    say "Temporary installer files remain at \"$temporary_directory\"; you can delete this directory." >&2 || :
   fi
+  return "$cleanup_status"
 }
 
-# Node.js floors from the security release of 2026-12-09
-# (https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
+# Node.js floors from the security release of 2026-12-09 and, for 26, the JSON.parse fix of
+# 2026-12-17 (https://nodejs.org/en/blog/vulnerability).
 # Only lines 24 and 26 are reused. Raise both floors with each Node.js security release.
 # Prints why a Node.js version cannot be reused, or nothing when it can.
 node_version_problem() {
@@ -68,7 +78,7 @@ node_version_problem() {
   done
   case "$major" in
     24) floor_minor=24 floor_patch=0 ;;
-    26) floor_minor=15 floor_patch=0 ;;
+    26) floor_minor=15 floor_patch=1 ;;
     *)
       printf 'Installed Node.js %s is not Node.js 24 or 26, the release lines Relmio reuses\n' "$1"
       return 0

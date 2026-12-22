@@ -11,7 +11,7 @@ It does not install an operating-system login service or start at login.
 ## Start the dashboard
 
 Install the published command with Node.js 24 (24.24.0 or newer) or Node.js 26
-(26.15.0 or newer):
+(26.15.1 or newer):
 
 ```bash
 npm install --global --ignore-scripts relmio@latest
@@ -162,7 +162,7 @@ that deletes the model cache as well as the owned runtime and files. No model
 bearer or provider sign-in is involved; the API-key value n8n requires is ignored.
 
 
-Copy buttons accept only verified URLs for the selected service. The OAuth
+Inventory copy buttons accept only verified URLs for the selected service. The OAuth
 bridge works only inside its selected Docker network. Grok Build's healthy
 container state does not prove that OAuth or live inference is ready.
 
@@ -177,6 +177,7 @@ for that service.
 | **Healthy** | Ownership, boundary, expected resources, and generated health checks passed | Use only the actions shown for that service |
 | **Stopped** | The exact owned service exists but is not running | Resume the owned n8n stack when offered, or review an offered removal |
 | **Needs recovery** | Managed evidence is incomplete or runtime state is mixed | Use only an explicitly attested recovery action; otherwise inspect without changing anything |
+| **Replace with this version** | The service uses an older Node.js base, or a Codex endpoint or local ChatGPT sidecar includes `ws` below 8.23.4 | Follow the steps in the service details. Sign-out, key rotation and removal still work. Replace an affected Codex endpoint or local ChatGPT sidecar before resuming plan use |
 | **Unavailable** | Relmio could not prove a safe state | No setup or maintenance action is available for that row |
 | **Stale** | The last verified snapshot is more than five minutes old | Refresh status before using any action |
 | **Not configured** | No Relmio-managed installation exists at the fixed path | Select **Set up** to open that service's reviewed setup flow |
@@ -219,14 +220,27 @@ plan percent, reset time or credits; they stay on ChatGPT's Usage page, which
 **Manage usage** opens. What the sidecar stores is in
 [Request counts](security.md#request-counts).
 
+## Rotate a local client key
+
+Select Codex App Server, Codex Chat Adapter or SuperGrok and choose **Rotate
+local capability**. Review the change, then press **Rotate local capability**.
+Relmio shows the new key and its copy button before activating it. If either
+cannot appear, Relmio leaves the old key active. Return to the dashboard to
+try again.
+
+Wait for Relmio to confirm activation before using the new key. The previous
+key then stops working. Copy the new key into your trusted client before
+leaving the page. Rotation does not change your provider account.
+
 ## Keep credentials separate
 
-The dashboard returns sanitized account state and allowlisted URLs. It never
+The inventory returns sanitized account state and allowlisted URLs. It never
 returns a provider access or refresh token, local client bearer, ngrok token,
 Basic Auth password, n8n encryption key, or Assistant runner secret.
 
-- The one-time bearer for a local endpoint or n8n sidecar appears only on its
-  installation result. Relmio stores its verifier, not the raw bearer.
+- A local endpoint key appears only during installation or rotation. An n8n
+  sidecar key appears only during installation. Relmio stores the verifier,
+  not the raw key.
 - SIWC tokens stay in the protected registration owned by the local runtime or
   installed destination. Sign-out clears local tokens and reports whether
   provider revocation was confirmed.
@@ -260,16 +274,26 @@ and subject. Email is a display label, not a merge key. Choose the registration
 you intend to use; Relmio does not maintain an account pool or change accounts
 after an error.
 
+After **Pause plan use**, you can confirm **Use ChatGPT plan** or **Sign out
+and revoke** without inspecting the owner again for five minutes. An older
+runtime marked **Replace with this version** cannot resume. To replace it,
+sign out, choose **Review replacement with a fresh account**, then sign in
+and review the plan. Relmio checks the stopped installation again. See
+[Replace the account on an installed target](maintenance.md#replace-the-account-on-an-installed-target).
+
 Sign-out clears local tokens and attempts provider revocation. If revocation is
 unconfirmed, use ChatGPT's disconnection controls. Deleting local registration
 data is not proof of provider-side revocation or deletion.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
 Local Grok apps use `/v1/chat/completions` with a separate Relmio client
 bearer. `grok-build` remains a legacy routing alias. n8n executes its own tools

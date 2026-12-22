@@ -242,7 +242,8 @@ async function inspect(f, name, mode, maxBytes = MAX_BYTES) {
         Id: dockerNetworkId, Name: networkName, Driver: "bridge", Scope: "local", Internal: false,
         Labels: {}, Containers: { [n8nContainerId]: { Name: n8nContainerName } },
       });
-      if (args[0] === "ps" || (["container", "volume", "network"].includes(args[0]) && args[1] === "ls")) {
+      if (args[0] === "ps" || (args[0] === "compose" && args.includes("ps")) ||
+          (["container", "volume", "network"].includes(args[0]) && args[1] === "ls")) {
         return { code: 0, stdout: "", stderr: "" };
       }
       return { code: 1, stdout: "", stderr: "no fixture container" };
@@ -282,6 +283,21 @@ for (const [target, names] of TARGET_FILES) {
     });
   }
 }
+
+test("security rebuild checks bound Dockerfiles and dependency locks on the opened descriptor", async (t) => {
+  for (const target of ["codex-chatgpt", "n8n-openai-oauth", "xai-grok-build"]) {
+    const f = await fixture(t, target);
+    for (const name of target === "xai-grok-build" ? ["Dockerfile"] : ["Dockerfile", "package-lock.json"]) {
+      await t.test(`${target} ${name}`, async () => {
+        await fs.writeFile(join(f.root, name), CANARY);
+        const { seen } = await inspect(f, name, "open");
+        assert.equal(seen.opens, 1);
+        assert.equal(seen.closes, 1);
+        assert.deepEqual(seen.reads, [], "the opened file exceeds the cap");
+      });
+    }
+  }
+});
 
 test("all inventory inspectors bound the shared root marker", async (t) => {
   const f = await fixture(t, "local-n8n-stack");
@@ -383,14 +399,19 @@ test("SuperGrok also bounds the repeated generated-file attestation", async (t) 
   assert.equal(report.findings.some((entry) => entry.code.startsWith("install_")), false);
 });
 
-test("owned older Codex installs remain unavailable but doctor names their version", async (t) => {
+test("doctor recognizes older Codex files and still reports the version on a changed owned file", async (t) => {
   for (const target of ["codex-chatgpt", "codex-chat"]) {
     await t.test(target, async () => {
       const f = await fixture(t, target);
       const older = f.files["docker-compose.yml"].replace(/RELMIO_PACKAGE_VERSION: "[^"]+"/u, 'RELMIO_PACKAGE_VERSION: "0.24.0"');
       await fs.writeFile(join(f.root, "docker-compose.yml"), older);
+      const accepted = await inspect(f, "docker-compose.yml");
+      assert.equal(accepted.service.state, "partial", "known files but no containers");
+      assert.ok(accepted.report.findings.some(entry => entry.code === "install_older_version" && entry.installedVersion === "0.24.0"));
+      await fs.appendFile(join(f.root, "docker-compose.yml"), "\n");
       const { report, service, seen } = await inspect(f, "docker-compose.yml");
       assert.equal(service.state, "unavailable");
+      assert.equal(service.ownedMismatch, true);
       assert.deepEqual(
         report.findings.filter((entry) => entry.code === "install_older_version").map(({ target, installedVersion }) => [target, installedVersion]),
         [[target, "0.24.0"]],

@@ -5,6 +5,10 @@ on an existing n8n VPS. It does not require or read ChatGPT credentials. It uses
 the same pinned official Grok CLI, fresh-session reader, Chat Completions
 adapter, and account model discovery as local n8n.
 
+The companion signs in to your own Grok account with the official CLI and uses
+that account's plan for every n8n request. SpaceXSI (xAI) has not approved this
+use; see the [2026-12-11 xAI source check](xai-source-check-2026-12-11.md).
+
 Run `relmio vps`, then choose **Set up SuperGrok for n8n**.
 You can also choose **SuperGrok companion** from the detected n8n management
 screen. That link keeps the current wizard's verified SSH connection. ChatGPT
@@ -23,7 +27,8 @@ sign-in is not required for this flow.
 5. Choose **Sign in with Grok**, review and confirm, then follow the official
    device-sign-in link and enter the displayed code. A fresh session stays inside
    the companion's Docker volume on the VPS. No local/Mac provider session is
-   uploaded.
+   uploaded. Relmio does not show which Grok account signed in, so sign in with
+   the account you mean to use.
 6. Choose **Check account models**. Use a returned model such as `grok-4.6` only
    when it is available to your account. A listed model may not support every tool.
 7. **SuperGrok requires Use Responses API OFF.** In the workflow Editor, open the
@@ -96,14 +101,32 @@ The VPS needs existing approved direct-root SSH access, rootful Docker Engine
 with Compose targeting that same local daemon (Buildx is expected; without it
 the review warns and builds are untested),
 standard Linux tools, outbound HTTPS for the pinned image/CLI and
-provider, and an eligible Grok account. An available local SSH agent can supply
+provider, and a Grok account with Grok Build access. SpaceXSI does not document
+which plans its CLI proxy accepts for this use. An available local SSH agent can supply
 authentication, not sudo authorization. The safe root-owned, non-symlink
 `/docker` parent must already exist without group/other write permission. The
 shared `/docker/n8n-openai-oauth` root must be absent or already marked as
 Relmio-managed; unmanaged files are not adopted automatically. See
 [hosting and agent guidance](hosting-compatibility.md#ssh-agent-and-administrative-access).
 
-The adapter remains experimental. During the VPS handoff, the user's first Chat
+The adapter remains experimental. Anyone who can run workflows in this n8n can
+use your Grok account through the companion, including scheduled and webhook
+runs. SpaceXSI's terms do not allow making your account available to anyone
+else, and its Acceptable Use Policy prohibits unauthorized automated access.
+Whether this companion fits those terms is unresolved. On The X Subscription,
+Grok usage beyond the weekly pool can draw on prepaid credit. Third-party
+models send data to their provider and use prepaid credit from the first
+request, even with weekly usage left. Relmio labels every listed model `xai`.
+Check the actual provider before use. Whether this CLI lists third-party
+models and how the proxy is billed remain unknown.
+
+Under the [X-Subscription Terms](https://spacexsi.com/legal/x-subscription-terms-of-service)
+of December 21, 2026, SpaceXSI may use content to train its own or third-party
+models, subject to disclosures or user settings. Safety, security and
+evaluation uses can continue after an opt-out. Whether the proxy follows
+that setting is unknown. See the [December 22 addendum](xai-source-check-2026-12-11.md#addendum-2026-12-22).
+
+During the VPS handoff, the user's first Chat
 test returned `404 not_found` with Responses API on. The user reported that Chat
 worked after turning the switch off. That successful run was not independently
 captured, and VPS Assistant and Calculator remain unverified. Local Windows live

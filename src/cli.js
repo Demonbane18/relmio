@@ -386,9 +386,10 @@ export async function runCli({
   return 0;
 }
 
-// Floors from the Node.js security release of 2026-12-09, shared with the installers and
-// engines.node. Only lines 24 and 26 qualify; raise both with each Node.js security release.
-const PATCHED_NODE_FLOORS = Object.freeze({ 24: [24, 0], 26: [15, 0] });
+// Shared with the installers and engines.node: 24.24.0 from the security release of 2026-12-09, and
+// 26.15.1 from 2026-12-17, which fixes CVE-2026-143945 in line 26. The release index does not flag
+// 26.15.1, so check the advisories too. Only these lines qualify; raise them with each fix.
+const PATCHED_NODE_FLOORS = Object.freeze({ 24: [24, 0], 26: [15, 1] });
 
 export function isPatchedNodeRuntime(version) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)$/u.exec(version);
@@ -401,7 +402,7 @@ export function isPatchedNodeRuntime(version) {
 export async function runCliEntrypoint(options = {}) {
   if (!isPatchedNodeRuntime(process.versions.node)) {
     console.error(
-      `Warning: Node.js ${process.versions.node} is not a patched Node.js 24 or 26 release. Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer).`,
+      `Warning: Node.js ${process.versions.node} is not a patched Node.js 24 or 26 release. Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer).`,
     );
   }
   try {

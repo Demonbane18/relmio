@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -57,7 +57,7 @@ test("project pins the reviewed SSH dependency and Node runtime", async () => {
   ]);
   const packageJson = JSON.parse(packageContents);
 
-  assert.equal(packageJson.engines.node, "^24.24.0 || ^26.15.0");
+  assert.equal(packageJson.engines.node, "^24.24.0 || ^26.15.1");
   assert.equal(packageJson.packageManager, "npm@10.9.8");
   assert.equal(packageJson.dependencies.ssh2, "1.17.0");
   assert.equal(packageJson.name, "relmio");
@@ -112,8 +112,8 @@ test("double-click launchers only install local dependencies and start the wizar
 
   for (const launcher of launchers) {
     assert.match(launcher, /versions\.node/);
-    assert.match(launcher, /\{ ?24: ?\[24, ?0\], ?26: ?\[15, ?0\] ?\}/);
-    assert.match(launcher, /Node\.js 24 \^?\(24\.24\.0 or newer\^?\) or Node\.js 26 \^?\(26\.15\.0 or newer\^?\)/);
+    assert.match(launcher, /\{ ?24: ?\[24, ?0\], ?26: ?\[15, ?1\] ?\}/);
+    assert.match(launcher, /Node\.js 24 \^?\(24\.24\.0 or newer\^?\) or Node\.js 26 \^?\(26\.15\.1 or newer\^?\)/);
     assert.match(launcher, /npm ci --ignore-scripts/);
     assert.match(launcher, /npm start/);
     assert.doesNotMatch(
@@ -253,6 +253,48 @@ test(
       });
       assert.match(tooOld, /Your Node\.js version is too old/u);
       await assert.rejects(readFile(npmLog, "utf8"), { code: "ENOENT" }, tooOld);
+    }
+  },
+);
+
+test(
+  "macOS launcher starts the wizard only on a patched Node.js",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-wizard-command-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const npmLog = join(root, "npm.log");
+    await writeFile(join(root, "npm"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${npmLog}"\n`, { mode: 0o755 });
+
+    // Keep the real node and change only the version the launcher's check observes.
+    async function launch(version) {
+      await writeFile(npmLog, "");
+      const preload = join(root, `node-${version}.cjs`);
+      await writeFile(preload, `Object.defineProperty(process.versions, "node", { value: "${version}" });\n`);
+      const result = spawnSync("/bin/sh", [resolve("Start Wizard.command")], {
+        cwd: root,
+        encoding: "utf8",
+        input: "\n",
+        timeout: 20_000,
+        env: {
+          ...process.env,
+          NODE_OPTIONS: `--require="${preload}"`,
+          PATH: `${root}:${dirname(process.execPath)}:/usr/bin:/bin`,
+        },
+      });
+      return { status: result.status, output: result.stdout, npm: (await readFile(npmLog, "utf8")).trim().split("\n") };
+    }
+
+    for (const version of ["24.24.0", "24.25.1", "26.15.1", "26.16.0"]) {
+      const { status, npm, output } = await launch(version);
+      assert.equal(status, 0, `${version}: ${output}`);
+      assert.equal(npm.at(-1), "start", version);
+    }
+    for (const version of ["18.0.0", "22.24.0", "24.23.9", "25.9.0", "26.15.0"]) {
+      const { status, npm, output } = await launch(version);
+      assert.equal(status, 1, version);
+      assert.deepEqual(npm, [""], version);
+      assert.match(output, /Your Node\.js version is too old/u, version);
     }
   },
 );
@@ -492,7 +534,11 @@ test("public README is a concise entry point to hosted canonical docs", async ()
   assert.match(readme, /https:\/\/relmio\.jpfusin\.tech\/docs\/getting-started/u);
   assert.match(readme, /https:\/\/relmio\.jpfusin\.tech\/docs\/reference/u);
   assert.doesNotMatch(readme, /```mermaid|relmio\.vercel\.app/u);
-  assert.match(reference, /--remote-auth-token-env/u);
+  // Codex reads the variable by name, so it must be exported first and removed afterwards.
+  for (const guide of [reference, await readFile("docs/local-endpoints.md", "utf8")]) {
+    assert.match(guide,
+      /read -r -s (\w+)\r?\nexport \1\r?\nprintf '\\n'\r?\ncodex --remote [^\r\n]+\\\r?\n\s+--remote-auth-token-env \1\r?\nunset \1/u);
+  }
   assert.match(reference, /conversationId/u);
 });
 

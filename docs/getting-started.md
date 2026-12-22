@@ -7,8 +7,8 @@ uses its own official device sign-in and never requires or reads ChatGPT
 credentials.
 | Need | Choose | Credential |
 | --- | --- | --- |
-| SuperGrok for a local backend | Grok Build adapter | Official subscription OAuth and a local bearer |
-| SuperGrok for existing local or VPS n8n | Private SuperGrok companion | Official subscription OAuth and a local bearer |
+| SuperGrok for a local backend | Grok Build adapter | Official Grok CLI device sign-in and a local bearer |
+| SuperGrok for existing local or VPS n8n | Private SuperGrok companion | Official Grok CLI device sign-in and a local bearer |
 | Claude plan for text workflows in existing local Docker or VPS n8n (experimental) | Private Claude companion | Official Claude Code sign-in in your own terminal and a one-time local Relmio bearer |
 | Trusted native Codex client | Codex App Server relay | SIWC registration and a high-trust local bearer |
 | Read-only local Codex chat | Codex Chat Adapter | SIWC registration and a separate local bearer |
@@ -23,10 +23,16 @@ billing. The website's `/api/chat` returns `410 Gone`; local SIWC setup does
 not enable hosted inference. See the
 [2026-10-05 source check](openai-source-check-2026-10-05.md).
 
+Claude through your own plan is experimental, and whether Anthropic authorizes
+it is unresolved; see [Policy risk](claude-subscription.md#policy-risk). For
+Claude in the AI Agent, Chat Hub or the n8n AI Assistant, use
+[your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n).
+It needs no Relmio companion.
+
 ## Install
 
 On macOS, Linux, or WSL with Node.js 24 (24.24.0 or newer) or Node.js 26
-(26.15.0 or newer):
+(26.15.1 or newer):
 
 ```bash
 npx --yes --ignore-scripts relmio@latest
@@ -40,7 +46,8 @@ a VPS or **Set up on this computer** for local setup.
 Run `relmio local` to open local setup directly. If you use NPX, run
 `npx --yes --ignore-scripts relmio@latest local` instead.
 
-These are the versions with the Node.js security fixes of 2026-12-09. The
+These are the versions with the Node.js security fixes of 2026-12-09 and, for
+Node.js 26, 2026-12-17. The
 `relmio` command warns on any other Node.js version and still starts. The
 hosted curl, PowerShell, and Command Prompt installers reuse an installed
 Node.js only at these versions and only with the `npx` in its folder;
@@ -178,7 +185,7 @@ internal DNS; it is not a Relmio-managed deployment. Read
 ## Keep the dashboard available
 
 Install a persistent command with Node.js 24 (24.24.0 or newer) or Node.js 26
-(26.15.0 or newer), then use its explicit
+(26.15.1 or newer), then use its explicit
 lifecycle commands:
 
 ```bash
@@ -198,8 +205,10 @@ bridges, Assistant companions, or unrelated containers.
 The hosted curl, PowerShell, and Command Prompt launchers can use a verified
 temporary runtime. Git Bash always uses that path so its native Node child can
 run through `winpty`. In those cases the wizard remains a foreground, one-shot
-process and ends with that terminal session. The temporary runtime is removed,
-so install Relmio persistently before relying on these lifecycle commands.
+process and ends with that terminal session. Cleanup tries up to three times.
+If files remain, the installer prints the exact directory you can delete.
+This does not change the wizard's result. Install Relmio persistently before
+relying on these lifecycle commands.
 
 ## Choose a guide
 

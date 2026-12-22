@@ -17,6 +17,8 @@ import {
   resolveLocalN8nSuperGrokInstallRoot,
 } from "../src/services/local-n8n-supergrok-installer.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
+import { runGrokBuildLogin } from "../src/services/grok-login.js";
+import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const HOST = process.platform === "win32" ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
 const N8N = "a".repeat(64);
@@ -33,12 +35,17 @@ function labels(project) { return { "com.docker.compose.project": project, "com.
 function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = true, aliasCollision = false, published = false, foreignResource = false, wrongImage = false, extraNetwork = false, configFails = false, configFailureHook, buildFails = false, buildLeavesImage = false, upFails = false, verifierFails = false, cleanupFails = false, volumeOnlyAfterUpFailure = false } = {}) {
   const calls = []; let started = false; let image = false; let resourcesRemoved = false; let partialVolume = false;
   const project = `relmio-n8n-supergrok-oauth-${INSTALL}`;
+  let missingNetwork = false;
   const result = async (spec) => {
     calls.push(spec); const a = spec.args ?? []; const joined = a.join(" ");
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return { code: 0, stdout: `${JSON.stringify(HOST)}\n`, stderr: "" };
     if (a[0] === "container" && a[1] === "inspect" && a.at(-1) === N8N) return n8nAvailable ? { code: 0, stdout: `${JSON.stringify({ Id: changedN8n ? "e".repeat(64) : N8N, Name: "/fixture-n8n", State: { Running: true }, NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["fixture-n8n"] } } } })}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "missing" };
+    if (a[0] === "container" && a[1] === "inspect" && a.at(-1) === "8".repeat(64)) {
+      return { code: 0, stdout: JSON.stringify({ Id: a.at(-1), Name: "/new-n8n", NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["n8n"] } } } }) };
+    }
     if (a[0] === "network" && a[1] === "inspect") {
-      const containers = { [N8N]: { Name: "fixture-n8n" } };
+      if (missingNetwork) return { code: 1, stdout: "", stderr: "Error: No such network: fixture-shared" };
+      const containers = n8nAvailable ? { [N8N]: { Name: "fixture-n8n" } } : { ["8".repeat(64)]: { Name: "new-n8n" } };
       if (started && !resourcesRemoved) containers[SIDECAR] = { Name: `${project}-supergrok-oauth-1` };
       if (aliasCollision) containers["e".repeat(64)] = { Name: "attacker" };
       return { code: 0, stdout: `${JSON.stringify({ Id: changedNetwork ? "f".repeat(64) : NETWORK, Name: "fixture-shared", Driver: "bridge", Internal: false, Containers: containers })}\n`, stderr: "" };
@@ -63,9 +70,13 @@ function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = tru
     throw new Error(`unexpected Docker fixture command: ${joined}`);
   };
   result.calls = calls;
-  result.setExternalN8n = ({ available = n8nAvailable, changed = changedN8n } = {}) => { n8nAvailable = available; changedN8n = changed; };
+  result.recreateN8n = () => { n8nAvailable = false; };
+  result.changeNetwork = () => { changedNetwork = true; };
+  result.loseNetwork = () => { missingNetwork = true; };
+  result.claimAlias = () => { aliasCollision = true; };
   result.setForeignResource = (value) => { foreignResource = value; };
   result.setSidecarRunning = (value) => { started = value; };
+  result.setImageMissing = (value) => { image = !value; };
   return result;
 }
 const deps = (more = {}) => withTestLocalSecurity({ randomBytes: () => Buffer.from(`${INSTALL}${"1".repeat(32)}${"2".repeat(64)}`, "hex"), readRuntime: async () => "export default 1;", readChat: async () => "export default 2;", readSession: async () => "export default 3;", ...more });
@@ -129,7 +140,7 @@ test("private SuperGrok install, redacted status, attestation and removal remain
   assert.equal(runProcess.calls.some((call) => call.args.includes("run")), false);
   const root = await resolveLocalN8nSuperGrokInstallRoot({ homeDirectory: directory, env: {} });
   const marker = await fs.readFile(join(root, ".managed-by-relmio.json"), "utf8"); assert.equal(marker.includes(installed.clientKey), false);
-  assert.deepEqual(await attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })), { installDirectory: root, projectName: `relmio-n8n-supergrok-oauth-${INSTALL}`, dockerHost: HOST, serviceName: "supergrok-oauth" });
+  assert.deepEqual(await attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })), { installDirectory: root, projectName: `relmio-n8n-supergrok-oauth-${INSTALL}`, dockerHost: HOST, serviceName: "supergrok-oauth", imageId: JSON.parse(marker).imageId, networkName: plan().networkName });
   assert.deepEqual(await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess })), { target: "n8n-supergrok-oauth", managed: true, state: "healthy", snapshot: { target: "n8n-supergrok-oauth", endpoint: "http://n8n-supergrok:14502/v1", auth: { configured: true, disclosure: "one-time" }, canRemove: true } });
   assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
 });
@@ -171,15 +182,128 @@ test("stored ownership keeps a previous package configuration removable", async 
   assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
 });
 
-test("owned cleanup does not require the original n8n container", async (t) => {
+// The files every listed release generated, with the configuration hash that release stored for them.
+async function fromRelease(t, release) {
   const directory = await home(t); const runProcess = runner();
   await installLocalN8nSuperGrok({ plan: plan(), confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess }));
-  runProcess.setExternalN8n({ available: false, changed: true });
-  const beforeMaintenance = runProcess.calls.length;
-  assert.equal((await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).state, "healthy");
-  assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
-  assert.equal(runProcess.calls.slice(beforeMaintenance).some((call) => call.args?.[0] === "container" && call.args?.[1] === "inspect" && call.args.at(-1) === N8N), false);
+  const root = await resolveLocalN8nSuperGrokInstallRoot({ homeDirectory: directory, env: {} });
+  const files = releaseFiles(release)["n8n-supergrok-oauth"];
+  const marker = JSON.parse(await fs.readFile(join(root, ".managed-by-relmio.json"), "utf8"));
+  marker.configSha256 = createHash("sha256").update(`${files.Dockerfile}\n${files[".dockerignore"]}\n${files["docker-compose.yml"]}`).digest("hex");
+  for (const [name, text] of Object.entries(files)) await fs.writeFile(join(root, name), text);
+  await fs.writeFile(join(root, ".managed-by-relmio.json"), `${JSON.stringify(marker)}\n`);
+  return {
+    root,
+    runProcess,
+    signIn: () => attestLocalN8nSuperGrokInstallation({ installDirectory: root }, deps({ runProcess })),
+    status: async () => (await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).state,
+    snapshot: async () => (await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).snapshot,
+    remove: () => removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })),
+  };
+}
+
+test("SuperGrok bridges from earlier releases keep sign-in, status and removal after an upgrade", async (t) => {
+  for (const release of Object.keys(RELEASE_SHA256)) {
+    const { root, signIn, status, remove } = await fromRelease(t, release);
+    assert.equal((await signIn()).installDirectory, root, release);
+    assert.equal(await status(), "healthy", release);
+    assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" }, release);
+  }
 });
+
+test("a SuperGrok bridge an earlier release built needs a security rebuild and keeps its removal", async (t) => {
+  for (const release of ["0.22.2", "0.25.1"]) {
+    const { snapshot, status, remove } = await fromRelease(t, release);
+    assert.equal(await status(), "healthy", release);
+    assert.deepEqual((await snapshot()).securityRebuild, ["node-base"], release);
+    assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" }, release);
+  }
+});
+
+test("without its image a SuperGrok bridge refuses sign-in before Compose could build it", async (t) => {
+  const { root, runProcess, signIn } = await fromRelease(t, "0.22.2");
+  runProcess.setImageMissing(true);
+  const before = runProcess.calls.length;
+  const imageMissing = { code: "local_image_missing" };
+  await assert.rejects(signIn, imageMissing);
+  let spawned = false;
+  await assert.rejects(() => runGrokBuildLogin({
+    target: "n8n-supergrok-oauth", action: "logout", installDirectory: root, environment: {},
+    resolveInstallRoot: async () => root, acquireLock: async () => async () => {},
+    attestInstallation: request => attestLocalN8nSuperGrokInstallation(request, deps({ runProcess })),
+    spawnProcess() { spawned = true; },
+  }), imageMissing);
+  assert.equal(spawned, false);
+  assert.equal(runProcess.calls.slice(before).some(({ args }) => ["build", "pull", "run", "up"].some(word => args.includes(word))), false);
+  runProcess.setImageMissing(false);
+  assert.equal((await signIn()).installDirectory, root);
+});
+
+test("SuperGrok sign-in, status and removal still refuse edited files and markers", async (t) => {
+  const { root, signIn, status, remove } = await fromRelease(t, "0.22.2");
+  const markerPath = join(root, ".managed-by-relmio.json");
+  // `rehash` also updates the stored hash, as if the marker had been edited to match.
+  const edit = async (name, change, { rehash = false, everywhere = !rehash } = {}) => {
+    const path = join(root, name);
+    const [original, marker] = [await fs.readFile(path, "utf8"), await fs.readFile(markerPath, "utf8")];
+    assert.notEqual(change(original), original, name);
+    await fs.writeFile(path, change(original));
+    if (rehash) {
+      const read = async (file) => fs.readFile(join(root, file), "utf8");
+      const edited = JSON.parse(marker);
+      edited.configSha256 = createHash("sha256").update(`${await read("Dockerfile")}\n${await read(".dockerignore")}\n${await read("docker-compose.yml")}`).digest("hex");
+      await fs.writeFile(markerPath, `${JSON.stringify(edited)}\n`);
+    }
+    await assert.rejects(signIn, /changed|invalid/u, name);
+    if (everywhere) {
+      assert.equal(await status(), "unavailable", name);
+      await assert.rejects(remove, /changed|invalid/u, name);
+    }
+    await fs.writeFile(path, original);
+    await fs.writeFile(markerPath, marker);
+  };
+  for (const name of ["Dockerfile", ".dockerignore", "docker-compose.yml", "gateway.js", "chat.js", "session.js"]) await edit(name, oneByteEdit);
+  // With the stored hash updated too, sign-in still compares the files with what a release generated.
+  for (const name of ["Dockerfile", ".dockerignore", "docker-compose.yml"]) await edit(name, oneByteEdit, { rehash: true });
+  await edit("docker-compose.yml", (text) => text.replace("RELMIO_GATEWAY_VERSION: 0.22.2\n", "RELMIO_GATEWAY_VERSION: 0.22.9\n"), { rehash: true });
+  for (const field of ["configSha256", "sourceSha256"]) {
+    await edit(".managed-by-relmio.json", (text) => text.replace(new RegExp(`"${field}":"[a-f0-9]{64}"`, "u"), `"${field}":"${"e".repeat(64)}"`));
+  }
+  await edit(".managed-by-relmio.json", (text) => text.replace('"schemaVersion":1', '"schemaVersion":2'));
+  await edit(".managed-by-relmio.json", (text) => text.replace(/"tokenSha256":"[a-f0-9]{64}"/u, `"tokenSha256":"${"e".repeat(64)}"`), { everywhere: false });
+  assert.equal((await signIn()).installDirectory, root);
+  assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" });
+});
+test("SuperGrok stays manageable after Compose recreates n8n", async t => {
+  const { root, runProcess, status, remove } = await fromRelease(t, "0.25.1");
+  runProcess.recreateN8n();
+  assert.equal(await status(), "healthy");
+  for (const action of ["device-auth", "logout"]) {
+    const result = await runGrokBuildLogin({
+      ...withTestLocalSecurity({ runProcess }),
+      target: "n8n-supergrok-oauth", action, installDirectory: root, environment: {}, isTTY: true,
+      resolveInstallRoot: async () => root, acquireLock: async () => async () => {},
+      spawnProcess() {
+        const child = new EventEmitter();
+        child.kill = () => {};
+        queueMicrotask(() => child.emit("close", 0));
+        return child;
+      },
+    });
+    assert.deepEqual(result, { action, success: true });
+  }
+  assert.equal((await remove()).removed, true);
+});
+
+for (const fault of ["changeNetwork", "loseNetwork", "claimAlias"]) {
+  test(`SuperGrok refuses sign-in but keeps owned removal: ${fault}`, async t => {
+    const { runProcess, signIn, snapshot, remove } = await fromRelease(t, "0.25.1");
+    runProcess[fault]();
+    assert.equal((await snapshot()).canRemove, true);
+    await assert.rejects(signIn);
+    assert.equal((await remove()).removed, true);
+  });
+}
 
 test("an owned but unavailable sidecar remains removable", async (t) => {
   const directory = await home(t); const runProcess = runner();

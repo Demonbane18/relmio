@@ -311,7 +311,7 @@ if (
 appendFileSync(log, "child-node-ok\\n");
 appendFileSync(log, "foreground=" + (process.env.RELMIO_FOREGROUND_WIZARD ?? "unset") + "\\n");
 appendFileSync(log, process.stdin.isTTY ? "stdin-is-a-tty\\n" : "stdin-is-not-a-tty\\n");
-process.exit(0);
+process.exit(Number(process.env.RELMIO_TEST_WIZARD_STATUS || 0));
 `,
     "utf8",
   );
@@ -601,9 +601,9 @@ test(
 
     for (const [version, hasNpx, expected] of [
       ["v24.24.0", true, "Using installed Node.js v24.24.0 runtime."],
-      ["v26.15.0", true, "Using installed Node.js v26.15.0 runtime."],
+      ["v26.15.1", true, "Using installed Node.js v26.15.1 runtime."],
       ["v24.22.1", true, `Installed Node.js v24.22.1 is older than the patched 24.24.0${portable}`],
-      ["v26.14.0", true, `Installed Node.js v26.14.0 is older than the patched 26.15.0${portable}`],
+      ["v26.15.0", true, `Installed Node.js v26.15.0 is older than the patched 26.15.1${portable}`],
       ["v22.24.0", true, `Installed Node.js v22.24.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
       ["v25.9.0", true, `Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
       ["24", true, `Installed Node.js reported a version Relmio does not recognize${portable}`],
@@ -632,7 +632,7 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           '#!/bin/sh\nprintf "curl\\n" >> "$RELMIO_TEST_DOWNLOAD_LOG"\nexit 97\n',
         );
 
-        const result = await runCommandInPseudoTerminal(installScript, {
+        const { code = 0, stdout } = await runCommandInPseudoTerminal(installScript, {
           ...process.env,
           PATH: `${fakeBin}:${tools}`,
           TMPDIR: temporary,
@@ -641,8 +641,9 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           RELMIO_FOREGROUND_WIZARD: "caller-value",
         }).catch((error) => error);
 
-        assert.ok(result.stdout.includes(`Relmio installer: ${expected}`), result.stdout);
+        assert.ok(stdout.includes(`Relmio installer: ${expected}`), stdout);
         if (expected.startsWith("Using")) {
+          assert.equal(code, 0, stdout);
           assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
             "--yes",
             "--ignore-scripts",
@@ -651,11 +652,12 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           ]);
           await assert.rejects(readFile(downloadLog, "utf8"), { code: "ENOENT" });
         } else {
+          assert.ok(code > 0, stdout);
           await assert.rejects(readFile(log, "utf8"), { code: "ENOENT" });
           assert.equal(await readFile(downloadLog, "utf8"), "curl\n");
           assert.deepEqual(await readdir(temporary), []);
         }
-        if (!hasNpx) assert.doesNotMatch(result.stdout, /older than the patched/u);
+        if (!hasNpx) assert.doesNotMatch(stdout, /older than the patched/u);
       });
     }
   },
@@ -688,7 +690,7 @@ test(
         '#!/bin/sh\nprintf "curl\\n" >> "$RELMIO_TEST_DOWNLOAD_LOG"\nexit 97\n',
       );
       const read = (file) => readFile(file, "utf8").then((text) => text.trim().split("\n"), () => null);
-      const result = await runCommandInPseudoTerminal(command, {
+      const { code = 0, stdout } = await runCommandInPseudoTerminal(command, {
         ...process.env,
         HOME: scenario,
         PATH: [...pathEntries, fakeBin, tools].join(":"),
@@ -697,7 +699,8 @@ test(
         RELMIO_TEST_LOG: join(scenario, "npx.log"),
       }, shell).catch((error) => error);
       return {
-        stdout: result.stdout,
+        code,
+        stdout,
         npx: await read(join(scenario, "npx.log")),
         downloads: await read(join(scenario, "download.log")),
       };
@@ -705,6 +708,7 @@ test(
 
     const assertFallback = (result, reason) => {
       assert.ok(result.stdout.includes(`Relmio installer: ${reason}${portable}`), result.stdout);
+      assert.ok(result.code > 0, result.stdout);
       assert.equal(result.npx, null);
       assert.deepEqual(result.downloads, ["curl"]);
     };
@@ -732,6 +736,7 @@ test(
       await chmod(join(decoy, "node"), 0o755);
       const patched = await writeRuntime(join(root, "directory", "patched"), { version: "v24.24.0", npx: "patched" });
       const result = await run("directory", [decoy, patched]);
+      assert.equal(result.code, 0, result.stdout);
       assert.ok(result.stdout.includes("Relmio installer: Using installed Node.js v24.24.0 runtime."), result.stdout);
       assert.deepEqual(result.npx, ["patched"]);
       assert.equal(result.downloads, null);
@@ -1035,6 +1040,79 @@ test(
     assert.deepEqual(await readdir(setup.bootstrapTemp), []);
   },
 );
+
+for (const cleanupSucceeds of [true, false]) {
+  for (const wizardStatus of [0, 7]) {
+    test(
+      `curl installer preserves wizard status ${wizardStatus} when busy runtime cleanup ${cleanupSucceeds ? "eventually succeeds" : "never succeeds"}`,
+      { skip: !supportsPortableFixture || !pseudoTerminal },
+      async (t) => {
+        const setup = await createGitBashBootstrapEnvironment();
+        t.after(() => rm(setup.root, { recursive: true, force: true }));
+        const removalLog = join(setup.root, "removal.log");
+        const delayLog = join(setup.root, "delay.log");
+        const counter = join(setup.root, "attempts");
+        const sentinel = join(setup.bootstrapTemp, "keep.txt");
+        await writeFile(sentinel, "unrelated file\n");
+        await writeExecutable(
+          join(setup.root, "bin", "rm"),
+          `#!/bin/sh
+attempt=0
+if [ -f "$RELMIO_TEST_REMOVE_COUNTER" ]; then read -r attempt < "$RELMIO_TEST_REMOVE_COUNTER"; fi
+attempt=$((attempt + 1))
+printf "%s\\n" "$attempt" > "$RELMIO_TEST_REMOVE_COUNTER"
+printf "%s\\n" "$@" >> "$RELMIO_TEST_REMOVE_LOG"
+if [ "$attempt" -le "$RELMIO_TEST_REMOVE_FAILURES" ]; then
+  printf "rm: cannot remove '%s/node.exe': Device or resource busy\\n" "$3" >&2
+  exit 1
+fi
+exec /bin/rm "$@"
+`,
+        );
+        await writeExecutable(
+          join(setup.root, "bin", "sleep"),
+          '#!/bin/sh\nprintf "%s\\n" "$@" >> "$RELMIO_TEST_DELAY_LOG"\n',
+        );
+
+        const result = await runPipedInstallerInPseudoTerminal({
+          ...setup.env,
+          RELMIO_TEST_WIZARD_STATUS: String(wizardStatus),
+          RELMIO_TEST_REMOVE_COUNTER: counter,
+          RELMIO_TEST_REMOVE_LOG: removalLog,
+          RELMIO_TEST_REMOVE_FAILURES: cleanupSucceeds ? "2" : "100",
+          RELMIO_TEST_DELAY_LOG: delayLog,
+        }).catch((error) => error);
+        const invocation = (await readFile(setup.log, "utf8")).trim().split("\n");
+        assert.ok(invocation.includes("child-node-ok"));
+        assert.equal(result.code ?? 0, wizardStatus, result.stdout);
+        const removalArguments = (await readFile(removalLog, "utf8")).trim().split("\n");
+        const temporaryDirectory = removalArguments[2];
+        assert.equal(await realpath(resolve(temporaryDirectory, "..")), await realpath(setup.bootstrapTemp));
+        assert.match(temporaryDirectory, /\/relmio\.[A-Za-z0-9]+$/u);
+        assert.ok(invocation[0].startsWith(`${temporaryDirectory}/${setup.fixture.basename}/`));
+        assert.deepEqual(removalArguments, Array(3).fill(["-rf", "--", temporaryDirectory]).flat());
+        assert.equal(await readFile(delayLog, "utf8"), "1\n1\n");
+        assert.equal(await readFile(sentinel, "utf8"), "unrelated file\n");
+        assert.doesNotMatch(result.stdout, /Device or resource busy/u);
+        const warnings = result.stdout.split(/\r?\n/u).filter((line) => line.includes("Temporary installer files"));
+        if (cleanupSucceeds) {
+          assert.deepEqual(await readdir(setup.bootstrapTemp), ["keep.txt"]);
+          assert.deepEqual(warnings, []);
+        } else {
+          assert.deepEqual(warnings, [
+            `Relmio installer: Temporary installer files remain at "${temporaryDirectory}"; you can delete this directory.`,
+          ]);
+          assert.deepEqual((await readdir(temporaryDirectory)).sort(), [
+            "SHASUMS256.txt",
+            setup.fixture.basename,
+            `${setup.fixture.basename}.zip`,
+            "relmio-path.cjs",
+          ].sort());
+        }
+      },
+    );
+  }
+}
 
 test(
   "curl installer refuses a temporary Node runtime with the wrong checksum",

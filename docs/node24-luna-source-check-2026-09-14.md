@@ -34,9 +34,9 @@ Sources:
   until 2029-04-30, 22 ends on 2027-04-30 and 27 is an alpha.
 
 Relmio reuses an installed Node.js only on line 24 at 24.24.0 or newer, or line
-26 at 26.15.0 or newer. Line 22 is still supported upstream, but Relmio has
-required Node.js 24 since 0.17.0; 25 is end of life; 27 and later majors are
-not reviewed.
+26 at 26.15.1 or newer (see the update of 2026-12-22 below). Line 22 is still
+supported upstream, but Relmio has required Node.js 24 since 0.17.0; 25 is end
+of life; 27 and later majors are not reviewed.
 
 The native CMD launcher pins Node.js 24.24.0 with the values from
 [`SHASUMS256.txt`](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt), which match
@@ -59,8 +59,27 @@ the `linux/amd64` image config reports the expected `NODE_VERSION`:
 | `node:24.24.0-bookworm-slim` | `sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8` | amd64, arm64/v8, ppc64le |
 | `node:22.24.0-bookworm-slim` | `sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070` | amd64, arm/v7, arm64/v8, ppc64le |
 
-Not verified here: running the pinned Windows archives on native Windows, and
-pulling or building the pinned images with a Docker engine.
+Update, 2026-12-22: Docker rebuilt both images for the same Node.js versions
+after the review above, so Relmio 0.25.2 pins the rebuilt ones. The registry API
+returned these digests for the tags, and the earlier digests still resolve:
+
+| Tag | Index digest | Platforms |
+| --- | --- | --- |
+| `node:24.24.0-bookworm-slim` | `sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202` | amd64, arm64/v8, ppc64le |
+| `node:22.24.0-bookworm-slim` | `sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e` | amd64, arm/v7, arm64/v8, ppc64le |
+
+On the same day the floor for line 26 moved from 26.15.0 to 26.15.1. The release
+index lists 26.15.1 (2026-12-17) without the security flag, but the Node.js
+project's
+[notice](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)
+says it fixes CVE-2026-143945, a critical memory corruption in `JSON.parse()`
+that affects every earlier 26.x release. It says Node.js 24 and 22 are not
+affected, so the floor for line 24, the pinned images and the temporary runtime
+stay at 24.24.0. Read the advisory list as well as the index at each check.
+
+On 2026-12-22 the pinned images were pulled, and the companion images built from
+them, with Docker 29 on Linux arm64. Not verified here: the other platforms, and
+running the pinned Windows archives on native Windows.
 
 ## Current official sources
 

@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { COMPANION_HOST, startClaudeChatGateway } from "../gateway/claude-chat.js";
+import { COMPANION_HOST, anthropicConfigDir, startClaudeChatGateway } from "../gateway/claude-chat.js";
 
 export const CANDIDATE_VERSION = "2.1.317";
 export const MAX_QUALIFICATION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -323,10 +323,11 @@ export async function runClaudeChat({
     const accountLock = await acquireAccountLock(config.accountRoot);
     releaseLock = () => accountLock.release();
     const directories = new Map([[config.accountRoot, rootIdentity]]);
-    for (const path of [runtime.configDir, runtime.cwd]) {
+    const profiles = anthropicConfigDir(runtime.configDir);
+    for (const path of [runtime.configDir, runtime.cwd, profiles]) {
       directories.set(path, await ensureDirectory(path, path === runtime.cwd));
     }
-    if ((await readdir(runtime.cwd)).length !== 0) throw refusal("unsafe_runtime_path");
+    if ((await readdir(runtime.cwd)).length || (await readdir(profiles)).length) throw refusal("unsafe_runtime_path");
 
     const spawnQualified = (executable, args, options) => {
       assertQualification(config.qualification, runtime, config.executableSha256, now());
@@ -343,7 +344,7 @@ export async function runClaudeChat({
             throw refusal("runtime_changed");
           }
         }
-        if (readdirSync(runtime.cwd).length !== 0) throw refusal("runtime_changed");
+        if (readdirSync(runtime.cwd).length || readdirSync(profiles).length) throw refusal("runtime_changed");
       } catch {
         throw refusal("runtime_changed");
       }

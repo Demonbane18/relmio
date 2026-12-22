@@ -42,10 +42,10 @@
       -ErrorAction Stop
   }
 
-  # Node.js floors from the security release of 2026-12-09
-  # (https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
+  # Node.js floors from the security release of 2026-12-09 and, for 26, the JSON.parse fix of
+  # 2026-12-17 (https://nodejs.org/en/blog/vulnerability).
   # Only lines 24 and 26 are reused. Raise both floors with each Node.js security release.
-  $patchedNodeFloors = @{ 24 = @(24, 0); 26 = @(15, 0) }
+  $patchedNodeFloors = @{ 24 = @(24, 0); 26 = @(15, 1) }
 
   # Returns why a Node.js version cannot be reused, or $null when it can.
   function Get-RelmioNodeVersionProblem {
@@ -86,7 +86,7 @@
       if ($nodeCommand.CommandType -ne "Application") {
         $nodeProblem = "The node command is not a program file"
       } elseif ($nodeCommand.Source -notmatch $absolutePathPattern) {
-        # Windows PowerShell reports a relative Source for a relative PATH entry, which this
+        # A node found through a relative PATH entry can have a relative Source, which this
         # script cannot test from the home folder it moved to.
         $nodeProblem = "The node command comes from a relative PATH entry"
       } elseif (-not (Test-Path -LiteralPath $nodeCommand.Source -PathType Leaf)) {
@@ -223,7 +223,18 @@
     }
     try {
       if ($null -ne $temporaryDirectory -and (Test-Path -LiteralPath $temporaryDirectory)) {
-        Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          try {
+            Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force -ErrorAction Stop
+            break
+          } catch {
+            if ($attempt -eq 3) {
+              Write-RelmioInstallerMessage "Temporary installer files remain at `"$temporaryDirectory`"; you can delete this directory."
+            } else {
+              Start-Sleep -Seconds 1
+            }
+          }
+        }
       }
     } finally {
       try {

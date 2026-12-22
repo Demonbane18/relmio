@@ -6,13 +6,15 @@ This began as an npm-packaged CLI experiment, separate from existing ChatGPT/Sup
 
 ## Requirements and disclaimer
 
-- Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). The `relmio claude` commands, including native serving and `relmio claude companion login`, run on macOS or Linux only. Native Windows serving is not supported. The browser wizard's VPS route and **Hosting options** are not limited to those systems; the VPS Claude page is untested on Windows. A Docker target needs Linux `amd64` or `arm64`, Docker/Compose and an existing trusted n8n Docker network.
+- Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer). The `relmio claude` commands, including native serving and `relmio claude companion login`, run on macOS or Linux only. Native Windows serving is not supported. The browser wizard's VPS route and **Hosting options** are not limited to those systems; the VPS Claude page is untested on Windows. A Docker target needs Linux `amd64` or `arm64`, Docker/Compose and an existing trusted n8n Docker network.
 - The official Claude Code executable, pinned to `2.1.317`, installed and logged in by you. Qualify its provenance, SHA256, effective policy, dedicated authentication, exact models and billing before inference. A newer binary needs fresh qualification and adapter compatibility review.
 
 > [!WARNING]
 > Experimental; not affiliated with or endorsed by Anthropic. Relmio never opens, copies, refreshes or transmits Claude credentials. The official CLI owns login, refresh and provider traffic. Use only your own account for personal, owner-only work. Do not offer access to others or run a shared or hosted subscription service. Anthropic's terms and usage policies apply; Anthropic may change or block this use at any time. Successful inference does not establish provider approval.
 >
-> Anthropic's SDK quickstart says third-party developers may not offer Claude.ai login or plan rate limits for their products unless approved. Relmio provides no Claude login: you log in through the official CLI in your own terminal. The wizard does offer a Claude setup path, and that offering relates to the restriction even though sign-in stays in the official CLI. Relmio has no Anthropic approval for this gateway or wizard. That permission question remains unresolved; this experimental, owner-run use may stop working or be disallowed. See the [current source check](claude-wizard-source-check-2026-11-04.md#anthropic-findings).
+> Anthropic's SDK quickstart says third-party developers may not offer Claude.ai login or plan rate limits for their products unless approved. Relmio provides no Claude login: you log in through the official CLI in your own terminal. The wizard does offer a Claude setup path, and that offering relates to the restriction even though sign-in stays in the official CLI. Relmio has no Anthropic approval for this gateway or wizard. That permission question remains unresolved; this experimental, owner-run use may stop working or be disallowed.
+>
+> Since November 12, 2026, Anthropic's [Usage Policy](https://www.anthropic.com/legal/aup) has prohibited providing access to Claude through unauthorized means, "including services that route requests through consumer subscriptions". Anthropic has not said publicly whether an owner-only, self-hosted adapter like this one is authorized, and it says it may [bill third-party tool use to usage credits](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account) or [enforce its rules without prior notice](https://code.claude.com/docs/en/legal-and-compliance), which can affect your Claude account. See [Policy risk](claude-subscription.md#policy-risk), the [current source check](claude-source-check-2026-12-11.md) and the historical [2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md#anthropic-findings).
 >
 > Turn extra usage off in your Claude account before sending prompts. Relmio refuses Fable, but extra-usage billing remains your account's setting, not an adapter-enforced spending cap.
 
@@ -28,7 +30,7 @@ This began as an npm-packaged CLI experiment, separate from existing ChatGPT/Sup
 - Recorded live checks cover native macOS with n8n 2.46.4, a Hostinger Docker companion with n8n 2.44.6, and a local Colima (arm64) Docker companion with n8n 2.46.4. Other VPS providers and Docker Desktop remain experimental. n8n Stop and n8n streaming remain unverified; see the [verification record](#verification-record).
 - Required n8n settings: **Use Responses API off**, **Max Retries 0**, **Timeout at least 135000 ms**, **Basic LLM Chain Batch Size 1**, and node/workflow automatic retries off.
 
-For full n8n AI Agent tool workflows, use n8n's ordinary Anthropic Chat Model with a Console API key. Eligible Max monthly API credit is a separate billing route, not included subscription allowance. See the [research note](claude-subscription-n8n-research-2026-11-03.md#separate-monthly-api-credit-route) and [current source check](claude-native-prompt-source-check-2026-11-04.md). Neither this guide nor Hermes's MIT source establishes distributed-product permission.
+For full n8n AI Agent tool workflows, Chat Hub or the n8n AI Assistant, use n8n's ordinary Anthropic Chat Model with a Console API key; see [Recommended: your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n). Monthly API credits on eligible Max, Ultra and Team plans are a separate billing route, not included subscription allowance. See the [research note](claude-subscription-n8n-research-2026-11-03.md#separate-monthly-api-credit-route), the [current source check](claude-source-check-2026-12-11.md) and the historical [2026-11-04 command-line check](claude-native-prompt-source-check-2026-11-04.md). Neither this guide nor Hermes's MIT source establishes distributed-product permission.
 
 ## Topology and credential custody
 
@@ -40,7 +42,7 @@ The independent local Relmio bearer authorizes the adapter only. It is not an Op
 
 Relmio reads prompts, selected model and native text/events in memory. The launcher reads its private config and executable bytes, creates directories and writes a PID/start-time lock. It reports the listener origin or fixed refusal codes, not prompts, raw native stderr or bearer values. Generated answer text remains caller data and is not universally secret-filtered.
 
-Native owns stored login and sends authentication/inference to Anthropic. Native telemetry, provider privacy/retention, n8n execution history, host administrators and backups remain separate boundaries. Linux companion credentials are native-owned protected files in its account volume; macOS uses the native Keychain identity, subject to native fallback behavior. See the [data/recipient disclosure](claude-native-prompt-source-check-2026-11-04.md) and the [historical detailed record](claude-native-prompt-source-check-2026-11-03.md#data-handling-and-recipients).
+Native owns stored login and sends authentication/inference to Anthropic. Native telemetry, provider privacy/retention, n8n execution history, host administrators and backups remain separate boundaries. Linux companion credentials are native-owned protected files in its account volume; macOS uses the native Keychain identity, subject to native fallback behavior. See the [current data and recipient record](claude-source-check-2026-12-11.md#what-relmio-reads-stores-transmits-and-logs), the historical [2026-11-04 record](claude-native-prompt-source-check-2026-11-04.md) and the [historical detailed record](claude-native-prompt-source-check-2026-11-03.md#data-handling-and-recipients).
 
 ## Qualification and launcher configuration
 
@@ -69,9 +71,9 @@ The launch configuration is a private, canonical, regular, singly linked JSON fi
 - `officialBinaryReviewed`, `effectivePolicyReviewed`, `nativeAuthAndBillingReviewed`, `policyChangesControlled`: boolean `true`, representing actual review.
 - `runtime`: exact `executable`, `executableSha256`, `version`, ordered `models`, `home`, `configDir`, `cwd`. First four match the top level; `home` is your canonical real home; `configDir` is `accountRoot/config`; `cwd` is `accountRoot/empty`.
 
-The launcher creates private account/config directories with mode `0700` and an empty read-only working directory with mode `0500`. Existing paths must already meet ownership/privacy/canonical checks. Parent directories must be owned by root/current user and not group/other writable; root-owned sticky temp directories are the exception. Relmio never creates or changes your home directory. These checks do not prevent same-user/root filesystem races or native Keychain access.
+The launcher creates the account root, `config` and `anthropic` with mode `0700` and an empty read-only working directory with mode `0500`. Existing paths must already meet ownership/privacy/canonical checks. Parent directories must be owned by root/current user and not group/other writable; root-owned sticky temp directories are the exception. Relmio never creates or changes your home directory. These checks do not prevent same-user/root filesystem races or native Keychain access.
 
-It hashes the executable offline at startup, then rechecks qualification expiry, held lock, launch-file metadata/path, executable identity, directory identities and empty cwd before each spawn. It does not inspect native credential/config contents or automatically attest managed policy, account or billing. Changing launch JSON blocks later spawns. Restart after requalification.
+It hashes the executable offline at startup, then rechecks qualification expiry, held lock, launch-file metadata/path, executable identity and directory identities before each spawn. Both `empty` and `anthropic` must stay empty. Relmio does not read native credential files or automatically attest managed policy, account or billing. Changing launch JSON blocks later spawns. Restart after requalification.
 
 Native receives fixed argv with `shell: false`, a detached owned process group, safe mode, disabled slash commands, empty tools/strict empty MCP, no session persistence and one native turn. A filtered child environment excludes inherited API keys, proxies, endpoint overrides and the local bearer. Text goes through one `client_composed: true` stdin JSON message, never argv. Fast mode and refusal fallback are disabled.
 
@@ -79,16 +81,16 @@ Only built-in mods observed in `2.1.317` (`cc-plugin-agents-md`, `cc-plugin-priv
 
 ## Local setup with `relmio claude`
 
-These instructions target Relmio 0.23.0. Once that version is published, install the npm command as below; during release-candidate QA, use the reviewed candidate tarball instead. This draft is not evidence of npm publication. The earlier 0.22.2 package has no Claude commands.
+Install the latest Relmio CLI:
 
 ```sh
-npm install --global --ignore-scripts relmio@0.23.0
+npm install --global --ignore-scripts relmio@latest
 relmio claude --help
 ```
 
 Relmio does not install the local Claude binary or log in for you. Install official Claude Code separately and select the reviewed `2.1.317` executable. `relmio start` and `relmio stop` manage the dashboard, not this foreground adapter.
 
-Use the same real `HOME`, `USER`, `LOGNAME`, dedicated `CLAUDE_CONFIG_DIR`, pinned executable and empty cwd for native login/status as for serving. `CLAUDE_CONFIG_DIR` separates config/state and macOS Keychain identity from everyday Claude; it does not give native a separate HOME.
+Use the same real `HOME`, `USER`, `LOGNAME`, pinned executable and empty working directory for login, status and serving. `CLAUDE_CONFIG_DIR` separates Claude Code settings and the macOS Keychain entry from your everyday login. Relmio sets `ANTHROPIC_CONFIG_DIR` to the private, empty `account/anthropic` folder so Claude Code does not pick up [Anthropic profiles](https://code.claude.com/docs/en/authentication#anthropic-profiles-and-federation-credentials) from `~/.config/anthropic`. The commands also leave out inherited profile and federation variables.
 
 First review binary provenance and effective policy, then initialize a fresh private folder. Replace the binary example with your installed `2.1.317` path. A usual CLI symlink is accepted here and resolved to the canonical executable before hashing:
 
@@ -98,9 +100,11 @@ CLAUDE_BINARY="/absolute/path/to/reviewed/claude"
 relmio claude local init "$CLAUDE_DIR" --claude "$CLAUDE_BINARY"
 ```
 
-`local init` creates the output folder, `account` and `account/config` with mode `0700`, plus `account/empty` with mode `0500`. Its parent must already exist. It needs no existing `.relmio` directory or n8n stack, writes no approval/key, and does not execute Claude. It prints the canonical binary path and offline SHA256; compare that digest with the [official 2.1.317 manifest](https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json) for your platform before running the binary.
+`local init` creates the output folder, `account`, `account/config` and `account/anthropic` with mode `0700`, plus `account/empty` with mode `0500`. Its parent must already exist. It needs no existing `.relmio` directory or n8n stack, writes no approval/key, and does not execute Claude. It prints the canonical binary path and offline SHA256; compare that digest with the [official 2.1.317 manifest](https://downloads.claude.ai/claude-code-releases/2.1.317/manifest.json) for your platform before running the binary.
 
-Follow the exact official login command printed by `local init`, then its instruction to repeat it with `auth status`. Those commands use the dedicated `account/config`, empty cwd and literal real HOME/USER/LOGNAME values. Keep them in your own terminal. Existing directories must already meet privacy/canonical-path checks; do not copy personal credentials into them or weaken permissions to bypass a refusal.
+Run the exact login command printed by `local init` in your own terminal, then repeat it with `auth status` in place of `auth login`. Do not copy personal credentials into these folders or weaken permissions to bypass a refusal.
+
+If you are upgrading from 0.25.1, restart `serve` with a valid approval or renew with `local prepare` first. Relmio adds the missing folder without replacing your login or key. To get the updated terminal command, run `local init` again with the same paths.
 
 On macOS an isolated HOME caused browser login to succeed without saving credentials, followed by `login_required`. If macOS offers **Reset To Defaults** for a missing Keychain, choose **Cancel**; resetting can detach an existing login Keychain.
 
@@ -358,6 +362,8 @@ To retire a companion, review and stop/remove only its Compose project with `doc
 
 ## Verification record
 
+On 2026-12-22 we checked Anthropic's [authentication order](https://code.claude.com/docs/en/authentication#authentication-precedence) and [profile directory setting](https://code.claude.com/docs/en/env-vars#variables). A federation profile can take priority over a working login. After [login expiry](https://code.claude.com/docs/en/authentication#after-the-login-expires), Claude Code can use another saved profile and bill its organization. We tested isolation with synthetic processes, not a real expired login.
+
 These are sanitized, parent/owner-reported records from the original experiment, not checks run while porting this guide and not blanket acceptance of 0.23.0's packaged CLI. No private paths, addresses, account identifiers or credentials are retained here.
 
 | Date / surface | Recorded evidence |
@@ -385,8 +391,9 @@ Observed native login scopes on 2026-11-04 were `org:create_api_key user:profile
 
 ## Sources and attribution
 
-- [Current wizard source check](claude-wizard-source-check-2026-11-04.md): the browser wizard, companion data flows, Anthropic permission findings and the OpenAI comparison for this release.
-- [2026-11-04 command-line source check](claude-native-prompt-source-check-2026-11-04.md): release-candidate provider/terms/data boundaries for the 0.23.0 CLI.
+- [Current source check, 2026-12-11](claude-source-check-2026-12-11.md): Anthropic's Usage Policy and sign-in rules as of that date, the companion's data flows at 0.25.1, what must not be built and the open owner decisions.
+- [Historical 2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md): the browser wizard, companion data flows, Anthropic permission findings and the OpenAI comparison for 0.24.0.
+- [Historical 2026-11-04 command-line source check](claude-native-prompt-source-check-2026-11-04.md): release-candidate provider/terms/data boundaries for the 0.23.0 CLI.
 - [Historical 2026-11-03 source check](claude-native-prompt-source-check-2026-11-03.md): original candidate and older OpenAI comparison.
 - [Feasibility review](claude-subscription-n8n-research-2026-11-03.md): rejected relay/replay design and ordinary API-key alternative.
 - [Hermes Claude Subscription DirectSDK](https://hermes-agent.nousresearch.com/docs/plugins/claude-subscription-directsdk): disclosure structure, third-party usage measurements and native-record tolerance informed this experiment. Relmio does not use its upstream relay, credential interception, caller override or external-tool replay. Hermes source licensing does not confer Anthropic approval.

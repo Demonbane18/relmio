@@ -31,10 +31,11 @@ npm run build:vercel
 npm audit --audit-level=high
 ```
 
-`npm test` checks the generated UI kit and docs, builds the Vinext rollback
-application, and tests its rendered pages and behavior. `npm run build:vercel`
-builds the Next.js application that ships to Vercel. Rendered tests against
-Vinext do not replace a smoke check of the Next.js production build.
+`npm test` checks the generated UI kit and docs, builds the Vinext application
+that ships to Cloudflare, and tests its rendered pages and behavior.
+`npm run build:vercel` builds the Next.js application kept for a return to
+Vercel. Run the full audit because the Worker bundles code from development
+dependencies, including the React Server Components decoder.
 
 ## Home connections
 
@@ -61,14 +62,38 @@ in your browser settings.
 
 ## Deployment
 
-Vercel serves the production site at <https://relmio.jpfusin.tech>.
-`vercel.json` selects Next.js, installs with `npm ci --ignore-scripts`, and runs
-`npm run build:vercel` on Node.js 24. HTML keeps the per-request nonce Content
-Security Policy from `proxy.ts`; pages are dynamically rendered.
+A Cloudflare Worker (`relmio-web`) serves the production site at
+<https://relmio.jpfusin.tech> since 2026-12-04, when the Vercel project was
+paused for exceeding its free tier. Deploy from `web/` on a clean `main`
+checkout, with Node.js 24:
 
-Vinext and the Cloudflare Worker entry remain for the ChatGPT Sites rollback
-build and its tests. The tracked `.openai/hosting.json` file supplies the Sites
-project identifier and storage binding names to `vite.config.ts`.
+```bash
+npm ci --ignore-scripts
+npm run build
+npx wrangler deploy
+```
+
+`vite.config.ts` attaches the custom domain and turns the workers.dev address
+off. Deploys are manual; nothing deploys on merge. HTML keeps the per-request
+nonce Content Security Policy from `proxy.ts`. The tracked
+`.openai/hosting.json` file supplies the storage binding names to
+`vite.config.ts`.
+
+The Worker redirects HTTP requests for `relmio.jpfusin.tech` to HTTPS before
+serving pages or static files, including the installers. Hashed build files
+under `/assets/` skip the Worker, so they also answer over HTTP. Only pages that
+were already redirected request them. Local previews still work over HTTP.
+
+To return to Vercel:
+
+1. Resume the paused project and verify the fallback build. `vercel.json`
+   selects Next.js and runs `npm run build:vercel`.
+2. In Cloudflare Workers & Pages, open `relmio-web`, then **Settings** >
+   **Domains & Routes**. Detach the `relmio.jpfusin.tech` custom domain.
+3. Once Cloudflare releases the managed DNS record, restore the `relmio` CNAME
+   in Cloudflare DNS using the target Vercel shows. Verify HTTPS and the three
+   installers. Remove the custom domain from `vite.config.ts` before deploying
+   the Worker again or it will try to reclaim the hostname.
 
 ## Generated documentation
 

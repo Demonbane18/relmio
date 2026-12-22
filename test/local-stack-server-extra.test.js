@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getLocalDashboardStatus } from "../src/services/local-dashboard.js";
 import { startIsolatedWizard } from "./helpers/siwc-wizard.js";
 
 const dockerHost = "unix:///var/run/docker.sock";
@@ -29,6 +30,36 @@ async function request(wizard, url, body) {
   });
   return { status: response.status, body: await response.json() };
 }
+
+test("dashboard preserves only a positive n8n update flag without changing resume or removal", async t => {
+  const absent = async () => ({ managed: false, state: "absent" });
+  const snapshot = {
+    target: "local-n8n-stack", publicAccess: "none", localUrl: "http://localhost:5679",
+    ngrokPublicUrl: null, n8nContainerName: containerName, networkName, assistantMode: "disabled",
+    endpoints: { n8nLocal: "http://localhost:5679", ngrokPublic: null },
+    components: { n8n: true, ngrok: false, codeSandbox: false, searxng: false },
+    canResume: true, canRemove: true, n8nUpdateAvailable: true,
+  };
+  const wizard = await startWizard(t, {
+    getLocalN8nStackStatus: async () => ({ managed: true, state: "stopped", snapshot }),
+    getLocalDashboardStatus: ({ inspectLocalN8nStack }) => getLocalDashboardStatus({
+      getDockerStatus: async () => ({ dockerAvailable: true, dockerVersion: "28.0", composeVersion: "2.27" }),
+      inspectLocalN8nStack, inspectLocalEndpoint: absent, inspectLocalN8nSidecar: absent,
+      inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent, inspectLocalN8nClaude: absent,
+      inspectLocalN8nModel: async () => ({ status: "absent" }),
+    }),
+  });
+  const dashboardStack = async () => {
+    const response = await request(wizard, "/api/local/dashboard");
+    assert.equal(response.status, 200);
+    return response.body.services.find(service => service.target === snapshot.target);
+  };
+  const stack = await dashboardStack();
+  assert.equal(stack.snapshot.n8nUpdateAvailable, true);
+  assert.deepEqual(stack.actions, ["resume", "remove"]);
+  snapshot.n8nUpdateAvailable = "untrusted Docker text";
+  assert.equal((await dashboardStack()).snapshot.n8nUpdateAvailable, undefined);
+});
 
 test("private stack plan rejects ngrok fields and installs without public confirmation", async t => {
   let installed;

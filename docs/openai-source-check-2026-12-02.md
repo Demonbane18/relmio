@@ -4,6 +4,33 @@ Check date: 2026-12-02. Scope: Relmio 0.25.1, audit-wave-3 changes SOA-1, ARA-4,
 
 **Confirmed** means supported by current official OpenAI documentation. **Observed** means present in the inspected source. **Provisional** means the available evidence supports a narrower claim than the proposed wording. **Open** means not established by this check.
 
+## Follow-up, 2026-12-12: local maintenance
+
+Rechecked [Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[token handling](https://developers.openai.com/siwc/token-sharing-open-source/token-reference.md),
+[model use](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) and
+[privacy](https://openai.com/policies/privacy-policy/).
+
+Ownership of an earlier installation permits limited local maintenance.
+It does not renew OAuth permission or establish model or TTS access.
+Resuming ChatGPT plan use requires a current runtime and existing grant.
+n8n background use requires separate confirmation. Removing local credentials
+does not prove that OpenAI revoked a session.
+
+Local Docker receives the inspected image ID and minimal helper configuration.
+The private temporary file contains installation, network and mount details,
+not the installed environment, bearer, verifier or OAuth tokens. Cleanup can
+fail or be interrupted. Account helpers can receive a registration ID and use
+a protected volume. Handoff data goes through standard input. See
+[maintenance](maintenance.md#update-the-runtime). No new provider, scope,
+history or usage log is introduced. The registration still uses `openid
+profile email offline_access resource.invoke chatgpt.tokens.use.direct` for
+identity and separate plan consent. OpenAI receives authentication and
+revocation requests. Permission for persistent VPS storage, intermediary use
+and the separate image route remains unresolved.
+
 ## Decision
 
 **Do not mark all five changes accepted as inspected.** The stopped-sidecar image sign-out and server-owned sign-in deadline are present. The VPS guide now explains the host-process risk, and hosted cleanup is scoped to the current site. Three owner-facing claims still need attention:

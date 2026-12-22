@@ -11,6 +11,7 @@ import {
   createLocalN8nStackInstallation,
   getLocalN8nStackLabels,
   getLocalN8nStackServiceNames,
+  isOlderLocalN8nImage,
   normalizeLocalN8nStackPlan,
   validateLocalN8nStackMarker,
 } from "../domain/local-n8n-stack.js";
@@ -1030,23 +1031,18 @@ async function classifyOwnedStackRuntime({ runProcess, cwd, marker }) {
   } catch {
     return Object.freeze({ state: "unavailable", exactOwnership: true });
   }
-  if (hasExactStoppedState(rows, marker)) {
-    try {
-      await verifyAssistantEgressNetworks({ runProcess, cwd, marker });
-      return Object.freeze({ state: "stopped", exactOwnership: true });
-    } catch {
-      return Object.freeze({ state: "partial", exactOwnership: true });
-    }
-  }
-  if (!hasExactRunningState(rows, marker)) {
-    return Object.freeze({ state: "partial", exactOwnership: true });
-  }
-
+  const n8nUpdateAvailable = isOlderLocalN8nImage(rows.find(row => row?.Service === "n8n")?.Image);
+  const owned = state => Object.freeze({ state, exactOwnership: true, n8nUpdateAvailable });
   try {
+    if (hasExactStoppedState(rows, marker)) {
+      await verifyAssistantEgressNetworks({ runProcess, cwd, marker });
+      return owned("stopped");
+    }
+    if (!hasExactRunningState(rows, marker)) return owned("partial");
     await verifyRunningStack({ runProcess, cwd, marker });
-    return Object.freeze({ state: "healthy", exactOwnership: true });
+    return owned("healthy");
   } catch {
-    return Object.freeze({ state: "partial", exactOwnership: true });
+    return owned("partial");
   }
 }
 
@@ -1145,7 +1141,7 @@ async function verifyWindowsStatusPathSecurity({
   }
 }
 
-function createLocalN8nStackStatusSnapshot(marker, state) {
+function createLocalN8nStackStatusSnapshot(marker, { state, n8nUpdateAvailable }) {
   const safe = validateLocalN8nStackMarker(marker);
   const codeSandbox = safe.assistantMode !== "disabled";
   const localUrl = `http://localhost:${safe.n8nPort}`;
@@ -1168,17 +1164,18 @@ function createLocalN8nStackStatusSnapshot(marker, state) {
       codeSandbox,
       searxng: safe.assistantMode === "sandbox-with-searxng",
     }),
+    ...(n8nUpdateAvailable ? { n8nUpdateAvailable: true } : {}),
     canResume: state === "stopped",
     canRemove: true,
   });
 }
 
-function withLocalN8nStackStatusSnapshot(coarseStatus, marker) {
+function withLocalN8nStackStatusSnapshot(coarseStatus, marker, runtime) {
   const result = { ...coarseStatus };
   Object.defineProperty(result, "snapshot", {
     configurable: false,
     enumerable: false,
-    value: createLocalN8nStackStatusSnapshot(marker, coarseStatus.state),
+    value: createLocalN8nStackStatusSnapshot(marker, runtime),
     writable: false,
   });
   return Object.freeze(result);
@@ -1238,7 +1235,7 @@ export async function getLocalN8nStackStatus({
         ? LOCAL_N8N_STACK_STOPPED
         : LOCAL_N8N_STACK_PARTIAL;
     return runtime.exactOwnership
-      ? withLocalN8nStackStatusSnapshot(coarseStatus, marker)
+      ? withLocalN8nStackStatusSnapshot(coarseStatus, marker, runtime)
       : coarseStatus;
   } catch {
     return LOCAL_N8N_STACK_UNAVAILABLE;

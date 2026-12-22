@@ -38,15 +38,24 @@ no host port.
 Local and VPS installs bind the selected registration to a destination host ID
 and runtime. The review also binds the exact n8n container and network IDs;
 the VPS installer checks them again before its first write and before the
-transfer, and a changed ID requires a new review. After a VPS install
-completes, status and sign-out need only the same SSH host identity and Docker
-network ID, so recreating n8n or changing the SSH login method does not block
-them. The wizard initializes the
-destination before freezing the source for transfer. The destination becomes
-the sole refresh owner after it returns an attested receipt; only then are
-source tokens cleared. If transfer or receipt is uncertain, leave the sender
-frozen and use the reviewed recovery below. Do not restore an old token
-backup, repeat the handoff blindly, or activate both copies.
+transfer, and a changed ID requires a new review. After setup, status and
+sign-out still work if Compose recreates n8n on the original Docker network.
+On a VPS, the SSH host identity must match, but the login method can change.
+On this computer, use the same Docker host. You can check usage, manage
+image sign-in and pause or resume plan use while n8n is stopped. You can
+remove a signed-out local bridge even if the network is gone.
+
+The wizard initializes the destination before freezing the source for
+transfer. For local Codex and the local ChatGPT sidecar, it also checks the
+image and prepares the temporary Compose file and its permissions first.
+If those steps fail, the original session stays active. Fix the problem,
+then review and resume the staged install with the same account.
+
+The destination becomes the sole refresh owner after it returns an attested
+receipt. Only then does Relmio clear the source tokens. If transfer or
+receipt is uncertain, leave the sender frozen and use the reviewed recovery
+below. Do not restore an old token backup, repeat the handoff blindly, or
+activate both copies.
 
 ### Resume or reconcile an interrupted install
 
@@ -102,6 +111,12 @@ re-attests the owned installation and stops the exact service before changing
 the selected registration. If the process cannot be confirmed stopped, the
 account operation does not proceed.
 
+After **Pause plan use**, you have five minutes to confirm **Use ChatGPT
+plan** or **Sign out and revoke** without another stopped-owner inspection.
+On a VPS, reconnect and check the same destination first. Resuming an n8n
+sidecar still requires approval for background use. A runtime marked
+**Replace with this version** must be replaced before plan use can resume.
+
 Sign-out attempts provider revocation and clears local access, refresh, and ID
 tokens. The account mapping remains. The result distinguishes confirmed,
 unconfirmed, and not-applicable revocation. A refresh-uncertain session remains
@@ -112,12 +127,16 @@ provider-side deletion.
 
 ## Replace the account on an installed target
 
-Relmio does not silently swap an installed target to another account. First
-sign out or disable plan use through **Manage account**; Relmio attests and
-stops only that owned service. A replacement plan is available only after the
-old target is confirmed signed out and stopped. Select a new independently
-authorized SIWC registration, review the exact replacement, and confirm it
-separately.
+Choose **Sign out and revoke** on the installed account. Pausing plan use
+alone does not allow replacement. On this computer, choose **Review
+replacement with a fresh account**. Sign in with a new SIWC registration,
+allow plan use and acknowledge the plan notice if asked.
+
+Relmio keeps the sign-out review for 15 minutes so you can finish sign-in.
+It checks that the same installation is still stopped before showing the
+replacement plan. On a VPS, reconnect to the same server, container and
+network. If the review expires, inspect the stopped owner again. Review the
+replacement plan and confirm it separately.
 
 The old registration mapping and any Codex history or credential volumes remain
 preserved separately and offline; only the new registration is activated after
@@ -168,17 +187,121 @@ the existing n8n service to recover the sidecar. To rebuild an installed VPS
 ChatGPT sidecar from the current version, follow
 [Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar).
 
+### Companions after a Relmio upgrade
+
+After you upgrade Relmio, you can keep managing companions that an earlier
+version set up on this computer. Before Relmio acts on a companion, it checks
+that the managed files are the ones Relmio generated. That check accepts the
+exact files any release from 0.20.0 on generated, so status, sign-in,
+sign-out, key rotation and removal keep working. A file that was edited after
+setup still fails the check.
+
+Passing that check does not make the companion's runtime current. Relmio
+0.25.1 and earlier used an older Node.js base. Both Codex endpoints and the
+local ChatGPT sidecar also included `ws` versions below 8.23.4, which lack
+denial-of-service fixes. SuperGrok does not include `ws`.
+
+The dashboard marks affected companions as **Replace with this version**.
+Follow the steps in
+[Node.js security floors and base images](#nodejs-security-floors-and-base-images).
+Sign-out, key rotation and removal stay available where supported while the
+runtime image is present. Relmio never stops the companion on its own.
+Relmio does not resume plan use on an affected Codex companion or local ChatGPT
+sidecar until it is replaced.
+
+Credential and account maintenance for both local Codex endpoints, both local
+SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
+One-off helpers use a separate image-only Compose configuration bound to the
+inspected `sha256:` image ID, with `pull_policy: never` and no `build` section.
+The helper keeps the managed user and resource limits. It uses the managed
+network except during local ChatGPT sidecar removal, as described below. Account
+operations mount only the credential volume. Initial Codex setup also creates
+the state and workspace volumes. The sidecar's model catalog check mounts no
+volumes. A removed tag or a platform mismatch cannot make the helper build the
+old files.
+Live helpers use `compose exec`. Key rotation and plan resumption require the
+normal service tag before stopping the service or changing the account. They
+start services with `compose up --no-build --pull never`.
+
+Before removing a local ChatGPT sidecar, Relmio runs an offline check to
+confirm the account is signed out. For a stopped sidecar, the image
+sign-out helper needs outbound access to OpenAI. It uses the original network
+if its ID matches, or Docker's default bridge if that network was removed or
+replaced. It publishes no ports. If Relmio cannot run image sign-out, it
+keeps the volume.
+
+Relmio writes `relmio-maintenance-*/compose.json` in the system temporary
+directory for a one-off helper. It contains the image ID, service name,
+ownership labels, network name or mode, required volume names and paths, security
+settings and limits. ChatGPT account helpers also set the storage path and
+runtime ID. Relmio does not copy the installed environment, keys, verifiers
+or OAuth tokens into this file. The selected registration ID goes to the
+helper as a command option when needed. Protected input goes through standard
+input.
+
+On macOS and Linux, Relmio creates the directory and file with owner-only
+permissions. On Windows it restricts the directory's access control list (ACL)
+before writing and checks the file's ACL before starting the helper. If the
+filesystem cannot enforce those Windows permissions, the helper does not run.
+These protections do not isolate the file from other processes running as you
+or from administrators. Relmio tries to remove the temporary directory after
+each operation and retries if it is busy. If cleanup fails, you still see the
+operation's result, including any warning that revocation was not confirmed.
+An abrupt shutdown can also leave the directory behind. After checking that
+no helper is using it, you can remove that leftover temporary directory.
+Leave the managed installation and Docker volumes in place.
+
+These forms work with Compose 2.17.0. Docker's versioned references document
+[`--file` and `--project-name`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose.md),
+[`config --format json`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose_config.md),
+[`run --rm --no-deps -T --entrypoint --env --name`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose_run.md)
+and [`up --no-build --pull never`](https://github.com/docker/compose/blob/v2.17.0/docs/reference/compose_up.md).
+The 2.17.0 implementation
+[skips services without a build definition](https://github.com/docker/compose/blob/v2.17.0/pkg/compose/build.go)
+and [skips pulls with `pull_policy: never`](https://github.com/docker/compose/blob/v2.17.0/pkg/compose/pull.go).
+Maintenance does not rely on the newer `compose run --pull` flag.
+
+If a Codex or local ChatGPT sidecar tag is missing, Relmio can still inspect,
+pause or sign out of the account using the retained image. It checks the
+container's original image reference and ownership labels, then verifies the
+image ID and the image's own labels. This recovery cannot resume plan use.
+If the image is also gone, helpers stop with `local_image_missing`. They do
+not repair it by building old files.
+For Codex, use the separately reviewed
+[missing-image recovery](local-endpoints.md#recover-a-schema-3-codex-installation-with-no-image).
+Fresh setup and reviewed replacement are separate operations that build this
+release's generated runtime.
+
+A Claude companion on this computer keeps the Claude Code release it was built
+with. When a later Relmio pins a newer release, status, sign-out and removal
+still work. Renewal, sign-in and model checks ask you to remove the companion
+with **Keep my Claude sign-in for a reinstall**, then set it up again.
+
+When you publish a release, add its version, the Grok base image it generates
+and why its runtimes need a security rebuild, if they do, to
+`PREVIOUS_RELEASES` in `src/domain/local-endpoints.js`. `npm test`
+fails until every published release since 0.20.0 is listed. When the Claude
+Code pin moves on, keep the earlier release in `PINS` in
+`src/claude/companion.js`. Any other change to a generated Compose file or
+Dockerfile, or to the Grok gateway sources, breaks this check for earlier
+companions, so plan how they stay manageable before you make it.
+
 ### Node.js security floors and base images
 
-Relmio follows the Node.js security releases. The current floors come from the
-[2026-12-09 security release](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases):
-Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). The hosted
+Relmio follows the Node.js security releases. The current floors are Node.js 24
+(24.24.0 or newer), from the
+[2026-12-09 security release](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases),
+and Node.js 26 (26.15.1 or newer), from the
+[2026-12-17 `JSON.parse` fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+Check that page as well as the release index, which does not flag 26.15.1 as a
+security release. The hosted
 installers, both Start Wizard launchers, `engines.node` and the `relmio`
 startup warning use the same rule. Other release lines, including end-of-life
 25, line 22 and unreleased majors, are not reused. The installers check only
-the `node` program the shell runs, from an absolute PATH entry (in Command
-Prompt, the first `node.exe`), and run only the `npx` in its folder, so npm and
-Relmio use the runtime that was checked.
+the `node` program the shell runs and run only the `npx` in its folder, so npm
+and Relmio use the runtime that was checked. The curl and PowerShell installers
+accept it only from an absolute PATH entry. Command Prompt takes the first
+`node.exe` it finds, which can be in the current folder.
 
 Generated Docker images pin an exact tag and its multi-arch index digest:
 `node:24.24.0-bookworm-slim` for both ChatGPT sidecars, both Codex images, the
@@ -195,12 +318,14 @@ with until it is rebuilt:
 | Claude on a VPS | **Replace companion and key**. The Claude login stays. |
 | Claude on this computer | Remove it with **Keep my Claude sign-in for a reinstall**, then set it up again. |
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
-| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A model install that stopped before its runtime started under 0.25.1 cannot be retried with this version; remove it and set it up again. |
+| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. An interrupted Qwen3.5 download from 0.25.1 or earlier cannot be retried, because Ollama withdrew those files; remove it and set it up again. |
 
-A SuperGrok or Grok Build connection on this computer made by an earlier
-version must be set up again before you sign in or rotate its key, as after
-every earlier upgrade. Its generated files carry the package version, so the
-ownership check rejects them.
+The dashboard's security-rebuild warning covers the two local Codex endpoints,
+the two local SuperGrok targets and the local ChatGPT sidecar. Ownership
+acceptance remains separate from that warning, as described in
+[Companions after a Relmio upgrade](#companions-after-a-relmio-upgrade).
+The other targets in the table do not carry this freshness fact; follow their
+listed update steps even if their status has no warning.
 
 To raise the floors after a Node.js security release:
 
@@ -216,8 +341,10 @@ To raise the floors after a Node.js security release:
    from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
    `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
 5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
-6. If a generated Dockerfile changes, check every attestation that compares it
-   with the current generator and document the rebuild step above.
+6. Keep the version and base of the earlier entries in `PREVIOUS_RELEASES`, and
+   add `node-base` to the security rebuild reasons of any entry that lacks it.
+   The release that ships the new base adds its own entry with the new
+   `NODE_22_IMAGE` and no `node-base` reason.
 
 ## Recheck OpenAI sources
 
@@ -303,12 +430,15 @@ change node behavior or Docker networks.
 After an n8n upgrade:
 
 1. Confirm n8n is healthy.
-2. Confirm its network name still matches the sidecar network.
+2. Confirm n8n still shares the original Docker network with the sidecar.
+   A new network with the same name has a different ID.
 3. Retry the OpenAI credential.
 4. Verify one simple OpenAI Chat Model prompt.
 
-If the network name changed, rerun the wizard and select the new shared
-network. Do not edit or rebuild n8n merely to repair the sidecar.
+If the network ID changed, Relmio will not adopt the replacement. On the
+original Docker host, you can still remove an owned local companion. The
+ChatGPT sidecar must already be signed out. Do not edit the ownership marker
+or rebuild n8n to repair the sidecar.
 
 ## VPS build state and operation-lock recovery
 

@@ -146,10 +146,14 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   assert.ok(claudeButton, "Claude is a selectable route");
   assert.match(claudeButton, />Experimental<\/span>/u);
   assert.equal((selector.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
-  const claudeHref = selector.match(/href="([^"]+)"[^>]*>Read the Claude guide<\/a>/u)?.[1];
-  assert.equal(claudeHref, "/docs/claude-subscription");
-  assert.ok(documentationBySlug.has(claudeHref.slice("/docs/".length)), "Claude guide slug exists");
-  assert.equal((await requestApp(claudeHref)).status, 200);
+  const claudeHref = selector.match(/href="([^"]+)"[^>]*>Read about the policy risk<\/a>/u)?.[1];
+  assert.equal(claudeHref, "/docs/claude-subscription#policy-risk");
+  const [claudePath, claudeSection] = claudeHref.split("#");
+  assert.ok(documentationBySlug.has(claudePath.slice("/docs/".length)), "Claude guide slug exists");
+  const sections = JSON.parse(await readFile(new URL("../app/docs/generated-sections.json", import.meta.url), "utf8"));
+  assert.ok(sections.some((section) => section.slug === "claude-subscription" && section.id === claudeSection),
+    "the policy section exists");
+  assert.equal((await requestApp(claudePath)).status, 200);
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";
@@ -216,6 +220,14 @@ test("public pages use their own canonical and social URL despite tracking param
     assert.match(html, /property="og:image" content="https?:\/\/[^"]+\/og\.png"/u);
     assert.match(html, /name="twitter:image" content="https?:\/\/[^"]+\/og\.png"/u);
   }
+});
+
+test("the leftover image sign-in link reaches its guide heading", async () => {
+  const response = await requestApp("/docs/vps-and-n8n");
+  const html = await response.text();
+  const target = html.match(/href="#(check-for-a-leftover-image-sign-in)"/u)?.[1];
+  assert.ok(target);
+  assert.ok(html.includes(`<h4 id="${target}">`));
 });
 
 test("robots and sitemap expose all published guide URLs", async () => {
@@ -610,7 +622,7 @@ test("renders a command-first self-hosted n8n install page", async () => {
   );
   assert.match(html, /For Command Prompt, not PowerShell/);
   assert.match(html, /non-admin bootstrap verifies a temporary runtime/);
-  assert.match(html, /already has Node\.js 24 \(24\.24\.0 or newer\) or Node\.js 26 \(26\.15\.0 or newer\)/);
+  assert.match(html, /already has Node\.js 24 \(24\.24\.0 or newer\) or Node\.js 26 \(26\.15\.1 or newer\)/);
   assert.match(html, /WinGet remains hidden until Microsoft accepts[^<]*catalog pull request/);
   assert.match(html, /Copy macOS \/ Linux installation command/);
   assert.match(html, /title="Copy macOS \/ Linux installation command"/);

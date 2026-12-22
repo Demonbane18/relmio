@@ -34,10 +34,10 @@ claim for VPS transfer/storage.
 
 ## Runtime and protected state
 
-- Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer); ECMAScript
+- Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer); ECMAScript
   modules and the built-in HTTP server.
 - `jose` 6.2.12 validates OpenAI ID tokens and JWKS signatures.
-- `ws` 8.22.0 relays the local WebSocket App Server protocol.
+- `ws` 8.23.4 relays the local WebSocket App Server protocol.
 - `ssh2` 1.17.0 handles the verified SSH boundary.
 - The first foreground wizard run works without a `.relmio` directory or a
   local n8n stack. A selected workflow reports missing prerequisites in the
@@ -169,7 +169,8 @@ The sidecar requires a generated Relmio bearer and serves:
   256). The catalog's `client_version` is the newest stable
   `@openai/codex` version from `registry.npmjs.org`, checked about every 12
   hours with no credentials, and never below `CODEX_CLI_VERSION` (0.160.0).
-  OpenAI filters the catalog by this parameter but does not document it. The
+  OpenAI documents `client_version` for Codex-compatible gateways, but not
+  how it filters the public SIWC catalog by version. The
   catalog is cached for 5 minutes. When a refresh fails, a list up to 1 hour
   old is served, except after an upstream 401; otherwise the route returns
   `catalog_unavailable` (401 `reauthorize` or 503 `retry-later`). Token lease
@@ -201,15 +202,18 @@ The sidecar requires a generated Relmio bearer and serves:
   `stream_options.include_usage` with streaming, and `reasoning_effort`
   (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`), which is
   sent as `reasoning.effort`. `max_completion_tokens` and `max_tokens` are
-  accepted and dropped. Messages are text `user`, `assistant`, or `developer`
-  messages, assistant `tool_calls`, and matching `tool` results; every call
-  needs exactly one result. Function and custom tools are sent upstream in
-  one developer `additional_tools` input item, with omitted function
-  `parameters` and `strict` sent as `null`. Limits are 128 tools, 32 tool
-  calls per message or response, 128 KiB of arguments per call, and 2 MiB of
-  streamed arguments in total. A named `tool_choice`, tool namespaces, custom
-  tools in streamed requests, system messages, and other fields it cannot
-  preserve are rejected. Reasoning output items are skipped. Only message
+  accepted and dropped. Messages are text `user`, `assistant`, `developer`, or
+  `system` messages, assistant `tool_calls`, and matching `tool` results;
+  every call needs exactly one result. System messages are sent upstream as
+  developer messages, because Sign in with ChatGPT accepts `instructions` or
+  developer messages and rejects explicit system-role message items.
+  Function and custom tools are sent upstream in one developer
+  `additional_tools` input item, with omitted function `parameters` and
+  `strict` sent as `null`. Limits are 128 tools per list, 32 tool calls per message or
+  response, 128 KiB of arguments per call, and 2 MiB of streamed arguments in
+  total. A named `tool_choice`, tool namespaces, custom tools in streamed
+  requests, and other fields it cannot preserve are rejected. Reasoning output
+  items are skipped. Only message
   text with phase `final_answer`, or no phase, reaches Chat Completions
   clients; `commentary` text is dropped. Stream errors keep the Chat
   Completions error body. The gateway never executes tools.
@@ -220,8 +224,11 @@ The sidecar requires a generated Relmio bearer and serves:
   (on a VPS in `/docker/n8n-openai-oauth/siwc`, locally in the sidecar's
   `siwc-store` Docker volume), and calls
   `https://chatgpt.com/backend-api/codex/images/{generations,edits}`. OpenAI
-  does not document that route for other apps, so it can stop working, and
-  images count against the plan's Codex limits. Only `gpt-image-2`, one image,
+  does not document availability or charges for this route, which can stop
+  working. Built-in Codex image generation is unavailable on Free, uses
+  included limits about 3 to 5 times faster on average than comparable turns
+  without images and can draw on eligible credits after those limits.
+  Only `gpt-image-2`, one image,
   base64 output, no mask, and sizes `1024x1024`, `1024x1536`, `1536x1024` or
   `auto` are accepted; edits take 1 to 16 PNG, JPEG, WebP or GIF images of up
   to 25 MiB each within a 48 MiB body. `GET /v1/models` adds `gpt-image-2`
@@ -271,9 +278,10 @@ provider, API key, or host.
 
 Unsupported Responses fields (except `max_output_tokens`, which is dropped),
 `background:true`, stored response/conversation identifiers,
-system messages, audio/video inputs, and unsupported tool types, including
-`image_generation`, are rejected. `store:true` is accepted and sent upstream as
-`store:false`, like every Responses request. Audio and transcription, video,
+audio/video inputs, and unsupported tool types, including `image_generation`,
+are rejected. System message items are sent upstream as developer messages.
+`store:true` is accepted and sent upstream as `store:false`, like every
+Responses request. Audio and transcription, video,
 Files API management, stored responses/conversations, moderation, Live, and
 Realtime routes are not forwarded. Image/file input in a Responses request is
 usable only when supported by the selected model; this
