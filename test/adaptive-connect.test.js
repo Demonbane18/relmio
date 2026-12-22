@@ -62,7 +62,7 @@ test("Hostinger queue template: the main n8n and its shared network are picked, 
   assert.equal(result.networks.probe.n8n.line, "2.50");
   assert.deepEqual(result.networks.probe.topology.workers, { found: 3, offRecommendedNetwork: [] });
   assert.equal(lead(result.networks.findings).code, "n8n_agent_reroute");
-  assert.equal(lead(result.networks.findings, "supergrok"), undefined);
+  assert.equal(lead(result.networks.findings, "supergrok"), null);
   assert.deepEqual([result.discoverCommands, result.probeCommands], [3, 3]);
   assert.ok(result.discoverCommands + result.probeCommands <= 7);
   assert.equal(JSON.stringify(result).match(/private-|\/docker\/n8n/u), null, "no secret value or path reaches a response");
