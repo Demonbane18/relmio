@@ -4,6 +4,8 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { renderUsage } from "../src/ui/usage-panel.js";
+import { accountUiState, normalizeSiwcAccount } from "../src/ui/siwc-controls.js";
+import { siwcAccount } from "./helpers/siwc-wizard.js";
 import { startWizardServer } from "../src/web/server.js";
 
 const MANAGE = "https://chatgpt.com/settings/usage";
@@ -39,6 +41,7 @@ function createNode(tag) {
     replaceChildren(...items) { text = ""; this.children = items; },
     setAttribute(name, value) { this.attributes.set(name, String(value)); },
     removeAttribute(name) { this.attributes.delete(name); },
+    toggleAttribute(name, on) { if (on) this.attributes.set(name, ""); else this.attributes.delete(name); },
     addEventListener(type, listener) { this.listeners[type] = listener; },
     set innerHTML(_) { throw new Error("usage text must not be parsed as HTML"); },
     set outerHTML(_) { throw new Error("usage text must not be parsed as HTML"); },
@@ -294,6 +297,95 @@ test("the local dashboard reads counts only from a running n8n sidecar and drops
   await settle();
   assert.match(element("installed-usage-status").textContent, /^No requests counted/u);
   assert.match(element("installed-usage-view").textContent, /3 listed by OpenAI/u);
+});
+
+test("a stopped owner drops usage and run instructions; only a verified resume restores plan use", async () => {
+  const source = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
+  const element = page();
+  const state = {};
+  const errors = [];
+  const pending = [];
+  let result;
+  const context = { state, element, accountUiState, normalizeSiwcAccount, usagePanel: Promise.resolve({ renderUsage: english }),
+    api: async path => path === "/api/local/usage/status" ? new Promise(resolve => pending.push(resolve)) : result,
+    setBusy: () => true, clearError() {}, showError(error) { errors.push(error); }, clearChatTesterState() {},
+    renderInstalledImages() {}, setMessage() {}, imagesRevocationText: () => "" };
+  runInNewContext([
+    slice(source, "function renderInstalledSiwcOwner(", "\nfunction showDashboardSiwcOwner"),
+    slice(source, "async function loadLocalUsage(", "\nfunction initializeLocalUsage("),
+    slice(source, "async function manageInstalledSiwc(", "\nfor (const [id, action]"),
+  ].join("\n"), context);
+  const manage = async (action, response) => {
+    result = response;
+    element("local-siwc-owner-confirm").checked = true;
+    element("local-siwc-background-confirm").checked = true;
+    await context.manageInstalledSiwc(action, {});
+  };
+  context.renderInstalledSiwcOwner({ target: "n8n-openai-oauth", state: "healthy", listed: 3,
+    snapshot: { auth: { account: siwcAccount } } });
+  const key = element("result-credential");
+  key.textContent = "one-time-key";
+  const panel = element("installed-usage");
+  const view = element("installed-usage-view");
+  const badge = element("installed-siwc-plan-badge");
+  const refresh = element("installed-usage-refresh");
+  panel.open = true;
+  const first = context.loadLocalUsage("installed");
+  await settle();
+  pending.shift()(ok());
+  await first;
+  assert.ok(view.textContent.includes(siwcAccount.email));
+  assert.ok(view.textContent.includes("98,765"));
+  const late = context.loadLocalUsage("installed");
+  await settle();
+  assert.equal(refresh.disabled, true);
+
+  const paused = { ...siwcAccount, planEnabled: false };
+  await manage("disable-plan", { runtimeStopped: true, account: paused });
+  assert.equal(errors.length, 0);
+  assert.equal(panel.open, false);
+  assert.equal(panel.hidden, true);
+  assert.equal(view.textContent, "");
+  assert.equal(element("installed-usage-status").textContent, "");
+  assert.equal(state.installedUsage, null);
+  assert.equal(refresh.disabled, false);
+  assert.equal(refresh.attributes.has("aria-busy"), false);
+  assert.equal(element("ready-n8n-recipe").attributes.has("data-key-held"), true);
+  assert.equal(element("n8n-credential-status").hidden, true);
+  assert.equal(element("installed-siwc-models").hidden, true);
+  assert.equal(badge.hidden, true);
+  assert.equal(key.textContent, "one-time-key");
+  for (const response of [{ runtimeStopped: true, account: siwcAccount }, { runtimeStopped: false, account: paused },
+    { runtimeStopped: false, account: { ...siwcAccount, registrationId: "another_registration" } }]) {
+    await manage("enable-plan", response);
+    assert.equal(badge.hidden, true);
+    assert.equal(panel.hidden, true);
+  }
+  assert.equal(errors.length, 3);
+
+  const resumed = { ...siwcAccount, label: "Resumed account" };
+  await manage("enable-plan", { runtimeStopped: false, account: resumed });
+  assert.equal(badge.hidden, false);
+  assert.equal(element("success-mark").hidden, true);
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.open, false);
+  pending.shift()(ok());
+  await late;
+  assert.equal(view.textContent, "", "the prior session cannot repaint the resumed panel");
+  const fresh = context.loadLocalUsage("installed");
+  await settle();
+  pending.shift()(blank("empty"));
+  await fresh;
+  assert.ok(view.textContent.includes(resumed.label));
+  assert.doesNotMatch(view.textContent, /98,765|3 listed by OpenAI/u);
+
+  await manage("sign-out", { runtimeStopped: true, account: { ...paused, session: "signed-out" }, revocation: "unconfirmed" });
+  assert.equal(errors.length, 3);
+  assert.equal(panel.hidden, true);
+  assert.equal(badge.hidden, true);
+  assert.equal(view.textContent, "");
+  assert.equal(key.textContent, "one-time-key");
+  assert.equal(element("ready-n8n-recipe").attributes.has("data-key-held"), true);
 });
 
 test("the panel module brings its own stylesheet, so no page blocks on it", async (t) => {

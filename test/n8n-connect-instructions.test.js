@@ -76,7 +76,7 @@ test("Claude stays a text-only Basic LLM Chain with its retry, timeout and batch
 });
 
 test("only recorded companion, node and n8n version combinations have test evidence", () => {
-  for (const version of ["2.40.7", "2.42.5", "2.50.9", "2.50.17", "3.5.6", "3.6.8"]) {
+  for (const version of ["2.40.7", "2.42.5", "2.50.9", "2.50.17", "3.5.6", "3.6.8", "3.7.4"]) {
     const { primary, alternative, notes } = connectInstructions({ companion: "chatgpt", version });
     assert.equal(primary.evidence, "tested", version);
     if (alternative) assert.equal(alternative.evidence, "tested", version);

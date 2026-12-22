@@ -16,7 +16,7 @@ export const GUIDE = {
   metadata: HELP_METADATA,
   page: "local-model-vps",
   title: "Run a private model for n8n on your VPS",
-  intro: "This guide sets up a private model on your server that n8n can use with no sign-in. You can hide it or skip it at any time.",
+  intro: "Set up a private model on your server for n8n, with no sign-in.",
   chapters: [
     {
       id: "server",
@@ -30,7 +30,7 @@ export const GUIDE = {
           target: "#hosting-provider",
           action: "choose",
           title: "Check your hosting product",
-          say: "A VPS is a computer you rent that stays on all day in a data center. Hostinger KVM VPS is selected because Relmio is tested on it; pick another product if you rent one. This choice changes nothing on the server.",
+          say: "Pick your server product, then open What this server needs before signing in.",
           done: "manual",
         },
         {
@@ -73,8 +73,8 @@ export const GUIDE = {
           target: "#trust",
           action: "check",
           title: "Compare the fingerprint",
-          say: "A fingerprint is your server's ID card, a long code that only this server has. Compare it with a copy you trust, then tick the box. If it does not match, stop here.",
-          find: "Get the fingerprint from your VPS provider or administrator through a channel you trust, such as the provider's console.",
+          say: "Tick the box only if this server's fingerprint matches a trusted copy; otherwise stop.",
+          find: "Open Where do I find it? under the fingerprint. It gives a command to run in your host's web console, and you can paste what it prints to compare it on this computer.",
           done: "checked",
         },
         {
@@ -121,6 +121,14 @@ export const GUIDE = {
       badge: "Model found",
       tips: [
         wait("recover-wait"),
+        {
+          id: "manual-found",
+          target: "#manual-next",
+          action: "read",
+          title: "What Relmio found instead",
+          say: "Read what Relmio found instead of a running n8n and what to do next.",
+          done: "manual",
+        },
         {
           id: "manual-container",
           target: "#manual-container",
@@ -171,6 +179,14 @@ export const GUIDE = {
           done: "clicked",
         },
         {
+          id: "connect-found",
+          target: "body[data-guide-connect] #connect-next",
+          action: "read",
+          title: "Read what Relmio found",
+          say: "Follow the next step under the choices, or press Help with this for details.",
+          done: "manual",
+        },
+        {
           id: "container",
           target: "#container",
           action: "choose",
@@ -184,6 +200,14 @@ export const GUIDE = {
           action: "choose",
           title: "Pick a trusted network",
           say: "A Docker network is a private hallway that lets containers talk to each other. The model has no password, so anything on this network can use it. Pick a network you trust.",
+          done: "manual",
+        },
+        {
+          id: "connect-why",
+          target: "body[data-guide-connect] #connect-reason",
+          action: "read",
+          title: "Why Relmio picked this",
+          say: "Read why Relmio chose this n8n or network before keeping or changing it.",
           done: "manual",
         },
         {
@@ -266,7 +290,7 @@ export const GUIDE = {
           target: "#copy-url",
           action: "press",
           title: "Copy the Base URL",
-          say: "In n8n, create an OpenAI-compatible credential and paste this as the Base URL.",
+          say: "In n8n, create the OpenAI credential shown here and paste this as the Base URL.",
           example: "http://n8n-local-model:11434/v1",
           done: "clicked",
         },
@@ -282,16 +306,16 @@ export const GUIDE = {
           id: "key",
           target: "#copy-key",
           action: "press",
-          title: "Use the placeholder key",
+          title: "Use the placeholder",
           say: "n8n asks for an API key, but this model ignores it. Paste local-only, which is a placeholder and not a password.",
           done: "clicked",
         },
         {
           id: "responses-off",
-          target: "#settings-panel .rm-callout",
+          target: "#n8n-settings",
           action: "read",
           title: "Turn Use Responses API off",
-          say: "In the OpenAI Chat Model node, turn Use Responses API off. Then try a short fixed prompt first.",
+          say: "In the OpenAI Chat Model node, turn Use Responses API off. Copy the test workflow, choose your credential and model in n8n, then run it once.",
           done: "manual",
         },
       ],

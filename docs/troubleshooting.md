@@ -37,6 +37,8 @@ If a port is open unexpectedly, secure it first.
 | `connection_unavailable` | Relmio could not check the connection: Docker is off, the Docker context changed, or its files no longer match what this Relmio generates. | Start Docker and run `relmio open`. If it stays unavailable, look for `install_older_version` in the same report. |
 | `security_rebuild_required` | A connection needs security fixes even if it is running. In JSON, `securityRebuild` lists `node-base` for Node.js or `codex-ws` for the `ws` library, or both. | Follow the [replacement steps for your connection](maintenance.md#nodejs-security-floors-and-base-images). Updating Relmio alone leaves the old runtime in place. |
 | `n8n_update_available` | The one-click stack uses an older n8n image. | In **Connections**, select **Local n8n stack** and choose [**Update n8n**](local-n8n-stack.md#upgrade-an-older-stack). Relmio keeps your current data as a backup. |
+| `n8n_update_running` | The one-click stack is being updated right now. | Wait for the update to finish, then run `relmio doctor` again. |
+| `n8n_update_interrupted` | An update of the one-click stack stopped before it finished. | Run `relmio open` and choose [**Recover update**](#local-n8n-stack). Keep the Docker data volumes until that is done. |
 | `model_runtime_outdated` | The installed Ollama runtime has a known security issue. | Once any download finishes, remove the model and set it up again. Removal deletes the model cache. |
 | `model_download_unavailable` | Ollama withdrew the original Qwen3.5 download. | You cannot finish that download. Remove the model and set it up again with the current version. Removal deletes the cache. |
 | `model_missing` | Ollama is running but the model is missing. | Under **Connections**, choose **Review model retry** if offered. |
@@ -469,7 +471,7 @@ fix for you.
 | `n8n_queue_unverified` | Another n8n container was missing, stopped, replaced or unreadable, or the check reached its limit of 15 peers or 64 KiB. | Check that every worker shares the chosen network. |
 | `n8n_ssrf_blocks_relmio` | `N8N_SSRF_PROTECTION_ENABLED=true` and the companion hostname is not in `N8N_SSRF_ALLOWED_HOSTNAMES`. | Add the hostname, for example `n8n-openai-oauth`, in your own n8n deployment and redeploy it yourself. |
 | `n8n_ssrf_unverified` | Relmio could not verify address filtering or its allow list. A container may be missing or unreadable, or settings may use files, wildcards or IP ranges. | Check filtering on the main n8n and each worker. Where it is on, check that the allow list includes the Relmio hostname. |
-| `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.50 and 3.5 to 3.6. | Send a test request after setup. |
+| `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.50 and 3.5 to 3.7. | Send a test request after setup. |
 | `n8n_version_unknown` | The n8n image has no readable version label. | The connection steps show both n8n setups. |
 | `n8n_agent_reroute` | On n8n 2.43 and later, AI Agent nodes before version 3 can send Chat Completions to a custom Base URL. | If an AI Agent request fails, compare it with [Configure n8n nodes](n8n-configuration.md). |
 | `n8n_assistant_module_disabled` | `N8N_DISABLED_MODULES` lists `instance-ai`. | Remove it there and redeploy n8n yourself. Do not also add it to `N8N_ENABLED_MODULES`. |

@@ -189,6 +189,9 @@ test("npm package contains only allowed files and every advertised local script"
   for (const path of claudeAdapterFiles) {
     assert.ok(packedPaths.includes(path), `missing Claude adapter file: ${path}`);
   }
+  for (const path of ["src/ui/n8n-recipe.js", "src/ui/n8n-recipe.css", "src/domain/n8n-connect-instructions.js", "src/domain/provider-lifecycle.js"]) {
+    assert.ok(packedPaths.includes(path), `missing n8n recipe file: ${path}`);
+  }
   // The wizard inlines these, and published guides display the wide drawings.
   for (const path of ["src/ui/figures.js", ...FIGURE_NAMES.flatMap((name) => [`src/ui/figures/${name}.svg`, `src/ui/figures/${name}-narrow.svg`])]) {
     assert.ok(packedPaths.includes(path), `missing shared figure file: ${path}`);

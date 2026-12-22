@@ -247,22 +247,50 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* Check this server sits on the control row beside the address, as on the
+   other server pages. Its column is set, because an item with only a row
+   would be placed first and push the address out of reading order. */
 .assistant-fields--server {
-  grid-template-columns: minmax(0, 1fr) 11rem;
+  grid-template-columns: minmax(0, 1fr) 11rem auto;
 }
 
-.assistant-field__more {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--rm-space-1);
+.assistant-fields--server > .assistant-check {
+  grid-row: 2;
+  grid-column: 3;
+  align-self: end;
+}
+
+/* Keep the full server product name visible beside the step title. */
+.assistant-hosting {
+  display: flex;
+  flex: 0 1 20.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
   min-width: 0;
 }
 
+.assistant-hosting__field,
+.assistant-hosting > details[open] {
+  flex-basis: 100%;
+}
+
+.assistant-hosting__field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* SSH sign-in details sit with the session notes, and only the server step
+   needs them. */
+.assistant-wizard:not([data-current-step="1"]) .assistant-signin-more {
+  display: none;
+}
+
+/* The value and "Where do I find it?" share a line when there is room. The
+   opened help and the confirmation take full lines. */
 .assistant-fingerprint {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--rm-space-2) var(--rm-space-4);
   padding: var(--rm-space-2) var(--rm-space-3);
   border: 1px solid var(--rm-accent-line);
@@ -270,17 +298,43 @@
   background: var(--rm-accent-soft);
 }
 
+.assistant-fingerprint > .rm-check,
+.assistant-fingerprint > details[open] {
+  flex-basis: 100%;
+}
+
 .assistant-fingerprint__value {
-  display: grid;
-  gap: 0.125rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-2);
+  margin: 0;
   color: var(--rm-ink-muted);
   font-size: var(--rm-text-sm);
   overflow-wrap: anywhere;
 }
 
 .assistant-fingerprint__value code {
-  justify-self: start;
   color: var(--rm-ink);
+}
+
+/* What to do next, under the n8n choice or the error. The command and the
+   links share a line when there is room. */
+.assistant-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.assistant-next > p:first-child {
+  flex-basis: 100%;
+}
+
+.assistant-next > p,
+.assistant-connect-reason {
+  margin: 0;
 }
 
 .assistant-fingerprint .rm-check {
@@ -497,7 +551,6 @@
 
 @media (max-width: 47.99rem) {
   .assistant-fields,
-  .assistant-fingerprint,
   .assistant-fields--two,
   .assistant-review,
   .assistant-guidance,
@@ -509,9 +562,15 @@
     grid-template-rows: none;
   }
 
-  .assistant-fields > .rm-field {
+  .assistant-fields > .rm-field,
+  .assistant-fields--server > .assistant-check {
     grid-row: auto;
     grid-template-rows: none;
+  }
+
+  .assistant-fields--server > .assistant-check {
+    grid-column: auto;
+    justify-self: start;
   }
 
   .assistant-guidance > .assistant-steps {
@@ -523,5 +582,9 @@
 /* While an operation runs the consent is already given and locked; the plan
    and the progress card carry the state, so the footer keeps one row. */
 .assistant-wizard[data-operation-busy="true"] .assistant-consent {
+  display: none;
+}
+
+#vps-form:has(#hosting-alternative:not([hidden])) :is(.assistant-fields, .assistant-fingerprint) {
   display: none;
 }

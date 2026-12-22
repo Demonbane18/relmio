@@ -149,7 +149,7 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "n8n-claude-oauth/login.sh": "eef19f4eb91d29c3ce48e6c7c619a69955d9d3c6e386d7c6612e657ba06406f5",
   "n8n-claude-oauth/renew.sh": "ffdb77224588e794d91556ddc9dfd36f618ad4b5d73e797f8b6ef05749ffbdea",
   "n8n-claude-oauth/app/src/gateway/claude-chat.js": "a4660c0b9324321802fb854b82cdc49b7a79b5845e5a9f7094c218f60ad2044d",
-  "n8n-claude-oauth/app/src/claude/launcher.js": "357c0d99fa8541e3c1d183e7bb16df7a2278716afd3ea4434a0bc94c2b8e7570",
+  "n8n-claude-oauth/app/src/claude/launcher.js": "209edfb7e58ee95c6d1bf8c56ab0de6899f4efd77accc36eb6eb07a269a16d3d",
   "n8n-claude-oauth/app/package.json": "167067703f85caae1140e817378c86c5324746943f29b2a2cbe40efe49e26717",
   "n8n-claude-oauth/.env": "b0ca719201bcfbad31c1feda15a31b0bfc223f5fc44ba46a95df2c6900c96937",
   "n8n-claude-oauth/launch.json": "ca4212aeb21a4d8bf18ca9972c4fdd8455a43ecf0cc10f1945fc3b5723300e47",
