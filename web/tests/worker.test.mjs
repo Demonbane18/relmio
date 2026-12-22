@@ -64,6 +64,22 @@ test("HTTPS installers keep their bytes and content types with nosniff and HSTS"
   }
 });
 
+test("fonts and hashed build files are cached, and build files skip the Worker", async () => {
+  const font = await request(`https://${host}/fonts/geist-latin.woff2`);
+  assert.equal(font.status, 200);
+  await font.body.cancel();
+  assert.equal(font.headers.get("cache-control"), "public, max-age=2592000, stale-while-revalidate=31536000");
+
+  const home = await (await request(`https://${host}/`)).text();
+  const script = /\/assets\/[^"']+\.js/u.exec(home)?.[0];
+  assert.ok(script, "the home page loads a build file");
+  // Over HTTP the Worker would answer with a redirect, so a 200 proves the file came straight from the asset router.
+  const direct = await server.fetch(`http://${host}${script}`, { redirect: "manual" });
+  assert.equal(direct.status, 200);
+  await direct.body.cancel();
+  assert.equal(direct.headers.get("cache-control"), "public, max-age=31536000, immutable");
+});
+
 test("favicon.ico serves an ICO containing the site icon", async () => {
   const response = await request(`https://${host}/favicon.ico`);
   assert.equal(response.status, 200);
