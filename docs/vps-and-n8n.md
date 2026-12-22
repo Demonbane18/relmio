@@ -449,6 +449,12 @@ approve, the Ready step says `Codex image sign-in complete`. Leave the box
 unticked to skip starting a new image sign-in. A failed image sign-in does
 not fail the install.
 
+If Relmio cannot verify the SSH identity after installation, **Ready** still
+shows the installed account, the model check result and the one-time key.
+Save the key before leaving the page. Relmio stops checking the image sign-in.
+Reconnect to the same server and choose **Check installed account** before
+continuing.
+
 To turn it on later for an installed sidecar, connect to the server and
 select its n8n container and network, then:
 
