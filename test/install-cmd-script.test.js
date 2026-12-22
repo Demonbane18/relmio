@@ -113,6 +113,9 @@ public static class Program {
       Log("RELMIO_TEST_NETWORK_TOOL_LOG", "curl");
       var outputIndex = Array.IndexOf(args, "-o");
       if (outputIndex < 1 || outputIndex + 1 >= args.Length) return 91;
+      // Like curl on a network that stalls the first connections of every download.
+      var stalls = Int32.Parse(Environment.GetEnvironmentVariable("RELMIO_TEST_STALLED_CONNECTIONS") ?? "0");
+      if (stalls > Int32.Parse(args[Array.IndexOf(args, "--retry") + 1])) return 28;
       var url = args[outputIndex - 1];
       var source = url == "https://nodejs.org/download/release/latest-v24.x/SHASUMS256.txt"
         ? Environment.GetEnvironmentVariable("RELMIO_TEST_MANIFEST")
@@ -717,6 +720,23 @@ test(
     assert.equal(tools.length, 3);
     assert.match(tools[2], /^tar -xf .*node-v24\.24\.0-win-x64\.zip -C /u);
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
+  },
+);
+
+test(
+  "CMD installer gets past five stalled connections in a row to download Node.js",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const setup = await createPortableEnvironment();
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+
+    const { stdout } = await runCmdInstaller(
+      { ...setup.env, RELMIO_TEST_STALLED_CONNECTIONS: "5" },
+      setup.fixtureInstallScript,
+    );
+
+    assert.match(stdout, /Verified Node\.js download/u);
+    assert.match(await readFile(setup.fixture.log, "utf8"), /^foreground=1\r?$/mu);
   },
 );
 

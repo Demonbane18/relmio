@@ -242,7 +242,7 @@ if %RELMIO_REMOVE_ATTEMPTS% GEQ 3 endlocal & exit /b 1
 goto :remove_temporary_directory_retry
 
 :download
-"%RELMIO_CURL%" --fail --silent --show-error --proto "=https" --proto-redir "=https" --max-redirs 0 --connect-timeout 15 --max-time 600 --retry 2 --retry-delay 1 "%RELMIO_ARCHIVE_URL%" -o "%RELMIO_ARCHIVE_PATH%"
+"%RELMIO_CURL%" --fail --silent --show-error --proto "=https" --proto-redir "=https" --max-redirs 0 --connect-timeout 10 --max-time 600 --retry 8 --retry-delay 1 "%RELMIO_ARCHIVE_URL%" -o "%RELMIO_ARCHIVE_PATH%"
 exit /b %errorlevel%
 
 :message

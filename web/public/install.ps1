@@ -33,13 +33,30 @@
       throw "Refusing to download from a non-HTTPS address."
     }
 
-    Invoke-WebRequest `
-      -Uri $Uri `
-      -OutFile $Destination `
-      -UseBasicParsing `
-      -MaximumRedirection 0 `
-      -TimeoutSec 600 `
-      -ErrorAction Stop
+    # On some networks part of all new connections never open. Waiting does not help, a new one does.
+    # The timeout ends once the server answers, so it does not limit the download itself.
+    for ($attempt = 1; ; $attempt++) {
+      try {
+        Invoke-WebRequest `
+          -Uri $Uri `
+          -OutFile $Destination `
+          -UseBasicParsing `
+          -MaximumRedirection 0 `
+          -TimeoutSec 20 `
+          -ErrorAction Stop
+        return
+      } catch {
+        # Windows PowerShell 5.1 reports an error page as a WebException too, but with a response.
+        $failure = $_.Exception
+        $answered = $failure -is [System.Net.WebException] -and $null -ne $failure.Response
+        $connectionErrors = @("WebException", "HttpRequestException", "TaskCanceledException")
+        if ($attempt -eq 9 -or $answered -or $failure.GetType().Name -notin $connectionErrors) {
+          throw
+        }
+        Write-RelmioInstallerMessage "The connection stalled. Trying again..."
+        Start-Sleep -Seconds 1
+      }
+    }
   }
 
   # Node.js floors from the security release of 2026-12-09 and, for 26, the JSON.parse fix of

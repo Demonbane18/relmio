@@ -390,6 +390,7 @@ Git Bash. They fetch Relmio and its dependencies from `registry.npmjs.org`, and
 Node.js from `nodejs.org` when they find no patched version they can reuse, or
 always on Git Bash. The script itself comes from `relmio.jpfusin.tech`. The
 change adds no recipient and sends no new data. npm keeps its own debug log on
-this computer, as before.
+this computer, as before. A follow-up on the same day only allows more tries for
+the Node.js download from `nodejs.org`.
 
 **Unknown.** Nothing new. The points above remain open.

@@ -498,6 +498,7 @@ async function createBootstrapEnvironment(
 output=""
 url=""
 max_redirs=""
+retries=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o)
@@ -508,7 +509,11 @@ while [ "$#" -gt 0 ]; do
       max_redirs="$2"
       shift 2
       ;;
-    --proto | --proto-redir | --connect-timeout | --max-time | --retry | --retry-delay)
+    --retry)
+      retries="$2"
+      shift 2
+      ;;
+    --proto | --proto-redir | --connect-timeout | --max-time | --retry-delay)
       shift 2
       ;;
     -*)
@@ -520,6 +525,8 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+# Like curl on a network that stalls the first connections of every download.
+[ "\${RELMIO_TEST_STALLED_CONNECTIONS:-0}" -le "$retries" ] || exit 28
 case "$url" in
   https://relmio.jpfusin.tech/install.sh)
     cat "$RELMIO_TEST_INSTALLER"
@@ -1052,6 +1059,23 @@ test(
       "foreground=1",
     ]);
     assert.deepEqual(await readdir(setup.bootstrapTemp), []);
+  },
+);
+
+test(
+  "curl installer gets past five stalled connections in a row to download Node.js",
+  { skip: !supportsPortableFixture || !pseudoTerminal },
+  async (t) => {
+    const setup = await createBootstrapEnvironment();
+    t.after(() => rm(setup.root, { recursive: true, force: true }));
+
+    const { stdout } = await runCommandInPseudoTerminal(installScript, {
+      ...setup.env,
+      RELMIO_TEST_STALLED_CONNECTIONS: "5",
+    });
+
+    assert.match(stdout, /Verified Node\.js download/u);
+    assert.match(await readFile(setup.log, "utf8"), /^foreground=1$/mu);
   },
 );
 
