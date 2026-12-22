@@ -39,8 +39,11 @@ function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = tru
     calls.push(spec); const a = spec.args ?? []; const joined = a.join(" ");
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return { code: 0, stdout: `${JSON.stringify(HOST)}\n`, stderr: "" };
     if (a[0] === "container" && a[1] === "inspect" && a.at(-1) === N8N) return n8nAvailable ? { code: 0, stdout: `${JSON.stringify({ Id: changedN8n ? "e".repeat(64) : N8N, Name: "/fixture-n8n", State: { Running: true }, NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["fixture-n8n"] } } } })}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "missing" };
+    if (a[0] === "container" && a[1] === "inspect" && a.at(-1) === "8".repeat(64)) {
+      return { code: 0, stdout: JSON.stringify({ Id: a.at(-1), Name: "/new-n8n", NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["n8n"] } } } }) };
+    }
     if (a[0] === "network" && a[1] === "inspect") {
-      const containers = { [N8N]: { Name: "fixture-n8n" } };
+      const containers = n8nAvailable ? { [N8N]: { Name: "fixture-n8n" } } : { ["8".repeat(64)]: { Name: "new-n8n" } };
       if (started && !resourcesRemoved) containers[SIDECAR] = { Name: `${project}-supergrok-oauth-1` };
       if (aliasCollision) containers["e".repeat(64)] = { Name: "attacker" };
       return { code: 0, stdout: `${JSON.stringify({ Id: changedNetwork ? "f".repeat(64) : NETWORK, Name: "fixture-shared", Driver: "bridge", Internal: false, Containers: containers })}\n`, stderr: "" };
@@ -65,7 +68,9 @@ function runner({ changedNetwork = false, changedN8n = false, n8nAvailable = tru
     throw new Error(`unexpected Docker fixture command: ${joined}`);
   };
   result.calls = calls;
-  result.setExternalN8n = ({ available = n8nAvailable, changed = changedN8n } = {}) => { n8nAvailable = available; changedN8n = changed; };
+  result.recreateN8n = () => { n8nAvailable = false; };
+  result.changeNetwork = () => { changedNetwork = true; };
+  result.claimAlias = () => { aliasCollision = true; };
   result.setForeignResource = (value) => { foreignResource = value; };
   result.setSidecarRunning = (value) => { started = value; };
   result.setImageMissing = (value) => { image = !value; };
@@ -266,15 +271,37 @@ test("SuperGrok sign-in, status and removal still refuse edited files and marker
   assert.equal((await signIn()).installDirectory, root);
   assert.deepEqual(await remove(), { removed: true, target: "n8n-supergrok-oauth" });
 });
-test("owned cleanup does not require the original n8n container", async (t) => {
-  const directory = await home(t); const runProcess = runner();
-  await installLocalN8nSuperGrok({ plan: plan(), confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess }));
-  runProcess.setExternalN8n({ available: false, changed: true });
-  const beforeMaintenance = runProcess.calls.length;
-  assert.equal((await getLocalN8nSuperGrokStatus(deps({ homeDirectory: directory, env: {}, runProcess }))).state, "healthy");
-  assert.deepEqual(await removeLocalN8nSuperGrok({ confirmed: true }, deps({ homeDirectory: directory, env: {}, runProcess })), { removed: true, target: "n8n-supergrok-oauth" });
-  assert.equal(runProcess.calls.slice(beforeMaintenance).some((call) => call.args?.[0] === "container" && call.args?.[1] === "inspect" && call.args.at(-1) === N8N), false);
+test("SuperGrok stays manageable after Compose recreates n8n", async t => {
+  const { root, runProcess, status, remove } = await fromRelease(t, "0.25.1");
+  runProcess.recreateN8n();
+  assert.equal(await status(), "healthy");
+  for (const action of ["device-auth", "logout"]) {
+    const result = await runGrokBuildLogin({
+      ...withTestLocalSecurity({ runProcess }),
+      target: "n8n-supergrok-oauth", action, installDirectory: root, environment: {}, isTTY: true,
+      resolveInstallRoot: async () => root, acquireLock: async () => async () => {},
+      spawnProcess() {
+        const child = new EventEmitter();
+        child.kill = () => {};
+        queueMicrotask(() => child.emit("close", 0));
+        return child;
+      },
+    });
+    assert.deepEqual(result, { action, success: true });
+  }
+  assert.equal((await remove()).removed, true);
 });
+
+for (const fault of ["changeNetwork", "claimAlias"]) {
+  test(`SuperGrok refuses a changed Docker boundary after installation: ${fault}`, async t => {
+    const { runProcess, signIn, status, remove } = await fromRelease(t, "0.25.1");
+    runProcess[fault]();
+    assert.equal(await status(), "unavailable");
+    await assert.rejects(signIn);
+    await assert.rejects(remove);
+    assert.equal(runProcess.calls.some(({ args }) => args.includes("down")), false);
+  });
+}
 
 test("an owned but unavailable sidecar remains removable", async (t) => {
   const directory = await home(t); const runProcess = runner();

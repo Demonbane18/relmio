@@ -38,13 +38,17 @@ no host port.
 Local and VPS installs bind the selected registration to a destination host ID
 and runtime. The review also binds the exact n8n container and network IDs;
 the VPS installer checks them again before its first write and before the
-transfer, and a changed ID requires a new review. After a VPS install
-completes, status and sign-out need only the same SSH host identity and Docker
-network ID, so recreating n8n or changing the SSH login method does not block
-them. The wizard initializes the
-destination before freezing the source for transfer. The destination becomes
-the sole refresh owner after it returns an attested receipt; only then are
-source tokens cleared. If transfer or receipt is uncertain, leave the sender
+transfer, and a changed ID requires a new review. After setup, status and
+sign-out still work if Compose recreates n8n. Relmio checks its own resources
+and the same Docker network ID. On a VPS, the SSH host identity must match,
+but the login method can change. On this computer, use the same Docker host.
+You can also check usage, manage image sign-in, pause or resume plan use and
+remove the signed-out bridge while n8n is stopped.
+
+The wizard initializes the destination before freezing the source for
+transfer. The destination becomes the sole refresh owner after it returns an
+attested receipt. Only then are source tokens cleared. If transfer or receipt
+is uncertain, leave the sender
 frozen and use the reviewed recovery below. Do not restore an old token
 backup, repeat the handoff blindly, or activate both copies.
 
@@ -395,12 +399,14 @@ change node behavior or Docker networks.
 After an n8n upgrade:
 
 1. Confirm n8n is healthy.
-2. Confirm its network name still matches the sidecar network.
+2. Confirm n8n still shares the original Docker network with the sidecar.
+   A new network with the same name has a different ID.
 3. Retry the OpenAI credential.
 4. Verify one simple OpenAI Chat Model prompt.
 
-If the network name changed, rerun the wizard and select the new shared
-network. Do not edit or rebuild n8n merely to repair the sidecar.
+If the network ID changed, Relmio will not adopt the replacement. Check that
+you selected the right Docker host and kept the original network. Do not edit
+the ownership marker or rebuild n8n to repair the sidecar.
 
 ## VPS build state and operation-lock recovery
 

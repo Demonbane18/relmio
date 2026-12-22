@@ -347,6 +347,7 @@ export async function getLocalN8nSidecarStatus({
       cwd: installRoot,
       installId: marker.installId,
       projectName: marker.projectName,
+      attestN8n: false,
     });
     const ownership = await attestProjectOwnership({
       runProcess,
@@ -500,7 +501,7 @@ export async function getLocalN8nSidecarUsage({
     if (!managed.marker) return undefined;
     const marker = validateMarker(managed.marker);
     await assertManagedSiwcCompose(fileSystem, installRoot, marker);
-    if (await resolveLocalDockerHost({ runProcess, cwd: installRoot, env, platform }) !== marker.dockerHost) return undefined;
+    await attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath });
     const runtime = await inspectOwnedSidecarRuntime({ runProcess, installRoot, marker });
     if (!runtime?.running || runtime.paused) return undefined;
     await attestProjectOwnership({ runProcess, cwd: installRoot, dockerHost: marker.dockerHost,
@@ -651,7 +652,7 @@ function validateDiscoveredN8nContainer(inspected) {
   const containerName = parseContainerName(inspected?.Name);
   const image = inspected?.Config?.Image;
   if (!isOfficialN8nImage(image) || inspected?.State?.Running !== true) {
-    throw new Error("The selected container is not a running official n8n container.");
+    throw new Error("Select a running official n8n container and review the plan again.");
   }
   if (
     !inspected.NetworkSettings?.Networks ||
@@ -1375,6 +1376,18 @@ function labelsMatchOwnedSidecar(labels, { installId, projectName }) {
   );
 }
 
+// A completed bridge belongs to its Docker host and network. Only setup binds an n8n container.
+async function attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath }) {
+  if (await resolveLocalDockerHost({ runProcess, cwd: installRoot, env, platform }) !== marker.dockerHost) {
+    throw new Error("The selected Docker context changed.");
+  }
+  const staged = await readLocalSiwcStaging({ fileSystem, installRoot, platform, lockDownPath });
+  await attestPlanAndAlias({
+    plan: marker, runProcess, cwd: installRoot, installId: marker.installId, projectName: marker.projectName,
+    attestN8n: !!staged && staged.checkpoint.stage !== "completed",
+  });
+}
+
 async function attestPlanAndAlias({
   plan,
   runProcess,
@@ -1385,23 +1398,20 @@ async function attestPlanAndAlias({
 }) {
   let n8n;
   if (attestN8n) {
-  n8n = await inspectContainer({
-    runProcess,
-    cwd,
-    dockerHost: plan.dockerHost,
-    containerId: plan.n8nContainerId,
-  });
-  const normalizedN8n = validateDiscoveredN8nContainer(n8n);
-  const n8nNetwork = n8n.NetworkSettings.Networks?.[plan.networkName];
-  if (
-    normalizedN8n.containerId !== plan.n8nContainerId ||
-    normalizedN8n.containerName !== plan.n8nContainerName ||
-    n8nNetwork?.NetworkID !== plan.dockerNetworkId
-  ) {
-    throw new Error(
-      "The selected n8n container changed. Create and confirm a fresh plan.",
-    );
-  }
+    n8n = await inspectContainer({
+      runProcess, cwd, dockerHost: plan.dockerHost, containerId: plan.n8nContainerId,
+    }).catch(() => {
+      throw new Error("Could not inspect the selected n8n container. Select a running n8n container and review a fresh plan.");
+    });
+    const normalizedN8n = validateDiscoveredN8nContainer(n8n);
+    const n8nNetwork = n8n.NetworkSettings.Networks?.[plan.networkName];
+    if (
+      normalizedN8n.containerId !== plan.n8nContainerId ||
+      normalizedN8n.containerName !== plan.n8nContainerName ||
+      n8nNetwork?.NetworkID !== plan.dockerNetworkId
+    ) {
+      throw new Error("The selected n8n container changed. Create and confirm a fresh plan.");
+    }
   }
   const network = await inspectNetwork({
     runProcess,
@@ -1418,39 +1428,37 @@ async function attestPlanAndAlias({
       "The selected n8n Docker network changed. Create and confirm a fresh plan.",
     );
   }
-  const connectedIds = Object.keys(network.Containers);
+  await attestLocalN8nAliases({
+    network, inspected: n8n, aliases: [LOCAL_N8N_SIDECAR_HOSTNAME],
+    inspect: containerId => inspectContainer({ runProcess, cwd, dockerHost: plan.dockerHost, containerId }),
+    ownsAlias: item => labelsMatchOwnedSidecar(item.Config?.Labels, { installId, projectName }),
+  });
+}
+
+// Docker reports Compose aliases on the container, not necessarily on the network endpoint.
+export async function attestLocalN8nAliases({ network, inspected, aliases, inspect, ownsAlias }) {
+  const endpoints = network.Containers;
+  if (!endpoints || typeof endpoints !== "object" || Array.isArray(endpoints)) {
+    throw new Error("The selected n8n Docker network metadata is invalid.");
+  }
+  const connectedIds = Object.keys(endpoints);
   if (connectedIds.length > MAX_DISCOVERED_CONTAINERS) {
     throw new Error("The selected n8n Docker network is too large to attest safely.");
   }
-  for (const connectedId of connectedIds) {
-    validateDockerObjectId(connectedId, "connected container");
-    const connected = attestN8n && connectedId === plan.n8nContainerId
-      ? n8n
-      : await inspectContainer({
-          runProcess,
-          cwd,
-          dockerHost: plan.dockerHost,
-          containerId: connectedId,
-        });
-    const connectedName = parseContainerName(connected?.Name);
-    const endpointName = parseContainerName(
-      network.Containers?.[connectedId]?.Name,
-    );
-    const networkState = connected.NetworkSettings?.Networks?.[plan.networkName];
-    const ownsReservedIdentity = labelsMatchOwnedSidecar(
-      connected.Config?.Labels,
-      { installId, projectName },
-    );
-    if (
-      (connectedName === LOCAL_N8N_SIDECAR_HOSTNAME ||
-        endpointName === LOCAL_N8N_SIDECAR_HOSTNAME ||
-        (Array.isArray(networkState?.Aliases) &&
-          networkState.Aliases.includes(LOCAL_N8N_SIDECAR_HOSTNAME))) &&
-      !ownsReservedIdentity
-    ) {
-      throw new Error(
-        "The n8n-openai-oauth Docker network alias has a collision. Nothing was changed.",
-      );
+  for (const id of connectedIds) {
+    validateDockerObjectId(id, "connected container");
+    const item = inspected?.Id === id ? inspected : await inspect(id);
+    if (item?.Id !== id) throw new Error("A Docker network member changed during inspection.");
+    const endpoint = endpoints[id];
+    const containerName = parseContainerName(item.Name);
+    const endpointName = parseContainerName(endpoint?.Name);
+    const memberAliases = item.NetworkSettings?.Networks?.[network.Name]?.Aliases;
+    for (const alias of aliases) {
+      if ((containerName === alias || endpointName === alias ||
+          (Array.isArray(endpoint.Aliases) && endpoint.Aliases.includes(alias)) ||
+          (Array.isArray(memberAliases) && memberAliases.includes(alias))) && !ownsAlias(item, alias)) {
+        throw new Error("A private n8n Docker network alias has a collision. Nothing was changed.");
+      }
     }
   }
 }
@@ -1841,7 +1849,7 @@ async function reviewOwnedN8nReplacement(
       marker.dockerNetworkId !== selected.dockerNetworkId ||
       marker.networkName !== selected.networkName ||
       marker.n8nContainerName !== selected.n8nContainerName) {
-    throw new Error("The selected n8n target or old bridge changed before migration.");
+    throw new Error("Replacement needs the original n8n container and network. If Compose replaced n8n, sign out and remove the old bridge before setting up a new one.");
   }
   if (existingSiwc) await assertManagedSiwcCompose(fileSystem, installRoot, marker);
   const selectedDockerHost = await resolveLocalDockerHost({
@@ -2647,16 +2655,7 @@ export async function inspectStoppedLocalN8nSiwcInstallation(
         throw new Error("The selected account is not installed in this bridge.");
       }
       await assertManagedSiwcCompose(fileSystem, installRoot, marker);
-      const selectedDockerHost = await resolveLocalDockerHost({
-        runProcess, cwd: installRoot, env, platform,
-      });
-      if (selectedDockerHost !== marker.dockerHost) {
-        throw new Error("The selected Docker context changed.");
-      }
-      await attestPlanAndAlias({
-        plan: marker, runProcess, cwd: installRoot,
-        installId: marker.installId, projectName: marker.projectName,
-      });
+      await attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath });
       const ownership = await attestProjectOwnership({
         runProcess, cwd: installRoot, dockerHost: marker.dockerHost,
         installId: marker.installId, projectName: marker.projectName,
@@ -2727,16 +2726,7 @@ export async function manageLocalN8nSiwcInstallation(
           "An earlier Relmio built this connection's runtime, and it misses security fixes. Sign out and revoke, then review replacement with a fresh account before plan use resumes. Nothing was changed.",
         ), { code: "local_security_rebuild_required" });
       }
-      const selectedDockerHost = await resolveLocalDockerHost({
-        runProcess, cwd: installRoot, env, platform,
-      });
-      if (selectedDockerHost !== marker.dockerHost) {
-        throw new Error("The selected Docker context changed.");
-      }
-      await attestPlanAndAlias({
-        plan: marker, runProcess, cwd: installRoot,
-        installId: marker.installId, projectName: marker.projectName,
-      });
+      await attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath });
       const ownership = await attestProjectOwnership({
         runProcess, cwd: installRoot, dockerHost: marker.dockerHost,
         installId: marker.installId, projectName: marker.projectName,
@@ -2883,14 +2873,8 @@ async function runLocalCodexImages(
       const marker = validateMarker((await inspectManagedInstall({ fileSystem, installRoot })).marker);
       if (marker.registrationId !== registrationId) throw new Error(CODEX_IMAGES_NOT_RUNNING);
       await assertManagedSiwcCompose(fileSystem, installRoot, marker);
-      if (await resolveLocalDockerHost({ runProcess, cwd: installRoot, env, platform }) !== marker.dockerHost) {
-        throw new Error("The selected Docker context changed.");
-      }
+      await attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath });
       if (["status", "login-start", "sign-out"].includes(action)) {
-        await attestPlanAndAlias({
-          plan: marker, runProcess, cwd: installRoot,
-          installId: marker.installId, projectName: marker.projectName,
-        });
         const ownership = await attestProjectOwnership({
           runProcess, cwd: installRoot, dockerHost: marker.dockerHost,
           installId: marker.installId, projectName: marker.projectName, returnDetails: true,
@@ -2983,6 +2967,7 @@ export async function removeLocalN8nSidecar(
     if (marker.legacyInstallId) {
       throw new Error("This bridge retains an offline legacy credential volume and migration archive. Removal needs a separate reviewed cleanup; nothing was deleted.");
     }
+    await attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath });
     await attestProjectOwnership({
       runProcess,
       cwd: installRoot,

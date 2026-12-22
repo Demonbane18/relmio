@@ -171,6 +171,7 @@ function fakeDocker(destinationRoot, {
   let installed = false;
   let running = false;
   let maintenanceFault = null;
+  let n8nStopped = false;
   let buildFallbacks = 0;
   const projectName = `relmio-n8n-openai-oauth-${projectInstallId}`;
   const labels = {
@@ -248,6 +249,7 @@ function fakeDocker(destinationRoot, {
     if (joined === "context show") return ok("desktop-linux\n");
     if (args[0] === "container" && args[1] === "inspect") {
       if (args.at(-1) === N8N_ID && n8n.Id !== N8N_ID) return { code: 1, stdout: "", stderr: "old n8n container is gone" };
+      if (args.at(-1) === n8n.Id && n8nStopped) return ok(JSON.stringify({ ...n8n, State: { Running: false } }));
       const inspected = args.at(-1) === n8n.Id ? n8n : sidecar();
       if (args.at(-1) === `${projectName}-openai-oauth-1` && maintenanceFault === "foreign-reference") {
         inspected.Config.Image = "foreign:local";
@@ -257,7 +259,7 @@ function fakeDocker(destinationRoot, {
     if (args[0] === "network" && args[1] === "inspect") {
       return ok(JSON.stringify({ Id: networkDrift ? "9".repeat(64) : NETWORK_ID,
         Name: "relmio-test-assistant-shared", Driver: "bridge", Scope: "local", Internal: false,
-        Containers: { [n8n.Id]: { Name: n8n.Name.slice(1) },
+        Containers: { ...(n8nStopped ? {} : { [n8n.Id]: { Name: n8n.Name.slice(1) } }),
           ...(running ? { [containerId]: { Name: `${projectName}-openai-oauth-1` } } : {}) } }));
     }
     if (args[0] === "ps" && args.includes(`label=com.docker.compose.project=${projectName}`)) {
@@ -353,6 +355,9 @@ function fakeDocker(destinationRoot, {
   runner.setMaintenanceFault = value => { maintenanceFault = value; };
   runner.buildFallbacks = () => buildFallbacks;
   runner.recreateN8n = () => { n8n.Id = "9".repeat(64); n8n.Name = "/recreated-n8n"; };
+  runner.setN8nStopped = () => { n8nStopped = true; };
+  runner.changeNetwork = () => { networkDrift = true; };
+  runner.claimAlias = () => { n8n.NetworkSettings.Networks["relmio-test-assistant-shared"].Aliases.push("n8n-openai-oauth"); };
   return runner;
 }
 
@@ -584,6 +589,7 @@ test("local usage reads only the running owned sidecar's counts, with its read-o
   const runner = fakeDocker(destinationRoot);
   assert.equal(await getLocalN8nSidecarUsage(deps(homeDirectory, runner)), undefined, "nothing is installed");
   await installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true }, deps(homeDirectory, runner));
+  runner.recreateN8n();
   const reads = [];
   // The fake container runs the real usage command against its own SIWC storage.
   const container = async spec => {
@@ -659,6 +665,7 @@ test("local image sign-in runs one fixed CLI command in the owned running sideca
   const runner = fakeDocker(destinationRoot);
   await installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true }, deps(homeDirectory, runner));
   const installRoot = await resolveLocalN8nSidecarInstallRoot({ homeDirectory, env: {} });
+  runner.recreateN8n();
   const lockPath = join(dirname(dirname(dirname(installRoot))), ".relmio-local-n8n-openai-oauth.lock");
   const lockHeld = [];
   let respond = () => cliLine({ state: "off" });
@@ -918,6 +925,47 @@ async function bridgeFromRelease(t, release) {
     inspectStopped: () => inspectStoppedLocalN8nSiwcInstallation({ registrationId, confirmed: true }, deps(homeDirectory, runner)),
     remove: () => removeLocalN8nSidecar({ confirmed: true }, deps(homeDirectory, removing)),
   };
+}
+
+test("ChatGPT stays manageable after Compose recreates n8n", async t => {
+  const { runner, status, manage, inspectStopped, reviewReplacement, remove } = await bridgeFromRelease(t, "0.22.2");
+  runner.recreateN8n();
+  const current = await status();
+  assert.equal(current.state, "healthy");
+  await assert.rejects(reviewReplacement);
+  const paused = await manage("disable-plan", current.snapshot.auth.account.generation);
+  assert.equal((await inspectStopped()).account.planEnabled, false);
+  const resumed = await manage("enable-plan", paused.account.generation);
+  assert.equal(resumed.account.planEnabled, true);
+  assert.equal((await manage("sign-out", resumed.account.generation)).account.session, "signed-out");
+  assert.equal((await remove()).removed, true);
+});
+
+test("ChatGPT can sign out and remove a paused bridge while n8n is stopped", async t => {
+  const { runner, status, manage, inspectStopped, remove } = await bridgeFromRelease(t, "0.25.1");
+  runner.setN8nStopped();
+  const current = await status();
+  assert.equal(current.state, "healthy");
+  await manage("disable-plan", current.snapshot.auth.account.generation);
+  assert.equal((await status()).state, "stopped");
+  const { account } = await inspectStopped();
+  assert.equal((await manage("sign-out", account.generation)).account.session, "signed-out");
+  assert.equal((await remove()).removed, true);
+});
+
+for (const fault of ["changeNetwork", "claimAlias"]) {
+  test(`ChatGPT refuses a changed Docker boundary after installation: ${fault}`, async t => {
+    const { runner, homeDirectory, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
+    const { generation } = (await status()).snapshot.auth.account;
+    runner[fault]();
+    assert.equal((await status()).state, "unavailable");
+    await assert.rejects(() => manage("sign-out", generation));
+    assert.equal(runner.isRunning(), true);
+    const before = runner.calls.length;
+    assert.equal(await getLocalN8nSidecarUsage(deps(homeDirectory, runner)), undefined);
+    await assert.rejects(remove);
+    assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("exec") || args.includes("run")), false);
+  });
 }
 
 test("sidecar freshness warns about old Node and ws and refuses resume before Docker changes", async t => {
@@ -1655,6 +1703,7 @@ test("lost n8n acceptance reconciles after n8n recreation and resumes with a fre
   const result = await reconcileLocalN8nSiwcHandoff({ registration, confirmed: true }, deps(homeDirectory, runner));
   assert.equal(result.outcome, "finished");
   assert.equal(runner.calls.slice(before).some(call => call.args[0] === "container" && call.args.at(-1) === N8N_ID), false);
+  await assert.rejects(() => reviewLocalN8nSiwcResume({ registration }, deps(homeDirectory, runner)));
   const current = await readRegistration(registration);
   const freshPlan = { ...plan, n8nContainerId: "9".repeat(64), n8nContainerName: "recreated-n8n",
     authBinding: { ...plan.authBinding, generation: current.generation } };

@@ -17,6 +17,7 @@ import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
+import { attestLocalN8nAliases } from "./local-n8n-sidecar-installer.js";
 
 const COMPOSE_FILE = "docker-compose.yml";
 const MARKER_FILE = ".managed-by-relmio.json";
@@ -230,12 +231,20 @@ async function resolveDockerHost(runProcess, cwd, env, platform) {
   return host;
 }
 async function attestPlan(plan, runProcess, cwd, marker) {
-  const n8n = await inspectContainer(runProcess, cwd, plan.dockerHost, plan.n8nContainerId);
+  const n8n = await inspectContainer(runProcess, cwd, plan.dockerHost, plan.n8nContainerId).catch(() => {
+    throw new Error("Could not inspect the selected n8n container. Select a running n8n container and review a fresh plan.");
+  });
   if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true || n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId) throw new Error("The selected n8n container changed. Create and confirm a fresh plan.");
-  const network = await inspectNetwork(runProcess, cwd, plan.dockerHost, plan.networkName);
-  if (network.Id !== plan.dockerNetworkId || network.Name !== plan.networkName || network.Driver !== "bridge" || network.Internal === true || !network.Containers?.[plan.n8nContainerId]) throw new Error("The selected n8n Docker network changed. Create and confirm a fresh plan.");
-  const connected = Object.keys(network.Containers); if (connected.length > MAX_CONTAINERS) throw new Error("The selected n8n Docker network is too large to attest safely.");
-  for (const id of connected) { const item = id === plan.n8nContainerId ? n8n : await inspectContainer(runProcess, cwd, plan.dockerHost, id); const state = item.NetworkSettings?.Networks?.[plan.networkName]; const aliases = state?.Aliases; const claimed = [item.Name?.slice(1), network.Containers[id]?.Name, ...(Array.isArray(aliases) ? aliases : [])].includes(LOCAL_N8N_SUPERGROK_HOSTNAME) || [item.Name?.slice(1), network.Containers[id]?.Name, ...(Array.isArray(aliases) ? aliases : [])].includes(SERVICE_NAME); if (claimed && !labelsOwned(item.Config?.Labels, marker, true)) throw new Error("The n8n-supergrok Docker network alias has a collision. Nothing was changed."); }
+  await attestNetwork(marker, runProcess, cwd, n8n);
+}
+async function attestNetwork(marker, runProcess, cwd, n8n) {
+  const network = await inspectNetwork(runProcess, cwd, marker.dockerHost, marker.networkName);
+  if (network.Id !== marker.dockerNetworkId || network.Name !== marker.networkName || network.Driver !== "bridge" || network.Internal === true || (n8n && !network.Containers?.[n8n.Id])) throw new Error("The selected n8n Docker network changed. Create and confirm a fresh plan.");
+  await attestLocalN8nAliases({
+    network, inspected: n8n, aliases: [LOCAL_N8N_SUPERGROK_HOSTNAME, SERVICE_NAME],
+    inspect: id => inspectContainer(runProcess, cwd, marker.dockerHost, id),
+    ownsAlias: item => labelsOwned(item.Config?.Labels, marker, true),
+  });
 }
 async function attestOwned(marker, runProcess, cwd, { state = "absent" } = {}) {
   if (!["absent", "exact", "recovery"].includes(state)) throw new TypeError("The local SuperGrok ownership state is invalid.");
@@ -400,14 +409,14 @@ export async function installLocalN8nSuperGrok({ plan, confirmed }, dependencies
 }
 
 export async function attestLocalN8nSuperGrokInstallation({ installDirectory }, dependencies = {}) {
-  const { fileSystem = defaultFileSystem, runProcess = runLocalProcess, platform = process.platform } = dependencies;
+  const { fileSystem = defaultFileSystem, env = process.env, runProcess = runLocalProcess, platform = process.platform } = dependencies;
   const root = assertInstallRoot(installDirectory);
   const managed = await inspectManaged(fileSystem, root);
   const marker = managed.marker;
   if (!marker) throw new Error("The managed local n8n SuperGrok bridge is not installed.");
-  validateLocalDockerHost(marker.dockerHost, { platform });
   await attestManagedFiles(fileSystem, root, marker);
-  await attestPlan(marker, runProcess, root, marker);
+  if (await resolveDockerHost(runProcess, root, env, platform) !== marker.dockerHost) throw new Error("The selected Docker context changed.");
+  await attestNetwork(marker, runProcess, root);
   await attestOwned(marker, runProcess, root, { state: "exact" });
   await verify(marker, runProcess, root);
   return { installDirectory: root, projectName: marker.projectName, dockerHost: marker.dockerHost, serviceName: SERVICE_NAME, imageId: marker.imageId, networkName: marker.networkName };
@@ -431,6 +440,7 @@ export async function getLocalN8nSuperGrokStatus(dependencies = {}) {
       return { target: LOCAL_N8N_SUPERGROK_TARGET, managed: false, state: "unavailable" };
     }
     const { files } = await attestStoredManagedFiles(fileSystem, root, marker);
+    await attestNetwork(marker, runProcess, root);
     await attestOwned(marker, runProcess, root, { state: "recovery" });
     // Only this version writes the pinned Node.js base; any other Dockerfile built an older one.
     const securityRebuild = securityRebuildReasons(LOCAL_N8N_SUPERGROK_TARGET, undefined,
@@ -472,6 +482,8 @@ export async function removeLocalN8nSuperGrok({ confirmed }, dependencies = {}) 
       if (!managed.marker) throw new Error("The managed local n8n SuperGrok bridge is not installed.");
       const marker = managed.marker;
       const ownedFiles = await attestStoredManagedFiles(fileSystem, root, marker);
+      if (await resolveDockerHost(runProcess, root, env, platform) !== marker.dockerHost) throw new Error("The selected Docker context changed.");
+      await attestNetwork(marker, runProcess, root);
       await recoverOwnedProject(marker, runProcess, root);
       await removeFreshGeneratedRoot(fileSystem, root, ownedFiles.files, ownedFiles.rootIdentity);
       return { removed: true, target: LOCAL_N8N_SUPERGROK_TARGET };

@@ -12,6 +12,7 @@ import { validateDockerName } from "../domain/validation.js";
 import { runLocalProcess, validateLocalDockerHost, lockDownLocalPath } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
+import { attestLocalN8nAliases } from "./local-n8n-sidecar-installer.js";
 
 const ALIAS = "relmio-claude";
 // A companion keeps the image tag and Claude Code binary of the release it was built with.
@@ -140,7 +141,7 @@ function owned(container, marker) {
     labels["io.relmio.target"] === LOCAL_N8N_CLAUDE_TARGET && labels["io.relmio.install"] === marker.installId && labels["io.relmio.managed"] === "true";
 }
 // Docker lists only the containers that could be the companion: the exact name (engines match it with or without the
-// leading slash) or the Compose project label. Unrelated containers are never listed or inspected.
+// leading slash) or the Compose project label. The separate alias check covers peers on the selected network.
 const CANDIDATE_FILTERS = [`name=^/?${ALIAS}$`, `label=com.docker.compose.project=${ALIAS}`];
 async function resources(deps, root, host, marker, { requireOwnedVolume = false } = {}) {
   const listings = await Promise.all(CANDIDATE_FILTERS.map(filter =>
@@ -175,19 +176,24 @@ async function resources(deps, root, host, marker, { requireOwnedVolume = false 
   }
   return container;
 }
-async function boundary(deps, root, plan, marker) {
-  const n8n = await inspect(deps, root, plan.dockerHost, "container", plan.n8nContainerId);
-  const network = await inspect(deps, root, plan.dockerHost, "network", plan.networkName);
-  if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true ||
-      n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId ||
-      network.Id !== plan.dockerNetworkId || network.Name !== plan.networkName || network.Driver !== "bridge" || network.Internal === true ||
-      !network.Containers?.[plan.n8nContainerId] || Object.keys(network.Containers).length > 100) throw new Error("The selected n8n container or network changed. Review a fresh plan.");
-  for (const [id, endpoint] of Object.entries(network.Containers)) {
-    if (!ID.test(id)) throw new Error("The n8n Docker network metadata is invalid.");
-    const item = id === plan.n8nContainerId ? n8n : await inspect(deps, root, plan.dockerHost, "container", id);
-    const aliases = item.NetworkSettings?.Networks?.[plan.networkName]?.Aliases;
-    if ([item.Name?.slice(1), endpoint?.Name, ...(Array.isArray(aliases) ? aliases : [])].includes(ALIAS) && !owned(item, marker)) throw new Error("The relmio-claude Docker network alias has a collision. Nothing was changed.");
+async function boundary(deps, root, marker, { plan, container } = {}) {
+  const { dockerHost, dockerNetworkId } = plan ?? marker;
+  const networkName = plan ? plan.networkName : marker.network;
+  const network = await inspect(deps, root, dockerHost, "network", networkName);
+  if (network.Id !== dockerNetworkId || network.Name !== networkName || network.Driver !== "bridge" || network.Internal === true) {
+    throw new Error("The selected Docker network changed. Review a fresh plan.");
   }
+  if (plan) {
+    if (!network.Containers?.[plan.n8nContainerId]) throw new Error("Select a running n8n container on this network and review a fresh plan.");
+    container = await inspect(deps, root, dockerHost, "container", plan.n8nContainerId);
+    if (container.Id !== plan.n8nContainerId || container.Name !== `/${plan.n8nContainerName}` || container.State?.Running !== true ||
+        container.NetworkSettings?.Networks?.[networkName]?.NetworkID !== dockerNetworkId) throw new Error("The selected n8n container changed. Review a fresh plan.");
+  }
+  await attestLocalN8nAliases({
+    network, inspected: container, aliases: [ALIAS],
+    inspect: id => inspect(deps, root, dockerHost, "container", id),
+    ownsAlias: item => owned(item, marker),
+  });
 }
 async function launchHash(deps, root, marker, path = join(root, "launch.json"), { prepare = false } = {}) {
   if (!marker.imageId) {
@@ -253,7 +259,7 @@ export async function inspectLocalN8nClaudeHost(selection, dependencies = {}) {
   if (host !== safe.dockerHost) throw new Error("The selected Docker context changed.");
   await resources(deps, cwd, host, marker);
   const arch = claudeArchFromMachine((await run(deps, cwd, host, ["info", "--format", "{{.Architecture}}"])).stdout);
-  await boundary(deps, cwd, safe, marker);
+  await boundary(deps, cwd, marker, { plan: safe });
   return { arch };
 }
 
@@ -339,7 +345,7 @@ export async function installLocalN8nClaude({ plan, confirmed, review }, depende
         { exclusive: true, mode: [".env", "launch.json"].includes(file.path) ? 0o600 : 0o644 });
       await privateFile(deps.fileSystem, join(root, MARKER), `${JSON.stringify(marker)}\n`, { exclusive: true });
       await run(deps, root, marker.dockerHost, compose(["config", "--quiet"]));
-      await boundary(deps, root, normalized, marker);
+      await boundary(deps, root, marker, { plan: normalized });
       await resources(deps, root, marker.dockerHost, marker);
       await run(deps, root, marker.dockerHost, compose(["build", ALIAS]), { timeoutMs: 600_000 });
       marker.imageId = await ownedImage(deps, root, marker);
@@ -376,6 +382,7 @@ export async function attestLocalN8nClaudeInstallation({ installDirectory }, dep
   await ownedImage(deps, root, marker);
   await attestFiles(deps, root, marker);
   const container = await attestContainer(deps, root, marker);
+  await boundary(deps, root, marker, { container });
   return { installDirectory: root, projectName: ALIAS, dockerHost: marker.dockerHost, serviceName: ALIAS, containerId: container.Id };
 }
 
@@ -387,9 +394,10 @@ export async function getLocalN8nClaudeStatus(dependencies = {}) {
     const marker = await readMarker(deps, root);
     if (!marker) return absent;
     const host = await dockerHost(deps, root);
-    const container = await resources(deps, root, host, marker);
     if (host !== marker.dockerHost) throw new Error("Docker context changed.");
     await attestFiles(deps, root, marker, { skipLaunch: true });
+    const container = await resources(deps, root, host, marker);
+    await boundary(deps, root, marker, { container });
     const runtime = containerRuntime(container);
     const snapshot = createSafeLocalN8nClaudeSnapshot({ target: LOCAL_N8N_CLAUDE_TARGET, endpoint: LOCAL_N8N_CLAUDE_ENDPOINT,
       auth: { configured: true, disclosure: "one-time" }, canRemove: true, models: marker.models,
@@ -489,6 +497,7 @@ export async function changeLocalN8nClaude({ action, confirmed, review, keepLogi
     const launchImageMissing = action === "remove" && !(await ownedImage(deps, root, marker, { absentAllowed: true, recorded: true }));
     await attestFiles(deps, root, marker, { skipLaunch: launchImageMissing });
     const container = await attestContainer(deps, root, marker, { running: action === "sign-out" });
+    await boundary(deps, root, marker, { container });
     if (action === "renew" && !container) throw new Error("The managed Claude companion is missing.");
     if (action === "sign-out") {
       await run(deps, root, marker.dockerHost, ["exec", "-w", "/data/account/empty", container.Id, ...authArgs(marker.launchConfig.version), "logout"], { timeoutMs: 60_000, maxOutputBytes: 4096 });

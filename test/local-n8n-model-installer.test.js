@@ -41,6 +41,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
   const calls = [];
   let runtime = false, volume = false, helper = false, helperRunning = false, helperState = "downloading", operation = OPERATION, helperExpectedDigest = null, helperImage = false, runtimeImage = false, logChanges = {}, n8nAvailable = true, logsVisible = true, logsFail = false, restartHealthChecks = 0, pendingHealthChecks = 0, runtimeBudgetDrift = {}, helperBudgetDrift = {};
   const projectLabels = { "com.docker.compose.project": PROJECT, "io.relmio.managed": "true", "io.relmio.target": "n8n-local-model", "io.relmio.install": INSTALL };
+  let n8nId = N8N, n8nName = "fixture-n8n";
   const result = async spec => {
     calls.push(spec);
     assert.equal(spec.file, "docker");
@@ -61,11 +62,11 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
     if (args[0] === "version") return ok("29.0.0\n");
     if (args[0] === "info") return ok({ MemTotal: RESOURCE.memoryBytes, NCPU: RESOURCE.cpus });
     if (args[0] === "run") return ok({ bytes: diskAvailableBytes });
-    if (args[0] === "ps" && args.includes("status=running")) return ok({ ID: N8N, Image: "docker.n8n.io/n8nio/n8n:latest" });
+    if (args[0] === "ps" && args.includes("status=running")) return ok(n8nAvailable ? { ID: n8nId, Image: "docker.n8n.io/n8nio/n8n:latest" } : "");
     if (args[0] === "ps" && args.includes(`label=com.docker.compose.project=${PROJECT}`)) return ok([...(runtime ? [{ ID: RUNTIME }] : []), ...(helper ? [{ ID: HELPER }] : [])].map(JSON.stringify).join("\n"));
     if (args[0] === "volume" && args[1] === "ls") return ok(volume ? { Name: VOLUME } : "");
     if (args[0] === "container" && args[1] === "inspect") {
-      if (at === N8N) return n8nAvailable ? ok({ Id: N8N, Image: IMAGE, Name: "/fixture-n8n", Config: { Image: "docker.n8n.io/n8nio/n8n:latest" }, State: { Running: true }, NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: ["fixture-n8n"] } } } }) : absent();
+      if (at === n8nId) return n8nAvailable ? ok({ Id: n8nId, Image: IMAGE, Name: `/${n8nName}`, Config: { Image: "docker.n8n.io/n8nio/n8n:latest" }, State: { Running: true }, NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [n8nName] } } } }) : absent();
       if (at === "8".repeat(64)) return ok({ Id: at, Name: "/foreign-model", Config: { Labels: {} }, NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: ["n8n-local-model"] } } } });
       if ((at === RUNTIME || at === `${PROJECT}-local-model-1`) && runtime) return ok({
         Id: RUNTIME, Image: imageDrift ? HELPER_IMAGE : IMAGE, Name: `/${PROJECT}-local-model-1`,
@@ -95,7 +96,7 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
       if ((at === HELPER || at === `${PROJECT}-model-pull-${operation}`) && helper) return ok({ Id: HELPER, Image: HELPER_IMAGE, Name: `/${PROJECT}-model-pull-${operation}`, Config: { Image: `relmio-n8n-local-model-acquisition-${INSTALL}:local`, Cmd: [MODEL, operation, ...(helperExpectedDigest ? [helperExpectedDigest] : [])], Labels: { ...projectLabels, "com.docker.compose.service": "acquisition", "com.docker.compose.oneoff": "True", "io.relmio.operation": operation } }, State: { Running: helperRunning, Status: helperRunning ? "running" : "exited", ExitCode: helperState === "model-ready" ? 0 : 1 }, HostConfig: { PortBindings: {}, Privileged: false, ReadonlyRootfs: true, RestartPolicy: { Name: "no" }, PidsLimit: 64, Memory: 268_435_456, MemorySwap: 268_435_456, NanoCpus: 500_000_000, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], ...helperBudgetDrift }, Mounts: [], NetworkSettings: { Networks: { "fixture-net": { NetworkID: NETWORK, Aliases: [] } }, Ports: {} } });
       return absent();
     }
-    if (args[0] === "network") return ok({ Id: NETWORK, Name: "fixture-net", Driver: "bridge", Scope: "local", Internal: false, Options: networkOptions, ...networkFlags, Containers: { ...(n8nAvailable ? { [N8N]: { Name: "fixture-n8n" } } : {}), ...(runtime ? { [RUNTIME]: { Name: `${PROJECT}-local-model-1` } } : {}), ...(aliasCollision ? { ["8".repeat(64)]: { Name: "n8n-local-model" } } : {}) } });
+    if (args[0] === "network") return ok({ Id: NETWORK, Name: "fixture-net", Driver: "bridge", Scope: "local", Internal: false, Options: networkOptions, ...networkFlags, Containers: { ...(n8nAvailable ? { [n8nId]: { Name: n8nName } } : {}), ...(runtime ? { [RUNTIME]: { Name: `${PROJECT}-local-model-1` } } : {}), ...(aliasCollision ? { ["8".repeat(64)]: { Name: "foreign-model" } } : {}) } });
     if (args[0] === "volume" && args[1] === "inspect") {
       if (!volume && at === VOLUME) return foreignVolume ? ok({ Name: VOLUME, Labels: {} }) : absent();
       return ok({ Name: VOLUME, Labels: { ...projectLabels } });
@@ -132,6 +133,9 @@ function runner({ networkOptions = {}, networkFlags = {}, aliasCollision = false
   result.complete = (phase = "model-ready", changes = {}) => { helperRunning = false; helperState = phase; logChanges = changes; };
   result.state = () => ({ runtime, volume, helper, helperImage });
   result.setN8nAvailable = value => { n8nAvailable = value; };
+  result.recreateN8n = () => { n8nId = "9".repeat(64); n8nName = "new-n8n"; };
+  result.changeNetwork = () => { networkFlags.Id = "7".repeat(64); };
+  result.claimAlias = () => { aliasCollision = true; };
   result.setLogsVisible = value => { logsVisible = value; };
   result.setLogsFail = value => { logsFail = value; };
   result.setFailImagePull = value => { failImagePull = value; };
@@ -472,6 +476,32 @@ test("an inference-only retry binds the installed digest and refuses a mutable m
   const operation = runProcess.calls.findLast(item => item.args[0] === "compose" && item.args.includes("run"));
   assert.deepEqual(operation.args.slice(-3), [MODEL, RETRY, DIGEST]);
 });
+
+test("local model stays manageable after Compose recreates n8n", async t => {
+  const runProcess = runner();
+  const dependencies = safe({ homeDirectory: await home(t), runProcess });
+  await installLocalN8nModel({ plan: plan(), confirmed: true }, dependencies);
+  runProcess.complete();
+  runProcess.recreateN8n();
+  assert.equal((await getLocalN8nModelStatus(dependencies)).status, "model-ready");
+  const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
+  assert.equal((await applyLocalN8nModelAction({ review, confirmed: true }, dependencies)).removed, true);
+  assert.equal(runProcess.state().volume, false);
+});
+
+for (const fault of ["changeNetwork", "claimAlias"]) {
+  test(`local model refuses a changed Docker boundary after installation: ${fault}`, async t => {
+    const runProcess = runner();
+    const dependencies = safe({ homeDirectory: await home(t), runProcess });
+    await installLocalN8nModel({ plan: plan(), confirmed: true }, dependencies);
+    runProcess.complete();
+    const review = await reviewLocalN8nModelAction({ action: "remove", removeModelData: true }, dependencies);
+    runProcess[fault]();
+    assert.equal((await getLocalN8nModelStatus(dependencies)).status, "unavailable");
+    await assert.rejects(() => applyLocalN8nModelAction({ review, confirmed: true }, dependencies));
+    assert.equal(runProcess.state().volume, true);
+  });
+}
 
 test("full removal needs cache-specific review, rejects stale identity and removes only attested owned resources", async t => {
   const directory = await home(t), runProcess = runner();

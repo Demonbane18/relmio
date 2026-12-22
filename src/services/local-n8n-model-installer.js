@@ -22,7 +22,7 @@ import { validateDockerName } from "../domain/validation.js";
 import { attestLocalDockerBuilder, lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
-import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
+import { attestLocalN8nAliases, discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
 
 const MARKER_FILE = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";
@@ -32,7 +32,6 @@ const SERVICE = "local-model";
 const HELPER = "acquisition";
 const VOLUME = "model-cache";
 const MAX_METADATA = 1024 * 1024;
-const MAX_RESOURCES = 100;
 const DOCKER_ENV = new Set(["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "BUILDKIT_HOST", "BUILDX_BUILDER", "BUILDX_CONFIG"]);
 const ID = /^[a-f0-9]{64}$/u;
 const SHORT_ID = /^[a-f0-9]{32}$/u;
@@ -176,21 +175,21 @@ async function context(boundary, cwd, env, platform) {
   return validateLocalDockerHost(parse(stdout.trim(), "Docker context"), { platform });
 }
 async function selection(plan, marker, boundary, cwd) {
-  const n8n = await inspect(boundary, marker, cwd, "container", plan.n8nContainerId);
-  if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true || n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId || !/^(?:(?:(?:docker\.n8n\.io|docker\.io)\/)?n8nio\/n8n)(?::[A-Za-z0-9_.-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/u.test(n8n.Config?.Image)) throw new Error("Selected n8n container changed. Review again.");
-  const network = await inspect(boundary, marker, cwd, "network", plan.networkName);
+  const n8n = await inspect(boundary, marker, cwd, "container", plan.n8nContainerId).catch(() => {
+    throw new Error("Selected n8n container inspection failed. Start the reviewed container. If it was replaced, review cache removal before setting up the model again.");
+  });
+  if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true || n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId || !/^(?:(?:(?:docker\.n8n\.io|docker\.io)\/)?n8nio\/n8n)(?::[A-Za-z0-9_.-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/u.test(n8n.Config?.Image)) throw new Error("Selected n8n container changed. Start the reviewed n8n container under its original name and review again.");
+  await attestNetwork(marker, boundary, cwd, n8n);
+}
+async function attestNetwork(marker, boundary, cwd, n8n) {
+  const network = await inspect(boundary, marker, cwd, "network", marker.networkName);
   assertLocalModelNetworkEligibility(network);
-  if (network.Id !== plan.dockerNetworkId || network.Name !== plan.networkName || !network.Containers?.[plan.n8nContainerId]) throw new Error("Selected n8n network changed. Review again.");
-  const peers = Object.keys(network.Containers);
-  if (peers.length > MAX_RESOURCES) throw new Error("The selected Docker network is too large to attest.");
-  for (const id of peers) {
-    if (!ID.test(id)) throw new Error("Invalid Docker network member identity.");
-    const peer = id === plan.n8nContainerId ? n8n : await inspect(boundary, marker, cwd, "container", id);
-    const aliases = peer.NetworkSettings?.Networks?.[plan.networkName]?.Aliases;
-    const names = [peer.Name?.slice(1), network.Containers[id]?.Name, ...(Array.isArray(aliases) ? aliases : [])];
-    if (names.some(name => name === LOCAL_N8N_MODEL_HOSTNAME || name === SERVICE) && !labelsMatch(peer.Config?.Labels, marker)) throw new Error("The private model network alias is already in use.");
-  }
-  return n8n;
+  if (network.Id !== marker.dockerNetworkId || network.Name !== marker.networkName || (n8n && !network.Containers?.[n8n.Id])) throw new Error("Selected n8n network changed. Review again.");
+  await attestLocalN8nAliases({
+    network, inspected: n8n, aliases: [LOCAL_N8N_MODEL_HOSTNAME, SERVICE],
+    inspect: id => inspect(boundary, marker, cwd, "container", id),
+    ownsAlias: item => labelsMatch(item.Config?.Labels, marker) && item.Config.Labels["com.docker.compose.service"] === SERVICE,
+  });
 }
 async function resources(boundary, marker, cwd) {
   const filter = `label=com.docker.compose.project=${marker.projectName}`;
@@ -491,6 +490,7 @@ export async function getLocalN8nModelStatus(dependencies = {}) {
     if (!marker) return absent;
     if (await context(runProcess, root, env, platform) !== marker.dockerHost) return { ...absent, status: "unavailable" };
     await attestFiles(fs, root, marker, platform, lockDownPath);
+    await attestNetwork(marker, runProcess, root);
     return await observed(marker, root, runProcess);
   } catch { return { ...absent, status: "unavailable" }; }
 }
@@ -507,7 +507,7 @@ export async function reviewLocalN8nModelAction({ action, removeModelData = fals
       const marker = await managed(fs, root);
       if (!marker || await context(runProcess, root, env, platform) !== marker.dockerHost) throw new Error("Selected Docker context changed.");
       digest = (await retryCandidate(marker, root, runProcess, fs, platform, lockDownPath, readAcquisition, readCatalog)).digest;
-    } catch { throw new Error("The model installation is not safe for retry."); }
+    } catch { throw new Error("The model installation is not safe for retry. Check the owned model files and make sure the original n8n container is running on the selected network."); }
   }
   return { action, installId: status.installId, modelId: status.modelId, modelDigest: digest, endpoint: status.endpoint, removeModelData, networkName: status.networkName, containerName: status.containerName, resourceBudget: status.resourceBudget, operationId: status.operationId };
 }

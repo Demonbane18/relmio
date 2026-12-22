@@ -96,8 +96,8 @@ See the [direct OAuth route](supergrok-oauth-route-decision.md) and
 - Docker Engine or Docker Desktop with Docker Compose v2 on the local computer.
 - A free loopback port for a local endpoint: `14500` for native Codex, `14501`
   for Codex Chat Adapter, or `14502` for the Grok Build adapter.
-- For a private n8n companion, a running official n8n container and existing
-  shared Docker network.
+- To install a private n8n companion, a running official n8n container and
+  an existing shared Docker network.
 - For the local-model companion, enough measured Docker-engine memory, CPU and
   available disk for one allowlisted model. See [Private local models](local-models.md)
   for capacity details and the download/resource review.
@@ -217,11 +217,17 @@ its selected model and measured resource plan. No marker contains a provider
 credential. Relmio uses those identities to distinguish its resources from
 another checkout or user's resources on the same Docker Engine.
 
+Once setup finishes, you can manage ChatGPT, Grok, Claude, local models and
+Assistant tools even if you rename or stop n8n, or Compose replaces its
+container. Keep the same Docker host and network ID. Relmio still checks its
+own resources and refuses to proceed if another container claims a companion's
+network alias. A healthy companion does not tell you whether n8n can reach it.
+
 ## Self-hosted n8n bridge
 
-The OpenAI-compatible n8n sidecar uses the selected SIWC registration and
-requires an existing n8n container and shared Docker network. The wizard
-re-attests the selected container, network, and Docker host before writing.
+The OpenAI-compatible n8n sidecar uses the selected SIWC registration. For
+installation, replacement and session transfer, the wizard checks the
+reviewed running n8n container, network and Docker host before writing.
 Sidecar installation leaves n8n's Compose file, image and lifecycle unchanged.
 For n8n created by Relmio, the approved install can add its local connection
 credential. Other n8n installations require manual entry.
