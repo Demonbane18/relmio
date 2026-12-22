@@ -14,12 +14,15 @@ async function withSidecar(t) {
   const post = (path, body) => fetch(`http://127.0.0.1:${sidecar.port}/v1${path}`, {
     method: "POST", headers: { authorization: `Bearer ${TEST_KEY}`, "content-type": "application/json" }, body: JSON.stringify(body),
   });
-  return { upstream, post };
+  return { upstream, post, paths: sidecar.paths };
 }
 
 test("a Responses tool turn through the real sidecar rebuilds the mock's empty terminal output", async (t) => {
-  const { upstream, post } = await withSidecar(t);
-  const first = await post("/responses", { model: MODEL, input: [{ role: "user", content: "6 times 7?" }], tools: [calculator] });
+  const { upstream, post, paths } = await withSidecar(t);
+  const fixture = JSON.parse(await readFile(new URL("n8n/workflows/agent-responses.json", import.meta.url), "utf8"));
+  const prompt = fixture.nodes.find((node) => node.name === "AI Agent").parameters.options.systemMessage;
+  const input = [{ role: "system", content: prompt }, { role: "user", content: "6 times 7?" }];
+  const first = await post("/responses", { model: MODEL, input, tools: [calculator] });
   assert.equal(first.status, 200);
   const call = (await first.json()).output.find((item) => item.type === "function_call");
   assert.deepEqual([call.name, call.arguments], ["Calculator", TOOL_ARGUMENTS]);
@@ -27,14 +30,27 @@ test("a Responses tool turn through the real sidecar rebuilds the mock's empty t
   assert.deepEqual([sent.store, sent.stream, sent.tools, sent.input[0].type, sent.input[0].tools[0].name], [false, true, undefined, "additional_tools", "Calculator"]);
 
   const second = await post("/responses", { model: MODEL, tools: [calculator],
-    input: [{ role: "user", content: "6 times 7?" }, call, { type: "function_call_output", call_id: call.call_id, output: TOOL_RESULT }] });
+    input: [...input, call, { type: "function_call_output", call_id: call.call_id, output: TOOL_RESULT }] });
   const message = (await second.json()).output.find((item) => item.type === "message");
   assert.equal(message.content[0].text, ANSWER);
-  assert.deepEqual(checkExecution({ outputs: {}, tool: "Calculator" }, { data: { resultData: { runData: {} } } }, upstream.requests), []);
+  const spec = WORKFLOWS.find(({ id }) => id === fixture.id);
+  const run = { data: { resultData: { runData: { "AI Agent": [{ data: { main: [[{ json: { output: message.content[0].text } }]] } }] } } } };
+  assert.deepEqual(checkExecution(spec, run, upstream.requests, paths), []);
+  assert.notDeepEqual(checkExecution(spec, run, upstream.requests, ["/v1/responses", "/v1/chat/completions"]), []);
+  assert.deepEqual(paths, ["/v1/responses", "/v1/responses"]);
+  const secondInput = upstream.requests[1].body.input;
+  const developer = secondInput.find((item) => item.content === prompt);
+  developer.role = "user";
+  assert.notDeepEqual(checkExecution(spec, run, upstream.requests, paths), []);
+  developer.role = "developer";
+  developer.content = "Different instructions";
+  assert.notDeepEqual(checkExecution(spec, run, upstream.requests, paths), []);
+  secondInput.splice(secondInput.indexOf(developer), 1);
+  assert.notDeepEqual(checkExecution(spec, run, upstream.requests, paths), []);
 });
 
 test("Chat Completions through the real sidecar gets the mock's answer and streamed tool call", async (t) => {
-  const { upstream, post } = await withSidecar(t);
+  const { upstream, post, paths } = await withSidecar(t);
   const plain = await post("/chat/completions", { model: MODEL, messages: [{ role: "user", content: "Hi" }] });
   assert.equal((await plain.json()).choices[0].message.content, ANSWER);
   const streamed = await post("/chat/completions", { model: MODEL, stream: true, messages: [{ role: "user", content: "6 times 7?" }],
@@ -42,16 +58,18 @@ test("Chat Completions through the real sidecar gets the mock's answer and strea
   const chunks = (await streamed.text()).split("\n").filter((line) => line.startsWith("data: {")).map((line) => JSON.parse(line.slice(6)));
   assert.equal(chunks.find((chunk) => chunk.choices[0]?.delta?.tool_calls?.[0]?.id)?.choices[0].delta.tool_calls[0].function.name, "Calculator");
   assert.equal(chunks.at(-1).choices[0].finish_reason, "tool_calls");
+  assert.deepEqual(paths, ["/v1/chat/completions", "/v1/chat/completions"]);
   assert.deepEqual(upstream.requests.map(({ body }) => [body.store, body.stream]), [[false, true], [false, true]]);
 });
 
 test("checkExecution names every way a run can fail", () => {
-  const spec = { outputs: { "AI Agent": (json) => json?.output }, tool: "Calculator" };
+  const paths = ["/v1/responses"];
+  const spec = { outputs: { "AI Agent": (json) => json?.output }, tool: "Calculator", paths };
   const run = (output, error) => ({ data: { resultData: { error, runData: { "AI Agent": [{ data: { main: [[{ json: { output: "step" } }]] } }, { data: { main: [[{ json: { output } }]] } }] } } } });
   const offer = { model: MODEL, store: false, stream: true, input: [{ type: "additional_tools", role: "developer", tools: [calculator] }] };
   const answer = { model: MODEL, store: false, stream: true, input: [{ type: "function_call_output", call_id: "c", output: `{"response":"${TOOL_RESULT}"}` }] };
   const requests = [{ body: offer }, { body: answer }];
-  assert.deepEqual(checkExecution(spec, run(ANSWER), requests), []);
+  assert.deepEqual(checkExecution(spec, run(ANSWER), requests, paths), []);
   for (const [actual, input, problem] of [
     [run("other"), requests, /AI Agent returned "other"/u],
     [run(ANSWER, { message: "Bad request" }), requests, /execution error: Bad request/u],
@@ -63,7 +81,7 @@ test("checkExecution names every way a run can fail", () => {
     [run(ANSWER), [{ body: { ...offer, input: [] } }, { body: answer }], /did not offer Calculator/u],
     [run(ANSWER), [{ body: offer }, { body: { ...answer, input: [] } }], /result 42/u],
     [run(ANSWER), [{ body: { ...offer, input: [...offer.input, { type: "message", role: "system", content: "x" }] } }, { body: answer }], /system message reached upstream/u],
-  ]) assert.match(checkExecution(spec, actual, input).join("\n"), problem);
+  ]) assert.match(checkExecution(spec, actual, input, paths).join("\n"), problem);
 });
 
 test("parseExecuteOutput reads the run from n8n's JSON log lines and refuses output without one", () => {
@@ -103,6 +121,8 @@ test("each workflow file meets the n8n CLI's import and execute rules and has a 
       for (const node of Object.keys(spec.outputs)) assert.ok(names.includes(node), `${file} ${node}`);
       const model = workflow.nodes.map((node) => node.parameters.model?.value ?? node.parameters.modelId?.value).find(Boolean);
       if (model) assert.equal(model, spec.model ?? MODEL, file);
+      const agent = workflow.nodes.find((node) => node.name === "AI Agent");
+      if (agent) assert.equal(spec.systemMessage, agent.parameters.options.systemMessage, file);
     }
   }
   assert.deepEqual(ids.sort(), WORKFLOWS.map(({ id }) => id).sort());
