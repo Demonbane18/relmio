@@ -159,27 +159,15 @@ jobs:
       - name: Type-check the hosted web app
         run: npm run typecheck
 
-      - name: Build the native Vercel application
+      - name: Build the Vercel fallback
         run: npm run build:vercel
 
-      - name: Build and test the rollback hosting application
+      - name: Build and test the Cloudflare Worker
         run: npm test
 
-      - name: Audit hosted web production dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Report the full hosted web audit without blocking
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          {
-            echo "## Hosted web audit including development tools (not blocking)"
-            echo
-            echo '```text'
-            npm audit || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      # The production Worker bundles code from devDependencies, including plugin-rsc.
+      - name: Audit all hosted web dependencies
+        run: npm audit --audit-level=high
 
   windows-bootstrap:
     name: Native Windows installer and browser wizard
