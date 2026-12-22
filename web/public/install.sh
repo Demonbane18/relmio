@@ -122,8 +122,11 @@ if [ "$git_bash_windows" -eq 0 ] && node_path="$(command -v node 2>/dev/null)"; 
     say "${node_problem}; using a verified temporary runtime."
   elif [ -f "$npx_path" ] && [ -x "$npx_path" ]; then
     say "Using installed Node.js ${installed_node_version} runtime."
+    say "Starting the newest Relmio wizard. Please wait..."
+    # npm opens up to 15 connections at once, and some networks stall part of such a burst for
+    # half a minute or more. Every installer uses one connection, which npm reuses.
     RELMIO_FOREGROUND_WIZARD=1 \
-      "$npx_path" --yes --ignore-scripts relmio@latest < "$terminal_input"
+      "$npx_path" --yes --ignore-scripts --maxsockets=1 relmio@latest < "$terminal_input"
     exit $?
   else
     say "Installed Node.js ${installed_node_version} has no npx in its folder; using a verified temporary runtime."
@@ -274,7 +277,7 @@ fi
 [ -f "$npx_cli" ] \
   || fail "The verified Node.js archive did not contain npm."
 
-say "Starting the newest Relmio wizard."
+say "Starting the newest Relmio wizard. Please wait..."
 node_directory="${node_binary%/*}"
 if [ "$git_bash_windows" -eq 1 ]; then
   node_path_preload="$temporary_directory/relmio-path.cjs"
@@ -292,9 +295,9 @@ if [ "$git_bash_windows" -eq 1 ]; then
   RELMIO_FOREGROUND_WIZARD=1 \
     MSYS2_ENV_CONV_EXCL="PATH${MSYS2_ENV_CONV_EXCL:+;$MSYS2_ENV_CONV_EXCL}" \
     PATH="$windows_path" \
-    "$winpty_binary" "$node_binary" --require "$node_path_preload" "$npx_cli" --yes --ignore-scripts relmio@latest < "$terminal_input"
+    "$winpty_binary" "$node_binary" --require "$node_path_preload" "$npx_cli" --yes --ignore-scripts --maxsockets=1 relmio@latest < "$terminal_input"
 else
   RELMIO_FOREGROUND_WIZARD=1 \
     PATH="$node_directory${PATH:+:$PATH}" \
-    "$node_binary" "$npx_cli" --yes --ignore-scripts relmio@latest < "$terminal_input"
+    "$node_binary" "$npx_cli" --yes --ignore-scripts --maxsockets=1 relmio@latest < "$terminal_input"
 fi

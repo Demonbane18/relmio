@@ -371,3 +371,25 @@ logs nothing; what Cloudflare logs and keeps is unknown.
 **Open.** The sources cannot confirm the state of Relmio's application for
 hosted sign-in. Whether "Codex Chat Adapter" fits OpenAI's naming rules needs an
 owner's review.
+
+## Addendum: installer downloads, December 23
+
+This change alters how the hosted installers download Relmio. It does not touch
+sign-in, plan permission, model access or stored credentials, so no other
+OpenAI document applies to it.
+
+The [Sign in with ChatGPT article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+was fetched again on December 23, 2026. It shows "Updated 21 days ago", the same
+revision as in the [source table](#sources-and-dates).
+
+**Identity, plan permission and capability.** Unchanged. The installers request
+no scope and call no OpenAI service.
+
+**Data.** The installers read the version of the installed Node.js, except on
+Git Bash. They fetch Relmio and its dependencies from `registry.npmjs.org`, and
+Node.js from `nodejs.org` when they find no patched version they can reuse, or
+always on Git Bash. The script itself comes from `relmio.jpfusin.tech`. The
+change adds no recipient and sends no new data. npm keeps its own debug log on
+this computer, as before.
+
+**Unknown.** Nothing new. The points above remain open.

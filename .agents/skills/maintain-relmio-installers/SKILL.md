@@ -28,7 +28,7 @@ Search for every published installer command before editing. Use the `sync-relmi
 
 - Keep native macOS/Linux, Homebrew, PowerShell, Command Prompt, and NPX choices when they are public.
 - Prefer an installed compatible Node.js runtime. A portable fallback must use HTTPS, an exact upstream SHA-256, a unique temporary directory, safe quoting, and guaranteed cleanup.
-- Pass `--yes --ignore-scripts relmio@latest`. Scope `RELMIO_FOREGROUND_WIZARD=1` to the child invocation and restore caller state.
+- Pass `--yes --ignore-scripts --maxsockets=1 relmio@latest`. One npm connection avoids stalls on networks that drop part of npm's default burst of 15. Scope `RELMIO_FOREGROUND_WIZARD=1` to the child invocation and restore caller state.
 - PowerShell must support Windows PowerShell 5.1 and PowerShell 7 without requiring Git Bash. Do not use `exit`, leak preference/TLS changes, or invoke a POSIX npm shim.
 - CMD must avoid overwriting an existing temporary launcher and must preserve the caller's environment and exit status.
 - POSIX shell must retain its controlling terminal and must not assume Homebrew or a package manager exists.

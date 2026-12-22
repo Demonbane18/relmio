@@ -137,7 +137,7 @@ Node.js runtime and uses Git for Windows' bundled `winpty` bridge so the wizard
 keeps its interactive terminal:
 
 ```bash
-curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
+curl -fsSL --connect-timeout 10 --retry 3 https://relmio.jpfusin.tech/install.sh | sh
 ```
 
 Direct NPX on Git Bash 2.38.1 still needs `MSYS=enable_pcon` for that one

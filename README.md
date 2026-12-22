@@ -86,7 +86,7 @@ bridge and a checksum-verified temporary Node.js runtime, even when Node.js is
 already installed:
 
 ```bash
-curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
+curl -fsSL --connect-timeout 10 --retry 3 https://relmio.jpfusin.tech/install.sh | sh
 ```
 
 If you deliberately run NPX directly from Git Bash 2.38.1, prefix that one

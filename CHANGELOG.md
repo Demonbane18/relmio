@@ -21,6 +21,13 @@ checks the registry separately after publication.
 
 ### Fixed
 
+- **Install command that seems to do nothing.** When the connection to the
+  website stalled, the curl command printed nothing and kept waiting, for 75
+  seconds on macOS. The macOS, Linux and Command Prompt commands now give up on
+  a connection that is not set up within 10 seconds, and try three more times.
+- **Slow start after the download.** The hosted installers now get Relmio over
+  one npm connection. npm's default of up to 15 at once stalled for half a
+  minute or longer on some networks.
 - On the website, some page styles lost to the shared ones after the move to
   Cloudflare. The home headline was too small, the Pause button stretched
   across the scene and a few cards had no spacing.

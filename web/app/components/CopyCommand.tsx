@@ -10,7 +10,7 @@ const installMethods = [
   {
     id: "posix",
     label: "macOS / Linux",
-    command: "curl -fsSL https://relmio.jpfusin.tech/install.sh | sh",
+    command: "curl -fsSL --connect-timeout 10 --retry 3 https://relmio.jpfusin.tech/install.sh | sh",
     note: "For macOS, Linux, WSL, or Git Bash. Runs a foreground one-shot wizard; no preinstalled Node.js required.",
     prompt: "$",
   },
@@ -38,7 +38,7 @@ const installMethods = [
     id: "cmd",
     label: "CMD",
     command:
-      'for /f "delims=" %F in ("%TEMP%\\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else ("%SystemRoot%\\System32\\curl.exe" -fsSL --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F")',
+      'for /f "delims=" %F in ("%TEMP%\\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else ("%SystemRoot%\\System32\\curl.exe" -fsSL --connect-timeout 10 --retry 3 --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F")',
     note: "For Command Prompt, not PowerShell. This non-admin bootstrap verifies a temporary runtime unless the first node.exe Command Prompt finds is Node.js 24.24.0+ or 26.15.1+ with npx.cmd in its folder, and runs as a foreground one-shot wizard.",
     prompt: ">",
   },

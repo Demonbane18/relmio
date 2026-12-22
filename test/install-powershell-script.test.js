@@ -129,9 +129,8 @@ test(
         join(fakeBin, "npx.cmd"),
         [
           "@echo off",
-          '> "%RELMIO_TEST_LOG%" echo %~1',
-          '>> "%RELMIO_TEST_LOG%" echo %~2',
-          '>> "%RELMIO_TEST_LOG%" echo %~3',
+          // The real npx.cmd also passes %* on. cmd splits %1, %2, ... at an equals sign.
+          '> "%RELMIO_TEST_LOG%" echo %*',
           '>> "%RELMIO_TEST_LOG%" echo foreground=%RELMIO_FOREGROUND_WIZARD%',
           "",
         ].join("\r\n"),
@@ -154,7 +153,7 @@ test(
       await writeExecutable(
         join(fakeBin, "npx"),
         `#!/bin/sh
-printf "%s\\n" "$@" > "$RELMIO_TEST_LOG"
+printf "%s\\n" "$*" > "$RELMIO_TEST_LOG"
 printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_LOG"
 `,
       );
@@ -216,7 +215,7 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
         assert.match(stdout, new RegExp(`FOREGROUND:${scenario.expectedRestoration}`, "u"));
         assert.deepEqual(
           (await readFile(scenarioLog, "utf8")).trim().split(/\r?\n/u),
-          ["--yes", "--ignore-scripts", "relmio@latest", "foreground=1"],
+          ["--yes --ignore-scripts --maxsockets=1 relmio@latest", "foreground=1"],
         );
       });
     }
@@ -237,13 +236,13 @@ async function runInstallerWithFakeNode(powershell, root, name, version, hasNpx)
     if (hasNpx) {
       await writeFile(
         join(fakeBin, "npx.cmd"),
-        ["@echo off", '> "%RELMIO_TEST_LOG%" echo %~1', '>> "%RELMIO_TEST_LOG%" echo %~2', '>> "%RELMIO_TEST_LOG%" echo %~3', ""].join("\r\n"),
+        ["@echo off", '> "%RELMIO_TEST_LOG%" echo %*', ""].join("\r\n"),
         "utf8",
       );
     }
   } else {
     await writeExecutable(join(fakeBin, "node"), `#!/bin/sh\nprintf "%s\\n" ${JSON.stringify(version)}\n`);
-    if (hasNpx) await writeExecutable(join(fakeBin, "npx"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$RELMIO_TEST_LOG"\n');
+    if (hasNpx) await writeExecutable(join(fakeBin, "npx"), '#!/bin/sh\nprintf "%s\\n" "$*" > "$RELMIO_TEST_LOG"\n');
   }
   await writeFile(
     wrapper,
@@ -295,7 +294,7 @@ test("PowerShell installer reuses only a patched Node.js 24 or 26 runtime with n
       assert.ok(result.stdout.includes(`Relmio installer: ${expected}`), result.stdout);
       if (expected.startsWith("Using")) {
         assert.equal(result.code, 0, result.stdout);
-        assert.deepEqual(result.npx, ["--yes", "--ignore-scripts", "relmio@latest"]);
+        assert.deepEqual(result.npx, ["--yes --ignore-scripts --maxsockets=1 relmio@latest"]);
         assert.equal(result.downloads, null);
       } else {
         assert.ok(result.code > 0, result.stdout);
@@ -766,7 +765,7 @@ test(
           assert.match(output, /Verified Node\.js download/u);
           assert.match(output, /Starting the newest Relmio wizard/u);
           const invocation = JSON.parse(await readFile(invocationLog, "utf8"));
-          assert.deepEqual(invocation.args, ["--yes", "--ignore-scripts", "relmio@latest"]);
+          assert.deepEqual(invocation.args, ["--yes", "--ignore-scripts", "--maxsockets=1", "relmio@latest"]);
           assert.equal(invocation.foregroundWizard, "1");
           assert.match(invocation.execPath, /relmio-[a-f0-9]+[\\/]node-v24\.99\.0-win-(?:x64|arm64)[\\/]node\.exe$/iu);
           // npm's .cmd bin shims resolve `node` from PATH; the portable runtime must come first.
