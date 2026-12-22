@@ -544,6 +544,12 @@ test("the check for an unfinished update names an interrupted one and runs nothi
   f.offline = false;
   f.deps.runProcess = run;
   assert.equal((await ask()).outcome, "recovery-required");
+  // A record that cannot be read proves nothing, so the caller falls back to checking the stack itself.
+  const journal = join(f.local, "n8n-stack-upgrade.json");
+  const record = await fs.readFile(journal, "utf8");
+  await fs.writeFile(journal, "{");
+  await assert.rejects(ask, { code: "ATTESTATION_FAILED" });
+  await fs.writeFile(journal, record);
   assert.equal((await recover({ ...f.deps, confirmed: true })).outcome, "restored");
   assert.deepEqual(await ask(), { pending: false });
 });
