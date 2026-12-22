@@ -780,7 +780,7 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
     runProcess: async spec => spec.args.includes("build") ? { code: 1, stdout: "", stderr: "build failed" } : docker(spec),
   }));
   assert.deepEqual(await files(), before);
-  // The same holds when the reinstall cannot write its last file.
+  // The same holds when the reinstall cannot write its last file, or cannot read one it would replace.
   let markerWrites = 0;
   await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
     ...dependencies, randomBytes: () => Buffer.alloc(32, 0xab),
@@ -790,6 +790,22 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
     } },
   }), /could not write its local managed files/u);
   assert.equal(markerWrites, 2);
+  assert.deepEqual(await files(), before);
+  let dockerfileReplaced = false;
+  await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
+    ...dependencies, randomBytes: () => Buffer.alloc(32, 0xab),
+    fileSystem: { ...fs,
+      rename: async (from, to) => {
+        dockerfileReplaced ||= to === join(root, "Dockerfile");
+        return fs.rename(from, to);
+      },
+      readFile: async (path, ...rest) => {
+        if (dockerfileReplaced && path === join(root, "docker-compose.yml")) throw new Error("read failed");
+        return fs.readFile(path, ...rest);
+      },
+    },
+  }), /read failed/u);
+  assert.equal(dockerfileReplaced, true);
   assert.deepEqual(await files(), before);
   assert.deepEqual((await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.securityRebuild, ["node-base"]);
   await prepareLocalClientCredentialRotation({ target }, dependencies);

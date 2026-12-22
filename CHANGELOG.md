@@ -80,8 +80,8 @@ until you replace them. **Security** lists the steps.
   connection. A cleanup problem no longer hides a sign-out warning.
 - After a VPS install, the one-time key stays on screen if Relmio cannot check
   the SSH connection again.
-- If setting up SuperGrok on this computer again fails before it replaces the
-  running container, Relmio puts the previous files back. The connection you
+- If setting up SuperGrok on this computer again fails while Relmio writes its
+  files or builds the image, the previous files come back. The connection you
   already have keeps its key and stays manageable.
 - If a later Relmio pins a newer Claude Code release, a local Claude companion
   built with the earlier one keeps its status, sign-out and removal.
