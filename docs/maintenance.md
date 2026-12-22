@@ -341,6 +341,7 @@ To raise the floors after a Node.js security release:
    from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
    `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
 5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
+   Update the separate Linux root test job for Node.js 26 when its floor changes.
 6. Keep the version and base of the earlier entries in `PREVIOUS_RELEASES`, and
    add `node-base` to the security rebuild reasons of any entry that lacks it.
    The release that ships the new base adds its own entry with the new
@@ -356,10 +357,41 @@ retention or provider requirements. Keep identity, separately granted plan
 permission, and model/host capability as separate checks.
 
 The current review is
-[openai-source-check-2026-10-05.md](openai-source-check-2026-10-05.md).
+[openai-source-check-2026-12-22.md](openai-source-check-2026-12-22.md).
 Earlier dated source checks are historical implementation records. None is
 legal approval, and issue #97 assigns privacy/legal copy to the owner and
 counsel.
+
+### Codex CLI 0.179.0 check, 2026-12-22
+
+New local Codex images use [0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0).
+Existing 0.160.0 images keep their CLI. The Linux Node.js 26 job compares
+the CLI's generated App Server methods, including experimental ones, against
+`test/integration/codex-schema.test.js`. Review new methods before updating
+that list. The remote client needs provider discovery but cannot change the
+provider, refresh credentials or switch accounts.
+
+The [identity article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[plan permissions](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md),
+[App Server guide](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server.md),
+[model guide](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md),
+[preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations.md),
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[Usage Policies](https://openai.com/policies/usage-policies/) and
+[Privacy Policy](https://openai.com/policies/privacy-policy/) were checked
+again. The [December 22 review](openai-source-check-2026-12-22.md) describes
+the unchanged scopes, recipients, storage and logs. Identity alone does not
+grant plan use. The sources do not establish permission to run a gateway,
+model access, speech support or provider retention.
+
+OpenAI receives the CLI version in the Codex User-Agent. Relmio also sends
+`client_version` to `/v1/models`. The new pin raises the minimum to 0.179.0.
+OpenAI [documents this parameter for gateways](https://learn.chatgpt.com/docs/enterprise/roll-out-a-gateway.md),
+not how it filters the SIWC list. Without signing in, `model/list` showed
+12 bundled models instead of 8, adding `gpt-6.3-astra`, `gpt-6.2-sol`,
+`gpt-6.2-astra` and `gpt-6.1-terra`. That is not an account catalog.
+The native client and Chat Adapter completed turns against a local test
+server. No live inference, Linux sandbox or Docker policy check was made.
 
 ## Updating or rolling back AI Assistant companion images
 

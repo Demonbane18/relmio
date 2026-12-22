@@ -389,6 +389,7 @@ hooks = false
 image_generation = false
 in_app_browser = false
 multi_agent = false
+multi_agent_v2 = false
 plugins = false
 plugin_sharing = false
 remote_plugin = false
@@ -445,6 +446,7 @@ hooks = false
 image_generation = false
 in_app_browser = false
 multi_agent = false
+multi_agent_v2 = false
 plugins = false
 plugin_sharing = false
 remote_plugin = false
@@ -467,6 +469,12 @@ export function createCodexChatRequirements() {
     approvalPolicy: "never",
     permissionProfile: "relmio-chat-readonly",
   });
+}
+
+// 0.25.2 used the same patched Node image and build instructions with a different CLI.
+export function hasPatchedCodexBase(dockerfile, chat) {
+  const current = chat ? createCodexChatDockerfile() : createCodexDockerfile();
+  return dockerfile === current || dockerfile === current.replace(`@openai/codex@${CODEX_CLI_VERSION}`, "@openai/codex@0.160.0");
 }
 
 export function createCodexDockerfile() {

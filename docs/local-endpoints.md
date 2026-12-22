@@ -255,7 +255,7 @@ The n8n bearer authorizes the local sidecar; it is not an OpenAI credential.
 The provider access token stays in the sidecar's protected SIWC registration.
 Requests use `GET /v1/models` and `POST /v1/responses`. For the n8n sidecar,
 the catalog `client_version` follows the newest stable Codex release from npm,
-checked about every 12 hours and never below Relmio's pin (0.160.0). The registry
+checked about every 12 hours and never below Relmio's pin (0.179.0). The registry
 sees the server's IP address but receives no credentials. The sidecar caches
 the catalog for 5 minutes. OpenAI documents `client_version` for Codex-compatible
 gateways, but not how it filters the public SIWC catalog by version.
@@ -473,13 +473,15 @@ It does not start Codex's native device-code login or expose provider tokens to
 the browser. The raw App Server target is high trust and intended only for a
 trusted native client owned by the same account holder.
 
+The relay tells the client it needs no OpenAI sign-in of its own because
+the sign-in stays inside the endpoint.
 The generated runtime disables agent spawning, and the relay rejects deferred
-tool loading (`tool_search`), hosted connectors/MCP OAuth, account/auth
-operations, and marketplace/plugin/configuration mutations. This is not full
-App Server, agent, or MCP feature parity. Inline function/custom tools remain
-within the high-trust native-client boundary. The relay forwards every client
-JSON-RPC call except a short deny-list to the official App Server, which runs
-as the same user that owns the SIWC store. Connect only trusted local clients.
+tool loading (`tool_search`), hosted connectors/MCP OAuth, account changes,
+and marketplace/plugin/configuration mutations. This is not full App Server,
+agent, or MCP feature parity. Inline function/custom tools remain within the
+high-trust native-client boundary. The relay blocks a short list of JSON-RPC
+calls. The official App Server runs as the same user that owns the SIWC
+store. Connect only trusted local clients.
 After install, Relmio checks the selected account's live model catalog inside
 the running container with `docker compose exec`, not in a one-off helper
 container.

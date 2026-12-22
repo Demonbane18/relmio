@@ -7,6 +7,24 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Changed
+
+- New local Codex endpoints use Codex CLI 0.179.0. Existing 0.160.0
+  endpoints keep their version and account controls. Model lists now use
+  0.179.0 as the minimum client version. Which models appear still depends
+  on your account.
+- New public n8n stacks use ngrok 3.39.17 with optional telemetry off.
+  Existing stacks keep their image.
+- The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
+  Assistant guide explains when a custom endpoint uses Responses or Chat
+  Completions.
+
+### Fixed
+
+- The native Codex 0.179.0 client can start a session through the relay
+  without a second sign-in. Account changes and provider overrides remain
+  blocked.
+
 ## [0.25.2] - 2026-12-22
 
 Relmio 0.25.2 contains fixes only. It moves to patched releases of Node.js,

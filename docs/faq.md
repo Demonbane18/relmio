@@ -90,7 +90,7 @@ OpenAI does not document for other apps; see
 [Can n8n generate images through Relmio?](#can-n8n-generate-images-through-relmio).
 
 The n8n sidecar asks for text models as the newest stable Codex release from
-npm, checked about every 12 hours and never below Relmio's pin (0.160.0).
+npm, checked about every 12 hours and never below Relmio's pin (0.179.0).
 `registry.npmjs.org` sees the server's IP address and receives no credentials.
 The catalog cache lasts 5 minutes. OpenAI documents `client_version` for
 Codex-compatible gateways, but not how it filters the public SIWC catalog by

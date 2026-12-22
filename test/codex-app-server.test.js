@@ -71,12 +71,16 @@ function runtime() {
   let clientId = "issued_1";
   let token = "token_1";
   const bindings = new Map();
+  let reads = 0;
   const start = () => startCodexAppServerRelay({
     host: "127.0.0.1", port: 0, registration, runtimeId: "runtime_1",
     packageVersion: "0.5.0", tokenVerifier: createHash("sha256").update(credential).digest(), childEnv: {},
     getToken: async (ref, options) => { assert.deepEqual(ref, registration); assert.equal(options.runtimeId, "runtime_1"); return { accessToken: token, expiresAt: Date.now() + 300_000 }; },
-    readAccount: async () => ({ clientId, identity: { issuer: "https://auth.openai.com", subject: "sub_1" },
-      session: { refreshToken: "refresh_secret_123456789", idToken: "id_secret_123456789" } }),
+    readAccount: async () => {
+      reads++;
+      return { clientId, identity: { issuer: "https://auth.openai.com", subject: "sub_1" },
+        session: { refreshToken: "refresh_secret_123456789", idToken: "id_secret_123456789" } };
+    },
     listModels: async () => [{ slug: "gpt-6.1-sol", display_name: "GPT 6.1 Sol" }],
     readBindings: async () => [...bindings.values()].filter((item) => item.identity.clientId === clientId),
     saveBinding: async (_registration, binding) => {
@@ -91,7 +95,7 @@ function runtime() {
       const child = fakeChild(); children.push(child); return child;
     },
   });
-  return { start, children, envs, setClientId: (id) => { clientId = id; }, setToken: (value) => { token = value; } };
+  return { start, children, envs, get reads() { return reads; }, setClientId: (id) => { clientId = id; }, setToken: (value) => { token = value; } };
 }
 
 test("direct relay rejects missing bearer and Origin before starting app-server", async (t) => {
@@ -143,6 +147,19 @@ test("direct relay keeps JSON-RPC transport but pins identity, model and thread 
   for (const [method, params] of [
     ["thread/start", { model: "gpt-6.1-sol", config: { "model_providers.openai_chatgpt_plan.base_url": "https://attacker.test/v1" } }],
     ["thread/start", { model: "gpt-6.1-sol", modelProvider: "openai" }],
+    ["thread/start", { useSearchMcp: true }],
+    ["accountSession/add", { switchToAddedAccount: true }],
+    ["accountSession/list", {}],
+    ["accountSession/switch", { accountId: "other" }],
+    ["modelProvider/config/write", { settings: {} }],
+    ["modelProvider/default/set", { providerId: "other" }],
+    ["model/list", { modelProvider: "other" }],
+    ["thread/sample", { threadId: "thread_123", model: "not-entitled" }],
+    ["thread/settings/update", { threadId: "thread_123", model: "not-entitled" }],
+    ["turn/settings/update", { threadId: "thread_123", model: "not-entitled" }],
+    ["thread/attachmentOwner/list", {}],
+    ["thread/search/stream", { searchTerm: "foreign" }],
+    ["feedback/save", { includeLogs: true }],
     ["thread/resume", { threadId: "thread_123", config: { agents: { enabled: true } } }],
     ["thread/fork", { threadId: "thread_123", model_provider: "other" }],
     ["thread/fork", { threadId: "thread_123", model: "not-entitled" }],
@@ -156,6 +173,57 @@ test("direct relay keeps JSON-RPC transport but pins identity, model and thread 
   const second = await connect(relay.origin); t.after(() => second.terminate());
   assert.equal((await rpc(second, { id: 5, method: "thread/resume", params: { threadId: "thread_123" } })).error.code, -32602);
   assert.equal(fixture.children[1].messages.length, 0);
+});
+
+test("remote bootstrap sees no native account and cannot refresh or read the endpoint session", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const reads = fixture.reads;
+  for (const params of [{ refreshToken: false }, {}]) {
+    assert.deepEqual(await rpc(socket, { id: 1, method: "account/read", params }),
+      { id: 1, result: { account: null, requiresOpenaiAuth: false } });
+  }
+  for (const params of [{ refreshToken: true }, { refreshToken: 0 }, { refreshToken: null }, { refreshToken: "false" },
+    { refreshToken: false, accountId: "other" }, { other: false }, null, [], ""]) {
+    assert.equal((await rpc(socket, { id: 2, method: "account/read", params })).error.code, -32602);
+  }
+  assert.equal(fixture.reads, reads);
+  assert.deepEqual(fixture.children[0].messages, []);
+});
+
+test("the native client can look up the default provider and its models without changing providers", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  for (const [id, method, params] of [
+    [1, "modelProvider/list", {}],
+    [2, "model/list", { modelProvider: "openai_chatgpt_plan" }],
+    [3, "model/list", {}],
+  ]) assert.deepEqual((await rpc(socket, { id, method, params })).result, {});
+});
+
+test("remote CLI startup accepts empty selectors and strips its goals opt-out, not other configuration", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const start = { model: null, modelProvider: null, config: { "features.goals": false } };
+  assert.deepEqual((await rpc(socket, { id: 1, method: "hooks/list", params: { threadId: null, cwds: [] } })).result, {});
+  const dynamicTools = [{ type: "namespace", name: "codex_tui", tools: [{ type: "function", name: "task", deferLoading: true }] }];
+  const refused = await rpc(socket, { id: 2, method: "thread/start", params: { ...start, dynamicTools } });
+  assert.equal(refused.error.code, -32602);
+  // The 0.179.0 CLI retries startup without tools only if it recognizes this protocol error.
+  assert.match(refused.error.message, /dynamictools|dynamic tool|namespace|inputschema/iu);
+  assert.equal((await rpc(socket, { id: 5, method: "thread/start", params: start })).result.thread.id, "thread_123");
+  const { messages } = fixture.children[0];
+  assert.equal(messages[1].params.config, undefined);
+  assert.equal(messages[1].params.model, "gpt-6.1-sol");
+  const resume = { threadId: "thread_123", config: null, history: null, path: null, modelProvider: null, model: null };
+  assert.equal((await rpc(socket, { id: 3, method: "thread/resume", params: resume })).result.thread.id, "thread_123");
+  for (const config of [{ "features.goals": true }, { "features.goals": false, model_provider: "other" }]) {
+    assert.equal((await rpc(socket, { id: 4, method: "thread/start", params: { ...start, config } })).error.code, -32602);
+  }
+  assert.equal(messages.length, 3);
 });
 
 test("inline client tools remain available while deferred tool search is rejected", async (t) => {
