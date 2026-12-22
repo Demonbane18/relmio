@@ -999,7 +999,9 @@ const siwc = createSiwcControls({
   onChange(account) {
     invalidateReviewedPlan();
     state.catalogLabels.clear();
-    resetVpsOwner();
+    const owner = state.vpsOwner;
+    if (owner?.reviewedStopped && owner.account?.session === "signed-out") owner.checkedAt = 0;
+    else resetVpsOwner();
     renderAuthStatus(account);
   },
   onLogin(intent) {
@@ -2023,9 +2025,13 @@ const SIDECAR_ACTIONS = Object.freeze({
   "sign-out": "Continue sign-in refresh",
 });
 const SIDECAR_REFUSALS = new Set(["vps_sidecar_owned", "vps_sidecar_updating", "vps_sidecar_staged", "vps_sidecar_partial"]);
-// The server keeps an owner check and a stopped-owner review for five minutes.
-const VPS_OWNER_REVIEW_MS = 4 * 60_000;
-const recentOwnerReview = (time) => time > Date.now() - VPS_OWNER_REVIEW_MS;
+// Leave a minute for the server check. A replacement can include a ten-minute
+// sign-in after sign-out. The refresh flow already signed in before stopping.
+const recentOwnerReview = (time, owner) => {
+  const needsSignIn = owner?.account?.session === "signed-out" &&
+    state.vpsSignInRefresh?.registrationId !== owner.registrationId;
+  return time > Date.now() - (needsSignIn ? 14 : 4) * 60_000;
+};
 
 function sidecarRoute(owner, selected, refresh) {
   switch (owner?.state) {
@@ -2048,7 +2054,7 @@ function currentSidecarRoute() {
 
 function vpsOwnerFresh(owner = state.vpsOwner) {
   return Boolean(owner && recentOwnerReview(owner.checkedAt) &&
-    (!owner.reviewedStopped || recentOwnerReview(owner.reviewedAt)));
+    (!owner.reviewedStopped || recentOwnerReview(owner.reviewedAt, owner)));
 }
 
 async function reviewNextStep(button) {
@@ -2083,7 +2089,7 @@ function reviewReplacement(button) {
   const selected = siwc.selected();
   if (accountUiState(selected) !== "plan-active" || selected.needsPlanWelcome) {
     selectChatGptSetup();
-    setMessage("Sign in with a fresh independent registration, then inspect the stopped old owner again before reviewing replacement.");
+    setMessage("Sign in with a fresh independent registration, then check the same server again to review the replacement.");
     return undefined;
   }
   // A sign-in refresh replaces the old sign-in only with the one it just made, never with
@@ -2558,8 +2564,7 @@ async function checkVpsOwner(button, { quiet = false } = {}) {
     current.n8nContainerId = destination?.n8nContainerId;
     current.networkId = destination?.networkId;
     const prior = state.vpsOwner;
-    // The server keeps a stopped owner's review for five minutes, so an older one is read again.
-    if (result.state === "stopped" && prior?.reviewedStopped && recentOwnerReview(prior.reviewedAt) &&
+    if (result.state === "stopped" && prior?.reviewedStopped && recentOwnerReview(prior.reviewedAt, prior) &&
         prior.account && result.registrationId === prior.registrationId && sameVpsOwnerTarget(prior, current)) {
       renderVpsOwner({ ...result, account: prior.account }, { reviewedStopped: true, reviewedAt: prior.reviewedAt });
     } else renderVpsOwner(result);
