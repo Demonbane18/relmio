@@ -3395,9 +3395,11 @@ export async function installLocalEndpoint(
   try {
     for (const [name, contents] of grokFiles) {
       const path = join(installRoot, name);
-      const previous = managed.marker
-        ? await readComparedFile(fileSystem, path, "").catch(() => null) : null;
-      if (previous !== null) previousFiles.set(name, previous);
+      if (managed.marker && await lstatIfExists(fileSystem, path)) {
+        previousFiles.set(name, await readComparedFile(
+          fileSystem, path, "Relmio could not read its local managed files.",
+        ));
+      }
       await writeManagedFile(fileSystem, path, contents, 0o600);
     }
     for (const spec of createDeploymentSpecs({
