@@ -31,10 +31,10 @@ npm run build:vercel
 npm audit --audit-level=high
 ```
 
-`npm test` checks the generated UI kit and docs, builds the Vinext rollback
-application, and tests its rendered pages and behavior. `npm run build:vercel`
-builds the Next.js application that ships to Vercel. Rendered tests against
-Vinext do not replace a smoke check of the Next.js production build.
+`npm test` checks the generated UI kit and docs, builds the Vinext application
+that ships to Cloudflare, and tests its rendered pages and behavior.
+`npm run build:vercel` builds the Next.js application kept for a return to
+Vercel.
 
 ## Home connections
 
@@ -61,14 +61,26 @@ in your browser settings.
 
 ## Deployment
 
-Vercel serves the production site at <https://relmio.jpfusin.tech>.
-`vercel.json` selects Next.js, installs with `npm ci --ignore-scripts`, and runs
-`npm run build:vercel` on Node.js 24. HTML keeps the per-request nonce Content
-Security Policy from `proxy.ts`; pages are dynamically rendered.
+A Cloudflare Worker (`relmio-web`) serves the production site at
+<https://relmio.jpfusin.tech> since 2026-12-04, when the Vercel project was
+paused for exceeding its free tier. Deploy from `web/` on a clean `main`
+checkout, with Node.js 24:
 
-Vinext and the Cloudflare Worker entry remain for the ChatGPT Sites rollback
-build and its tests. The tracked `.openai/hosting.json` file supplies the Sites
-project identifier and storage binding names to `vite.config.ts`.
+```bash
+npm ci --ignore-scripts
+npm run build
+npx wrangler deploy
+```
+
+`vite.config.ts` attaches the custom domain and turns the workers.dev address
+off. Deploys are manual; nothing deploys on merge. HTML keeps the per-request
+nonce Content Security Policy from `proxy.ts`. The tracked
+`.openai/hosting.json` file supplies the storage binding names to
+`vite.config.ts`.
+
+To return to Vercel, resume the Vercel project, then in Cloudflare DNS replace
+the Worker's custom domain on `relmio` with the CNAME Vercel shows.
+`vercel.json` still selects Next.js and runs `npm run build:vercel`.
 
 ## Generated documentation
 
