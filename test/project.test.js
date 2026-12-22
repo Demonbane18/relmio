@@ -57,7 +57,7 @@ test("project pins the reviewed SSH dependency and Node runtime", async () => {
   ]);
   const packageJson = JSON.parse(packageContents);
 
-  assert.equal(packageJson.engines.node, "^24.24.0 || ^26.15.0");
+  assert.equal(packageJson.engines.node, "^24.24.0 || ^26.15.1");
   assert.equal(packageJson.packageManager, "npm@10.9.8");
   assert.equal(packageJson.dependencies.ssh2, "1.17.0");
   assert.equal(packageJson.name, "relmio");
@@ -112,8 +112,8 @@ test("double-click launchers only install local dependencies and start the wizar
 
   for (const launcher of launchers) {
     assert.match(launcher, /versions\.node/);
-    assert.match(launcher, /\{ ?24: ?\[24, ?0\], ?26: ?\[15, ?0\] ?\}/);
-    assert.match(launcher, /Node\.js 24 \^?\(24\.24\.0 or newer\^?\) or Node\.js 26 \^?\(26\.15\.0 or newer\^?\)/);
+    assert.match(launcher, /\{ ?24: ?\[24, ?0\], ?26: ?\[15, ?1\] ?\}/);
+    assert.match(launcher, /Node\.js 24 \^?\(24\.24\.0 or newer\^?\) or Node\.js 26 \^?\(26\.15\.1 or newer\^?\)/);
     assert.match(launcher, /npm ci --ignore-scripts/);
     assert.match(launcher, /npm start/);
     assert.doesNotMatch(
@@ -285,12 +285,12 @@ test(
       return { status: result.status, output: result.stdout, npm: (await readFile(npmLog, "utf8")).trim().split("\n") };
     }
 
-    for (const version of ["24.24.0", "24.25.1", "26.15.0", "26.16.0"]) {
+    for (const version of ["24.24.0", "24.25.1", "26.15.1", "26.16.0"]) {
       const { status, npm, output } = await launch(version);
       assert.equal(status, 0, `${version}: ${output}`);
       assert.equal(npm.at(-1), "start", version);
     }
-    for (const version of ["18.0.0", "22.24.0", "24.23.9", "25.9.0", "26.14.0"]) {
+    for (const version of ["18.0.0", "22.24.0", "24.23.9", "25.9.0", "26.15.0"]) {
       const { status, npm, output } = await launch(version);
       assert.equal(status, 1, version);
       assert.deepEqual(npm, [""], version);

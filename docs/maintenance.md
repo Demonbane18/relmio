@@ -288,9 +288,13 @@ companions, so plan how they stay manageable before you make it.
 
 ### Node.js security floors and base images
 
-Relmio follows the Node.js security releases. The current floors come from the
-[2026-12-09 security release](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases):
-Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer). The hosted
+Relmio follows the Node.js security releases. The current floors are Node.js 24
+(24.24.0 or newer), from the
+[2026-12-09 security release](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases),
+and Node.js 26 (26.15.1 or newer), from the
+[2026-12-17 `JSON.parse` fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+Check that page as well as the release index, which does not flag 26.15.1 as a
+security release. The hosted
 installers, both Start Wizard launchers, `engines.node` and the `relmio`
 startup warning use the same rule. Other release lines, including end-of-life
 25, line 22 and unreleased majors, are not reused. The installers check only

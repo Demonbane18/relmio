@@ -150,7 +150,7 @@ including actions they take "through tools, browsers, or connected systems".
 ## Requirements
 
 - Relmio 0.24.0 or newer for the browser wizard (0.23.0 is enough for the
-  commands alone) and Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0
+  commands alone) and Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1
   or newer). The browser wizard's VPS route,
   including **Claude on my server**, and **Hosting options** are not limited
   to macOS and Linux. The Claude companion on this computer, and the

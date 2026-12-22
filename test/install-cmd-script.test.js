@@ -24,7 +24,7 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc/u);
   assert.match(script, /e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f/u);
   assert.match(script, /set "RELMIO_NODE_FLOOR=24\.24\.0"/u);
-  assert.match(script, /set "RELMIO_NODE_FLOOR=26\.15\.0"/u);
+  assert.match(script, /set "RELMIO_NODE_FLOOR=26\.15\.1"/u);
   assert.doesNotMatch(script, /SHASUMS256|MANIFEST_MATCH/u);
   assert.match(script, /:checksum/u);
   assert.match(script, /Node\.js download checksum did not match; nothing was executed/u);
@@ -438,12 +438,12 @@ test(
   "CMD installer reuses a patched Node 26 with npx",
   { skip: process.platform !== "win32" },
   async (t) => {
-    const setup = await createInstalledNodeEnvironment({ nodeVersion: "v26.15.0" });
+    const setup = await createInstalledNodeEnvironment({ nodeVersion: "v26.15.1" });
     t.after(() => rm(setup.root, { recursive: true, force: true }));
 
     const { stdout } = await runCmdInstaller(setup.env);
 
-    assert.match(stdout, /Using installed Node\.js v26\.15\.0 runtime/u);
+    assert.match(stdout, /Using installed Node\.js v26\.15\.1 runtime/u);
     assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u).slice(0, 3), [
       "--yes",
       "--ignore-scripts",
@@ -459,7 +459,7 @@ test(
   async (t) => {
     for (const [nodeVersion, withNpx, reason] of [
       ["v24.22.1", true, "Installed Node.js v24.22.1 is older than the patched 24.24.0"],
-      ["v26.14.0", true, "Installed Node.js v26.14.0 is older than the patched 26.15.0"],
+      ["v26.15.0", true, "Installed Node.js v26.15.0 is older than the patched 26.15.1"],
       ["v25.9.0", true, "Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses"],
       ["v24.24.0", false, "Installed Node.js v24.24.0 has no npx.cmd in its folder"],
     ]) {

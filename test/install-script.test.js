@@ -601,9 +601,9 @@ test(
 
     for (const [version, hasNpx, expected] of [
       ["v24.24.0", true, "Using installed Node.js v24.24.0 runtime."],
-      ["v26.15.0", true, "Using installed Node.js v26.15.0 runtime."],
+      ["v26.15.1", true, "Using installed Node.js v26.15.1 runtime."],
       ["v24.22.1", true, `Installed Node.js v24.22.1 is older than the patched 24.24.0${portable}`],
-      ["v26.14.0", true, `Installed Node.js v26.14.0 is older than the patched 26.15.0${portable}`],
+      ["v26.15.0", true, `Installed Node.js v26.15.0 is older than the patched 26.15.1${portable}`],
       ["v22.24.0", true, `Installed Node.js v22.24.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
       ["v25.9.0", true, `Installed Node.js v25.9.0 is not Node.js 24 or 26, the release lines Relmio reuses${portable}`],
       ["24", true, `Installed Node.js reported a version Relmio does not recognize${portable}`],

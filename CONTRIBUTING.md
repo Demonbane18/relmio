@@ -15,7 +15,7 @@ reports, documentation fixes, and careful security feedback are welcome.
 
 ## Local development
 
-Use Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer) and the
+Use Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer) and the
 pinned npm version from `package.json`:
 
 ```bash

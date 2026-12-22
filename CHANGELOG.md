@@ -37,6 +37,9 @@ until you replace them. **Security** lists the steps.
   subscription, because SpaceXSI says Grok Build needs no subscription.
 - The n8n setup docs say which node and credential to use for each n8n
   version. The n8n node checks also run against n8n 2.50.9, 2.50.17 and 3.5.6.
+- Relmio 0.25.1 and earlier can refuse to manage companions and models that
+  0.25.2 set up on this computer. Remove those before you go back to an older
+  version.
 - The website runs on Cloudflare Workers. It redirects HTTP to HTTPS, also for
   the three installers, and sends its security headers on the home page again.
 - The repository has a security policy with private reporting, a code of
@@ -94,14 +97,18 @@ until you replace them. **Security** lists the steps.
 
 ### Security
 
+- If you run Relmio on Node.js 26, update to 26.15.1 or newer. Every earlier
+  26.x release has a critical `JSON.parse` vulnerability,
+  [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+  Node.js 24 is not affected.
 - Relmio follows the Node.js security releases of October 21, November 11 and
-  December 9, 2026. The hosted installers and the Start Wizard launchers reuse
-  an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or Node.js
-  26 (26.15.0 or newer). Otherwise the installers say why and use a
+  December 9 and 17, 2026. The hosted installers and the Start Wizard launchers
+  reuse an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or
+  Node.js 26 (26.15.1 or newer). Otherwise the installers say why and use a
   checksum-verified temporary runtime, and the launchers ask you to update.
   The installers check the `node` your shell runs and use only the `npx` in
   its folder. `relmio` warns on any other Node.js version and still starts.
-  `engines.node` is `^24.24.0 || ^26.15.0`. The macOS/Linux installer now
+  `engines.node` is `^24.24.0 || ^26.15.1`. The macOS/Linux installer now
   refuses download redirects, as the Windows installers do.
 - `ws` moves from 8.23.1 to 8.23.4, which fixes four high-severity
   denial-of-service advisories:
@@ -112,9 +119,12 @@ until you replace them. **Security** lists the steps.
   [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w).
   Relmio uses `ws` in the local Codex relay and installs it in the ChatGPT
   sidecar.
-- Local n8n stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5, which
-  misses later security fixes, several of them for high-severity advisories.
-  New stacks use 2.50.17.
+- **Replace local n8n stacks set up with Relmio 0.22.0 to 0.25.1 soon**,
+  starting with any that has a public ngrok link. They run n8n 2.42.5, whose
+  image contains Node.js 26.7.0 with the critical `JSON.parse` vulnerability
+  above. It also misses later n8n fixes, several of them for high-severity
+  advisories. New stacks use n8n 2.50.17 with Node.js 26.15.1. If you run your
+  own n8n, update it too.
 - Local models run on Ollama 0.40.25 instead of 0.34.4, which is affected by
   [CVE-2026-103663](https://nvd.nist.gov/vuln/detail/CVE-2026-103663). An
   existing model keeps its runtime, with a warning. To update it, remove the

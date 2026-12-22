@@ -151,6 +151,13 @@ resource instead stays in partial recovery.
 
 ## Upgrade an older stack
 
+Stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5. Its image contains
+Node.js 26.7.0, which has a critical `JSON.parse` vulnerability,
+[CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+Replace such a stack soon, first of all if it has a public ngrok link. Until
+then, stop it in Docker when you do not need it. n8n 2.50.17 contains Node.js
+26.15.1, which has the fix.
+
 Relmio cannot upgrade n8n in place. Updating Relmio or choosing **Resume owned
 stack** keeps the installed image. Select **Local n8n stack** on the dashboard
 to see a warning if Relmio recognizes an older image. **Healthy** means the

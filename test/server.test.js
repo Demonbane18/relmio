@@ -3210,6 +3210,10 @@ test("a VPS pause permits sign-out after reconnect and only that signed-out targ
     return { account, runtimeStopped: true, revocation: "not-applicable" };
   };
   services.reviewVpsSiwcReplacement = async () => binding;
+  services.listAuthRegistrations = async () => [siwcAccount];
+  services.getSelectedRegistration = async () => siwcAccount.registrationId;
+  services.signOut = async () => ({ revocation: "not-applicable",
+    account: { ...siwcAccount, session: "signed-out", planEnabled: false } });
   const wizard = await startWizardServer({ sessionToken, services });
   t.after(() => wizard.close());
   const post = (path, body) => api(wizard.origin, path, {
@@ -3224,6 +3228,9 @@ test("a VPS pause permits sign-out after reconnect and only that signed-out targ
   assert.equal((await post("/api/plan", target)).status, 409, "pause is not sign-out");
   assert.equal((await post("/api/siwc/vps/status", target)).status, 200);
   assert.equal((await change("sign-out")).status, 200);
+  // Signing out of another saved account on this computer does not touch the stopped VPS owner.
+  assert.equal((await post("/api/siwc/logout", { registrationId: siwcAccount.registrationId,
+    expectedGeneration: siwcAccount.generation })).status, 200);
   const later = Date.now() + 10 * 60_000;
   t.mock.method(Date, "now", () => later);
   assert.equal((await post("/api/oauth/login", { purpose: "sign-in" })).status, 200);

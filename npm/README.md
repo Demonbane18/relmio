@@ -70,7 +70,7 @@ to review and stop an exact owned endpoint.
 
 ## Quick install
 
-With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer) on macOS,
+With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer) on macOS,
 Linux, WSL, Windows PowerShell, or Command Prompt:
 
 ```bash
@@ -248,7 +248,7 @@ wizard shows one sign-in command, and you run it yourself
 in your own terminal: `ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh`
 for a VPS, `relmio claude companion login` for this computer. Relmio never
 handles the paste code or your Claude credentials. Native n8n and the advanced
-Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.0+, macOS or Linux;
+Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.1+, macOS or Linux;
 `relmio claude --help`). Follow the
 [wizard guide](https://relmio.jpfusin.tech/docs/claude-subscription#set-up-in-the-browser-wizard)
 or the

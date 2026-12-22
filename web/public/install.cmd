@@ -192,11 +192,11 @@ for /f "tokens=1-3 delims=." %%A in ("%RELMIO_NODE_VERSION:~1%") do (
   set "RELMIO_NODE_MINOR=%%B"
   set "RELMIO_NODE_PATCH=%%C"
 )
-rem Floors from the Node.js security release of 2026-12-09. Only lines 24 and 26 are
-rem reused; raise both floors with each Node.js security release.
+rem Floors from the Node.js security fixes of 2026-12-09 and, for 26, 2026-12-17. Only lines
+rem 24 and 26 are reused; raise both floors with each Node.js security release.
 set "RELMIO_NODE_FLOOR="
 if "%RELMIO_NODE_MAJOR%"=="24" set "RELMIO_NODE_FLOOR=24.24.0"
-if "%RELMIO_NODE_MAJOR%"=="26" set "RELMIO_NODE_FLOOR=26.15.0"
+if "%RELMIO_NODE_MAJOR%"=="26" set "RELMIO_NODE_FLOOR=26.15.1"
 if not defined RELMIO_NODE_FLOOR endlocal & set "RELMIO_NODE_REJECT_REASON=Installed Node.js %RELMIO_NODE_VERSION% is not Node.js 24 or 26, the release lines Relmio reuses" & exit /b 1
 for /f "tokens=2,3 delims=." %%B in ("%RELMIO_NODE_FLOOR%") do (
   set "RELMIO_FLOOR_MINOR=%%B"
