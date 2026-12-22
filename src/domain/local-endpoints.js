@@ -30,7 +30,7 @@ export const PREVIOUS_RELEASES = Object.freeze([
   ["0.25.2", "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e", []],
 ].map(([version, grokBaseImage, securityRebuild]) =>
   Object.freeze({ version, grokBaseImage, securityRebuild: Object.freeze(securityRebuild) })));
-export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws"]);
+export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws", "claude-code"]);
 
 // Runtime locks pin numeric versions. Unreadable metadata is not evidence of a specific ws version.
 export function needsWsSecurityRebuild(lockText) {

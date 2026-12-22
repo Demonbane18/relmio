@@ -22,7 +22,7 @@ export async function createFixtureRuntime() {
     cwd: join(root, "empty"),
     home: join(root, "home"),
     configDir: join(root, "home", "native"),
-    version: "2.1.317",
+    version: "2.1.352",
     models: [model, "claude-opus-5-5"],
   };
   await Promise.all([mkdir(runtime.cwd), mkdir(runtime.configDir, { recursive: true })]);
@@ -299,13 +299,16 @@ async function runChild() {
     records.unshift(lifecycle("started"));
     records.splice(-1, 0, lifecycle("running"));
     records.push(lifecycle("completed"));
-  } else if (scenario === "builtin-plugins" || scenario === "builtin-plus-installed") {
-    // Observed Claude Code 2.1.317 built-in mods; --safe-mode does not stop built-in mods.
-    init.plugins = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]
-      .map((name) => ({ name, path: "builtin" }));
+  } else if (scenario.startsWith("builtin-")) {
+    // Observed in the signed 2.1.352 macOS binary, even with --safe-mode.
+    init.plugins = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
+      "cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"]
+      .map((name) => ({ name, path: "builtin", source: `${name}@builtin` }));
     if (scenario === "builtin-plus-installed") init.plugins.push({ name: "community-mod", path: "/synthetic/plugins/community-mod" });
-  } else if (scenario === "builtin-duplicate") {
-    init.plugins = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-privacy"].map((name) => ({ name, path: "builtin" }));
+    if (scenario === "builtin-duplicate") init.plugins[1] = init.plugins[0];
+    if (scenario === "builtin-path") init.plugins.at(-1).path = "/synthetic/plugins/cc-plugin-verbs";
+    if (scenario === "builtin-source") init.plugins.at(-1).source = "cc-plugin-verbs@other";
+    if (scenario === "builtin-unknown") init.plugins[0] = { name: "cc-plugin-other", path: "builtin", source: "cc-plugin-other@builtin" };
   } else if (scenario === "unknown-tool-signal") {
     records.splice(2, 0, envelope({ type: "future_metadata", parent_tool_use_id: "toolu_synthetic" }));
   } else if (scenario.startsWith("signal:") || scenario.startsWith("late-signal:")) {

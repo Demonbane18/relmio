@@ -24,7 +24,6 @@ const LOCK = VPS_OPERATION_LOCKS.claude;
 // One companion per Docker host: the template fixes the compose project, container name and network alias.
 const NAME = CLAUDE_COMPANION.project;
 const VOLUME = `${NAME}_claude-account`;
-const IMAGE = `${NAME}:${CANDIDATE_VERSION}`;
 const COMPOSE = `docker compose --project-name ${NAME} --file ${ROOT}/compose.yml`;
 const ACTIONS = Object.freeze(["install", "replace", "renew", "sign-out", "remove"]);
 const ALLOWED_STATES = Object.freeze({
@@ -84,9 +83,10 @@ async function run(remote, command, input) {
 const tightenSharedFolder = (remote) => run(remote, SHARED_ROOT_TIGHTEN_COMMAND);
 
 // login.sh's environment without a terminal; status checks also skip nonessential traffic, like renew.sh.
-function claudeCommand(container, args) {
+function claudeCommand({ container, marker, launchConfig }, args) {
+  const { executable } = claudeCompanionPin(marker.arch, launchConfig.version);
   const quiet = args === "auth status --json" ? " CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1" : "";
-  return `docker exec -w /data/account/empty ${validateDockerObjectId(container?.Id, "Claude companion")} env -i HOME=/home/claude USER=claude LOGNAME=claude CLAUDE_CONFIG_DIR=/data/account/config PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp${quiet} /opt/claude/${CANDIDATE_VERSION}/claude ${args}`;
+  return `docker exec -w /data/account/empty ${validateDockerObjectId(container?.Id, "Claude companion")} env -i HOME=/home/claude USER=claude LOGNAME=claude CLAUDE_CONFIG_DIR=/data/account/config PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp${quiet} ${executable} ${args}`;
 }
 
 function requireReview(review) {
@@ -165,7 +165,7 @@ const NOT_RUNNING = "The Claude companion is stopped or restarting. If its appro
 
 // The template's hardening, this installation's key hash and network. `running` also needs a companion
 // that can run commands: a stopped or restarting one is a state to repair, with its own sentence.
-function attestCompanion(container, marker, { running = true } = {}) {
+function attestCompanion(container, marker, { running = true, version = CANDIDATE_VERSION } = {}) {
   const host = container?.HostConfig;
   const networks = container?.NetworkSettings?.Networks ?? {};
   const mounts = Array.isArray(container?.Mounts)
@@ -174,7 +174,7 @@ function attestCompanion(container, marker, { running = true } = {}) {
   const account = mounts.find((mount) => mount.Type === "volume");
   const launch = mounts.find((mount) => mount.Type === "bind");
   if (!companionOf(container) || !container.Config.Env?.includes(`RELMIO_CLAUDE_CHAT_TOKEN_SHA256=${marker.tokenSha256}`) ||
-    container.Config.Image !== IMAGE || container.Config.User !== "10001:10001" ||
+    container.Config.Image !== `${NAME}:${version}` || container.Config.User !== "10001:10001" ||
     Object.keys(networks).length !== 1 || !networks[marker.network]?.Aliases?.includes(CLAUDE_COMPANION.alias) ||
     Object.values(container.NetworkSettings?.Ports ?? {}).some((value) => value !== null) || Object.keys(host?.PortBindings ?? {}).length ||
     host?.ReadonlyRootfs !== true || !host.CapDrop?.includes("ALL") || !host.SecurityOpt?.includes("no-new-privileges:true") ||
@@ -224,8 +224,9 @@ async function inspectClaude(remote, now) {
     const text = await run(remote, `cat -- ${ROOT}/launch.json`);
     try {
       const config = JSON.parse(text);
-      renewClaudeLaunchConfig(config, now);
-      if (config.executableSha256 === claudeCompanionPin(marker.arch).executableSha256 &&
+      const pin = claudeCompanionPin(marker.arch, config.version);
+      renewClaudeLaunchConfig(config, now, pin.version);
+      if (config.executableSha256 === pin.executableSha256 &&
         JSON.stringify(config.models) === JSON.stringify(marker.models)) launchConfig = config;
     } catch { /* An unreadable approval can only be replaced. */ }
   }
@@ -256,6 +257,7 @@ export async function getVpsClaudeStatus({ remote, now = Date.now }) {
     installation: status.state === "installed" ? {
       installId: marker.installId, network: marker.network, arch: marker.arch, models: [...marker.models], expiresAt,
       approvalExpired: expiresAt === null || Date.parse(expiresAt) <= now(),
+      ...(launchConfig && launchConfig.version !== CANDIDATE_VERSION ? { securityRebuild: ["claude-code"] } : {}),
       container: containerState(status.container), endpoint: CLAUDE_COMPANION.endpoint,
     } : null,
     candidate,
@@ -292,8 +294,14 @@ async function boundary(remote, containerName, networkName, companionId) {
   return { containerId: n8n.id, networkId: net.Id };
 }
 
-async function readAuthStatus(remote, container) {
-  const result = await remote.exec(claudeCommand(container, "auth status --json"));
+// Only auth status and sign-out can execute a historical pin, and only in its matching image.
+function attestAuthCompanion(status) {
+  if (!status.launchConfig) throw fail();
+  attestCompanion(status.container, status.marker, { version: status.launchConfig.version });
+}
+
+async function readAuthStatus(remote, status) {
+  const result = await remote.exec(claudeCommand(status, "auth status --json"));
   // Claude reports a missing login with exit 1 and JSON; all other failures stay errors.
   if (![0, 1].includes(result.code)) {
     throw new Error("The Claude companion could not be checked. Check that it is running.");
@@ -333,14 +341,13 @@ export async function reviewVpsClaude({ remote, action, containerName = null, ne
     };
   }
   const { marker } = status;
-  const pin = claudeCompanionPin(marker.arch);
+  const pin = claudeCompanionPin(marker.arch, status.launchConfig?.version);
   let expiresAt = null;
-  if (action !== "remove") {
-    if (!status.complete) throw new Error("This Claude companion is incomplete. Replace it first.");
-    attestCompanion(status.container, marker, { running: action === "sign-out" });
-  }
+  if (action !== "remove" && !status.complete) throw new Error("This Claude companion is incomplete. Replace it first.");
+  if (action === "sign-out") attestAuthCompanion(status);
   if (action === "renew") {
-    if (!status.launchConfig) throw new Error("This Claude approval cannot be renewed. Replace the companion to write a fresh one.");
+    if (!status.launchConfig || pin.version !== CANDIDATE_VERSION) throw new Error("This Claude approval cannot be renewed. Replace the companion to write a fresh one.");
+    attestCompanion(status.container, marker, { running: false });
     expiresAt = renewClaudeLaunchConfig(status.launchConfig, now).qualification.expiresAt;
   }
   return {
@@ -423,7 +430,7 @@ async function deploy(remote, plan, build, status, { now, entropy }) {
 async function renew(remote, status, now) {
   // An expired approval keeps the launcher in a restart loop, so its login can only be checked while it runs.
   if (reachable(status.container)) {
-    const auth = await readAuthStatus(remote, status.container);
+    const auth = await readAuthStatus(remote, status);
     if (auth.loggedIn !== true || auth.authMethod !== "claude.ai") {
       throw new Error("The companion is not signed in to a Claude plan. Run the sign-in command, then renew.");
     }
@@ -437,9 +444,9 @@ async function renew(remote, status, now) {
 
 async function signOut(remote, status) {
   await tightenSharedFolder(remote);
-  const logout = await remote.exec(claudeCommand(status.container, "auth logout"));
+  const logout = await remote.exec(claudeCommand(status, "auth logout"));
   if (logout.code !== 0) throw new Error("Claude sign-out did not finish. Check its status and try again.");
-  if ((await readAuthStatus(remote, status.container)).loggedIn) {
+  if ((await readAuthStatus(remote, status)).loggedIn) {
     throw new Error("Claude still reports a sign-in. Check its status and try again.");
   }
   return { state: "installed", loggedIn: false };
@@ -470,10 +477,14 @@ export async function applyVpsClaude({ remote, plan, confirmed }, { now = Date.n
       (deploys && plan.keepsClaudeLogin !== (plan.action === "replace" || status.existingLogin === true))) throw fail();
     if (deploys) return deploy(remote, plan, build, status, { now, entropy });
     if (plan.action === "remove") return remove(remote, status);
-    if (!status.complete || status.marker.network !== plan.network) throw fail();
-    attestCompanion(status.container, status.marker, { running: plan.action === "sign-out" });
-    if (plan.action === "sign-out") return signOut(remote, status);
-    if (!status.launchConfig) throw fail();
+    if (!status.complete || status.marker.network !== plan.network || !status.launchConfig ||
+        status.launchConfig.version !== plan.version || status.launchConfig.executableSha256 !== plan.executableSha256) throw fail();
+    if (plan.action === "sign-out") {
+      attestAuthCompanion(status);
+      return signOut(remote, status);
+    }
+    if (status.launchConfig.version !== CANDIDATE_VERSION) throw fail();
+    attestCompanion(status.container, status.marker, { running: false });
     return renew(remote, status, now);
   });
 }
@@ -481,8 +492,8 @@ export async function applyVpsClaude({ remote, plan, confirmed }, { now = Date.n
 export async function getVpsClaudeAuthStatus({ remote, now = Date.now }) {
   const status = await inspectClaude(remote, now);
   if (status.state !== "installed") throw new Error("Claude is not installed by this wizard. Refresh its status first.");
-  attestCompanion(status.container, status.marker);
-  return await readAuthStatus(remote, status.container);
+  attestAuthCompanion(status);
+  return await readAuthStatus(remote, status);
 }
 
 export async function discoverVpsClaudeModels({ remote, clientKey, now = Date.now }) {

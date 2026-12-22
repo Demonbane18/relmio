@@ -121,7 +121,7 @@ confirm "Will you keep that policy, login and billing unchanged while this appro
 
 status=$(docker exec -w /data/account/empty relmio-claude env -i HOME=/home/claude USER=claude LOGNAME=claude \
   CLAUDE_CONFIG_DIR=/data/account/config PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp \
-  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 /opt/claude/2.1.317/claude auth status --json 2>/dev/null || true)
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 /opt/claude/2.1.352/claude auth status --json 2>/dev/null || true)
 printf '%s' "$status" | python3 -c '
 import json, sys
 try: j = json.load(sys.stdin)

@@ -2842,6 +2842,7 @@ function createSafeVpsClaudeStatus(status) {
       network: requireSafeDockerName(installation.network, "Claude network name"), arch: installation.arch,
       models: [...installation.models], expiresAt: installation.expiresAt, approvalExpired: installation.approvalExpired,
       container: installation.container, endpoint: CLAUDE_COMPANION.endpoint,
+      ...copySecurityRebuild(installation.securityRebuild),
     } : null,
     candidate: candidate === null ? null : {
       version: candidate.version, arch: candidate.arch, platform: candidate.platform, executableSha256: candidate.executableSha256,
