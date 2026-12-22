@@ -83,9 +83,12 @@ test("Claude owner review defaults unchecked and final consent gates exact actio
   for (const action of ["install", "replace", "renew"]) {
     f.ui.beginAction(action);
     assert.equal(f.reviews.every(input => !input.checked), true);
-    await assert.rejects(() => f.ui.prepareReview(action), /all four owner reviews/u);
+    f.reviews.forEach(input => { input.checked = input.dataset.review !== "effectivePolicyReviewed"; });
+    f.element("approval-panel").handlers.change();
+    assert.equal(f.element("prepare-button").disabled, true);
+    await assert.rejects(() => f.ui.prepareReview(action));
     assert.equal(f.calls.length, 0);
-    f.reviews.forEach(input => { input.checked = true; });
+    f.element("effectivePolicyReviewed").checked = true;
     f.ui.syncConnectionControls();
     assert.equal(f.element("prepare-button").disabled, false);
     f.setReply(() => plan(action));

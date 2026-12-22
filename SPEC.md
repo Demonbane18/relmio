@@ -83,8 +83,9 @@ browser cookies.
 Granted scopes come from the token response. Refresh runs under a per-account
 lock and verifies refreshed identity before issuing a lease. The lock owner
 record binds the holder process, its PID namespace, and on Linux the boot ID.
-A lock from an earlier boot is reclaimed at once. A lock held by a process in
-another container or PID namespace on the same boot is reclaimed only after a
+Relmio reclaims a lock from an earlier Linux boot only if its machine
+fingerprint matches this computer's. A lock held by a process in another
+container or PID namespace on the same boot is reclaimed only after a
 10-minute lease. In the same namespace, a lock is reclaimed when its process
 has exited or its PID now belongs to another process. A holder stops without
 further writes once its 2-minute operation deadline passes and returns HTTP

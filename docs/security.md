@@ -190,9 +190,10 @@ conversational contract for a trusted local backend.
   website's host see your IP address and the request time. When both fail,
   the chip keeps the last count from this run or shows `?`.
 - Each registration has a session lock. Its owner record binds the holder
-  process, its PID namespace, and on Linux the boot ID. A lock from an earlier
-  boot is reclaimed at once. A lock held from another container or PID
-  namespace on the same boot is reclaimed only after a 10-minute lease. A
+  process, its PID namespace, and on Linux the boot ID. Relmio reclaims a
+  lock from an earlier boot only with a matching machine fingerprint.
+  A lock held from another container or PID namespace on the same boot is
+  reclaimed only after a 10-minute lease. A
   holder stops without further writes once its 2-minute operation deadline
   passes. A waiting caller retries for up to 2.5 minutes, then gets HTTP `503`
   `siwc_lock_unavailable` with recovery `retry-later`. Lock records are
@@ -200,6 +201,15 @@ conversational contract for a trusted local backend.
   cannot leave a half-written lock. Release waits up to 2.5 minutes through
   short contention. A refresh that has started is not cancelled by a caller
   disconnect, and the rotated token is still saved.
+- On Linux, dashboard, companion and session locks can include a fingerprint
+  derived from [`/etc/machine-id`](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html)
+  with a Relmio-specific HMAC. Relmio never stores the raw ID in a lock or
+  sends either value to a provider, the browser or logs. Older locks and
+  systems without a valid machine ID still use normal same-boot checks.
+  Computers cloned with the same machine ID cannot be distinguished this way.
+  The fingerprint is separate from the host ID used for OpenAI sign-in.
+  It changes no OAuth scopes or permissions. See the
+  [December 22, 2026 source check](openai-source-check-2026-12-22.md).
 - Keep the SIWC store (`N8N_OPENAI_OAUTH_HOME` or the sidecar volume) on a
   local disk used by one kernel. Do not sync it or put it on a network share;
   the lock and atomic-write guarantees depend on that.

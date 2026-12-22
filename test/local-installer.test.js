@@ -1665,17 +1665,20 @@ test("foreign namespace lease recovery is opt-in and uses boot-bound monotonic a
   }
 });
 
-test("opt-in lease recovery reclaims an old boot despite a reset monotonic counter", async t => {
+test("opt-in lease recovery reclaims only this machine's old boot despite a reset monotonic counter",
+  { skip: process.platform === "win32" && "Linux owner-mode checks require POSIX permissions" }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "relmio-lease-reboot-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const lockPath = join(root, "operation.lock");
   const beforeBoot = "11111111-1111-4111-8111-111111111111";
   const afterBoot = "22222222-2222-4222-8222-222222222222";
-  const common = { fileSystem: fs, lockPath, platform: process.platform, lockDownPath: async () => {},
+  const machineFs = id => ({ ...fs, readFile: (path, ...args) =>
+    path === "/etc/machine-id" ? Promise.resolve(id) : readFile(path, ...args) });
+  const common = { fileSystem: machineFs("a".repeat(32)), lockPath, platform: "linux", lockDownPath: async () => {},
     reclaimIncomplete: false, getProcessIdentity: async () => ({ state: "active", startIdentity: "current-start" }) };
   await acquireLocalIntegrationLifecycleLock({ ...common,
     getPidNamespaceIdentity: async () => `linux:${beforeBoot}:pid:42`, leaseNow: () => 1_000_000_000 });
-  await assert.rejects(() => acquireLocalIntegrationLifecycleLock({ ...common,
+  await assert.rejects(() => acquireLocalIntegrationLifecycleLock({ ...common, leaseMs: 600_000, fileSystem: machineFs("b".repeat(32)),
     getPidNamespaceIdentity: async () => `linux:${afterBoot}:pid:43`, leaseNow: () => 100 }));
   let probes = 0;
   const release = await acquireLocalIntegrationLifecycleLock({ ...common, leaseMs: 600_000,

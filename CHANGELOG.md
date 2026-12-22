@@ -7,6 +7,18 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Changed
+
+- Claude setup on a VPS now asks you to review Claude Code settings and use
+  only your own plan. Anthropic has not confirmed this use is allowed, and
+  access may stop. All four checks and final confirmation are still required.
+
+### Fixed
+
+- After a power loss on Linux, the dashboard and local companion actions
+  can recover locks from an earlier boot of the same computer. Relmio leaves
+  locks from other or unknown computers in place and explains how to recover.
+
 ## [0.25.2] - 2026-12-22
 
 Relmio 0.25.2 contains fixes only. It moves to patched releases of Node.js,

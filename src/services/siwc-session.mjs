@@ -168,7 +168,7 @@ async function atomicFile(path, value, cfg, beforeRename = () => {}) {
     }
   } finally { if (created) await cfg.fileSystem.rm(temp, { force: true }); }
 }
-const lockUnavailable = () => Object.assign(new Error('SIWC session lock is unavailable. Retry later.'),
+const lockUnavailable = () => Object.assign(new Error('SIWC session lock is unavailable. Retry later. If this persists, ask an administrator to check what is using this account. Do not remove the lock yourself.'),
   { status: 503, recovery: 'retry-later', code: 'siwc_lock_unavailable' });
 async function releaseSessionLock(release, cfg) {
   const deadline = cfg.monotonicNow() + SIWC_LOCK_WAIT_TIMEOUT_MS;

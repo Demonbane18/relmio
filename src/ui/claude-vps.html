@@ -167,10 +167,10 @@
                 <label class="rm-check"><input type="checkbox" name="claude-model" value="claude-opus-5-5" /><span>Opus 5.5</span></label>
               </div><p class="rm-small rm-muted">Model access depends on your plan. Fable is refused.</p></fieldset>
               <div class="claude-review-checks">
-                <label class="rm-check"><input type="checkbox" data-review="officialBinaryReviewed" /><span>I reviewed this official Claude Code binary and checksum.</span></label>
-                <label class="rm-check"><input type="checkbox" data-review="effectivePolicyReviewed" /><span>I reviewed the effective Claude policy and confirm this personal use is permitted.</span></label>
-                <label class="rm-check"><input type="checkbox" data-review="nativeAuthAndBillingReviewed" /><span>I will sign in myself with my Claude Pro or Max plan, with extra usage off. I reviewed native sign-in and billing.</span></label>
-                <label class="rm-check"><input type="checkbox" data-review="policyChangesControlled" /><span>I will keep the reviewed runtime and policy unchanged, and review again before approval expires within 7 days.</span></label>
+                <label class="rm-check"><input type="checkbox" data-review="officialBinaryReviewed" required /><span>I reviewed this official Claude Code binary and checksum.</span></label>
+                <label class="rm-check"><input type="checkbox" data-review="effectivePolicyReviewed" required /><span>I reviewed Claude Code's managed settings, hooks, helpers and MCP servers. I understand Anthropic has not confirmed this use is allowed and access may stop.</span></label>
+                <label class="rm-check"><input type="checkbox" data-review="nativeAuthAndBillingReviewed" required /><span>I reviewed sign-in and billing. I'll sign in myself with only my own Claude Pro or Max plan and keep extra usage off.</span></label>
+                <label class="rm-check"><input type="checkbox" data-review="policyChangesControlled" required /><span>I'll keep the runtime and settings unchanged and review them again before approval expires within 7 days.</span></label>
               </div>
               <p class="rm-small"><a class="rm-link rm-link--standalone" href="https://relmio.jpfusin.tech/docs/claude-subscription" target="_blank" rel="noopener noreferrer">Claude setup and review guide<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
             </div>
