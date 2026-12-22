@@ -223,6 +223,12 @@ The selected model cache is stored in a Relmio-owned Docker volume. A failed or 
 
 On both local Docker and a VPS, new installs start the model runtime again when Docker restarts, unless you stop it yourself. Older installs that stay down after a Docker restart keep that setting. Choose **Review model retry** locally or **Review retry** on a VPS to start them again. The download helper is a one-time job and never restarts.
 
+On the original Docker host, you can check status and remove the model even
+if an n8n update replaces the container or its network. A retry can start the
+writer or finish an interrupted install, so it still requires the original
+network and running n8n container under its reviewed name. If Compose replaced
+either, review the cache deletion below before deciding whether to reinstall.
+
 A full removal deletes the owned runtime, helper, managed files, and model cache. Relmio requires a separate review and explicit confirmation that cached model data will be deleted. Do not treat ordinary dashboard refresh, package upgrade, or failed download as permission to clear model weights. Removal does not stop or modify n8n or unrelated Docker resources.
 
 ## Maintainer acceptance evidence

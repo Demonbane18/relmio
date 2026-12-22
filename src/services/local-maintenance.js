@@ -62,11 +62,15 @@ export async function inspectLocalServiceImage({ target, projectName, installRoo
 
 // Never round-trip `compose config`: it expands environment values and Compose 2.17 emits
 // core: 0 as {}, which it cannot load again. Use only identities from the reviewed installation.
-function maintenanceModel({ target, service, projectName, networkName, imageId, command }) {
+function maintenanceModel({ target, service, projectName, networkName, imageId, command, removalNetworkMode }) {
   const codex = target === "codex-chatgpt" || target === "codex-chat";
   const sidecar = target === "n8n-openai-oauth";
   const shared = target.startsWith("n8n-");
   const network = shared ? "n8n-shared" : "default";
+  if (removalNetworkMode !== undefined && !(sidecar && (
+    (command === "account" && removalNetworkMode === "none") ||
+    (command === "images-sign-out" && removalNetworkMode === "bridge")
+  ))) throw new TypeError("The sidecar removal network mode is invalid.");
   const installId = projectName.slice(-32);
   const labels = { "io.relmio.managed": "true", "io.relmio.target": target, "io.relmio.install": installId };
   const mounts = {};
@@ -100,21 +104,22 @@ function maintenanceModel({ target, service, projectName, networkName, imageId, 
         N8N_OPENAI_OAUTH_HOME: mounts["siwc-store"], RELMIO_RUNTIME_ID: installId,
       } } : {}),
       ...(serviceVolumes.length ? { volumes: serviceVolumes } : {}),
-      logging: { driver: "none" }, labels, networks: { [network]: null },
+      logging: { driver: "none" }, labels,
+      ...(removalNetworkMode ? { network_mode: removalNetworkMode } : { networks: { [network]: null } }),
     } },
-    networks: { [network]: shared
+    ...(!removalNetworkMode && { networks: { [network]: shared
       ? { external: true, name: validateDockerName(networkName) }
-      : { name: `${projectName}_default`, labels } },
+      : { name: `${projectName}_default`, labels } } }),
     ...(serviceVolumes.length ? { volumes } : {}),
   };
 }
 
 // A file keeps stdin available for the protected handoff or interactive credential action.
 export async function withLocalMaintenanceCompose({ target, projectName, installRoot, dockerHost,
-  imageId, networkName, command, fileSystem = fs, platform = process.platform, lockDownPath = lockDownLocalPath }, operation) {
+  imageId, networkName, command, removalNetworkMode, fileSystem = fs, platform = process.platform, lockDownPath = lockDownLocalPath }, operation) {
   const service = validateInstallation({ target, projectName, installRoot, dockerHost });
   if (typeof imageId !== "string" || !IMAGE_ID.test(imageId)) throw new TypeError("The local maintenance image identity is invalid.");
-  const model = maintenanceModel({ target, service, projectName, networkName, imageId, command });
+  const model = maintenanceModel({ target, service, projectName, networkName, imageId, command, removalNetworkMode });
   const directory = await fileSystem.mkdtemp(join(tmpdir(), "relmio-maintenance-"));
   try {
     if (platform === "win32") await lockDownPath(directory, { platform });

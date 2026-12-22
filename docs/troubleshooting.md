@@ -347,6 +347,15 @@ flow instead of searching Docker volumes or account files.
 
 ## Verify private n8n connectivity
 
+After a local n8n update, a new n8n container ID or name does not block
+management of an installed companion. If it shows **Partial** or
+**Unavailable**, check the Docker context, the original network ID and
+whether another container uses the companion's alias. A new network with the
+old name gets a new ID. You can still remove an owned companion on the
+original Docker host. Removing the ChatGPT sidecar requires a signed-out
+account. If setup was interrupted, review the running n8n container again
+before resuming.
+
 The n8n container and sidecar must share the selected Docker network. In n8n,
 use `http://n8n-openai-oauth:10531/v1`; `localhost` refers to n8n itself.
 The sidecar publishes no host port. Do not expose `10531` or use a public

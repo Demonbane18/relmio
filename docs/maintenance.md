@@ -38,10 +38,12 @@ no host port.
 Local and VPS installs bind the selected registration to a destination host ID
 and runtime. The review also binds the exact n8n container and network IDs;
 the VPS installer checks them again before its first write and before the
-transfer, and a changed ID requires a new review. After a VPS install
-completes, status and sign-out need only the same SSH host identity and Docker
-network ID, so recreating n8n or changing the SSH login method does not block
-them.
+transfer, and a changed ID requires a new review. After setup, status and
+sign-out still work if Compose recreates n8n on the original Docker network.
+On a VPS, the SSH host identity must match, but the login method can change.
+On this computer, use the same Docker host. You can check usage, manage
+image sign-in and pause or resume plan use while n8n is stopped. You can
+remove a signed-out local bridge even if the network is gone.
 
 The wizard initializes the destination before freezing the source for
 transfer. For local Codex and the local ChatGPT sidecar, it also checks the
@@ -51,9 +53,9 @@ then review and resume the staged install with the same account.
 
 The destination becomes the sole refresh owner after it returns an attested
 receipt. Only then does Relmio clear the source tokens. If transfer or
-receipt is uncertain, leave the sender
-frozen and use the reviewed recovery below. Do not restore an old token
-backup, repeat the handoff blindly, or activate both copies.
+receipt is uncertain, leave the sender frozen and use the reviewed recovery
+below. Do not restore an old token backup, repeat the handoff blindly, or
+activate both copies.
 
 ### Resume or reconcile an interrupted install
 
@@ -211,7 +213,8 @@ Credential and account maintenance for both local Codex endpoints, both local
 SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
 One-off helpers use a separate image-only Compose configuration bound to the
 inspected `sha256:` image ID, with `pull_policy: never` and no `build` section.
-The helper uses the managed network, user and resource limits. Account
+The helper keeps the managed user and resource limits. It uses the managed
+network except during local ChatGPT sidecar removal, as described below. Account
 operations mount only the credential volume. Initial Codex setup also creates
 the state and workspace volumes. The sidecar's model catalog check mounts no
 volumes. A removed tag or a platform mismatch cannot make the helper build the
@@ -220,9 +223,16 @@ Live helpers use `compose exec`. Key rotation and plan resumption require the
 normal service tag before stopping the service or changing the account. They
 start services with `compose up --no-build --pull never`.
 
+Before removing a local ChatGPT sidecar, Relmio runs an offline check to
+confirm the account is signed out. For a stopped sidecar, the image
+sign-out helper needs outbound access to OpenAI. It uses the original network
+if its ID matches, or Docker's default bridge if that network was removed or
+replaced. It publishes no ports. If Relmio cannot run image sign-out, it
+keeps the volume.
+
 Relmio writes `relmio-maintenance-*/compose.json` in the system temporary
 directory for a one-off helper. It contains the image ID, service name,
-ownership labels, network name, required volume names and paths, security
+ownership labels, network name or mode, required volume names and paths, security
 settings and limits. ChatGPT account helpers also set the storage path and
 runtime ID. Relmio does not copy the installed environment, keys, verifiers
 or OAuth tokens into this file. The selected registration ID goes to the
@@ -415,12 +425,15 @@ change node behavior or Docker networks.
 After an n8n upgrade:
 
 1. Confirm n8n is healthy.
-2. Confirm its network name still matches the sidecar network.
+2. Confirm n8n still shares the original Docker network with the sidecar.
+   A new network with the same name has a different ID.
 3. Retry the OpenAI credential.
 4. Verify one simple OpenAI Chat Model prompt.
 
-If the network name changed, rerun the wizard and select the new shared
-network. Do not edit or rebuild n8n merely to repair the sidecar.
+If the network ID changed, Relmio will not adopt the replacement. On the
+original Docker host, you can still remove an owned local companion. The
+ChatGPT sidecar must already be signed out. Do not edit the ownership marker
+or rebuild n8n to repair the sidecar.
 
 ## VPS build state and operation-lock recovery
 

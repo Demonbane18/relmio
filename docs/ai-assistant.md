@@ -18,6 +18,13 @@ under WSL2. Relmio records the selected n8n container, network, and SearXNG
 choice, then creates only
 `~/.relmio/local/n8n-ai-assistant` after you confirm.
 
+You can check status and remove the local tools even if n8n stops or Compose
+replaces its container. If the original network disappears or changes, the
+tools show as partial. You can still remove them on the original Docker host.
+Adding SearXNG installs another service, so it still requires the original running
+n8n container under its reviewed name. If you replaced n8n, remove and set
+up the tools again to add search. Apply the new sandbox URL and key in n8n.
+
 For an SSH-reachable host, run `relmio assistant`. Use an already-approved
 direct-root account with **Local SSH agent** or password authentication.
 The separate **Passwordless sudo -n (model only)** session cannot install or

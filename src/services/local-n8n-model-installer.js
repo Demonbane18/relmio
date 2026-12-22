@@ -26,7 +26,7 @@ import { validateDockerName } from "../domain/validation.js";
 import { attestLocalDockerBuilder, lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
-import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
+import { attestLocalN8nAliases, discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
 
 const MARKER_FILE = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";
@@ -36,7 +36,6 @@ const SERVICE = "local-model";
 const HELPER = "acquisition";
 const VOLUME = "model-cache";
 const MAX_METADATA = 1024 * 1024;
-const MAX_RESOURCES = 100;
 const DOCKER_ENV = new Set(["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "BUILDKIT_HOST", "BUILDX_BUILDER", "BUILDX_CONFIG"]);
 const ID = /^[a-f0-9]{64}$/u;
 const SHORT_ID = /^[a-f0-9]{32}$/u;
@@ -187,21 +186,18 @@ async function context(boundary, cwd, env, platform) {
   return validateLocalDockerHost(parse(stdout.trim(), "Docker context"), { platform });
 }
 async function selection(plan, marker, boundary, cwd) {
-  const n8n = await inspect(boundary, marker, cwd, "container", plan.n8nContainerId);
-  if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true || n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId || !/^(?:(?:(?:docker\.n8n\.io|docker\.io)\/)?n8nio\/n8n)(?::[A-Za-z0-9_.-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/u.test(n8n.Config?.Image)) throw new Error("Selected n8n container changed. Review again.");
+  const n8n = await inspect(boundary, marker, cwd, "container", plan.n8nContainerId).catch(() => {
+    throw new Error("Selected n8n container inspection failed. Start the reviewed container. If it was replaced, review cache removal before setting up the model again.");
+  });
+  if (n8n.Id !== plan.n8nContainerId || n8n.Name !== `/${plan.n8nContainerName}` || n8n.State?.Running !== true || n8n.NetworkSettings?.Networks?.[plan.networkName]?.NetworkID !== plan.dockerNetworkId || !/^(?:(?:(?:docker\.n8n\.io|docker\.io)\/)?n8nio\/n8n)(?::[A-Za-z0-9_.-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/u.test(n8n.Config?.Image)) throw new Error("Selected n8n container changed. Start the reviewed n8n container under its original name and review again.");
   const network = await inspect(boundary, marker, cwd, "network", plan.networkName);
   assertLocalModelNetworkEligibility(network);
   if (network.Id !== plan.dockerNetworkId || network.Name !== plan.networkName || !network.Containers?.[plan.n8nContainerId]) throw new Error("Selected n8n network changed. Review again.");
-  const peers = Object.keys(network.Containers);
-  if (peers.length > MAX_RESOURCES) throw new Error("The selected Docker network is too large to attest.");
-  for (const id of peers) {
-    if (!ID.test(id)) throw new Error("Invalid Docker network member identity.");
-    const peer = id === plan.n8nContainerId ? n8n : await inspect(boundary, marker, cwd, "container", id);
-    const aliases = peer.NetworkSettings?.Networks?.[plan.networkName]?.Aliases;
-    const names = [peer.Name?.slice(1), network.Containers[id]?.Name, ...(Array.isArray(aliases) ? aliases : [])];
-    if (names.some(name => name === LOCAL_N8N_MODEL_HOSTNAME || name === SERVICE) && !labelsMatch(peer.Config?.Labels, marker)) throw new Error("The private model network alias is already in use.");
-  }
-  return n8n;
+  await attestLocalN8nAliases({
+    network, inspected: n8n, aliases: [LOCAL_N8N_MODEL_HOSTNAME, SERVICE],
+    inspect: id => inspect(boundary, marker, cwd, "container", id),
+    ownsAlias: item => labelsMatch(item.Config?.Labels, marker) && item.Config.Labels["com.docker.compose.service"] === SERVICE,
+  });
 }
 async function resources(boundary, marker, cwd) {
   const filter = `label=com.docker.compose.project=${marker.projectName}`;
@@ -240,17 +236,22 @@ function environmentMatches(actual, expected) {
   }
   return true;
 }
-function attestRuntime(marker, owned, { running = true, health = true } = {}) {
+function attestRuntime(marker, owned, { running = true, health = true, removing = false } = {}) {
   const item = owned.runtime;
   const host = item?.HostConfig;
   if (typeof item?.State?.Running !== "boolean") throw new Error("The owned model runtime state is unavailable.");
-  if (!item || !owned.volume || !DIGEST.test(marker.runtimeImageId) || item.Image !== marker.runtimeImageId || (running && item.State?.Running !== true) || (running && health && item.State?.Health?.Status !== "healthy") || item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || !item.NetworkSettings.Networks[marker.networkName].Aliases?.includes(LOCAL_N8N_MODEL_HOSTNAME) || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || !["no", "unless-stopped"].includes(host?.RestartPolicy?.Name) || host?.PidsLimit !== 256 || item.Mounts?.length !== 1 || item.Mounts[0].Type !== "volume" || item.Mounts[0].Name !== owned.volume.Name || item.Mounts[0].Destination !== "/root/.ollama" || item.Mounts[0].RW !== true || host?.Memory !== marker.memoryBytes || host?.MemorySwap !== marker.memoryBytes || host?.NanoCpus !== Math.round(marker.cpus * 1e9) || !environmentMatches(item.Config?.Env, { OLLAMA_HOST: "0.0.0.0:11434", OLLAMA_NO_CLOUD: "1", OLLAMA_NOPRUNE: "1", OLLAMA_MODELS: "/root/.ollama/models", OLLAMA_CONTEXT_LENGTH: marker.contextTokens, OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", NVIDIA_VISIBLE_DEVICES: "void", CUDA_VISIBLE_DEVICES: "-1" })) throw new Error("The model runtime is not an attested private owned container.");
+  const network = item.NetworkSettings?.Networks?.[marker.networkName];
+  if (!item || !owned.volume || !DIGEST.test(marker.runtimeImageId) || item.Image !== marker.runtimeImageId || (running && item.State?.Running !== true) || (running && health && item.State?.Health?.Status !== "healthy") ||
+      (!removing && (network?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings.Networks).length !== 1 || !network.Aliases?.includes(LOCAL_N8N_MODEL_HOSTNAME))) ||
+      Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || !["no", "unless-stopped"].includes(host?.RestartPolicy?.Name) || host?.PidsLimit !== 256 || item.Mounts?.length !== 1 || item.Mounts[0].Type !== "volume" || item.Mounts[0].Name !== owned.volume.Name || item.Mounts[0].Destination !== "/root/.ollama" || item.Mounts[0].RW !== true || host?.Memory !== marker.memoryBytes || host?.MemorySwap !== marker.memoryBytes || host?.NanoCpus !== Math.round(marker.cpus * 1e9) || !environmentMatches(item.Config?.Env, { OLLAMA_HOST: "0.0.0.0:11434", OLLAMA_NO_CLOUD: "1", OLLAMA_NOPRUNE: "1", OLLAMA_MODELS: "/root/.ollama/models", OLLAMA_CONTEXT_LENGTH: marker.contextTokens, OLLAMA_NUM_PARALLEL: "1", OLLAMA_MAX_LOADED_MODELS: "1", NVIDIA_VISIBLE_DEVICES: "void", CUDA_VISIBLE_DEVICES: "-1" })) throw new Error("The model runtime is not an attested private owned container.");
 }
-function attestHelper(marker, owned) {
+function attestHelper(marker, owned, { removing = false } = {}) {
   const item = owned.helper;
   const host = item?.HostConfig;
   if (typeof item?.State?.Running !== "boolean") throw new Error("The owned acquisition helper state is unavailable.");
-  if (!item || !DIGEST.test(marker.helperImageId) || item.Image !== marker.helperImageId || item.Config?.Image !== `relmio-n8n-local-model-acquisition-${marker.installId}:local` || item.Config?.Cmd?.length !== (marker.operationExpectedDigest ? 3 : 2) || item.Config.Cmd[0] !== marker.modelId || item.Config.Cmd[1] !== marker.operationId || (marker.operationExpectedDigest && item.Config.Cmd[2] !== marker.operationExpectedDigest) || item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings?.Networks ?? {}).length !== 1 || Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || host?.RestartPolicy?.Name !== "no" || host?.Memory !== 268_435_456 || host?.MemorySwap !== 268_435_456 || host?.NanoCpus !== 500_000_000 || host?.PidsLimit !== 64 || item.Mounts?.length !== 0) throw new Error("The model acquisition helper is not attested.");
+  if (!item || !DIGEST.test(marker.helperImageId) || item.Image !== marker.helperImageId || item.Config?.Image !== `relmio-n8n-local-model-acquisition-${marker.installId}:local` || item.Config?.Cmd?.length !== (marker.operationExpectedDigest ? 3 : 2) || item.Config.Cmd[0] !== marker.modelId || item.Config.Cmd[1] !== marker.operationId || (marker.operationExpectedDigest && item.Config.Cmd[2] !== marker.operationExpectedDigest) ||
+      (!removing && (item.NetworkSettings?.Networks?.[marker.networkName]?.NetworkID !== marker.dockerNetworkId || Object.keys(item.NetworkSettings.Networks).length !== 1)) ||
+      Object.values(item.NetworkSettings?.Ports ?? {}).some(value => value !== null) || Object.keys(host?.PortBindings ?? {}).length || host?.NetworkMode === "host" || host?.Privileged !== false || !host?.CapDrop?.includes("ALL") || !hasEnabledNoNewPrivileges(host?.SecurityOpt) || host?.ReadonlyRootfs !== true || host?.RestartPolicy?.Name !== "no" || host?.Memory !== 268_435_456 || host?.MemorySwap !== 268_435_456 || host?.NanoCpus !== 500_000_000 || host?.PidsLimit !== 64 || item.Mounts?.length !== 0) throw new Error("The model acquisition helper is not attested.");
 }
 function outcome(marker, owned, log) {
   if (!marker.operationId) return { status: "runtime-ready", modelDigest: null, progress: null, reason: null };
@@ -534,7 +535,7 @@ export async function reviewLocalN8nModelAction({ action, removeModelData = fals
       const marker = await managed(fs, root);
       if (!marker || await context(runProcess, root, env, platform) !== marker.dockerHost) throw new Error("Selected Docker context changed.");
       digest = (await retryCandidate(marker, root, runProcess, fs, platform, lockDownPath, readAcquisition, readCatalog)).digest;
-    } catch { throw new Error("The model installation is not safe for retry."); }
+    } catch { throw new Error("The model installation is not safe for retry. Check the owned model files and make sure the original n8n container is running on the selected network."); }
   }
   return { action, installId: status.installId, modelId: status.modelId, modelDigest: digest, endpoint: status.endpoint, removeModelData, networkName: status.networkName, containerName: status.containerName, resourceBudget: status.resourceBudget, operationId: status.operationId,
     ...(status.runtimeWarning && { runtimeWarning: status.runtimeWarning }) };
@@ -557,9 +558,10 @@ export async function applyLocalN8nModelAction({ review, confirmed }, dependenci
     if (JSON.stringify(current) !== JSON.stringify(review)) throw new Error("The reviewed model installation changed.");
     const candidate = review.action === "retry" ? await retryCandidate(marker, root, runProcess, fs, platform, lockDownPath, readAcquisition, readCatalog) : null;
     const owned = candidate?.owned ?? await resources(runProcess, marker, root);
-    if (owned.runtime) attestRuntime(marker, owned, { running: false });
+    const removing = review.action === "remove";
+    if (owned.runtime) attestRuntime(marker, owned, { running: false, removing });
     else await assertVacant(runProcess, marker, root, "container", `${marker.projectName}-${SERVICE}-1`);
-    if (owned.helper) attestHelper(marker, owned);
+    if (owned.helper) attestHelper(marker, owned, { removing });
     else if (marker.operationName) await assertVacant(runProcess, marker, root, "container", marker.operationName);
     if (!owned.volume) await assertVacant(runProcess, marker, root, "volume", `${marker.projectName}_${VOLUME}`);
     const helperImage = candidate ? candidate.image : await ownedHelperImage(runProcess, marker, root);

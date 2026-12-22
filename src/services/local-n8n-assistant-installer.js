@@ -27,7 +27,7 @@ import {
   lockDownLocalPath,
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
-import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
+import { attestLocalN8nAliases, discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
 import { getLocalDockerStatus } from "./local-installer.js";
 import {
   acquireLocalIntegrationLifecycleLock,
@@ -254,22 +254,7 @@ export async function getLocalN8nAssistantStatus({
       platform,
       lockDownPath,
     });
-    const docker = await getLocalDockerStatus({
-      runProcess,
-      cwd: installRoot,
-      env,
-      platform,
-    });
-    if (!docker.dockerAvailable || docker.dockerHost !== plan.dockerHost) {
-      return unavailable;
-    }
-    await attestReviewedTarget({
-      plan,
-      runProcess,
-      cwd: installRoot,
-      env,
-      platform,
-    });
+    await attestAssistantHost({ plan, runProcess, cwd: installRoot, env, platform });
     const environment = await readCanonicalPrivateManagedFile({
       fileSystem,
       path: join(installRoot, ".env"),
@@ -290,6 +275,11 @@ export async function getLocalN8nAssistantStatus({
     const snapshot = localN8nAssistantSnapshot(installation);
     if (!resources.exists || !resources.exact) {
       return { target, managed: true, state: "partial" };
+    }
+    try {
+      await attestAssistantAliases({ plan, installation, runProcess, cwd: installRoot, installed: true });
+    } catch {
+      return { target, managed: true, state: "partial", snapshot };
     }
     const expectedServices = getAssistantServiceNames(installation).filter(
       (service) => service !== "relmio-sandbox-certs",
@@ -810,7 +800,7 @@ async function attestReviewedTarget({
       );
     }
     throw new Error(
-      "The selected n8n container or Docker network changed. Review a fresh plan.",
+      "The selected n8n container or Docker network changed. Review a fresh plan with n8n running. If you replaced n8n, set up the Assistant tools again before adding search.",
     );
   }
 }
@@ -835,14 +825,24 @@ async function inspectSelectedNetwork({ plan, runProcess, cwd }) {
   return parseJson(result.stdout.trim(), "Selected n8n network inspection");
 }
 
-async function attestAliasesAreFree({
+async function attestAssistantHost({ plan, runProcess, cwd, env, platform }) {
+  const docker = await getLocalDockerStatus({ runProcess, cwd, env, platform });
+  if (!docker.dockerAvailable || docker.dockerHost !== plan.dockerHost) {
+    throw new Error("Select the Docker context where you installed the Assistant tools.");
+  }
+}
+
+async function attestAssistantAliases({
   plan,
   installation,
   runProcess,
   cwd,
+  installed = false,
+  addingSearch = false,
 }) {
   const network = await inspectSelectedNetwork({ plan, runProcess, cwd });
-  if (network?.Id !== plan.dockerNetworkId || network?.Name !== plan.networkName) {
+  if (network?.Id !== plan.dockerNetworkId || network?.Name !== plan.networkName ||
+      network.Driver !== "bridge" || network.Scope !== "local") {
     throw new Error(
       "The selected n8n Docker network changed. Review a fresh plan.",
     );
@@ -852,25 +852,24 @@ async function attestAliasesAreFree({
       "The selected n8n Docker network has no outbound Internet access. Choose a non-internal Docker network and review a fresh plan.",
     );
   }
-  const reserved = new Set([
-    installation.sandboxAlias,
-    ...(installation.includeSearxng ? [installation.searxngAlias] : []),
-  ]);
-  const endpoints = network?.Containers;
-  if (!endpoints || typeof endpoints !== "object" || Array.isArray(endpoints)) {
-    throw new Error("The selected n8n Docker network metadata is invalid.");
-  }
-  for (const endpoint of Object.values(endpoints)) {
-    const names = [
-      endpoint?.Name,
-      ...(Array.isArray(endpoint?.Aliases) ? endpoint.Aliases : []),
-    ];
-    if (names.some((name) => typeof name === "string" && reserved.has(name))) {
-      throw new Error(
-        "A generated n8n Assistant network alias has a collision. Nothing was changed.",
-      );
-    }
-  }
+  const names = getAssistantContainerNames(installation);
+  await attestLocalN8nAliases({
+    network,
+    aliases: installation.includeSearxng
+      ? [installation.sandboxAlias, installation.searxngAlias] : [installation.sandboxAlias],
+    async inspect(id) {
+      const result = await runOrThrow(runProcess, {
+        file: "docker", args: ["container", "inspect", "--format", "{{json .}}", id],
+        cwd, dockerHost: plan.dockerHost,
+      }, "Assistant network member inspection");
+      return parseJson(result.stdout, "Assistant network member inspection");
+    },
+    ownsAlias(item, alias) {
+      if (!installed || (addingSearch && alias === installation.searxngAlias)) return false;
+      requireOwnedLabels(item.Config, installation);
+      return item.Name === `/${alias === installation.sandboxAlias ? names.api : names.searxng}`;
+    },
+  });
 }
 
 async function listDockerResources({
@@ -1375,7 +1374,7 @@ export async function installLocalN8nAssistant(
       randomBytes,
       includeSearxng: normalizedPlan.includeSearxng,
     });
-    await attestAliasesAreFree({
+    await attestAssistantAliases({
       plan: normalizedPlan,
       installation,
       runProcess,
@@ -1453,7 +1452,7 @@ export async function installLocalN8nAssistant(
       env,
       platform,
     });
-    await attestAliasesAreFree({
+    await attestAssistantAliases({
       plan: normalizedPlan,
       installation,
       runProcess,
@@ -1588,23 +1587,7 @@ async function attestSearxngIdentityIsFree({
   runProcess,
   cwd,
 }) {
-  const network = await inspectSelectedNetwork({ plan, runProcess, cwd });
-  if (
-    network?.Id !== plan.dockerNetworkId ||
-    network?.Name !== plan.networkName ||
-    network?.Internal !== false ||
-    !network.Containers ||
-    typeof network.Containers !== "object" ||
-    Array.isArray(network.Containers)
-  ) {
-    throw new Error("The selected n8n Docker network changed. Review a fresh SearXNG enablement plan.");
-  }
-  for (const endpoint of Object.values(network.Containers)) {
-    const aliases = Array.isArray(endpoint?.Aliases) ? endpoint.Aliases : [];
-    if (endpoint?.Name === installation.searxngAlias || aliases.includes(installation.searxngAlias)) {
-      throw new Error("The generated SearXNG network alias is already in use. Nothing was changed.");
-    }
-  }
+  await attestAssistantAliases({ plan, installation, runProcess, cwd, installed: true, addingSearch: true });
   const names = getAssistantContainerNames(installation);
   const containers = await listDockerResources({
     kind: "container",
@@ -2055,6 +2038,7 @@ export async function removeLocalN8nAssistant(
       platform,
       lockDownPath,
     });
+    await attestAssistantHost({ plan, runProcess, cwd: installRoot, env, platform });
     await inspectOwnedProject({
       installation,
       runProcess,

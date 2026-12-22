@@ -39,8 +39,8 @@ async function fixture(t, flags = {}) {
   const marker = async () => JSON.parse(await fs.readFile(join(root, ".managed-by-relmio.json"), "utf8"));
   const labels = async () => ({ "com.relmio.managed": "claude-companion", "com.docker.compose.project": "relmio-claude", "com.docker.compose.service": "relmio-claude",
     "io.relmio.target": "n8n-claude-oauth", "io.relmio.managed": "true", "io.relmio.install": (await marker()).installId });
-  const n8n = () => ({ Id: flags.changedN8n ? "f".repeat(64) : N8N, Name: "/fixture-n8n", State: { Running: true },
-    NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["fixture-n8n"] } } } });
+  const n8n = () => ({ Id: flags.changedN8n ? "f".repeat(64) : N8N, Name: flags.changedN8n ? "/new-n8n" : "/fixture-n8n", State: { Running: true },
+    NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: flags.claimAlias ? ["relmio-claude"] : ["n8n"] } } } });
   const container = async () => ({ Id: COMPANION, Name: "/relmio-claude", Image: IMAGE_ID,
     Config: { Image: "relmio-claude:2.1.317", User: "10001:10001", Labels: flags.manual ? { "com.relmio.managed": "claude-companion" } : await labels() },
     State: flags.restarting ? { Status: "restarting", Running: true, Restarting: true, Health: { Status: "unhealthy" } }
@@ -49,10 +49,10 @@ async function fixture(t, flags = {}) {
     HostConfig: { ReadonlyRootfs: true, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"], PortBindings: flags.published ? { "14502/tcp": [{}] } : {} },
     Mounts: [{ Type: "volume", Name: "relmio-claude_claude-account", Destination: "/data/account", RW: true },
       { Type: "bind", Source: join(root, "launch.json"), Destination: "/run/relmio/launch.json", RW: false }],
-    NetworkSettings: { Ports: {}, Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: ["relmio-claude"] }, ...(flags.extraNetwork ? { other: {} } : {}) } } });
+    NetworkSettings: { Ports: {}, Networks: flags.detached ? {} : { "fixture-shared": { NetworkID: NETWORK, Aliases: ["relmio-claude"] }, ...(flags.extraNetwork ? { other: {} } : {}) } } });
   // Every container the fake Docker host has: n8n, the companion once it exists, a manual Compose project and unrelated ones.
   const inventory = async () => [
-    { id: N8N, name: "fixture-n8n", labels: {} },
+    { id: n8n().Id, name: n8n().Name.slice(1), labels: {} },
     ...((started || flags.manual) && !flags.missingContainer ? [{ id: COMPANION, name: "relmio-claude", labels: (await container()).Config.Labels }] : []),
     ...(flags.manualProject ? [{ id: MANUAL_PROJECT, name: "relmio-claude-app-1", labels: { "com.docker.compose.project": "relmio-claude" } }] : []),
     ...Array.from({ length: flags.unrelated ?? 0 }, (_, index) => unrelatedContainer(index)),
@@ -78,14 +78,15 @@ async function fixture(t, flags = {}) {
       const filters = a.flatMap((arg, index) => arg === "--filter" ? [a[index + 1]] : []);
       return out((await inventory()).filter(item => filters.every(filter => listed(item, filter))).map(item => JSON.stringify({ ID: item.id })).join("\n"));
     }
-    if (a[0] === "container" && a.at(-1) === N8N) return out(n8n());
+    if (a[0] === "container" && a.at(-1) === n8n().Id) return out(n8n());
+    if (a[0] === "container" && a.at(-1) === N8N) return absent();
     if (a[0] === "container" && a.at(-1) === COMPANION) return out(await container());
     if (a[0] === "container") {
       const other = (await inventory()).find(item => item.id === a.at(-1));
       if (other) return out({ Id: other.id, Name: `/${other.name}`, Config: { Labels: other.labels }, State: { Status: "running", Running: true } });
     }
     if (a[0] === "network") return out({ Id: flags.changedNetwork ? "f".repeat(64) : NETWORK, Name: "fixture-shared", Driver: "bridge", Internal: false,
-      Containers: { [N8N]: { Name: "fixture-n8n" }, ...(started ? { [COMPANION]: { Name: "relmio-claude" } } : {}) } });
+      Containers: { [n8n().Id]: { Name: n8n().Name.slice(1) }, ...(started && !flags.missingContainer ? { [COMPANION]: { Name: "relmio-claude" } } : {}) } });
     if (a[0] === "volume" && a[1] === "inspect") {
       if (!volume) return absent();
       if (flags.unlabeledVolume) return out({ Name: "relmio-claude_claude-account", Labels: {} });
@@ -178,6 +179,33 @@ test("local Claude install, filtered status, renewal, sign-out and removal stay 
   assert.equal((await getLocalN8nClaudeStatus(f.dependencies)).state, "absent");
   assert.equal(f.calls.some(spec => spec.args.some(arg => ["stop", "restart", "rm"].includes(arg)) && spec.args.includes(N8N)), false);
 });
+
+test("Claude stays manageable after Compose recreates n8n", async t => {
+  const { flags, dependencies } = await fixture(t);
+  const { clientKey } = await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, dependencies);
+  flags.changedN8n = true;
+  assert.equal((await getLocalN8nClaudeStatus(dependencies)).state, "healthy");
+  assert.equal((await getLocalN8nClaudeAuthStatus({}, dependencies)).loggedIn, true);
+  assert.deepEqual((await discoverLocalN8nClaudeModels({ clientKey }, dependencies)).models, ["claude-sonnet-5-5"]);
+  assert.equal((await changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, dependencies)).changed, true);
+  assert.equal((await changeLocalN8nClaude({ action: "sign-out", confirmed: true }, dependencies)).changed, true);
+  assert.equal((await changeLocalN8nClaude({ action: "remove", confirmed: true }, dependencies)).removed, true);
+});
+
+for (const fault of ["changedNetwork", "claimAlias"]) {
+  test(`Claude refuses login and renewal but keeps sign-out and owned removal: ${fault}`, async t => {
+    const { flags, dependencies } = await fixture(t);
+    await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, dependencies);
+    flags[fault] = true;
+    assert.equal((await getLocalN8nClaudeStatus(dependencies)).snapshot.canRemove, true);
+    await assert.rejects(() => getLocalN8nClaudeAuthStatus({}, dependencies));
+    await assert.rejects(() => changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, dependencies));
+    assert.equal((await changeLocalN8nClaude({ action: "sign-out", confirmed: true }, dependencies)).changed, true);
+    flags.stopped = flags.detached = true;
+    assert.equal((await getLocalN8nClaudeStatus(dependencies)).snapshot.canRemove, true);
+    assert.equal((await changeLocalN8nClaude({ action: "remove", confirmed: true }, dependencies)).removed, true);
+  });
+}
 
 // An install as an earlier release left it: its launch.json and the marker fields that record that approval.
 async function useReleaseApproval(root, launchJson) {

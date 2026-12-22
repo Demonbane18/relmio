@@ -77,7 +77,7 @@ export async function runGrokBuildLogin({ target = LOCAL_TARGET, action, install
     let attested;
     try {
       attested = await attestInstallation({ installDirectory: canonicalInstallDirectory },
-        { runProcess, fileSystem, platform, lockDownPath });
+        { runProcess, fileSystem, platform, lockDownPath, env: environment });
     } catch (error) {
       // Preserve the actionable missing-image refusal without exposing raw Docker diagnostics.
       if (error?.code === LOCAL_IMAGE_MISSING) throw error;
