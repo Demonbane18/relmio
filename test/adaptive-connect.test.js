@@ -62,7 +62,7 @@ test("Hostinger queue template: the main n8n and its shared network are picked, 
   assert.equal(result.networks.probe.n8n.line, "2.50");
   assert.deepEqual(result.networks.probe.topology.workers, { found: 3, offRecommendedNetwork: [] });
   assert.equal(lead(result.networks.findings).code, "n8n_agent_reroute");
-  assert.equal(lead(result.networks.findings, "supergrok").code, "n8n_version_untested");
+  assert.equal(lead(result.networks.findings, "supergrok"), undefined);
   assert.deepEqual([result.discoverCommands, result.probeCommands], [3, 3]);
   assert.ok(result.discoverCommands + result.probeCommands <= 7);
   assert.equal(JSON.stringify(result).match(/private-|\/docker\/n8n/u), null, "no secret value or path reaches a response");
@@ -230,8 +230,8 @@ test("queue mode with no observed workers falls back to proxy without reporting 
 });
 
 test("Server check on the Hostinger queue template: hosting facts stay hidden, and each page sees only its own warnings", async () => {
-  const host = hostingerHost({ env: ["N8N_SSRF_PROTECTION_ENABLED=true", "N8N_SSRF_ALLOWED_HOSTNAMES=n8n-openai-oauth,hooks.private-allow.example",
-    "N8N_DISABLED_MODULES=agents,mcp", "N8N_UNVERIFIED_PACKAGES_ENABLED=false"] });
+  const host = { ...hostingerHost({ env: ["N8N_SSRF_PROTECTION_ENABLED=true", "N8N_SSRF_ALLOWED_HOSTNAMES=n8n-openai-oauth,hooks.private-allow.example",
+    "N8N_DISABLED_MODULES=agents,mcp", "N8N_UNVERIFIED_PACKAGES_ENABLED=false"] }), versions: { [imageId]: "2.52.3" } };
   const { rows, shown, text } = serverCheck(await check(host));
   assert.equal(rows.queue.level, "pass");
   assert.match(rows.queue.text, /\b3 workers\b/u);
@@ -239,7 +239,7 @@ test("Server check on the Hostinger queue template: hosting facts stay hidden, a
   assert.match(rows.proxy.text, /\btraefik\b/u);
   assert.deepEqual(PROBE_ROWS.filter(id => id !== "queue" && id !== "proxy").map(id => rows[id]), [
     { id: "platform", level: "pass", text: "n8n here looks like the Hostinger n8n template.", flows: [] },
-    { id: "n8n-version", level: "warn", text: "n8n reports version 2.50.9. Relmio is tested with n8n 2.36 to 2.42.", flows: [], code: "n8n_version_untested" },
+    { id: "n8n-version", level: "warn", text: "n8n reports version 2.52.3. Relmio is tested with n8n 2.36 to 2.50 and 3.5 to 3.6.", flows: [], code: "n8n_version_untested" },
     { id: "ssrf", level: "warn", text: "This n8n blocks private addresses, and its allow list lacks n8n-supergrok, relmio-claude, n8n-local-model.",
       flows: ["supergrok", "claude", "local-model"], code: "n8n_ssrf_blocks_relmio" },
     { id: "modules", level: "pass", text: "n8n settings: MCP server off, Chat Hub on, unverified community packages blocked.", flows: [] },

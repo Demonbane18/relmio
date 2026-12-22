@@ -111,7 +111,7 @@ export const CONNECT_CODES = Object.freeze({
     { kind: "owner", command: "N8N_SSRF_ALLOWED_HOSTNAMES=<hostname>", text: "Add this hostname to the list in your own n8n deployment, redeploy it yourself, then check again." }, "n8n blocks private addresses"),
   n8n_ssrf_unverified: entry("warn", "Relmio could not verify n8n's private address filtering or its allow list.",
     { kind: "warn", text: "Check each container's settings. If filtering is on, check that the allow list includes the Relmio hostname." }, "Check n8n's address filtering"),
-  n8n_version_untested: entry("warn", "Relmio is tested with n8n 2.36 to 2.42, and this n8n reports another version.",
+  n8n_version_untested: entry("warn", "This n8n version is outside the ones Relmio is tested with: 2.36 to 2.50 and 3.5 to 3.6.",
     { kind: "warn", text: "Setup may still work. Send a test request from n8n before you rely on it." }, "An untested n8n version"),
   n8n_version_unknown: entry("warn", "Relmio could not read this n8n's version.",
     { kind: "warn", text: "The connection steps show both ways to set up n8n." }, "n8n version unknown"),

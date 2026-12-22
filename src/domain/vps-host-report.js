@@ -3,7 +3,7 @@
 // server. A pass row repeats what Docker reported and proves nothing about a
 // later build; a fail row marks a flow that certainly cannot work.
 import { CONNECT_CODES } from "./connect-codes.js";
-import { PROXY_KINDS, RELMIO_HOSTNAMES, bounded } from "./n8n-probe.js";
+import { PROXY_KINDS, RELMIO_HOSTNAMES, TESTED_N8N, bounded } from "./n8n-probe.js";
 
 export const VPS_FLOWS = Object.freeze(["chatgpt", "assistant", "supergrok", "claude", "local-model"]);
 
@@ -158,7 +158,7 @@ function probeRows(networks, networkName) {
   if (typeof version !== "string" || !SEMVER.test(version)) {
     rows.push(row("n8n-version", "warn", "Relmio could not read this n8n's version.", [], "n8n_version_unknown"));
   } else if (hasFinding(networks, "n8n_version_untested")) {
-    rows.push(row("n8n-version", "warn", `n8n reports version ${version}. Relmio is tested with n8n 2.36 to 2.42.`, [], "n8n_version_untested"));
+    rows.push(row("n8n-version", "warn", `n8n reports version ${version}. Relmio is tested with n8n ${TESTED_N8N}.`, [], "n8n_version_untested"));
   } else rows.push(row("n8n-version", "pass", `n8n reports version ${version}.`));
 
   const topology = probe.topology;

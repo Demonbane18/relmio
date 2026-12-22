@@ -682,7 +682,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_version_untested: {
       title: "An untested n8n version",
-      say: "Relmio is tested with n8n 2.36 to 2.42, and this n8n reports another version.",
+      say: "This n8n version is outside the ones Relmio is tested with: 2.36 to 2.50 and 3.5 to 3.6.",
       steps: ["Setup may still work.", "After setup, send a test request from n8n before you rely on it."],
     },
     n8n_version_unknown: {
