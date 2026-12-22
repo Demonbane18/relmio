@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { validateLocalN8nStackMarker, getLocalN8nStackLabels } from "../domain/local-n8n-stack.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
-import { resolveLocalN8nStackInstallRoot, writePrivateFile } from "./local-n8n-stack-installer.js";
+import { assertNoStackUpgrade, resolveLocalN8nStackInstallRoot, withStackLock, writePrivateFile } from "./local-n8n-stack-installer.js";
 
 const FEATURES = Object.freeze({
   chatgpt: { name: "Relmio ChatGPT plan", url: "http://n8n-openai-oauth:10531/v1" },
@@ -31,7 +31,7 @@ export async function importLocalStackN8nCredential({
   marker, credential, runProcess = runLocalProcess, dockerHost,
   fileSystem = defaultFileSystem, homeDirectory = homedir(),
   env = process.env, platform = hostPlatform(), cwd = process.cwd(),
-  lockDownPath = lockDownLocalPath,
+  lockDownPath = lockDownLocalPath, processIdentity, now,
 } = {}) {
   const feature = credential?.feature;
   const settings = Object.hasOwn(FEATURES, feature ?? "") ? FEATURES[feature] : null;
@@ -42,6 +42,16 @@ export async function importLocalStackN8nCredential({
     const safe = validateLocalN8nStackMarker(marker);
     if (validateLocalDockerHost(dockerHost, { platform }) !== safe.dockerHost) return response;
     const root = await resolveLocalN8nStackInstallRoot({ fileSystem, homeDirectory, env, platform });
+    const options = { fileSystem, installRoot: root, platform, lockDownPath, processIdentity, now };
+    return await withStackLock(options, async () => {
+      await assertNoStackUpgrade(options);
+      return importCredential(root, safe);
+    });
+  } catch {
+    return response;
+  }
+
+  async function importCredential(root, safe) {
     const markerPath = join(root, ".managed-by-relmio.json");
     const markerStat = await fileSystem.lstat(markerPath);
     if (!markerStat.isFile() || markerStat.isSymbolicLink() || markerStat.size > 4096 ||
@@ -95,7 +105,5 @@ export async function importLocalStackN8nCredential({
     catch { await fileSystem.unlink(temporary); return response; }
     await lockDownPath(recordPath, { platform, kind: "file", verifyOnly: true, verifyEffectiveOwnerOnly: true });
     return { state: previous[feature] ? "updated" : "created", name: settings.name };
-  } catch {
-    return response;
   }
 }

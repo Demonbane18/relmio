@@ -154,18 +154,63 @@ resource instead stays in partial recovery.
 
 ## Upgrade an older stack
 
+In **This computer**, open **Connections**, select **Local n8n stack** and
+choose **Update n8n**. If it is stopped, resume it first. This works only for
+a running one-click stack that Relmio created and can still verify. It does
+not apply to a VPS or to n8n you set up yourself.
+
+1. Check the versions, data size and free space. Docker needs free space equal
+   to twice the size of your data plus 1 GiB. Finish any add-on installation
+   or credential import first. You can leave installed add-ons connected.
+2. Pick a quiet time. **n8n goes offline for a few minutes. Running workflows
+   are interrupted.** Schedules continue afterwards. A public ngrok link
+   stays public. Tick the box and choose **Update n8n**.
+3. Leave Docker and Relmio running. You can close the tab and reopen the
+   dashboard for progress. Relmio downloads the new image, stops only n8n
+   and copies its data. It checks the files, database and encryption key
+   before replacing the n8n container. The new version uses the copy.
+   Networks, ngrok, Code Sandbox, SearXNG and their settings stay as they were.
+4. After **n8n updated**, sign in and check your workflows and credentials.
+   Review older Code nodes before saving changes.
+
+If the download fails, nothing changes and n8n keeps running. If a later
+step fails, Relmio tries to restart the previous version on the original
+data. **Previous version restored** means that version is running.
+For **Recovery needed**, start Docker and choose **Recover update**. Work done
+in n8n since the update began may be missing afterwards. You can close the
+tab and reopen it to check progress. Leave Relmio and Docker running. If
+recovery fails, [keep both copies and follow the troubleshooting guide](troubleshooting.md#local-n8n-stack).
+
+### Find or delete a backup
+
+Choose **Update and backups** on the stack row. The backup is the original
+Docker volume, including workflows, credentials, users, execution history
+and binary data. The corresponding encryption key, previous stack settings
+and verification record are under
+`~/.relmio/local/n8n-backups/<operationId>/`. Anyone with both the data and
+key can decrypt credentials. Keep them private. This local copy will not
+protect you if the computer fails.
+
+Backups do not expire. Removing the stack keeps them. If the stack is no
+longer running the result of that update, the page shows **Saved copies**
+and the current stack status. A **Failed update copy** may be incomplete
+or may contain newer work. Check it before deleting it.
+To retire one copy, select it, choose **Delete backup**, check the volume
+name and tick the separate confirmation. Choose **Delete backup** again.
+Relmio refuses to delete a mounted volume, active data or a copy needed for
+recovery. If deletion was interrupted, confirm the same copy again to finish.
+
+### If the button is not available
+
 Stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5. Its image contains
 Node.js 26.7.0, which has a critical `JSON.parse` vulnerability,
 [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
-Replace such a stack soon, first of all if it has a public ngrok link. Until
-then, stop it in Docker when you do not need it. n8n 2.50.17 contains Node.js
-26.15.1, which has the fix.
+Update soon, especially if you use a public link. n8n 2.50.17 contains
+Node.js 26.15.1, which has the fix. Updating Relmio or choosing **Resume owned
+stack** keeps the installed image. **Healthy** means the stack is running,
+not that it has the latest security fixes.
 
-Relmio cannot upgrade n8n in place. Updating Relmio or choosing **Resume owned
-stack** keeps the installed image. Select **Local n8n stack** on the dashboard
-to see a warning if Relmio recognizes an older image. **Healthy** means the
-stack is running, not that it has the latest security fixes. The stack turns
-off n8n's own version notifications.
+If Relmio cannot verify the installation, use the manual path below.
 
 **Removal permanently deletes the data volume and the encryption key.** Keep
 backups outside the managed directory. Do not remove the stack if you cannot
@@ -184,7 +229,8 @@ verify your backup or recover your credentials.
    - **Full recovery:** Back up the entire Docker volume mounted at
      `/home/node/.n8n` and the matching `N8N_ENCRYPTION_KEY` from the stack's
      protected `.env`. Use the volume attached to this stack's n8n container,
-     named `<project>_n8n-data`. Take a consistent snapshot or copy the volume
+     originally named `<project>_n8n-data`. After an update the active volume
+     has a different name. Take a consistent snapshot or copy the volume
      while n8n is stopped. Never copy a live SQLite file. Protect the key
      separately and test the restore in an isolated installation using
      [n8n's backup and restore guide](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/backup-and-restore).
@@ -212,7 +258,8 @@ initializer is a one-shot service.
 
 Removal is refused while add-on containers remain attached. Remove those
 add-ons first, then separately confirm **Remove owned stack**. That action
-deletes the owned stack resources and data. [Back up first](#upgrade-an-older-stack).
+deletes the active stack resources and data, but keeps update backups.
+[Back up first](#upgrade-an-older-stack).
 A stack installed by Relmio 0.24.0 or earlier keeps its old ngrok
 files, including a loopback inspector if that install published one. Status
 and **Resume owned stack** do not rewrite those files, and the dashboard no

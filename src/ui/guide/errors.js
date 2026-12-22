@@ -149,6 +149,61 @@ export const GUIDE_ERRORS = {
     },
   },
   codes: {
+    CONFIRMATION_REQUIRED: {
+      title: "Confirm the n8n change",
+      say: "Relmio needs your confirmation before changing n8n or deleting a backup.",
+      steps: ["Read what will change.", "Tick the box only if you agree."],
+    },
+    REVIEW_REQUIRED: {
+      title: "Review the update again",
+      say: "The previous review expired, was used or no longer matches the stack.",
+      steps: ["Refresh the dashboard.", "Choose Update n8n and review the versions again."],
+    },
+    UNSUPPORTED_STACK: {
+      title: "This stack needs a manual update",
+      say: "The update button supports only older one-click stacks Relmio can verify.",
+      steps: ["Do not edit the managed files.", "Follow Upgrade an older stack in the local n8n guide."],
+    },
+    ATTESTATION_FAILED: {
+      title: "Check the stack first",
+      say: "Relmio could not verify the running stack, its files or its data volume.",
+      steps: ["Check that Docker and n8n are running.", "Check whether another container uses the data volume."],
+    },
+    INSUFFICIENT_SPACE: {
+      title: "Docker needs more free space",
+      say: "The update needs twice the n8n data size plus 1 GiB of free space.",
+      steps: ["Increase Docker storage or free space without deleting n8n data.", "Review the update again."],
+    },
+    BUSY: {
+      title: "Another change is running",
+      say: "Relmio cannot change the stack while another local operation is in progress.",
+      steps: ["Wait for it to finish.", "Refresh the dashboard."],
+    },
+    UPGRADE_PENDING: {
+      title: "Finish the n8n update",
+      say: "Relmio found an unfinished update and blocked other stack changes.",
+      steps: ["Open Local n8n stack in Connections.", "Follow the progress or recovery instructions."],
+    },
+    UPGRADE_FAILED: {
+      title: "n8n did not update",
+      say: "Relmio could not finish the update.",
+      steps: ["Check Docker and refresh the dashboard.", "Check the current version before trying again."],
+    },
+    RECOVERY_REQUIRED: {
+      title: "Recover the interrupted update",
+      say: "Relmio could not verify which version is ready to use.",
+      steps: ["Keep both copies and the saved key.", "Start Docker and choose Recover update."],
+    },
+    BACKUP_REFUSED: {
+      title: "Keep the backup",
+      say: "Relmio could not verify that this backup is safe to delete.",
+      steps: ["Finish any pending recovery.", "Check whether another container uses the volume."],
+    },
+    LOCAL_N8N_LIFECYCLE_LOCK_RELEASE: {
+      title: "Restart Relmio",
+      say: "The stack action finished but its lock did not close normally.",
+      steps: ["Restart Relmio and refresh the dashboard.", "Leave the lock files in place."],
+    },
     retryBlocked: signInBlocked,
     oauthRetryBlocked: signInBlocked,
     remoteOutcomeUnknown: {

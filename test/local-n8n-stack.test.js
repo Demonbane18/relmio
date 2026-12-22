@@ -7,6 +7,7 @@ import { join, win32 } from "node:path";
 
 import {
   LOCAL_N8N_STACK_TARGET,
+  localN8nPin,
   createLocalN8nStackInstallation,
   createLocalN8nStackPlan,
   getLocalN8nStackServiceNames,
@@ -909,6 +910,22 @@ function createStackRunner({
       };
       return { code: 0, stdout: JSON.stringify({ Name: name, Labels: labels,
         Containers: Object.fromEntries(attachedContainers.map(item => [item.id, { Name: item.name }])) }), stderr: "" };
+    }
+    if (spec.args[0] === "image" && spec.args[1] === "inspect") {
+      return { code: 0, stdout: JSON.stringify({ Id: `sha256:${"1".repeat(64)}` }) };
+    }
+    if (spec.args[1] === "inspect" && /(?:-n8n-1|_n8n-data)$/u.test(spec.args.at(-1))) {
+      const projectName = spec.args.at(-1).replace(/(?:-n8n-1|_n8n-data)$/u, "");
+      const name = `${projectName}_n8n-data`;
+      const mount = `/var/lib/docker/volumes/${name}/_data`;
+      const labels = { "io.relmio.target": LOCAL_N8N_STACK_TARGET, "io.relmio.managed": "true",
+        "io.relmio.install": projectName.slice(-32), "io.relmio.project": projectName, "com.docker.compose.project": projectName };
+      return { code: 0, stdout: JSON.stringify(spec.args[0] === "volume"
+        ? { Name: name, Mountpoint: mount, CreatedAt: "2026-01-02T00:00:00Z", Scope: "local", Driver: "local",
+          Labels: { ...labels, "com.docker.compose.volume": "n8n-data" } }
+        : { Id: resourceSnapshot()[0].ID, Name: `/${projectName}-n8n-1`, Image: `sha256:${"1".repeat(64)}`,
+          Config: { Image: n8nImage, Labels: { ...labels, "com.docker.compose.service": "n8n" } }, HostConfig: {},
+          Mounts: [{ Name: name, Source: mount, Destination: "/home/node/.n8n", RW: true, Type: "volume" }] }) };
     }
     if (spec.args[0] === "container" && spec.args[1] === "inspect") {
       const item = attachedContainers.find(candidate => candidate.id === spec.args.at(-1));
@@ -3731,6 +3748,7 @@ test("legacy schema-one stack remains resumable and removable without marker mig
   await nodeFileSystem.writeFile(markerPath, `${JSON.stringify(legacy)}\n`, { mode: 0o600 });
   const { runner } = createStackRunner({
     initialResources: true,
+    n8nImage: localN8nPin("2.36.8"),
     ngrokPublishers: [{ URL: "127.0.0.1", PublishedPort: 4040, TargetPort: 4040, Protocol: "tcp" }],
   });
   const stopped = await getLocalN8nStackStatus({ homeDirectory, runProcess: runner });

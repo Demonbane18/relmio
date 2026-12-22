@@ -216,7 +216,7 @@
               <section id="dashboard-n8n" class="dashboard-section rm-fade-in" aria-labelledby="dashboard-n8n-title" hidden>
                 <div class="dashboard-section-heading">
                   <h2 id="dashboard-n8n-title" class="rm-h2">n8n services</h2>
-                  <p class="rm-muted rm-small">Existing n8n stays unchanged.</p>
+                  <p class="rm-muted rm-small">Only one-click stacks can use Update n8n.</p>
                 </div>
                 <ul id="dashboard-n8n-services" class="dashboard-compact-list" aria-label="n8n services"></ul>
               </section>
@@ -257,6 +257,51 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <section id="stack-update" class="rm-panel stack-update" aria-labelledby="stack-update-title" hidden>
+        <header class="rm-panel__header">
+          <div class="rm-panel__heading">
+            <p class="rm-eyebrow">Local n8n stack</p>
+            <h1 id="stack-update-title" class="rm-h1" tabindex="-1">Update n8n</h1>
+          </div>
+        </header>
+        <div class="rm-panel__body">
+          <p id="stack-update-status" class="rm-muted" role="status" aria-live="polite" aria-atomic="true"></p>
+          <a id="stack-update-help" href="https://relmio.jpfusin.tech/docs/troubleshooting#local-n8n-stack" hidden>Troubleshoot n8n recovery</a>
+          <div id="stack-update-progress" class="rm-progress rm-progress--indeterminate" role="progressbar" aria-label="Updating n8n" hidden>
+            <div class="rm-progress__bar"></div>
+          </div>
+          <div id="stack-update-review" class="stack-update-review" hidden>
+            <dl class="rm-dl">
+              <div><dt>n8n version</dt><dd id="stack-update-version"></dd></div>
+              <div><dt>Docker storage</dt><dd id="stack-update-space"></dd></div>
+            </dl>
+            <p>Relmio keeps the previous data and encryption key as a backup on this computer. The new version uses a verified copy.</p>
+            <p id="stack-update-public" class="rm-callout rm-callout--warning" hidden>Your public link stays public. Its sign-in settings stay the same.</p>
+          </div>
+          <section id="stack-backup" class="rm-card rm-card--flat rm-card--compact stack-backup" aria-labelledby="stack-backup-title" hidden>
+            <h2 id="stack-backup-title" class="rm-h3">Kept backup</h2>
+            <label id="stack-backup-picker" class="rm-field" hidden>
+              <span class="rm-field__label">Choose a copy</span>
+              <select class="rm-select" id="stack-backup-select"></select>
+            </label>
+            <p id="stack-backup-detail" class="rm-small"></p>
+            <dl class="rm-dl">
+              <div><dt>Docker volume</dt><dd id="stack-backup-volume"></dd></div>
+              <div><dt>Key and settings</dt><dd id="stack-backup-location"></dd></div>
+            </dl>
+            <button id="stack-backup-delete" type="button" class="rm-button">Delete backup</button>
+          </section>
+          <label id="stack-update-approval" class="rm-check rm-check--boxed" hidden>
+            <input id="stack-update-confirm" type="checkbox" />
+            <span id="stack-update-approval-label"></span>
+          </label>
+        </div>
+        <footer class="rm-panel__footer">
+          <button id="stack-update-back" class="rm-button rm-button--ghost" type="button">Back to dashboard</button>
+          <button id="stack-update-submit" class="rm-button rm-button--primary rm-push" type="button" hidden disabled>Update n8n</button>
+        </footer>
       </section>
 
       <section id="local-setup" class="rm-split setup-shell" aria-label="New local connection setup" hidden>

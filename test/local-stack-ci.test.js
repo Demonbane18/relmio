@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verifyLiveN8n } from "../scripts/local-stack-ci.mjs";
+import { verifyLiveN8n, verifyLiveUpgrade } from "../scripts/local-stack-ci.mjs";
 
 function stackApi(override = {}) {
   return async (url, options) => {
@@ -36,6 +36,32 @@ test("live stack check requires readiness, the pinned server, a working owner se
     { verification: { ok: false, failure: "provider_error" } }, { verification: { status: "ok" } },
   ]) {
     await assert.rejects(verifyLiveN8n(stackApi(failure), { sandboxReadyMs: 0 }));
+  }
+});
+
+test("live upgrade check rejects a missing owner, wrong version, changed workflow or changed credential", async () => {
+  const workflow = { id: "kept", name: "Keep me", nodes: [{ name: "Start" }], connections: {} };
+  const preserved = { login: { emailOrLdapLoginId: "owner@example.test", password: "synthetic" },
+    workflow, credentialId: "saved", credentialHash: "original-hash" };
+  const check = (overrides = {}) => verifyLiveUpgrade({
+    preserved,
+    credentialHash: id => id === "saved" && !overrides.credential ? "original-hash" : "changed-hash",
+    async fetchImpl(url, options) {
+      const { pathname } = new URL(url);
+      if (pathname === "/rest/login" && options.method === "POST") {
+        return Response.json({ data: { email: overrides.email ?? preserved.login.emailOrLdapLoginId, role: "global:owner" } },
+          { headers: { "set-cookie": "n8n-auth=ci-session; HttpOnly; Path=/" } });
+      }
+      if (options.headers.cookie !== "n8n-auth=ci-session") return new Response(null, { status: 401 });
+      if (pathname === "/rest/settings") return Response.json({ data: { versionCli: overrides.version ?? "2.50.17" } });
+      if (pathname === "/rest/workflows/kept") return Response.json({ data: { ...workflow, nodes: overrides.nodes ?? workflow.nodes } });
+      return new Response(null, { status: 404 });
+    },
+  });
+  await check();
+  for (const [change, failure] of [[{ email: "other@example.test" }, /owner/u], [{ version: "2.42.5" }, /version/u],
+    [{ nodes: [] }, /workflow/u], [{ credential: true }, /credential/u]]) {
+    await assert.rejects(check(change), failure);
   }
 });
 

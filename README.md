@@ -641,6 +641,12 @@ Choose **Set up new n8n**. Relmio creates a separate stack that is private
 by default. ngrok is optional; when enabled, it exposes only the new n8n
 route behind Basic Auth. Code Sandbox and SearXNG stay off the host network.
 
+For an older one-click stack, choose **Connections** > **Local n8n stack** >
+**Update n8n**. After confirmation, n8n goes offline for a few minutes and
+running workflows are interrupted. Relmio updates a verified copy and keeps
+the previous data and encryption key on this computer. Other n8n installations
+are not changed.
+
 [Read the new n8n guide](https://relmio.jpfusin.tech/docs/local-n8n-stack)
 
 ### I want to use SuperGrok

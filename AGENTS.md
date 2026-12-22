@@ -34,6 +34,15 @@
 
 - Never edit the existing n8n Compose file or image.
 - Never rebuild, recreate, stop, or restart the n8n container.
+- The one exception to the two rules above, approved by the project owner on
+  2026-12-22: after an explicit confirmation, Relmio may upgrade a one-click
+  local n8n stack that Relmio created and can attest as its own. It may stop
+  only that stack's n8n container to make a consistent backup. Only after it
+  has verified the backup and the matching encryption key may it change that
+  service's pinned image and data volume in the stack's own Compose file,
+  recreate the container, or bring back the previous version. The exception
+  never covers a VPS, an n8n container found by discovery, another service or
+  an unrelated resource, and it never allows building an n8n image.
 - Never publish port `10531` on the VPS host.
 - Never print, return, or commit OAuth tokens, SSH passwords, or private keys.
 - Never deploy outside `/docker/n8n-openai-oauth`.

@@ -11,7 +11,9 @@ reports, documentation fixes, and careful security feedback are welcome.
   real VPS addresses, or screenshots containing account or infrastructure
   details.
 - Keep the repository's safety boundary intact: the wizard must not edit,
-  rebuild, restart, stop, recreate, or remove the existing n8n deployment.
+  rebuild, restart, stop, recreate, or remove the existing n8n deployment. The
+  only exception is the confirmed upgrade of a local stack that Relmio created,
+  as limited in [AGENTS.md](AGENTS.md).
 
 ## Local development
 

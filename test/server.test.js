@@ -314,8 +314,8 @@ test("wizard serves shared UI assets and accessible chat and progress markup", a
         page,
       );
       const bars = [...html.matchAll(/<[^>]+\brole="progressbar"[^>]*>/gu)];
-      assert.equal(bars.length, 1, page);
-      assert.doesNotMatch(bars[0][0], /\baria-value(?:now|min|max)=/u, page);
+      assert.equal(bars.length, page === "/local" ? 2 : 1, page);
+      for (const [bar] of bars) assert.doesNotMatch(bar, /\baria-value(?:now|min|max)=/u, page);
     }
     if (page === "/local") {
       for (const [id, attributes] of [

@@ -84,7 +84,7 @@ export const RULES = [
   [/^src\/(domain\/assistant|domain\/assistant-templates|services\/assistant-installer)\.js$/u, ["assistant", "vps"]],
 
   // Local Docker stack and dashboard.
-  [/^src\/(domain\/local-n8n-stack|services\/local-n8n-stack-installer|services\/local-n8n-stack-credentials)\.js$/u, ["local-docker"]],
+  [/^src\/(domain\/local-n8n-stack|services\/local-n8n-stack-(?:installer|credentials|storage|upgrade))\.js$/u, ["local-docker"]],
   // The node compatibility harness also runs against the stack image pinned here.
   [/^src\/templates\/local-n8n-stack\/index\.js$/u, ["local-docker", "sidecar"]],
   [/^src\/templates\/local-n8n-stack\//u, ["local-docker"]],
