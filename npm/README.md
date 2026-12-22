@@ -97,10 +97,12 @@ process with `MSYS=enable_pcon`. This does not change global Git configuration.
 The command opens the foreground wizard on `127.0.0.1` without creating
 persistent dashboard state. It works without a `.relmio` directory or a local
 n8n stack, and the browser shows steps for any missing prerequisites.
-On **Choose your setup**, select **n8n with ChatGPT sign-in** for ChatGPT on
-a VPS or **Set up on this computer** for local setup. Review what the wizard
-will create before confirming the install. If you have the `relmio` command
-installed, `relmio local` opens local setup directly.
+On **Choose your setup**, answer where your n8n runs and which AI you want to
+use. The wizard opens the matching setup, suggests the n8n container and Docker
+network, and ends with each field to fill in for your n8n version. **All
+setups** lists every choice. Review what the wizard will create before
+confirming the install. If you have the `relmio` command installed,
+`relmio local` opens local setup directly.
 
 The first time the wizard opens, it asks whether to start the setup guide.
 Relmio, the mascot, then points at each box and button in turn, says what to
