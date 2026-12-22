@@ -37,9 +37,15 @@ function headerLinks(html) {
   }));
 }
 
+const logoFile = await readFile(new URL("../public/relmio-icon-rounded.svg", import.meta.url), "utf8");
+const logoShapes = (svg) => [...svg.matchAll(/ (?:d|cx|cy|r)="([^"]+)"/gu)].map(([, value]) => value);
+
 function assertSharedTopBar(html, currentLabel) {
   const header = html.match(/<header\b[\s\S]*?<\/header>/u)?.[0] ?? "";
-  assert.match(header, /src="\/relmio-icon-96\.png"/u);
+  // The brand link draws the logo file's own shapes inline, as decoration beside its name.
+  const brand = header.match(/<a\b[^>]*aria-label="Relmio home"[^>]*>([\s\S]*?)<\/a>/u)?.[1] ?? "";
+  const mark = brand.match(/<svg\b[^>]*aria-hidden="true"[\s\S]*?<\/svg>/u)?.[0] ?? "";
+  assert.deepEqual(logoShapes(mark), logoShapes(logoFile));
   assert.match(header, /<legend[^>]*>Color theme<\/legend>/u);
   for (const mode of ["system", "light", "dark"]) {
     assert.match(header, new RegExp(`name="color-theme"[^>]*value="${mode}"|value="${mode}"[^>]*name="color-theme"`, "u"));
@@ -160,11 +166,16 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   assert.equal((how.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
   assert.match(how, /unauthorized means, including services that route requests through consumer subscriptions/u);
   assert.ok(how.includes('href="/docs/claude-subscription#policy-risk"'));
-  // The connect figure is inline, so the theme recolors it; a text alternative names it.
-  const figure = how.match(/<div class="rm-figure__art" role="img" aria-label="How the pieces connect: [^"]+">([\s\S]*?)<\/div>/u)?.[1] ?? "";
-  assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--wide"[^>]*aria-hidden="true"/u);
-  assert.match(figure, /<svg[^>]*class="rm-fig rm-fig--narrow"[^>]*aria-hidden="true"/u);
-  assert.match(figure, /class="rm-fig-dot rm-fig-packet"/u);
+  // One request's trip: three steps of text in order. The picture beside them is decoration.
+  const trip = how.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/u)?.[1] ?? "";
+  assert.deepEqual(
+    [...trip.matchAll(/<h3[^>]*>([^<]+)<\/h3>/gu)].map(([, title]) => title),
+    ["Your n8n asks", "Relmio checks the key", "Your plan answers"],
+  );
+  for (const fact of [/Relmio key/u, /n8n container, image and workflows stay as they are/u, /no host port/u, /your own sign-in/u]) {
+    assert.match(trip, fact);
+  }
+  for (const picture of how.match(/<(?:svg|img)\b[^>]*>/gu) ?? []) assert.match(picture, /aria-hidden="true"/u);
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";

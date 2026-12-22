@@ -7,6 +7,28 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Changed
+
+- The website's home page has new artwork. A request leaves n8n, has its key
+  checked at Relmio's door, reaches your AI plan and comes back. How it works
+  follows that trip step by step as you scroll. The art is flat vector drawing
+  and CSS that loads with the page. It has a Pause button and stays still when
+  your system asks for reduced motion.
+- The logo is redrawn with flat shapes and even sides, so it stays clear at
+  small sizes. The website and the local wizard use the same files, and the
+  largest drops from 247 KB to 3 KB. Links to the website show a new preview
+  image.
+
+### Fixed
+
+- On the website, some page styles lost to the shared ones after the move to
+  Cloudflare. The home headline was too small, the Pause button stretched
+  across the scene and a few cards had no spacing.
+- On phones and tablets, the website's sections stayed invisible until they
+  were well into the screen. They now appear as they scroll in.
+- On slow phone connections, the website's home page jumped twice while its
+  fonts loaded. It now stays in place.
+
 ## [0.26.0] - 2026-12-22
 
 Relmio 0.26.0 guides you from choosing an AI to a working n8n connection. It

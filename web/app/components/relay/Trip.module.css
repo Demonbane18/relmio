@@ -1,0 +1,274 @@
+/* The scroll story on the home page: three steps and a picture window shaped
+   like Relmio's doorway. World.module.css draws and moves the scene inside it;
+   this file sizes the window, keeps it in view and marks the current step. */
+
+/* Narrow windows: the picture sticks under the top bar and the steps scroll
+   beneath it. */
+.trip {
+  /* The window's height. Its band and ink lines are shares of it. */
+  --tall: 34svh;
+  --band: calc(var(--tall) * 0.042);
+  --ink: max(2px, var(--tall) * 0.005);
+  /* The least scrolling each step gets. */
+  --stretch: 30svh;
+  /* What the top bar and the picture hide, plus a little air. */
+  --covered: calc(var(--rm-topbar-height) + var(--tall) + var(--rm-space-6));
+
+  min-width: 0;
+}
+
+.lead {
+  margin-bottom: var(--rm-space-6);
+}
+
+/* It reaches across the page so no text shows beside the arch, which stands on
+   the line at its foot. The bottom margin makes it leave together with the last
+   step instead of sliding over it; the list takes the same space back. */
+.picture {
+  position: sticky;
+  z-index: 1;
+  top: var(--rm-topbar-height);
+  margin: 0 calc(-1 * var(--rm-gutter)) var(--stretch);
+  padding: var(--rm-space-3) var(--rm-gutter) 0;
+  border-bottom: 1px solid var(--rm-line-strong);
+  background: var(--rm-surface-muted);
+}
+
+/* This shape holds the key check, the workshop and the cloud without cutting
+   them, at the close-ups set in World.module.css. */
+.arch {
+  position: relative;
+  width: calc(var(--tall) * 0.85);
+  max-width: 100%;
+  aspect-ratio: 0.85;
+  margin-inline: auto;
+  background: var(--rm-brand-cream);
+}
+
+/* The drawing is below the first screen, so the browser skips it until it is
+   near. The box has its size either way. */
+.glass {
+  position: absolute;
+  inset: var(--band);
+  overflow: clip;
+  background: var(--rm-canvas);
+  content-visibility: auto;
+}
+
+.arch,
+.glass {
+  border: var(--ink) solid var(--rm-brand-pine);
+  border-radius: var(--rm-radius-pill) var(--rm-radius-pill) 0 0;
+}
+
+.steps {
+  margin: calc(-1 * var(--stretch)) 0 0;
+  padding: 0;
+  counter-reset: trip-step;
+  list-style: none;
+}
+
+/* The text sits in the middle of its stretch. */
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(var(--rm-space-6), 1fr) auto auto minmax(var(--rm-space-6), 1fr);
+  column-gap: var(--rm-space-3);
+  min-height: var(--stretch);
+  counter-increment: trip-step;
+}
+
+/* What the observer watches: the step's stretch, raised by half of what the
+   picture covers. When it is at the middle of the screen, the step is at the
+   middle of the space that is left for reading. */
+.reach {
+  position: absolute;
+  inset: calc(var(--covered) / -2) 0 calc(var(--covered) / 2);
+  pointer-events: none;
+}
+
+/* The ends reach half a screen further, so the picture is right for as long as
+   it shows, also after a jump down or up the page. */
+.step:first-child .reach {
+  top: calc(var(--covered) / -2 - 50svh);
+}
+
+.step:last-child .reach {
+  bottom: calc(var(--covered) / 2 - 50svh);
+}
+
+/* A dotted trail from one number to the next, like the one to the cloud. */
+.step::before,
+.step::after {
+  justify-self: center;
+  width: 5px;
+  background: radial-gradient(circle closest-side, var(--rm-accent-line) 90%, transparent) 0 0 / 5px 13px no-repeat space;
+  content: "";
+}
+
+.step::before {
+  grid-area: 1 / 1;
+  margin-bottom: var(--rm-space-2);
+}
+
+.step::after {
+  grid-area: 4 / 1;
+  margin-top: var(--rm-space-2);
+}
+
+.step:first-child::before,
+.step:last-child::after {
+  content: none;
+}
+
+/* The number twice: outlined, and filled on top for the current step. */
+.disc {
+  display: grid;
+  grid-area: 2 / 1;
+  align-self: center;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.disc::before,
+.disc::after {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  border: 2px solid var(--rm-ink-muted);
+  border-radius: 50%;
+  color: var(--rm-ink-muted);
+  content: counter(trip-step);
+  font-family: var(--rm-font-display);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.disc::after {
+  border-color: var(--rm-accent);
+  background: var(--rm-accent);
+  color: var(--rm-on-accent);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity var(--rm-duration) var(--rm-ease),
+    transform var(--rm-duration-slow) var(--rm-ease);
+}
+
+.step[data-active] .disc::after {
+  opacity: 1;
+  transform: none;
+}
+
+.title {
+  grid-area: 2 / 2;
+  align-self: center;
+  font-family: var(--rm-font-display);
+  font-size: clamp(1.375rem, 1.15rem + 1vw, 2rem);
+  font-weight: 760;
+  letter-spacing: -0.015em;
+}
+
+.text {
+  grid-area: 3 / 1 / auto / span 2;
+  max-width: 34rem;
+  margin-top: var(--rm-space-2);
+  color: var(--rm-ink-muted);
+}
+
+/* Too short to hold the picture and a step at once: the picture scrolls away. */
+@media (max-width: 39.99rem) and (max-height: 34rem) {
+  .trip {
+    --covered: 0px;
+  }
+
+  .picture {
+    position: static;
+  }
+}
+
+/* Wide windows, and short ones such as a phone on its side: the picture starts
+   beside the heading and stays beside the steps, centered below the top bar. */
+@media (min-width: 64rem), (min-width: 40rem) and (max-height: 34rem) {
+  .trip {
+    --tall: min(36rem, 100svh - var(--rm-topbar-height) - var(--rm-space-12));
+    --stretch: 46svh;
+    --covered: 0px;
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--rm-space-12);
+  }
+
+  .lead {
+    margin: 0;
+  }
+
+  .picture {
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+    top: calc((100svh + var(--rm-topbar-height) - var(--tall)) / 2);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .steps {
+    grid-area: 2 / 1;
+    margin-top: 0;
+  }
+
+  .step {
+    column-gap: var(--rm-space-4);
+  }
+
+  /* Taller than the others, so the picture is still in view, all but its band
+     on short windows, when the last step is at the middle. */
+  .step:last-child {
+    min-height: 60svh;
+  }
+
+  .step::after {
+    grid-area: 3 / 1 / 5;
+  }
+
+  .text {
+    grid-area: 3 / 2;
+  }
+}
+
+@media (min-width: 64rem) {
+  .text {
+    font-size: var(--rm-text-lg);
+  }
+}
+
+@media (forced-colors: active) {
+  .trip {
+    --covered: 0px;
+  }
+
+  .picture,
+  .step::before,
+  .step::after {
+    display: none;
+  }
+
+  .steps {
+    margin-top: 0;
+  }
+
+  .step,
+  .step:last-child {
+    min-height: 0;
+  }
+
+  .disc::after {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

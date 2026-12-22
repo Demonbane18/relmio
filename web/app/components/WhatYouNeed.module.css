@@ -1,6 +1,5 @@
-/* "What you need": a short checklist card. Items fill as many columns as fit,
-   so the home page's side card stacks and the install page runs in a row.
-   Kit tokens only. */
+/* "What you need": a short checklist card. Items fill as many columns as fit:
+   a row on wide pages, a stack on phones. Kit tokens only. */
 
 .needs {
   display: grid;
@@ -66,6 +65,47 @@
   padding-top: var(--rm-space-4);
   font-size: var(--rm-text-md);
   line-height: 1.5;
+}
+
+/* The marks pop in one after another as the list scrolls into view, each in its
+   own share of the way. Without scroll-driven animation support, or with reduced
+   motion, they are simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .list {
+      view-timeline: --needs;
+    }
+
+    .check > * {
+      animation: tick linear both;
+      animation-timeline: --needs;
+      animation-range: entry calc(14% + var(--turn, 0) * 25%) entry calc(30% + var(--turn, 0) * 25%);
+    }
+
+    .item:nth-child(2) {
+      --turn: 1;
+    }
+
+    .item:nth-child(3) {
+      --turn: 2;
+    }
+
+    .item:nth-child(4) {
+      --turn: 3;
+    }
+  }
+}
+
+@keyframes tick {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+
+  70% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
 }
 
 @media (forced-colors: active) {

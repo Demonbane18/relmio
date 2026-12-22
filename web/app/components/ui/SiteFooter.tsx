@@ -1,5 +1,5 @@
-import Image from "next/image";
 import Link from "next/link";
+import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import styles from "./SiteFooter.module.css";
 
@@ -25,6 +25,9 @@ export const creatorLinks: ReadonlyArray<{ href: string; network: string; handle
   { href: "https://ko-fi.com/paldogies", network: "Ko-fi", handle: "Support Relmio", icon: "coffee" },
 ];
 
+// Drawn twice: the front of the doorway, and its side as a copy behind.
+export const doorway = "M0 220V112A112 112 0 0 1 224 112V220H178V112A66 66 0 0 0 46 112V220Z";
+
 function NewTabNote() {
   return <span className="rm-visually-hidden"> (opens in a new tab)</span>;
 }
@@ -42,18 +45,16 @@ export function SiteFooter() {
           <path className={styles.hillFront} d="M0 66 C 240 44 420 58 620 64 C 840 72 1020 46 1200 58 V 80 H 0 Z" />
         </svg>
         {/* The doorway and mascot from the home scene, standing on the ridge. */}
-        <svg className={styles.mascot} viewBox="-6 -6 236 232">
-          <path
-            className={styles.doorway}
-            d="M0 220V102C0 39 42 0 112 0s112 39 112 102v118h-46V108c0-40-22-63-66-63s-66 23-66 63v112z"
-          />
-          <g transform="translate(64 94)">
+        <svg className={styles.mascot} viewBox="-3 -9 248 232">
+          <path className={styles.doorwaySide} transform="translate(18 -6)" d={doorway} />
+          <g transform="translate(68 94)">
             <path className={styles.mascotBody} d="M0 126V47C0 17 18 0 48 0s48 17 48 47v79z" />
             <g className={styles.eyes}>
               <circle cx="30" cy="47" r="10" />
               <circle cx="66" cy="47" r="10" />
             </g>
           </g>
+          <path className={styles.doorway} d={doorway} />
         </svg>
       </div>
 
@@ -61,14 +62,7 @@ export function SiteFooter() {
         <div className={styles.grid}>
           <div className={styles.about}>
             <Link className="rm-brand" href="/" aria-label="Relmio home">
-              <Image
-                className="rm-brand__logo"
-                src="/relmio-icon-96.png"
-                alt=""
-                width={32}
-                height={32}
-                unoptimized
-              />
+              <BrandMark />
               <span>Relmio</span>
             </Link>
             <p className={styles.tagline}>

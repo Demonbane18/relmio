@@ -6,10 +6,12 @@ app and the local wizard share one component kit:
 - `app/relmio-ui.css` is a generated copy of `../src/ui/relmio-ui.css`. Edit the
   source, then run `npm run ui:sync`. `npm run ui:check` (part of `npm test`)
   fails when the copy is stale. The script also copies the fonts and logo files.
+  `app/kit.css` loads the copy in a cascade layer so page styles always win.
 - Build pages from the kit classes (`rm-*`) and the React components in
-  `app/components/ui/`: `TopBar`, `PrimaryNav`, `ThemeSwitch`, `RepositoryChip`,
-  `SupportLink`, `Icon`, `CopyButton`, `Callout` and `SiteFooter`. Do not add
-  another component library or CSS framework.
+  `app/components/ui/`: `TopBar`, `BrandMark`, `PrimaryNav`, `ThemeSwitch`,
+  `RepositoryChip`, `SupportLink`, `Icon`, `CopyButton`, `Callout` and
+  `SiteFooter`. Do not add another component library, CSS framework or animation
+  library.
 - The root layout renders the `rm-app` shell (without `rm-app--fit`), the
   shared top bar and the shared footer. Pages render only their
   `<main id="main-content" className="rm-app__main">`.

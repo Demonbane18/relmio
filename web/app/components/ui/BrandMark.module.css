@@ -1,0 +1,153 @@
+/* The logo's colors and its short act: the character ducks out of sight, pops
+   back, blinks twice and glances both ways. The doorway never moves. The timing
+   was measured on a 2D study of this drawing. Lengths are the drawing's own
+   units, 512 across, so 16 is one pixel in the 32 px mark. */
+
+/* 1 while the character performs. */
+@property --mark-act {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/* 1 once an act has run to its end under the pointer or focus. */
+@property --mark-done {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.mark {
+  --mark-act-time: 3.2s;
+
+  /* The logo keeps its colors in forced colors, as an image does. */
+  forced-color-adjust: none;
+}
+
+.sage {
+  fill: var(--rm-brand-sage);
+}
+
+.inside {
+  fill: var(--rm-brand-sage-deep);
+}
+
+.teal {
+  fill: var(--rm-brand-teal);
+}
+
+.cream {
+  fill: var(--rm-brand-cream);
+}
+
+/* The character stretches about its base, the eyes shut about their middle. */
+.character {
+  transform-origin: 256px 512px;
+}
+
+.eyes,
+.eyes circle {
+  transform-origin: 256px 264px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .greet circle {
+    animation: blink 420ms var(--rm-ease-in-out) 800ms 2;
+  }
+
+  /* Hover or keyboard focus on the brand link starts one act, and it always
+     runs to its end: leaving early only drops --mark-act after a delay as long
+     as the act, so the character neither stops halfway nor jumps back. Coming
+     back within that delay keeps the act it had. Once an act has finished under
+     the pointer, --mark-done removes the delay and the next hover plays it
+     again. Touch screens get the greeting only. Without style queries the mark
+     stays still. */
+  @media not (pointer: coarse) {
+    .mark {
+      transition: --mark-done 0s 50ms;
+    }
+
+    .stage {
+      transition: --mark-act 0s var(--mark-act-time);
+    }
+
+    :global(.rm-brand):is(:hover, :focus-visible) .mark {
+      --mark-done: 1;
+      transition-delay: var(--mark-act-time);
+    }
+
+    :global(.rm-brand):is(:hover, :focus-visible) .stage {
+      --mark-act: 1;
+      transition-delay: 0s;
+    }
+
+    @container style(--mark-done: 1) {
+      .stage {
+        transition-delay: 0s;
+      }
+    }
+
+    @container style(--mark-act: 1) {
+      .character {
+        animation: duck 1.52s var(--rm-ease-in-out);
+      }
+
+      .eyes {
+        animation:
+          blink 420ms var(--rm-ease-in-out) 1.4s 2,
+          glance 1.08s var(--rm-ease-in-out) 2.12s;
+      }
+    }
+  }
+}
+
+/* 80 ms shut, 90 ms open. Played twice, the blinks are 420 ms apart. */
+@keyframes blink {
+  19% {
+    transform: scaleY(0.2);
+  }
+
+  40% {
+    transform: none;
+  }
+}
+
+/* Out of sight in 0.33 s, back up from 0.88 s, 5% above rest at 1.13 s, 1.6%
+   below it at 1.32 s, at rest at 1.52 s. Chromium ignores var() in a keyframe's
+   timing function, so these two curves are written out. */
+@keyframes duck {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.7, 0.75);
+  }
+
+  21.7% {
+    transform: translateY(352px);
+  }
+
+  57.9% {
+    transform: translateY(352px);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1);
+  }
+
+  74.3% {
+    transform: translateY(0) scale(0.98, 1.05);
+  }
+
+  86.8% {
+    transform: translateY(0) scale(1.012, 0.984);
+  }
+}
+
+/* Half a second toward the name, half a second away from it. */
+@keyframes glance {
+  7%,
+  46% {
+    transform: translateX(16px);
+  }
+
+  54%,
+  93% {
+    transform: translateX(-16px);
+  }
+}
