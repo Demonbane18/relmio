@@ -389,6 +389,12 @@ async function recoverAssistant({ remote, target, installation, files, verificat
     reportFailure(error, "Assistant files may be partly updated. An administrator must restore the files from .previous and check the companion before use.", cause);
   }
   try {
+    await runOrThrow(remote, createAssistantComposeGuard({ installation: previous, networkName: target.networkName }),
+      "Restored Assistant Compose file check");
+  } catch (cause) {
+    reportFailure(error, "The restored Assistant file failed verification. Relmio did not start it. An administrator must check .previous, the image versions and running services before use.", cause);
+  }
+  try {
     if (started && target.updateMode !== "enable-searxng") {
       const commands = createAssistantDeploymentCommands({ installation: previous, startupScope: "update" });
       await runOrThrow(remote, commands[6], "Previous Compose validation");

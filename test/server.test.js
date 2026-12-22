@@ -2292,14 +2292,13 @@ test("assistant install responses expose only exact companion settings", async (
         "deploymentMode",
         "includeSearxng",
         "n8nSettings",
-        "sandboxApiKey",
         "sandboxUrl",
         "searxngUrl",
       ]);
       assert.equal("N8N_ENABLED_MODULES" in result.n8nSettings, false);
       assert.equal(
         "N8N_SANDBOX_SERVICE_API_KEY" in result.n8nSettings,
-        result.sandboxApiKey !== null,
+        !scenario.managed,
       );
       assert.equal(
         result.n8nSettings.N8N_SANDBOX_SERVICE_URL,

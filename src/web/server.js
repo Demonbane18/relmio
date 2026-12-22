@@ -3161,7 +3161,6 @@ function createSafeAssistantInstallResult(result, reviewedPlan) {
   });
   return {
     sandboxUrl,
-    sandboxApiKey,
     includeSearxng,
     ...(includeSearxng ? { searxngUrl } : {}),
     n8nSettings,

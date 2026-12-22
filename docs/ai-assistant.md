@@ -136,6 +136,8 @@ n8n still works.** Relmio does not fetch or display that key.
   key over SSH to replace only the sandbox key on the server. **The old key
   stops working.** Copy the new key from the result and update the Sandbox
   API key in n8n. Relmio cannot do this for you.
+  In the main setup wizard, **Copy settings** includes the new key in
+  `N8N_SANDBOX_SERVICE_API_KEY`. Keep the copied settings private.
 
 If the installation, container or network changes, reconnect and review
 again. Relmio checks Docker IDs, so giving a replacement network the old
@@ -390,6 +392,8 @@ Only a failed first install can remove the whole new project and its volume.
 Before updating, Relmio checks the existing Compose file and saves the files
 it may replace in `assistant-sandbox/.previous` on the server. That folder
 contains a copy of `.env` only during key replacement. Keep it private.
+The image tags and digests must match a complete set released by Relmio.
+Relmio checks the restored Compose file again before starting it.
 
 If an update fails, Relmio restores the old files and checks the running
 services again. It restarts the old companion if the update attempted to

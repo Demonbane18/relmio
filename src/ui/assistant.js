@@ -808,8 +808,9 @@ element("install-button").addEventListener("click", async (event) => {
     if (!result) return;
     invalidateReviewedPlan();
     element("sandbox-url").textContent = result.sandboxUrl;
-    element("sandbox-api-key").textContent = result.sandboxApiKey ?? "Unchanged. Keep the saved key.";
-    element("ready-key-note").textContent = result.sandboxApiKey === null
+    const sandboxKey = result.n8nSettings.N8N_SANDBOX_SERVICE_API_KEY;
+    element("sandbox-api-key").textContent = sandboxKey ?? "Unchanged. Keep the saved key.";
+    element("ready-key-note").textContent = sandboxKey === undefined
       ? "The sandbox key saved in n8n still works. Relmio did not read it back."
       : result.deploymentMode === "updated"
         ? "The old key no longer works. Update n8n with this new sandbox key now. It appears only here."

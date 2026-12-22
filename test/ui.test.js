@@ -1083,8 +1083,6 @@ test("VPS Assistant result validation executes before any result DOM mutation", 
   const elements = new Map(
     [
       "assistant-result-sandbox-url",
-      "assistant-result-sandbox-key",
-      "assistant-result-key-row",
       "assistant-result-searxng-row",
       "assistant-result-searxng-url",
       "assistant-result-settings",
@@ -1121,25 +1119,22 @@ test("VPS Assistant result validation executes before any result DOM mutation", 
     deploymentMode: "installed",
     includeSearxng: true,
     n8nSettings: settingsFor({ key: sandboxApiKey, searchUrl: searxngUrl }),
-    sandboxApiKey,
     sandboxUrl,
     searxngUrl,
   });
   assert.equal(installed.includeSearxng, true);
-  assert.equal(elements.get("assistant-result-key-row").hidden, false);
   assert.equal(elements.get("assistant-result-searxng-row").hidden, false);
-  assert.equal(elements.get("assistant-result-sandbox-key").textContent, sandboxApiKey);
+  assert.equal([...elements.values()].filter(el => el.textContent.includes(sandboxApiKey)).length, 1);
+  assert.ok(elements.get("assistant-result-settings").textContent.includes(`N8N_SANDBOX_SERVICE_API_KEY=${sandboxApiKey}`));
 
   assistantUi.renderAssistantResult({
     deploymentMode: "updated",
     includeSearxng: false,
     n8nSettings: settingsFor(),
-    sandboxApiKey: null,
     sandboxUrl,
   });
-  assert.equal(elements.get("assistant-result-key-row").hidden, true);
   assert.equal(elements.get("assistant-result-searxng-row").hidden, true);
-  assert.equal(elements.get("assistant-result-sandbox-key").textContent, "");
+  assert.ok([...elements.values()].every(el => !el.textContent.includes(sandboxApiKey)));
 
   const beforeInvalid = [...elements].map(([id, value]) => [
     id,
@@ -1151,7 +1146,6 @@ test("VPS Assistant result validation executes before any result DOM mutation", 
         deploymentMode: "updated",
         includeSearxng: false,
         n8nSettings: { ...settingsFor(), UNREVIEWED_SETTING: "unsafe" },
-        sandboxApiKey: null,
         sandboxUrl,
       }),
     /invalid n8n settings/u,
@@ -1169,7 +1163,6 @@ test("VPS Assistant result validation executes before any result DOM mutation", 
         deploymentMode: "installed",
         includeSearxng: false,
         n8nSettings: settingsFor({ key: "short" }),
-        sandboxApiKey: "short",
         sandboxUrl,
       }),
     /invalid Assistant result/u,
@@ -1180,7 +1173,6 @@ test("VPS Assistant result validation executes before any result DOM mutation", 
         deploymentMode: "updated",
         includeSearxng: false,
         n8nSettings: settingsFor(),
-        sandboxApiKey: null,
         sandboxUrl: "https://example.test/sandbox",
       }),
     /invalid Code Sandbox URL/u,
