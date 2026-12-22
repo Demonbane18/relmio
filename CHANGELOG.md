@@ -75,9 +75,9 @@ until you replace them. **Security** lists the steps.
   `stream_interrupted`. The sidecar refuses audio, video and the history of
   unsupported hosted tools before sending anything to OpenAI.
 - Local ChatGPT setup prepares its helper before it freezes your sign-in, so a
-  missing image or a file error no longer leaves the sign-in frozen. A Codex
-  key rotation that cannot check the stopped connection starts it again with
-  the old key. A cleanup problem no longer hides a sign-out warning.
+  missing image or a file error no longer leaves the sign-in frozen. For the
+  same reason, a Codex key rotation prepares its check before it stops the
+  connection. A cleanup problem no longer hides a sign-out warning.
 - After a VPS install, the one-time key stays on screen if Relmio cannot check
   the SSH connection again.
 - If a later Relmio pins a newer Claude Code release, a local Claude companion

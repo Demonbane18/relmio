@@ -172,8 +172,6 @@ function hasUnsupportedInput(item) {
     const value = pending.pop();
     if (unsupportedInputTypes.has(value.type)) return true;
     for (const key in value) {
-      // A function's parameters are its own JSON Schema, where "type" can be any word.
-      if (key === "parameters" && value.type === "function") continue;
       const child = value[key];
       if (child !== null && typeof child === "object") pending.push(child);
     }
@@ -188,7 +186,8 @@ function checkInput(input) {
   const results = new Set();
   for (const item of input) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return "input";
-    if (item.role === "system" || hasUnsupportedInput(item)) return "input";
+    // Tool definitions are checked key by key below. A function's JSON Schema may use any word as "type".
+    if (item.role === "system" || item.type !== "additional_tools" && hasUnsupportedInput(item)) return "input";
     if (item.type === "additional_tools") {
       if (item.role !== "developer" || !Array.isArray(item.tools) || !item.tools.length || item.tools.length > MAX_TOOLS ||
           !item.tools.every((tool) => supportedTool(tool, true) || supportedTool(tool)) ||

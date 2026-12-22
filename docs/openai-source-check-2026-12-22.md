@@ -184,8 +184,8 @@ findings are fixed in this release.
 - **Transfer.** Local setup prepares the installed image and its temporary
   Compose file before it freezes the source. The registration moves through
   Docker stdin or confirmed SSH, and only a matching receipt clears the source
-  tokens. Account helpers neither build nor pull an image, and Docker does not
-  log them.
+  tokens. Account helpers on this computer neither build nor pull an image, and
+  Docker does not log them.
 - **Text requests.** Supported system messages reach OpenAI as developer
   messages, with `store:false` and `stream:true`. After
   `subscription_sharing_invalid_user`, Relmio still suggests signing in again

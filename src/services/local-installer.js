@@ -2477,36 +2477,28 @@ export async function activateLocalClientCredentialRotation(
         current?.ownership !== "owned") {
       throw new Error("The installed SIWC account changed. Review the rotation again.");
     }
-    await runOrThrow(runProcess, {
-      label: "Owned Codex endpoint drain", file: "docker",
-      args: createComposeArgs(safeTarget, attested.projectName, [
-        "stop", "--timeout", "30", PROJECTS[safeTarget].serviceName,
-      ]),
-      cwd: installDirectory, dockerHost: attested.dockerHost,
-    });
-    const stopped = await runOrThrow(runProcess, createVerificationSpecs({
-      target: safeTarget, installRoot: installDirectory,
-      dockerHost: attested.dockerHost, projectName: attested.projectName,
-    }).running);
-    if (stopped.stdout.trim() !== "") {
-      throw new Error("The owned Codex endpoint did not drain; no verifier was replaced.");
-    }
-    let frozen;
-    try {
-      frozen = (await runSiwcCommand({
+    const drain = async () => {
+      await runOrThrow(runProcess, {
+        label: "Owned Codex endpoint drain", file: "docker",
+        args: createComposeArgs(safeTarget, attested.projectName, [
+          "stop", "--timeout", "30", PROJECTS[safeTarget].serviceName,
+        ]),
+        cwd: installDirectory, dockerHost: attested.dockerHost,
+      });
+      const stopped = await runOrThrow(runProcess, createVerificationSpecs({
         target: safeTarget, installRoot: installDirectory,
         dockerHost: attested.dockerHost, projectName: attested.projectName,
-        command: "account", registrationId, runProcess, fileSystem, platform, lockDownPath, requireTag: true,
-      })).account;
-    } catch (error) {
-      // The check could not run and nothing was changed, so the endpoint goes back to serving the old key.
-      await runOrThrow(runProcess, {
-        label: "Owned Codex endpoint restart", file: "docker",
-        args: createComposeArgs(safeTarget, attested.projectName, ["start", PROJECTS[safeTarget].serviceName]),
-        cwd: installDirectory, dockerHost: attested.dockerHost,
-      }).catch(() => {});
-      throw error;
-    }
+      }).running);
+      if (stopped.stdout.trim() !== "") {
+        throw new Error("The owned Codex endpoint did not drain; no verifier was replaced.");
+      }
+    };
+    const frozen = (await runSiwcCommand({
+      target: safeTarget, installRoot: installDirectory,
+      dockerHost: attested.dockerHost, projectName: attested.projectName,
+      command: "account", registrationId, runProcess, fileSystem, platform, lockDownPath, requireTag: true,
+      beforeRun: drain,
+    })).account;
     if (frozen?.registrationId !== registrationId ||
         frozen?.generation !== expectedGeneration ||
         frozen?.ownerRuntimeId !== attested.installId ||
@@ -3310,6 +3302,17 @@ export async function installLocalEndpoint(
     if (running.stdout.trim() !== "") throw new Error("The resumed owner did not stop.");
   }
 
+  // Until `up` runs, a reinstalled Grok endpoint still serves the old key from the old container.
+  // If the reinstall fails before that, its files go back too, so sign-in, rotation and status match it.
+  const previousFiles = new Map();
+  if (!isSiwc && managed.marker) {
+    for (const name of [
+      "gateway.js", "chat.js", "session.js", "Dockerfile", ".dockerignore", COMPOSE_FILENAME, MANAGED_MARKER,
+    ]) {
+      const contents = await readComparedFile(fileSystem, join(installRoot, name), "").catch(() => null);
+      if (contents !== null) previousFiles.set(name, contents);
+    }
+  }
   let dockerfile;
   let composeFile;
   if (normalizedPlan.target === "xai-grok-build") {
@@ -3363,13 +3366,9 @@ export async function installLocalEndpoint(
       codexChat ? createCodexChatRequirements() : createCodexRequirements());
   }
 
-  // Status reads a running Grok endpoint's base from this file, so a reinstall that never replaces
-  // the container must put the old file back.
-  const dockerfilePath = join(installRoot, "Dockerfile");
-  const previousDockerfile = isSiwc ? null : await readComparedFile(fileSystem, dockerfilePath, "").catch(() => null);
   await writeManagedFile(
     fileSystem,
-    dockerfilePath,
+    join(installRoot, "Dockerfile"),
     dockerfile,
     0o600,
   );
@@ -3648,8 +3647,10 @@ export async function installLocalEndpoint(
           "Relmio could not confirm that the failed local endpoint was stopped. Inspect the Relmio Docker project before retrying.",
         );
       }
-    } else if (previousDockerfile !== null) {
-      await writeManagedFile(fileSystem, dockerfilePath, previousDockerfile, 0o600).catch(() => {});
+    } else {
+      for (const [name, contents] of previousFiles) {
+        await writeManagedFile(fileSystem, join(installRoot, name), contents, 0o600);
+      }
     }
     throw error;
   }

@@ -16,7 +16,6 @@ import {
   reviewLocalSiwcResume, reconcileLocalSiwcHandoff,
 } from "../src/services/local-installer.js";
 import { GROK_BUILD_CLI_VERSION, NODE_24_IMAGE } from "../src/domain/local-endpoints.js";
-import { runCodexSiwcCommand } from "../src/services/codex-login.js";
 import { runGrokBuildLogin } from "../src/services/grok-login.js";
 import { runSiwcHandoffCli } from "../src/services/siwc-handoff.mjs";
 import { CODEX_CLI_VERSION } from "../src/gateway/openai-oauth-sidecar.mjs";
@@ -768,13 +767,21 @@ test("a SuperGrok runtime an earlier release built needs a security rebuild", as
     assert.equal(owned.state, "healthy", release);
     assert.deepEqual(owned.snapshot.securityRebuild, ["node-base"], release);
   }
-  // A reinstall that fails to build leaves the old container running, so the warning stays.
+  // A reinstall that fails to build leaves the old container running with its old key, so the
+  // warning, sign-in and key rotation must still match that container.
+  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+  const files = async () => Object.fromEntries(await Promise.all([
+    "Dockerfile", "docker-compose.yml", ".managed-by-relmio.json",
+  ].map(async name => [name, await readFile(join(root, name), "utf8")])));
+  const before = await files();
   const docker = dependencies.runProcess;
   await assert.rejects(() => installLocalEndpoint({ plan: { target, port: 14502 }, confirmed: true }, {
-    ...dependencies,
+    ...dependencies, randomBytes: () => Buffer.alloc(32, 0xab),
     runProcess: async spec => spec.args.includes("build") ? { code: 1, stdout: "", stderr: "build failed" } : docker(spec),
   }));
+  assert.deepEqual(await files(), before);
   assert.deepEqual((await getManagedLocalEndpointStatus({ target }, dependencies)).snapshot.securityRebuild, ["node-base"]);
+  await prepareLocalClientCredentialRotation({ target }, dependencies);
 });
 
 test("an interrupted Codex install from an earlier release still resumes or reconciles after an upgrade", async t => {
@@ -1053,25 +1060,27 @@ test("reviewed Codex capability rotation rejects a stale destination generation 
   assert.equal(await readFile(join(installRoot, "docker-compose.yml"), "utf8"), original);
 });
 
-test("a Codex key rotation that cannot check the stopped account serves the old key again", async t => {
+test("a Codex key rotation that cannot prepare its account check never stops the endpoint", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const runner = fakeDocker({ target: plan.target, destinationRoot });
   await installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner));
   const prepared = await prepareLocalClientCredentialRotation({ target: plan.target }, deps(homeDirectory, runner));
   const compose = join(await resolveLocalInstallRoot({ target: plan.target, homeDirectory, env: {} }), "docker-compose.yml");
   const original = await readFile(compose, "utf8");
-  await assert.rejects(() => activateLocalClientCredentialRotation({
+  const rotation = {
     target: plan.target, clientCredential: prepared.clientCredential, tokenSha256: prepared.tokenSha256,
     registrationId, expectedGeneration: prepared.expectedGeneration,
-  }, deps(homeDirectory, runner, {
-    runSiwcCommand: async options => {
-      if (options.command === "account") throw new Error("temporary files are unavailable");
-      return runCodexSiwcCommand(options);
-    },
+  };
+  await assert.rejects(() => activateLocalClientCredentialRotation(rotation, deps(homeDirectory, runner, {
+    fileSystem: { ...fs, writeFile: async (path, ...rest) => {
+      if (path.endsWith("compose.json")) throw new Error("temporary files are unavailable");
+      return fs.writeFile(path, ...rest);
+    } },
   })), /temporary files are unavailable/u);
-  const lifecycle = runner.calls.flatMap(({ args }) => ["stop", "start"].filter(name => args.includes(name)));
-  assert.deepEqual(lifecycle, ["stop", "start"]);
+  assert.equal(runner.calls.some(({ args }) => args.includes("stop")), false);
   assert.equal(await readFile(compose, "utf8"), original);
+  assert.equal((await activateLocalClientCredentialRotation(rotation, deps(homeDirectory, runner))).deploymentMode, "updated");
+  assert.equal(runner.calls.some(({ args }) => args.includes("stop")), true);
 });
 
 test("reviewed Codex migration stops only old writer and retains old volumes offline", async t => {
