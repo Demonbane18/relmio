@@ -44,6 +44,121 @@ const predicates = {
   isGrokBuild: () => false, isCodexChat: () => false,
 };
 
+function updatePage(responses) {
+  const { element } = nodes();
+  const events = [];
+  const requests = [];
+  const state = {};
+  let poll;
+  element("stack-update-title").focus = () => events.push(element("stack-update-title").textContent);
+  const window = { history: { replaceState() {} }, setTimeout(callback) { poll = callback; }, clearTimeout() {} };
+  const view = runInNewContext(`${source("const STACK_UPDATE_PHASES =", "\nasync function runDashboardAction")}; showStackUpdate`, {
+    state, element, window, document: { createElement: () => ({}) },
+    clearDashboardStaleTimer() {}, syncDashboardNavigation() {}, enterDashboardView() {},
+    async api(path, options) {
+      requests.push([path.split("/").at(-1), options?.body]);
+      const response = responses.shift();
+      if (response instanceof Error) throw response;
+      return response;
+    },
+  });
+  return { element, events, view, requests, poll: () => poll(),
+    click: id => element(id).handlers.click(), change: id => element(id).handlers.change() };
+}
+
+test("n8n review is explicit, includes the public link warning and shows live phases and backup after a reload", async () => {
+  const id = "a".repeat(32);
+  const result = { pending: false, outcome: "updated", toVersion: "2.50.17", backups: [
+    { operationId: id, volume: `relmio-local-n8n-${id}_n8n-data`, location: `~/.relmio/local/n8n-backups/${id}`,
+      version: "2.42.5", bytes: 1048576, ageMs: 7200000 },
+  ] };
+  const page = updatePage([{ fromVersion: "2.42.5", toVersion: "2.50.17", publicAccess: "ngrok",
+    bytes: 1048576, freeBytes: 4294967296, reviewId: "12345678-0123-4567-8901-123456789012" },
+    { pending: true, phase: "downloading", backups: [] }, new Error("Network lost"),
+    { pending: true, phase: "verifying", backups: [] }, result]);
+  await page.view("upgrade");
+  const field = page.element("stack-update-confirm");
+  const button = page.element("stack-update-submit");
+  assert.equal(button.disabled, true);
+  assert.equal(field.checked, false);
+  assert.equal(page.element("stack-update-public").hidden, false);
+  assert.match(page.element("stack-update-version").textContent, /2\.42\.5.*2\.50\.17/u);
+  assert.match(page.element("stack-update-space").textContent, /1 MiB.*4 GiB/u);
+  await page.click("stack-update-submit");
+  assert.equal(page.requests.length, 1);
+  field.checked = true;
+  page.change("stack-update-confirm");
+  await page.click("stack-update-submit");
+  assert.match(page.element("stack-update-status").textContent, /Downloading/u);
+  await page.poll();
+  assert.match(page.element("stack-update-status").textContent, /Reconnecting/u);
+  await page.poll();
+  assert.match(page.element("stack-update-status").textContent, /Verifying/u);
+  await page.poll();
+  assert.match(page.events.at(-1), /updated/u);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests[1])), ["apply", { reviewId: "12345678-0123-4567-8901-123456789012", confirmed: true }]);
+  const reload = updatePage([result, { operationId: id, deleted: true }, { ...result, backups: [] }]);
+  await reload.view("upgrade-status");
+  assert.match(reload.element("stack-backup-detail").textContent, /1 MiB.*2 hours/u);
+  assert.equal(reload.element("stack-backup-location").textContent, result.backups[0].location);
+  await reload.click("stack-backup-delete");
+  assert.equal(reload.element("stack-update-confirm").checked, false);
+  await reload.click("stack-update-submit");
+  assert.equal(reload.requests.length, 1);
+  reload.element("stack-update-confirm").checked = true;
+  reload.change("stack-update-confirm");
+  await reload.click("stack-update-submit");
+  assert.deepEqual(JSON.parse(JSON.stringify(reload.requests[1])), ["delete-backup", { operationId: id, confirmed: true }]);
+  assert.equal(reload.element("stack-backup").hidden, true);
+});
+
+test("a refused status ends the progress screen, and a failed start says that nothing changed", async () => {
+  const refused = updatePage([{ pending: true, phase: "starting", backups: [] },
+    Object.assign(new Error("Relmio could not verify this stack."), { code: "ATTESTATION_FAILED" })]);
+  await refused.view("upgrade-status");
+  await refused.poll();
+  assert.match(refused.events.at(-1), /Check the n8n update/u);
+  assert.match(refused.element("stack-update-status").textContent, /could not verify/u);
+  const failed = updatePage([{ pending: false, code: "INSUFFICIENT_SPACE", error: "Free up Docker storage. Nothing was changed.",
+    backups: [{ operationId: "a".repeat(32), version: "2.42.5", bytes: 1048576, ageMs: 0 }] }]);
+  await failed.view("upgrade-status");
+  assert.equal(failed.element("stack-update-title").textContent, "n8n was not updated");
+  assert.match(failed.element("stack-update-status").textContent, /Nothing was changed/u);
+});
+
+test("an interrupted update offers recovery without a new review or removal", async () => {
+  const page = updatePage([{ pending: true, outcome: "recovery-required", backups: [] },
+    { pending: false, outcome: "restored", fromVersion: "2.42.5", backups: [] }]);
+  await page.view("recover-upgrade");
+  assert.equal(page.element("stack-update-submit").textContent, "Recover update");
+  assert.match(page.element("stack-update-status").textContent, /work.*may be missing/iu);
+  assert.equal(page.element("stack-backup").hidden, true);
+  await page.click("stack-update-submit");
+  assert.deepEqual(JSON.parse(JSON.stringify(page.requests[1])), ["recover", { confirmed: true }]);
+  assert.match(page.events.at(-1), /restored/u);
+});
+
+test("failed recovery explains where to find data, and failed copies warn about newer work before deletion", async () => {
+  const backup = { operationId: "a".repeat(32), failed: true, version: "2.50.17", bytes: null, ageMs: 0 };
+  const page = updatePage([
+    { pending: true, outcome: "recovery-required" },
+    { pending: true, recovering: true, phase: "checking" },
+    { pending: true, outcome: "recovery-required", recoveryFailed: true },
+    { pending: false, stackState: "stopped", backups: [backup] },
+  ]);
+  await page.view("recover-upgrade");
+  await page.click("stack-update-submit");
+  await page.poll();
+  assert.match(page.element("stack-update-status").textContent, /original data.*Docker.*n8n-backups/iu);
+  assert.equal(page.element("stack-update-help").hidden, false);
+  await page.view("upgrade-status");
+  assert.equal(page.element("stack-update-title").textContent, "Saved copies");
+  assert.match(page.element("stack-update-status").textContent, /stopped/u);
+  assert.match(page.element("stack-backup-detail").textContent, /may contain newer work/u);
+  await page.click("stack-backup-delete");
+  assert.match(page.element("stack-update-status").textContent, /may contain newer work/u);
+});
+
 function planHarness(publicLink) {
   const { element } = nodes();
   element("n8n-stack-public-access").checked = publicLink;

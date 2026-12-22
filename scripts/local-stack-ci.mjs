@@ -7,8 +7,11 @@
 //   node scripts/local-stack-ci.mjs live
 //     Linux only: installs the private stack with Code Sandbox through the real installer, checks
 //     readiness, owner setup and sandbox execution, imports an add-on credential, then removes the stack.
+//     Upgrades a separate private 0.25 stack from n8n 2.42.5, checks its owner, workflow, credential
+//     and unchanged companion containers and networks, then removes the stack and retires the backup.
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,11 +30,15 @@ import {
 } from "../src/services/local-n8n-stack-installer.js";
 import { importLocalStackN8nCredential, localStackCredentialId } from "../src/services/local-n8n-stack-credentials.js";
 import {
+  deleteLocalN8nStackBackup, reviewLocalN8nStackUpgrade, upgradeLocalN8nStack,
+} from "../src/services/local-n8n-stack-upgrade.js";
+import {
   createLocalN8nStackComposeFile,
   createLocalN8nStackEnv,
   createNgrokConfig,
   createNgrokTrafficPolicy,
   createSearxngSettings,
+  renderStackCompose,
 } from "../src/templates/local-n8n-stack/index.js";
 
 const DOCKER_HOST = process.platform === "win32"
@@ -110,7 +117,7 @@ const LIVE_PORT = 5679;
 
 const SANDBOX_READY_MS = 5 * 60_000;
 
-export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBOX_READY_MS, retryMs = 5_000 } = {}) {
+function liveN8nRequest(fetchImpl) {
   const headers = { "content-type": "application/json", "browser-id": randomBytes(16).toString("hex") };
   const request = async (path, body, timeoutMs = 30_000) => {
     const response = await fetchImpl(`http://127.0.0.1:${LIVE_PORT}${path}`, {
@@ -118,7 +125,7 @@ export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBO
       ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
     });
     if (response.status !== 200) throw new Error(`${path} returned HTTP ${response.status}.`);
-    if (path === "/rest/owner/setup") {
+    if (path === "/rest/owner/setup" || path === "/rest/login") {
       const cookie = response.headers.getSetCookie().find(value => value.startsWith("n8n-auth="));
       if (!cookie) throw new Error("n8n did not start an owner session.");
       headers.cookie = cookie.split(";", 1)[0];
@@ -127,6 +134,11 @@ export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBO
     catch { throw new Error(`${path} did not return JSON.`); }
   };
 
+  return request;
+}
+
+export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBOX_READY_MS, retryMs = 5_000 } = {}) {
+  const request = liveN8nRequest(fetchImpl);
   const readiness = await request("/healthz/readiness");
   if (readiness?.status !== "ok") throw new Error("n8n did not finish starting.");
   const email = "owner@example.test";
@@ -157,6 +169,103 @@ export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBO
       throw new Error(`n8n Assistant sandbox execution failed: ${JSON.stringify({ failure, error }).slice(0, 500)}`);
     }
     await new Promise((resolve) => setTimeout(resolve, retryMs));
+  }
+}
+
+export async function verifyLiveUpgrade({ fetchImpl = fetch, preserved, credentialHash }) {
+  const request = liveN8nRequest(fetchImpl);
+  const { data: owner } = await request("/rest/login", preserved.login);
+  const { data: settings } = await request("/rest/settings");
+  if (owner?.email !== preserved.login.emailOrLdapLoginId || owner.role !== "global:owner" ||
+      settings?.versionCli !== LOCAL_N8N_VERSION) throw new Error("The upgraded n8n owner or version did not match.");
+  const { data: workflow } = await request(`/rest/workflows/${encodeURIComponent(preserved.workflow.id)}`);
+  const { id, name, nodes, connections } = workflow ?? {};
+  if (!isDeepStrictEqual({ id, name, nodes, connections }, preserved.workflow)) {
+    throw new Error("The upgraded n8n workflow did not match.");
+  }
+  if (credentialHash(preserved.credentialId) !== preserved.credentialHash) {
+    throw new Error("The upgraded n8n credential did not decrypt to the original data.");
+  }
+}
+
+async function liveUpgrade() {
+  const homeDirectory = await mkdtemp(join(tmpdir(), "relmio-upgrade-home-"));
+  const root = join(homeDirectory, ".relmio");
+  const directory = join(root, "local", "n8n-stack");
+  const plan = createLocalN8nStackPlan({
+    dockerHost: DOCKER_HOST, publicAccess: "none", ngrokHostname: null, n8nPort: LIVE_PORT,
+    timezone: "UTC", assistantMode: "sandbox",
+  });
+  const installation = createLocalN8nStackInstallation({ plan, randomBytes });
+  const { projectName, marker } = installation;
+  const oldVersion = "2.42.5";
+  const originalVolume = `${projectName}_n8n-data`;
+  const n8n = `${projectName}-n8n-1`;
+  const context = { homeDirectory };
+  const compose = (...args) => docker(["compose", "--project-name", projectName, "--env-file", ".env",
+    "--file", "docker-compose.yml", ...args], { cwd: directory, timeout: 10 * 60_000 });
+  const rows = (args) => docker(args).trim().split("\n").filter(Boolean).sort();
+  const inventory = () => ({
+    containers: rows(["ps", "--all", "--no-trunc", "--format", "{{.Names}} {{.ID}} {{.State}}"])
+      .filter(row => !row.startsWith(`${n8n} `)),
+    networks: rows(["network", "ls", "--no-trunc", "--format", "{{.Name}} {{.ID}}"]),
+  });
+  const credentialHash = (id) => {
+    try {
+      const output = docker(["exec", n8n, "n8n", "export:credentials", `--id=${id}`, "--decrypted"],
+        { stdio: ["ignore", "pipe", "pipe"] });
+      const [record] = JSON.parse(output.match(/\[\s*\{[\s\S]*\}\s*\]/u)[0]);
+      if (record.id !== id || typeof record.data?.apiKey !== "string") throw new Error();
+      return createHash("sha256").update(JSON.stringify(record.data)).digest("hex");
+    } catch { throw new Error("Could not verify the synthetic n8n credential."); }
+  };
+  try {
+    for (const path of [root, join(root, "local"), directory, join(directory, ".runtime")]) {
+      await mkdir(path, { mode: 0o700 });
+    }
+    for (const [path, contents] of [
+      [join(root, ".managed-by-relmio-root.json"), JSON.stringify({ schemaVersion: 1, kind: "relmio-local-root" })],
+      [join(directory, ".managed-by-relmio.json"), `${JSON.stringify(marker)}\n`],
+      [join(directory, "docker-compose.yml"), renderStackCompose(marker,
+        { template: "0.25", inspector: null, sourceSchema: 3, version: oldVersion })],
+      [join(directory, ".env"), createLocalN8nStackEnv({ installation, runtimeSecrets: {
+        n8nEncryptionKey: randomBytes(32).toString("hex"), ...createAssistantSecrets({ randomBytes, includeSearxng: false }),
+      } })],
+    ]) await writeFile(path, contents, { mode: 0o600 });
+    compose("up", "-d", "--wait", "--wait-timeout", "360");
+    const request = liveN8nRequest(fetch);
+    const email = "owner@example.test";
+    const password = `Ci9!${randomBytes(20).toString("hex")}`;
+    await request("/rest/owner/setup", { email, password, firstName: "Relmio", lastName: "CI" });
+    const { data: settings } = await request("/rest/settings");
+    if (settings?.versionCli !== oldVersion) throw new Error("The upgrade fixture is not running n8n 2.42.5.");
+    const { data: credential } = await request("/rest/credentials", {
+      name: "Upgrade fixture", type: "openAiApi", data: { apiKey: randomBytes(20).toString("hex"), url: "http://example.invalid/v1" },
+    });
+    const node = (name, type, x) => ({ id: randomBytes(8).toString("hex"), name,
+      type: `n8n-nodes-base.${type}`, typeVersion: 1, position: [x, 0], parameters: {} });
+    const { data: created } = await request("/rest/workflows", {
+      name: "Keep me", active: false, settings: {}, nodes: [node("Start", "manualTrigger", 0), node("Nothing", "noOp", 200)],
+      connections: { Start: { main: [[{ node: "Nothing", type: "main", index: 0 }]] } },
+    });
+    const { data: { id, name, nodes, connections } } = await request(`/rest/workflows/${encodeURIComponent(created.id)}`);
+    const preserved = { login: { emailOrLdapLoginId: email, password }, workflow: { id, name, nodes, connections },
+      credentialId: credential.id, credentialHash: credentialHash(credential.id) };
+    const before = inventory();
+    const review = await reviewLocalN8nStackUpgrade(context);
+    const result = await upgradeLocalN8nStack({ ...context, review, confirmed: true });
+    if (result.outcome !== "updated") throw new Error("The legacy n8n stack did not upgrade.");
+    await verifyLiveUpgrade({ preserved, credentialHash });
+    if (!isDeepStrictEqual(before, inventory())) throw new Error("Other containers or networks changed during the upgrade.");
+    await removeLocalN8nStack({ ...context, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION });
+    const volumes = () => rows(["volume", "ls", "--format", "{{.Name}}"]);
+    if (!volumes().includes(originalVolume)) throw new Error("Stack removal did not preserve the original volume.");
+    await deleteLocalN8nStackBackup({ ...context, operationId: result.operationId, confirmed: true });
+    if (volumes().includes(originalVolume)) throw new Error("The original volume remained after backup deletion.");
+    await rm(homeDirectory, { recursive: true, force: true });
+    console.log(`upgrade ok: n8n ${oldVersion} to ${LOCAL_N8N_VERSION}; owner, workflow and credential kept; backup retired`);
+  } catch {
+    throw new Error(`Live upgrade check failed. Kept the fixture in ${homeDirectory} for inspection.`);
   }
 }
 
@@ -223,6 +332,9 @@ async function live() {
 if (import.meta.main) {
   const mode = process.argv[2];
   if (mode === "compose-config") await composeConfig();
-  else if (mode === "live") await live();
+  else if (mode === "live") {
+    await live();
+    await liveUpgrade();
+  }
   else throw new Error("Usage: node scripts/local-stack-ci.mjs compose-config|live");
 }

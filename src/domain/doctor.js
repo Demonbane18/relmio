@@ -26,7 +26,7 @@ const FINDINGS = Object.freeze({
   security_rebuild_required: ["warn", "{label} needs security fixes for {securityRebuild}.",
     "Run relmio open and follow the replacement steps for this connection under Connections."],
   n8n_update_available: ["warn", "{label} uses an older n8n image.",
-    "Back up your data and encryption key before replacing the stack. Relmio cannot upgrade it in place."],
+    "Under Connections, choose Update n8n. Relmio keeps your current data as a backup."],
   model_runtime_outdated: ["warn", "{label} uses an older Ollama release with a known security issue.",
     "After any download finishes, remove the model and set it up again. Removal deletes the cache."],
   model_download_unavailable: ["warn", "The original Qwen3.5 download for {label} is no longer available.",

@@ -32,7 +32,7 @@ Relmio separates authentication, transport, and client compatibility instead of 
 - Keep hosted chat off and preserve the option to remove the saved sign-in.
 - Keep credential types visibly distinct. ChatGPT sign-in is not an OpenAI Platform API key.
 - Never claim that experimental ChatGPT/Codex routes are approved OpenAI API providers.
-- Never edit, rebuild, recreate, stop, restart, or execute inside an existing n8n container.
+- Never edit, rebuild, recreate, stop, restart, or execute inside an existing n8n container. The only upgrade exception is a one-click local stack that Relmio created, as limited in `AGENTS.md`.
 - Never expose the private n8n sidecar port on the VPS host.
 - Require SSH host-key confirmation and final human confirmation before remote writes in the local wizard.
 - Never print, return, or commit OAuth tokens, SSH passwords, private keys, or provider API keys.

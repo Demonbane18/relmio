@@ -974,7 +974,18 @@ export async function acquireLocalIntegrationLifecycleLock({
   for (let attempt = 0; attempt < MAX_RECLAIM_ATTEMPTS; attempt += 1) {
     try {
       await createDirectory({ fileSystem, lockPath, ownerPublication, platform, lockDownPath, label });
-      return async () => release({ fileSystem, lockPath, ownerPublication, platform, lockDownPath, label });
+      const unlock = async () => release({ fileSystem, lockPath, ownerPublication, platform, lockDownPath, label });
+      // Check after publishing: the upgrader checks companion locks after publishing its journal.
+      if (basename(lockPath).startsWith(".relmio-local-n8n-")) {
+        const journal = join(dirname(lockPath), ".relmio", "local", "n8n-stack-upgrade.json");
+        try {
+          if (await lstatIfExists(fileSystem, journal, label)) throw failure(label, "refuses the");
+        } catch (error) {
+          await unlock();
+          throw error;
+        }
+      }
+      return unlock;
     } catch (error) {
       if (error?.code === "RELMIO_LOCK_CHANGED") throw error;
       if (error?.code !== "EEXIST") throw failure(label, "could not acquire the");

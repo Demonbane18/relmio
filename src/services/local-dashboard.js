@@ -354,6 +354,7 @@ function copySnapshot(definition, snapshot) {
 
 function actionsFor(definition, state, snapshot) {
   const actions = [];
+  if (definition.kind === "n8n-stack" && state === "healthy" && snapshot?.n8nUpdateAvailable) actions.push("upgrade");
   if (state === "legacy") return snapshot?.migrationRequired === true ? ["setup"] : [];
   if (state === "partial" && snapshot?.migrationState) return [];
   if (state === "stopped" && snapshot?.registrationId &&
@@ -509,7 +510,18 @@ async function inspectService(definition, inspectors, boundaries) {
     if (definition.kind === "endpoint") {
       result = await inspectors.inspectLocalEndpoint({ target: definition.target }, asked);
     } else if (definition.kind === "n8n-stack") {
-      result = await inspectors.inspectLocalN8nStack(boundaries);
+      const upgrade = await inspectors.inspectStackUpgrade?.(boundaries);
+      if (upgrade?.pending) {
+        const update = upgrade.outcome === "recovery-required" ? "recovery-required" : "running";
+        return { ...definition, managed: true, state: "partial", snapshot: null, update,
+          actions: [update === "running" ? "upgrade-status" : "recover-upgrade"] };
+      }
+      const stack = sanitizeService(definition, await inspectors.inspectLocalN8nStack(boundaries));
+      if (upgrade?.backups?.length || upgrade?.outcome === "restored" || upgrade?.code) {
+        stack.update = "history";
+        stack.actions.push("upgrade-status");
+      }
+      return stack;
     } else if (definition.kind === "n8n-oauth-bridge") {
       result = await inspectors.inspectLocalN8nSidecar(asked);
     } else if (definition.kind === "n8n-supergrok") {
@@ -534,6 +546,7 @@ export async function getLocalDashboardStatus({
   getDockerStatus = getLocalDockerStatus,
   inspectLocalEndpoint = getManagedLocalEndpointStatus,
   inspectLocalN8nStack = unavailableInspector,
+  inspectStackUpgrade,
   inspectLocalN8nSidecar = getLocalN8nSidecarStatus,
   inspectLocalN8nAssistant = getLocalN8nAssistantStatus,
   inspectLocalN8nSuperGrok = getLocalN8nSuperGrokStatus,
@@ -569,6 +582,7 @@ export async function getLocalDashboardStatus({
   const inspectors = {
     inspectLocalEndpoint,
     inspectLocalN8nStack,
+    inspectStackUpgrade,
     inspectLocalN8nSidecar,
     inspectLocalN8nAssistant,
     inspectLocalN8nSuperGrok,

@@ -1144,9 +1144,8 @@ test("rejected ngrok startup restores only the reviewed non-secret plan for one 
   });
   const firstAttempt = attempt();
   await firstInstallStarted;
-  const discarded = await postJson(wizard, "/api/local/discard", {});
-  assert.equal(discarded.status, 409);
-  assert.match((await discarded.json()).error, /already in progress/iu);
+  // Reloading the page meanwhile is read-only: the reviewed plan below must survive it.
+  assert.equal((await postJson(wizard, "/api/local/discard", {})).status, 200);
   releaseFirstInstall();
 
   const first = await firstAttempt;

@@ -987,8 +987,10 @@ async function bridgeFromRelease(t, release) {
 
 test("ChatGPT stays manageable after Compose recreates n8n", async t => {
   const { runner, status, manage, inspectStopped, reviewReplacement, remove } = await bridgeFromRelease(t, "0.22.2");
+  const before = await status();
   runner.recreateN8n();
   const current = await status();
+  assert.deepEqual(current.snapshot, before.snapshot);
   assert.equal(current.state, "healthy");
   await assert.rejects(reviewReplacement);
   const paused = await manage("disable-plan", current.snapshot.auth.account.generation);

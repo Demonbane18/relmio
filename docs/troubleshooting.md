@@ -36,7 +36,7 @@ If a port is open unexpectedly, secure it first.
 | `connection_legacy` | An older credential-copy setup needs a fresh sign-in and a reviewed migration. | Run `relmio open` and review its migration under **Connections**. |
 | `connection_unavailable` | Relmio could not check the connection: Docker is off, the Docker context changed, or its files no longer match what this Relmio generates. | Start Docker and run `relmio open`. If it stays unavailable, look for `install_older_version` in the same report. |
 | `security_rebuild_required` | A connection needs security fixes even if it is running. In JSON, `securityRebuild` lists `node-base` for Node.js or `codex-ws` for the `ws` library, or both. | Follow the [replacement steps for your connection](maintenance.md#nodejs-security-floors-and-base-images). Updating Relmio alone leaves the old runtime in place. |
-| `n8n_update_available` | The one-click stack uses an older n8n image. | [Back up and verify your data and encryption key](local-n8n-stack.md#upgrade-an-older-stack). Relmio cannot upgrade in place. Removing the stack deletes both. |
+| `n8n_update_available` | The one-click stack uses an older n8n image. | In **Connections**, select **Local n8n stack** and choose [**Update n8n**](local-n8n-stack.md#upgrade-an-older-stack). Relmio keeps your current data as a backup. |
 | `model_runtime_outdated` | The installed Ollama runtime has a known security issue. | Once any download finishes, remove the model and set it up again. Removal deletes the model cache. |
 | `model_download_unavailable` | Ollama withdrew the original Qwen3.5 download. | You cannot finish that download. Remove the model and set it up again with the current version. Removal deletes the cache. |
 | `model_missing` | Ollama is running but the model is missing. | Under **Connections**, choose **Review model retry** if offered. |
@@ -278,7 +278,14 @@ bypassed.
 | A local n8n action says it completed but Relmio could not release its operation lock | The owned Docker action finished, but the private local lifecycle lock could not be cleaned up safely. Relmio leaves the lock or its quarantine evidence instead of guessing. | Close and restart Relmio before another local n8n stack install/removal, then reopen the wizard and verify the detected owned stack. Do not manually delete lock or Docker resources. |
 | A local install reports `install_unconfirmed` | The install stopped before Relmio could confirm it, so part of it may remain. The used plan cannot be replayed; your entered settings are kept. | Read the error, then choose **Back to dashboard** and check **Connections** for a leftover connection. Manage or remove it through the offered controls before returning to **Review the plan again**. A failure without a named or marked field is not advice to change a working setting. |
 | A bridge refresh says it could not freeze the owned sidecar or prove a quiesce snapshot | The Docker Linux-container freezer is unavailable, the exact owned container changed, or the credential writer was caught with an incomplete file. Relmio does not fall back to `docker stop`, promote a stale snapshot, or touch n8n. | Keep the evidence in place. On Docker Desktop, confirm the `desktop-linux` engine is running, wait for the existing sidecar writer to finish, reopen the current wizard, and retry once. If Relmio says the exact sidecar state was preserved for inspection, inspect that owned project before retrying; do not delete journal files manually. |
-| The dashboard warns that the local stack uses an older n8n | Updating Relmio and resuming a stack both leave its n8n image unchanged. A healthy stack can still lack security fixes. | [Back up and replace the stack](local-n8n-stack.md#upgrade-an-older-stack). Relmio cannot upgrade in place. Removal deletes the data volume and encryption key. |
+| The dashboard warns that the local stack uses an older n8n | Updating Relmio and resuming a stack both leave its n8n image unchanged. | Choose **Update n8n** for a verified one-click stack. [See the review and manual fallback](local-n8n-stack.md#upgrade-an-older-stack). |
+| `CONFIRMATION_REQUIRED` or `REVIEW_REQUIRED` | The change was not confirmed or the review expired, was used or no longer matches. | Refresh **Connections**, review again and tick the confirmation only if you agree. |
+| `UNSUPPORTED_STACK` or `ATTESTATION_FAILED` | Relmio could not verify a supported running stack, its files, image or volume. | Check Docker, original files and volume mounts. If you restored an old folder, recover the latest matching files before continuing. Do not force removal. |
+| `INSUFFICIENT_SPACE` | Docker lacks room for a verified copy and migration. | Allow twice the size of your n8n data plus 1 GiB free, then review again. |
+| `BUSY` or `UPGRADE_PENDING` | A change is running or an update was interrupted. | Wait for the installation or import to finish. Open the stack to see progress or **Recover update**. |
+| `UPGRADE_FAILED` or `RECOVERY_REQUIRED` | Relmio could not finish the update. **Previous version restored** means your old version is running again. | Start Docker, refresh the dashboard and [check the recovery steps](#local-n8n-stack). |
+| `BACKUP_REFUSED` | The copy is mounted, active, needed by recovery or no longer matches its record. | Check the volume in Docker and finish any recovery. If deletion was interrupted, confirm the same backup again. |
+| `LOCAL_N8N_LIFECYCLE_LOCK_RELEASE` | The operation finished but its lock did not close normally. | Restart Relmio and check the stack before another change. Do not delete lock files yourself. |
 | The local n8n stack is shown as **stopped** | Relmio attested the complete owned container, network, and volume set, and found the runtime containers stopped. | Select **Resume owned stack**. It starts only the existing owned containers; it never recreates services, deletes the n8n volume, or changes the generated configuration. |
 | The wizard reports a **partial** local n8n stack | An ownership-attested stack is incomplete, mixed, or unhealthy. It is not safe to start it as though it were complete. | Use only the separate removal recovery after exporting any needed n8n data. Do not use Docker commands against a guessed project name. |
 | The wizard says local n8n stack status is unavailable | Relmio could not safely verify the marker, Docker context, ownership labels, or runtime state. | No resume or removal control is offered. Reopen the current wizard after Docker is stable; do not bypass the check with manual edits to Relmio-managed files. |
@@ -408,6 +415,14 @@ bypassed.
 | The read-only Codex Chat Adapter returns `usage_limit` | The selected ChatGPT account reached a plan-usage limit. | Open **Manage usage** in ChatGPT. Do not switch registrations or billing. |
 | The Chat Adapter returns `unauthorized` | The App Server request could not use the selected SIWC registration. | Follow the reauthorization shown for that same registration. The adapter does not fall back to another account or API key. |
 | The Chat Adapter reports `stream_interrupted` or `upstream_failed` | The App Server turn did not complete; earlier deltas are partial output. | Use the shown recovery before starting another turn. It does not replay the failed turn automatically. |
+
+## Local n8n stack
+
+Choose **Recover update** if the dashboard offers it. Work done in n8n since
+the update began may be missing afterwards. If recovery fails, keep the Docker
+data volumes and `~/.relmio/local/n8n-backups/`. The original data is kept in
+Docker. A failed update copy can contain newer work. Keep the private files
+that go with these copies and seek help before making changes in Docker.
 
 ## Protect registration and bearer data
 

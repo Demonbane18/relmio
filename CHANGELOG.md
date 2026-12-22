@@ -56,6 +56,10 @@ checks the registry separately after publication.
   or a provider plan. Install flags the policy risks of experimental Claude and
   SuperGrok connections. You can jump to your terminal choice and see what
   happens after you run the command.
+- **Update n8n** upgrades a verified local one-click stack after you confirm
+  a few minutes of downtime. Relmio uses a checked copy of your data, keeps
+  the original and its encryption key, and offers recovery after interruption.
+  You can review and delete backups separately, even after removing the stack.
 
 ### Changed
 
@@ -113,6 +117,11 @@ checks the registry separately after publication.
   you can copy into n8n.
 - Links to subsections in the guides now reach their headings. Selecting the
   same release again reopens its notes after you close them.
+- Local n8n recovery can finish after a reboot or an interruption during
+  container creation. The dashboard keeps checking progress after a lost
+  connection and shows saved copies separately when it cannot confirm the
+  previous update result. Recovery warns that newer n8n work may only be in
+  the failed update copy.
 
 ### Security
 
