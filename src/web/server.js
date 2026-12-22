@@ -937,10 +937,13 @@ function requireImageAction(body, polling, target, allowForget = false) {
   const cancel = body?.action === "login-cancel";
   const forget = allowForget && body?.action === "forget-revocation";
   const retry = forget || body?.action === "sign-out" && target?.revocationId;
-  requireExactRequestBody(body, polling ? ["attemptId"] : cancel ? ["action", "confirmed", "attemptId"]
-    : retry ? ["action", "confirmed", "revocationId"] : ["action", "confirmed"], "Check image generation again.");
+  requireExactRequestBody(body, polling ? ["targetId", "attemptId"] : cancel ? ["targetId", "action", "confirmed", "attemptId"]
+    : retry ? ["targetId", "action", "confirmed", "revocationId"] : ["targetId", "action", "confirmed"], "Check image generation again.");
   if (!polling && ((!forget && !["login-start", "login-cancel", "sign-out"].includes(body.action)) || body.confirmed !== true)) {
     throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
+  }
+  if (!target || !tokenMatches(body.targetId, target.targetId) || (target.attemptId && !polling && !cancel)) {
+    throw Object.assign(new Error("Check image generation again for this connection."), { statusCode: 409, recovery: "review-again" });
   }
   if (retry && (!validImageAttempt(body.revocationId) || body.revocationId !== target?.revocationId)) {
     throw Object.assign(new Error("Check the image sign-out again."), { statusCode: 409, recovery: "review-again" });
@@ -951,16 +954,17 @@ function requireImageAction(body, polling, target, allowForget = false) {
   }
 }
 
-// Seeing a device code does not authorize an exchange. Only the wizard that
-// started that attempt can keep polling it, including after a status recheck.
+// A new review invalidates older tabs. Only a confirmed start, not a status
+// read, authorizes polling the displayed attempt.
 function imageTarget(view, registrationId, containerId, previous, action, reviewedTarget) {
   if (view.state === "unavailable") return null;
   const attemptId = view.pending?.attemptId;
   const polling = !!attemptId && (action === "login-start" ||
-    previous?.polling && previous.expiresAt > Date.now() && previous.attemptId === attemptId &&
-    previous.registrationId === registrationId && previous.containerId === containerId);
+    action === "login-poll" && previous.attemptId === attemptId && previous.containerId === containerId);
   if (attemptId && !polling) view.pending.polling = false;
-  return { registrationId, containerId, reviewedTarget, attemptId, polling, revocationId: view.revocationId,
+  const targetId = action && previous ? previous.targetId : randomUUID();
+  view.targetId = targetId;
+  return { targetId, registrationId, containerId, reviewedTarget, attemptId, polling, revocationId: view.revocationId,
     expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
 }
 
@@ -6754,7 +6758,8 @@ async function handleApi(request, response, path, state) {
             const options = { remote: connection, networkName: body.networkName, reviewedTarget, registrationId };
             const current = await state.services.getVpsCodexImagesStatus(options);
             const status = copyCodexImagesStatus(current);
-            const images = status.state === "off" || status.state === "pending" ||
+            if (status.state === "pending") throw new Error("Another image sign-in is pending.");
+            const images = status.state === "off" ||
               (status.state === "reauthorize" && status.revocation !== "unconfirmed")
               ? await state.services.changeVpsCodexImages({ ...options, action: "login-start",
                 expectedContainerId: current.containerId, confirmed: true })

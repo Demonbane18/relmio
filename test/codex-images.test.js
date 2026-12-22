@@ -176,6 +176,9 @@ test('only the exact approved image attempt can poll or cancel, even when a new 
   const owner = { storageRoot: await root(t), registrationId };
   const { calls, clock, deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
   const first = await startCodexImagesLogin(owner, deps);
+  await assert.rejects(startCodexImagesLogin(owner, deps));
+  assert.deepEqual(await codexImagesStatus(owner, deps), first);
+  await cancelCodexImagesLogin({ ...owner, attemptId: first.pending.attemptId, confirmed: true }, deps);
   const second = await startCodexImagesLogin(owner, deps);
   const current = { ...owner, attemptId: second.pending.attemptId, confirmed: true };
   await assert.rejects(cancelCodexImagesLogin({ ...current, confirmed: false }, deps));
@@ -269,7 +272,7 @@ test('refresh persists in-flight first, then stores the rotated pair', { skip: c
   const { clock, calls, handlers, deps } = harness({
     '/oauth/token': async () => {
       assert.equal((await readSession(storageRoot)).refreshState, 'in-flight');
-      assert.deepEqual(JSON.parse(await readFile(join(storeDir(storageRoot), 'lock'), 'utf8')), { pid: process.pid, createdAt: iso(clock.t) });
+      assert.equal(JSON.parse(await readFile(join(storeDir(storageRoot), 'lock'), 'utf8')).pid, process.pid);
       return Response.json({ access_token: rotated, refresh_token: 'private-refresh-2' });
     },
   });
@@ -404,7 +407,79 @@ test('status observes an interrupted refresh and expired code without writing ev
   assert.equal((await readSession(storageRoot)).refreshState, 'in-flight');
   assert.ok((await stat(join(storeDir(storageRoot), 'pending.json'))).isFile());
 });
-test('the lock excludes other work and is replaced only when stale', { skip: containerStoreSkip }, async t => {
+test('a suspended live refresh cannot lose its lock to sign-out after a clock jump', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  await seedSession(storageRoot, { accessExpiresAt: iso(T0) });
+  const scope = { storageRoot, registrationId };
+  const { clock, deps, calls, handlers } = harness({ '/oauth/revoke': json({}) });
+  deps.getProcessIdentity = async () => ({ state: 'active', startIdentity: 'live' });
+  let competing;
+  handlers['/oauth/token'] = async () => {
+    clock.t += 300_000;
+    competing = await signOutCodexImages(scope, deps).catch(error => error.code);
+    return Response.json({ access_token: 'renewed', expires_in: 3600, refresh_token: 'private-refresh-2' });
+  };
+  await getCodexImagesLease(scope, deps);
+  assert.equal(competing, 'images_unavailable');
+  assert.equal(calls.length, 1);
+  assert.equal((await signOutCodexImages(scope, deps)).revocation, 'confirmed');
+  assert.equal(calls[1].body.token, 'private-refresh-2');
+});
+
+test('a changed claim after writing a temp record prevents its publication', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const { deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
+  const fileSystem = { ...fs, async open(path, ...args) {
+    const handle = await fs.open(path, ...args);
+    if (path.endsWith('.tmp')) {
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        await rm(join(storeDir(storageRoot), 'lock'));
+      };
+    }
+    return handle;
+  } };
+  await rejectsWith(startCodexImagesLogin({ storageRoot, registrationId }, { ...deps, fileSystem }), 'images_unavailable');
+  assert.equal((await codexImagesStatus({ storageRoot, registrationId }, deps)).state, 'off');
+});
+
+test('a refresh that lost its exact claim cannot republish after another sign-out', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const scope = { storageRoot, registrationId };
+  await seedSession(storageRoot, { accessExpiresAt: iso(T0) });
+  const { deps } = harness({ '/oauth/token': async () => {
+    await rm(join(storeDir(storageRoot), 'lock'));
+    await rm(join(storeDir(storageRoot), 'session.json'));
+    return Response.json({ access_token: 'renewed', expires_in: 3600, refresh_token: 'private-refresh-2' });
+  } });
+  await rejectsWith(getCodexImagesLease(scope, deps), 'images_unavailable');
+  assert.equal((await codexImagesStatus(scope, deps)).state, 'off');
+});
+
+test('image sign-out keeps the last credential on a transient read failure, including a retry', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const scope = { storageRoot, registrationId };
+  await seedSession(storageRoot);
+  const { deps, calls, handlers } = harness({ '/oauth/revoke': json({}, 503) });
+  const path = join(storeDir(storageRoot), 'session.json');
+  const fault = { ...deps, fileSystem: { ...fs, async open(file, ...args) {
+    if (file === path) throw Object.assign(new Error('private-refresh-1 ' + path), { code: 'EIO' });
+    return fs.open(file, ...args);
+  } } };
+  for (const expectedCalls of [0, 1]) {
+    const before = await readFile(path);
+    await assert.rejects(signOutCodexImages(scope, fault), error =>
+      error.code === 'images_unavailable' && !error.message.includes(path) && !error.message.includes('private-refresh'));
+    assert.ok(before.equals(await readFile(path)));
+    assert.equal(calls.length, expectedCalls);
+    if (expectedCalls === 0) assert.equal((await signOutCodexImages(scope, deps)).revocation, 'unconfirmed');
+  }
+  handlers['/oauth/revoke'] = json({});
+  assert.equal((await signOutCodexImages(scope, deps)).revocation, 'confirmed');
+});
+
+test('an old helper lock is never removed on the strength of its timestamp', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
   await mkdir(storeDir(storageRoot), { mode: 0o700 });
   const lock = join(storeDir(storageRoot), 'lock');
@@ -415,16 +490,11 @@ test('the lock excludes other work and is replaced only when stale', { skip: con
   await rejectsWith(signOutCodexImages({ storageRoot, registrationId }, deps), 'images_unavailable');
   assert.equal(await readFile(lock, 'utf8'), held, 'a live lock is left alone');
 
-  let waits = 0;
-  const released = { ...deps, sleep: async () => { waits++; await rm(lock); } };
-  assert.equal((await signOutCodexImages({ storageRoot }, released)).state, 'off');
-  assert.equal(waits, 1);
 
   await writeFile(lock, JSON.stringify({ pid: 1, createdAt: iso(T0 - 120_001) }), { mode: 0o600 });
   assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
+  await rejectsWith(signOutCodexImages({ storageRoot, registrationId }, deps), 'images_unavailable');
   assert.ok((await stat(lock)).isFile());
-  assert.equal((await signOutCodexImages({ storageRoot, registrationId }, deps)).state, 'off');
-  await assert.rejects(stat(lock), { code: 'ENOENT' });
 });
 
 test('concurrent leases refresh the token once', { skip: containerStoreSkip }, async t => {
@@ -529,7 +599,8 @@ test('sign-out leaves no usable session and keeps only the retry credential afte
   }
   const storageRoot = await root(t);
   const { calls, deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
-  await startCodexImagesLogin({ storageRoot, registrationId }, deps);
+  const { attemptId } = (await startCodexImagesLogin({ storageRoot, registrationId }, deps)).pending;
+  await cancelCodexImagesLogin({ storageRoot, registrationId, attemptId, confirmed: true }, deps);
   assert.deepEqual(await signOutCodexImages({ storageRoot, registrationId }, deps), { state: 'off', revocation: 'not-applicable' });
   assert.equal(calls.length, 1);
   assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
@@ -554,7 +625,7 @@ test('only the reviewed retry credential can be deleted without another revocati
   const forget = async (revocationId, confirmed) => {
     let text = '';
     const code = await runCodexImagesCli({ command: 'forget-revocation', ...scope, deps,
-      input: [JSON.stringify({ revocationId, confirmed })], output: { write: chunk => { text += chunk; } } });
+      input: [JSON.stringify({ registrationId, revocationId, confirmed })], output: { write: chunk => { text += chunk; } } });
     for (const secret of [...SECRETS, ACCOUNT, storageRoot]) assert.ok(!text.includes(secret));
     return { code, result: JSON.parse(text) };
   };
@@ -606,6 +677,34 @@ test('without a store every call except sign-in is off and creates nothing', asy
   assert.equal(calls.length, 0);
 });
 
+test('every image CLI operation refuses a changed registration before inspecting its store', async t => {
+  const storageRoot = await root(t);
+  let reads = 0;
+  const deps = { ...harness().deps, fileSystem: { ...fs, async lstat(path) {
+    reads++;
+    return fs.lstat(path);
+  } } };
+  for (const command of ['status', 'login-start', 'login-poll', 'login-cancel', 'sign-out', 'forget-revocation']) {
+    for (const input of [[], [JSON.stringify({ registrationId: 'different_registration', confirmed: true })]]) {
+      let text = '';
+      const code = await runCodexImagesCli({ command, storageRoot, registrationId, deps, input,
+        output: { write: chunk => { text += chunk; } } });
+      assert.equal(code, 1, command);
+      assert.equal(reads, 0);
+      for (const secret of [storageRoot, registrationId, 'different_registration']) assert.ok(!text.includes(secret));
+    }
+  }
+  assert.deepEqual(await readdir(storageRoot), []);
+});
+
+test('sign-out cannot discard a pending sign-in it never reviewed', { skip: containerStoreSkip }, async t => {
+  const scope = { storageRoot: await root(t), registrationId };
+  const { deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
+  const pending = await startCodexImagesLogin(scope, deps);
+  await assert.rejects(signOutCodexImages(scope, deps));
+  assert.deepEqual(await codexImagesStatus(scope, deps), pending);
+});
+
 test('the CLI answers off without a store and refuses an unknown command, one JSON line each', async t => {
   const storageRoot = await root(t);
   for (const [command, exitCode, result] of [
@@ -613,7 +712,8 @@ test('the CLI answers off without a store and refuses an unknown command, one JS
     ['refresh', 1, { error: 'invalid_command', message: 'Unknown Codex images command.' }],
   ]) {
     const output = { text: '', write(chunk) { this.text += chunk; } };
-    assert.equal(await runCodexImagesCli({ command, storageRoot, registrationId, output, deps: harness().deps }), exitCode);
+    assert.equal(await runCodexImagesCli({ command, storageRoot, registrationId, output, deps: harness().deps,
+      input: [JSON.stringify({ registrationId })] }), exitCode);
     assert.equal(output.text, `${JSON.stringify(result)}\n`);
   }
 });
@@ -629,7 +729,7 @@ test('the CLI prints one JSON line per command and never a secret', { skip: cont
   const run = async (command, selection) => {
     const output = { text: '', write(chunk) { this.text += chunk; } };
     const exitCode = await runCodexImagesCli({ command, storageRoot, registrationId, output, deps,
-      input: [JSON.stringify(selection ?? {})] });
+      input: [JSON.stringify({ registrationId, ...selection })] });
     assert.match(output.text, /^[^\n]+\n$/u);
     for (const secret of [...SECRETS, ACCOUNT, storageRoot, registrationId])
       assert.equal(output.text.includes(secret), false, `${command} printed a secret`);
@@ -651,8 +751,12 @@ test('the CLI prints one JSON line per command and never a secret', { skip: cont
   assert.deepEqual(await run('status'), { exitCode: 0, result: { state: 'reauthorize', revocation: 'unconfirmed', revocationId } });
 
   const script = fileURLToPath(new URL('../src/services/codex-images.mjs', import.meta.url));
-  const { stdout } = await promisify(execFile)(process.execPath, [script, 'v2', 'status'], { env: { N8N_OPENAI_OAUTH_HOME: storageRoot } });
-  assert.deepEqual(JSON.parse(stdout), { state: 'reauthorize', revocation: 'unconfirmed', revocationId });
-  await assert.rejects(promisify(execFile)(process.execPath, [script, 'v2', 'status'], { env: { N8N_OPENAI_OAUTH_HOME: 'relative' } }),
-    error => error.code === 1 && JSON.parse(error.stdout).error === 'images_unavailable');
+  const status = root => {
+    const child = promisify(execFile)(process.execPath, [script, 'v2', 'status'],
+      { env: { N8N_OPENAI_OAUTH_HOME: root, RELMIO_REGISTRATION_ID: registrationId } });
+    child.child.stdin.end(JSON.stringify({ registrationId }));
+    return child;
+  };
+  assert.deepEqual(JSON.parse((await status(storageRoot)).stdout), { state: 'reauthorize', revocation: 'unconfirmed', revocationId });
+  await assert.rejects(status('relative'), error => error.code === 1 && JSON.parse(error.stdout).error === 'images_unavailable');
 });

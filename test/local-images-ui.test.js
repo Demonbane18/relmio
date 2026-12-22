@@ -152,7 +152,7 @@ test("a manual status check that returns after the block was reset does not show
 });
 
 test("a pending code shows as text with the fixed sign-in link, polls every 5 seconds and stops when hidden", async () => {
-  let pollResult = { state: "pending", pending: { attemptId, userCode: "<img src=x onerror=alert(1)>", verificationUrl: "https://evil.example/", expiresAt: "2026-10-07T12:15:00.000Z" } };
+  let pollResult = { state: "pending", targetId: "review-a", pending: { attemptId, userCode: "<img src=x onerror=alert(1)>", verificationUrl: "https://evil.example/", expiresAt: "2026-10-07T12:15:00.000Z" } };
   const ui = await harness(() => pollResult);
   ui.context.renderInstalledImages(pollResult);
   assert.deepEqual(visibleBlocks(ui.element), ["pending"]);
@@ -168,6 +168,7 @@ test("a pending code shows as text with the fixed sign-in link, polls every 5 se
   await settle();
   assert.deepEqual(plain(ui.calls.map(({ path }) => path)), ["/api/local/n8n/siwc/images/login-status"]);
   assert.equal(ui.calls[0].body.attemptId, attemptId);
+  assert.equal(ui.calls[0].body.targetId, "review-a");
   assert.deepEqual(visibleBlocks(ui.element), ["on"]);
   assert.equal(ui.element("installed-images-status").textContent, "Images on for <b>images@example.test</b> (plus).");
   assert.equal(ui.element("installed-images-link").href, "");
@@ -200,7 +201,7 @@ test("status alone cannot start polling or replace an image sign-in awaiting rev
 
 test("image sign-out needs its approval and renders the result after the operation ends", async () => {
   const ui = await harness(() => ({ state: "off", revocation: "unconfirmed" }));
-  ui.context.renderInstalledImages({ state: "signed-in", account: { accountIdSuffix: "abc123" } });
+  ui.context.renderInstalledImages({ state: "signed-in", targetId: "review-a", account: { accountIdSuffix: "abc123" } });
   const signOut = ui.element("installed-images-signout");
   await signOut.handlers.click({ currentTarget: signOut });
   assert.equal(ui.calls.length, 0);
@@ -209,7 +210,7 @@ test("image sign-out needs its approval and renders the result after the operati
   ui.element("installed-images-signout-confirm").checked = true;
   signOut.handlers.click({ currentTarget: signOut });
   await settle();
-  assert.deepEqual(plain(ui.calls), [{ path: "/api/local/n8n/siwc/images/action", body: { action: "sign-out", confirmed: true } }]);
+  assert.deepEqual(plain(ui.calls), [{ path: "/api/local/n8n/siwc/images/action", body: { action: "sign-out", confirmed: true, targetId: "review-a" } }]);
   const idle = ui.events.indexOf("idle");
   assert.ok(idle > ui.events.indexOf("api:/api/local/n8n/siwc/images/action") && idle < ui.events.findIndex((event) => event.startsWith("message:")));
   assert.deepEqual(visibleBlocks(ui.element), ["off"]);
@@ -237,7 +238,7 @@ test("opted-in healthy install starts image sign-in and polls the pending code",
     attemptId, userCode: "ABCD-1234", verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-08T12:15:00.000Z",
   } };
   const ui = await harness((path) => path === "/api/local/install" ? result
-    : path.endsWith("/status") && !path.endsWith("/login-status") ? { state: "off" }
+    : path.endsWith("/status") && !path.endsWith("/login-status") ? { state: "off", targetId: "review-b" }
       : path.endsWith("/login-status") ? { state: "signed-in", account: { email: "images@example.test", planType: "plus" } }
         : pending, { install: true });
   ui.element("local-install-images-confirm").checked = true;
@@ -245,7 +246,7 @@ test("opted-in healthy install starts image sign-in and polls the pending code",
   assert.deepEqual(plain(ui.calls), [
     { path: "/api/local/install", body: { planId: "review-1", confirmed: true, backgroundConsent: true } },
     { path: "/api/local/n8n/siwc/images/status", body: { registrationId: result.account.registrationId } },
-    { path: "/api/local/n8n/siwc/images/action", body: { action: "login-start", confirmed: true } },
+    { path: "/api/local/n8n/siwc/images/action", body: { action: "login-start", confirmed: true, targetId: "review-b" } },
   ]);
   assert.ok(ui.events.indexOf("install-stopped") < ui.events.indexOf("api:/api/local/n8n/siwc/images/status"));
   assert.equal(ui.element("done-title").textContent, "Private n8n sidecar is installed");

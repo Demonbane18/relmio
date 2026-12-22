@@ -420,7 +420,8 @@ Read these points before you turn it on:
   OpenAI does not document availability or charges for Relmio's image route.
 - Device code sign-in must be on in ChatGPT security settings, or allowed by
   your workspace admin.
-- Sign in with the same ChatGPT account as the sidecar.
+- Sign in with the same ChatGPT account as the sidecar. Relmio cannot verify
+  that the two accounts match.
 - The Codex access and refresh tokens are stored on the VPS in files owned by
   the sidecar user under `/docker/n8n-openai-oauth/siwc/codex-images`. The
   shared parent is mode `0700` after the next confirmed change on
@@ -501,8 +502,9 @@ To turn it off, choose **Check installed account**, select **I approve
 signing out of images on this server**, then choose **Sign out of images**.
 Relmio turns off images and asks OpenAI to revoke the sign-in. If the
 request fails, Relmio keeps only the refresh token for a retry. It cannot
-use that token to make images or renew the sign-in. Relmio then disconnects
-from the VPS.
+use that token to make images or renew the sign-in. There is no automatic
+deletion date. The token stays until OpenAI returns HTTP 200 or you choose
+**Delete retry token**. Relmio disconnects from the VPS after each attempt.
 
 The standalone image controls need a running sidecar. **Sign out and revoke**
 also tries to sign out the Codex image session if it is set up, even if the
@@ -535,10 +537,12 @@ out of images and sign in again.
 If sign-out was not confirmed, reconnect and choose **Check installed
 account**. If the old sign-in remains, choose **Sign out of images**.
 If a retry token remains, select the approval box and choose **Retry image
-sign-out**. To discard it instead, confirm **Delete retry token**. Deletion
-does not revoke the sign-in. It may stay valid at OpenAI until it expires
-or you end it in ChatGPT settings. Older sidecars deleted the token even
-when revocation failed, so a retry may not be available.
+sign-out**. Retry before choosing **Delete retry token**. Deleting the
+token does not revoke the sign-in. It may remain valid at OpenAI.
+ChatGPT's [Active sessions](https://help.openai.com/articles/20001257)
+does not manage Codex CLI sessions. Older sidecars deleted the token even
+when revocation failed. If you can no longer retry, contact
+[OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
 
 ### See models and turn on model checks
 

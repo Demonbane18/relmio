@@ -689,8 +689,9 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   and token expiry. New sessions also record the sidecar's ChatGPT
   registration. The ID token is not stored. A pending sign-in holds that
   registration, a random attempt ID and the device code, which expires
-  after 15 minutes. A failed revocation leaves only the refresh token and
-  retry metadata, never an access token or account details. The session
+  after 15 minutes. Expiry alone does not erase the pending file. A failed
+  revocation leaves only the refresh token and retry metadata, never an
+  access token or account details. The session
   folder is `0700` and owned by the sidecar user. The files are `0600`.
   Symlinks, hard links and group or other permissions are refused. A new
   shared parent is created mode `0700` and assigned root:root. An existing
@@ -733,8 +734,8 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   text.
 - **Returns to the wizard or dashboard:** sign-in state, email, plan type,
   the pending code with its verification page and expiry, revocation status
-  and random IDs for the pending attempt or retry. The account ID, tokens
-  and the device code's internal ID stay in the
+  and random IDs for the reviewed target, pending attempt or retry. The
+  account ID, tokens and the device code's internal ID stay in the
   sidecar's store. On this computer, the dashboard runs the add-on's CLI with
   `docker compose exec` in the owned running sidecar, or in the short-lived
   container described above when the sidecar is stopped, and reads only its
@@ -750,11 +751,15 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   keep the sign-in and return `images_unavailable`.
 - **Sign-out:** disables image access before asking OpenAI to revoke the
   refresh token, waiting up to 10 seconds. If the request fails, the token
-  stays in protected storage only for a confirmed retry. It cannot authorize
-  images or a refresh in Relmio. On a VPS, **Delete retry token** discards
-  it. On this computer, **Remove bridge** deletes the entire volume. Neither
-  proves revocation. The sign-in may remain valid at OpenAI until it expires
-  or you end it in ChatGPT settings. If a refresh might have rotated the
+  stays in protected storage only for a confirmed retry. Relmio sets no
+  automatic deletion date. It keeps the token until OpenAI returns HTTP 200
+  or you delete it with **Delete retry token** on a VPS or **Remove bridge**
+  on this computer. Retry before deleting. The token cannot authorize images
+  or a refresh in Relmio, but the sign-in may remain valid at OpenAI.
+  ChatGPT's [Active sessions](https://help.openai.com/articles/20001257)
+  does not manage Codex CLI sessions. If no retry remains, contact
+  [OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
+  If a refresh might have rotated the
   token, even a successful revocation request is reported as unconfirmed. It
   is unknown whether revoking also affects other Codex sign-ins on the same
   account. **Sign out and revoke** for the ChatGPT session first signs out of
@@ -768,6 +773,10 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   single active mapping without conflicting account details qualifies for
   reuse. First image use records that binding under the image lock. An old
   pending code without a binding cannot be exchanged.
+  Each image command checks the requested registration against the sidecar
+  before reading its store. A new review invalidates earlier approvals.
+  Expired locks alone do not prove a writer stopped. If Relmio cannot verify
+  the lock holder, it refuses to change the image store.
 - **Unknown:** the scopes OpenAI grants to these tokens, their lifetimes, and
   OpenAI's own limits on image size, count and prompt length.
 

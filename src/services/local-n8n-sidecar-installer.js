@@ -2795,13 +2795,16 @@ async function signOutLocalCodexImages({ runProcess, installRoot, marker, runnin
       }
     }
     const args = ["/app/services/codex-images.mjs", "sign-out"];
+    const input = imageActionInput({ registrationId: marker.registrationId, action: "sign-out", confirmed: true });
     const { revocation } = readCodexImagesCliResult(running
       ? await runProcess({
           file: "docker", args: createComposeArgs(marker.projectName, ["exec", "-T", SERVICE_NAME, "node", ...args]),
-          cwd: installRoot, dockerHost: marker.dockerHost,
+          cwd: installRoot, dockerHost: marker.dockerHost, input,
         })
       : await runSidecarOneOff({ runProcess, installRoot, marker, fileSystem, platform, lockDownPath,
-          command: "images-sign-out", removalNetworkMode, args: ["--entrypoint", "node", SERVICE_NAME, ...args] }));
+          command: "images-sign-out", removalNetworkMode, input, args: [
+            "--env", `RELMIO_REGISTRATION_ID=${marker.registrationId}`, "--entrypoint", "node", SERVICE_NAME, ...args,
+          ] }));
     return ["confirmed", "unconfirmed", "not-applicable"].includes(revocation) ? revocation : "unknown";
   } catch {
     return "unknown";
@@ -2868,14 +2871,15 @@ async function runLocalCodexImages(
 
 // "unavailable" means the running sidecar predates the image add-on.
 export function getLocalN8nCodexImagesStatus({ registrationId }, deps = {}) {
-  return runLocalCodexImages({ registrationId, action: "status" }, deps);
+  const input = imageActionInput({ registrationId, action: "status" });
+  return runLocalCodexImages({ registrationId, action: "status", input }, deps);
 }
 
 export async function changeLocalN8nCodexImages(
   { registrationId, action, expectedContainerId, confirmed, attemptId, revocationId }, deps = {},
 ) {
   if (!CODEX_IMAGES_ACTIONS.has(action)) throw new TypeError("The image sign-in action is invalid.");
-  const input = imageActionInput({ action, attemptId, revocationId, confirmed });
+  const input = imageActionInput({ registrationId, action, attemptId, revocationId, confirmed });
   validateDockerObjectId(expectedContainerId, "reviewed sidecar container");
   return runLocalCodexImages({ registrationId, action, expectedContainerId, input }, deps);
 }

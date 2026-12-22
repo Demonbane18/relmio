@@ -710,6 +710,7 @@ test("local image sign-in runs one fixed CLI command in the owned running sideca
     deps(homeDirectory, images));
 
   assert.deepEqual(await status(), { state: "off", containerId: SIDECAR_ID });
+  assert.equal(JSON.parse(imageCalls().at(-1).input).registrationId, registrationId);
   assert.deepEqual(imageCalls().at(-1).args, ["compose", "--project-name", projectName, "--file", "docker-compose.yml",
     "exec", "-T", "openai-oauth", "node", IMAGES_CLI, "v2", "status"]);
   assert.deepEqual(lockHeld, [true], "the CLI runs while the local sidecar operation lock is held");
@@ -722,9 +723,11 @@ test("local image sign-in runs one fixed CLI command in the owned running sideca
   respond = () => cliLine({ state: "pending", pending, accessToken: "must-not-leak", deviceAuthId: "must-not-leak" });
   const started = await change({ action: "login-start", confirmed: true });
   assert.deepEqual(started, { state: "pending", pending, containerId: SIDECAR_ID });
+  assert.equal(JSON.parse(imageCalls().at(-1).input).registrationId, registrationId);
   for (const action of ["login-poll", "login-cancel", "sign-out"]) {
     await change({ action, confirmed: true });
     assert.deepEqual(imageCalls().at(-1).args.slice(5), ["exec", "-T", "openai-oauth", "node", IMAGES_CLI, "v2", action]);
+    assert.equal(JSON.parse(imageCalls().at(-1).input).registrationId, registrationId);
     if (action !== "sign-out") assert.equal(JSON.parse(imageCalls().at(-1).input).attemptId, attemptId);
   }
 
@@ -788,7 +791,8 @@ for (const [outcome, cli, expected] of [
     await installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true }, deps(homeDirectory, runner));
     const current = await getLocalN8nSidecarStatus(deps(homeDirectory, runner));
     const start = runner.calls.length;
-    const container = withImagesCli(runner, () => {
+    const container = withImagesCli(runner, ({ input }) => {
+      assert.equal(JSON.parse(input).registrationId, registrationId);
       assert.equal(runner.isRunning(), true, "the image sign-out runs before the sidecar stops");
       return cli();
     });
@@ -821,7 +825,8 @@ test("removing the local sidecar signs out of images before deleting its volume,
       return { code: 0, stdout: "", stderr: "" };
     }
     return runner(spec);
-  }, () => {
+  }, ({ input }) => {
+    assert.equal(JSON.parse(input).registrationId, registrationId);
     assert.equal(down, false, "the image sign-out runs before the volume is deleted");
     return imagesResult;
   }, runner.calls);
@@ -833,7 +838,7 @@ test("removing the local sidecar signs out of images before deleting its volume,
   assert.deepEqual(result, { removed: true, target: "n8n-openai-oauth", imagesRevocation: "unconfirmed" });
   const calls = runner.calls.slice(start).map(call => call.args.join(" "));
   const images = calls.findIndex(call => call.endsWith(
-    `run --rm --no-deps -T --entrypoint node openai-oauth ${IMAGES_CLI} sign-out`));
+    `run --rm --no-deps -T --env RELMIO_REGISTRATION_ID=${registrationId} --entrypoint node openai-oauth ${IMAGES_CLI} sign-out`));
   assert.ok(images >= 0 && images < calls.findIndex(call => call.includes("down --volumes")), calls.join("\n"));
 });
 

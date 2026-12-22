@@ -2567,7 +2567,7 @@ function renderInstalledImages(images, visible = true) {
     : "";
   if (blocked) {
     setImagesStatus(retry
-      ? "Images are off. OpenAI did not confirm sign-out. Relmio kept only the refresh token for a retry. Retry image sign-out, or remove the bridge to delete it."
+      ? "Images are off. OpenAI did not confirm sign-out. Relmio keeps the refresh token only for a retry, with no automatic deletion date. Retry image sign-out before choosing Remove bridge."
       : "Images are off. The saved sign-in could not be matched to this connection. Revocation is unconfirmed. Sign out of images, then sign in again.");
     return;
   }
@@ -2625,7 +2625,7 @@ async function pollInstalledImages(generation) {
   let result;
   try {
     result = await api("/api/local/n8n/siwc/images/login-status", { method: "POST",
-      body: { attemptId: state.installedImages.pending.attemptId } });
+      body: { targetId: state.installedImages.targetId, attemptId: state.installedImages.pending.attemptId } });
   } catch {
     if (generation !== state.imagesGeneration) return;
     setImagesStatus(state.installImagesReady
@@ -2670,11 +2670,11 @@ async function changeInstalledImages(action, button, confirmId) {
     showError(new Error("Confirm this image sign-in change first."));
     return;
   }
-  const { pending, revocationId } = state.installedImages ?? {};
+  const { targetId, pending, revocationId } = state.installedImages ?? {};
   if (action === "login-cancel" && (!pending || !window.confirm("Cancel this image sign-in on this computer?"))) return;
   const result = await runInstalledImagesRequest(button, action === "login-start" ? "Starting image sign-in…"
     : action === "sign-out" ? "Signing out of images…" : "Cancelling image sign-in…",
-  "/api/local/n8n/siwc/images/action", { action, confirmed: true,
+  "/api/local/n8n/siwc/images/action", { targetId, action, confirmed: true,
     ...(action === "login-cancel" && { attemptId: pending.attemptId }), ...(revocationId && { revocationId }) });
   if (!result) return;
   renderInstalledImages(result);
@@ -2685,7 +2685,7 @@ async function changeInstalledImages(action, button, confirmId) {
   }
   if (action === "sign-out" && !result.revocationId) {
     const message = result.revocation === "unconfirmed"
-      ? "OpenAI did not confirm the revocation. The sign-in may stay valid until it expires or you end it in ChatGPT settings."
+      ? "OpenAI did not confirm the revocation. The image sign-in may remain valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. Contact OpenAI Support at help.openai.com."
       : "Signed out of images. The Codex image sign-in was removed from this computer's sidecar.";
     setImagesStatus(message);
     setMessage(message);
@@ -2715,9 +2715,9 @@ async function startInstallImages(result) {
       body: { registrationId: owner.account.registrationId } });
     if (generation !== state.imagesGeneration || state.installedOwner !== owner) return;
     if (status.revocation === "unconfirmed" || status.state === "signed-in") return renderInstalledImages(status);
-    if (status.state === "unavailable") return setImagesStatus(later);
+    if (status.state === "unavailable" || status.state === "pending") return setImagesStatus(later);
     const images = await api("/api/local/n8n/siwc/images/action", { method: "POST",
-      body: { action: "login-start", confirmed: true } });
+      body: { targetId: status.targetId, action: "login-start", confirmed: true } });
     if (generation !== state.imagesGeneration || state.installedOwner !== owner) return;
     if (!["pending", "signed-in"].includes(images.state)) throw new Error("Image sign-in did not start.");
     renderInstalledImages(images);
@@ -2753,7 +2753,7 @@ function initializeInstalledImages() {
 // The image sign-out that sidecar sign-out and removal run first, before the account or volume goes.
 function imagesRevocationText(revocation) {
   return revocation === "confirmed" ? " The image sign-in was signed out too, and OpenAI confirmed its revocation."
-    : revocation === "unconfirmed" ? " OpenAI did not confirm the image sign-out. A saved refresh token is only for retry. Removing the bridge deletes it but may leave the sign-in valid at OpenAI."
+    : revocation === "unconfirmed" ? " The image sign-in may remain valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. If no retry remains, contact OpenAI Support at help.openai.com."
       : revocation === "unknown"
         ? " Relmio could not confirm the image sign-out. The saved image sign-in or its OpenAI authorization may still be active."
         : "";

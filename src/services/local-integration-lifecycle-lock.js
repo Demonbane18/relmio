@@ -894,6 +894,11 @@ async function acquireAtomicLifecycleLock(context) {
       }
     }
   };
+  releaseClaim.assertHeld = async () => {
+    if (released || !sameAtomicClaim(await inspectAtomicClaim(context), published)) {
+      throw failure(label, "detected a changed", "RELMIO_LOCK_CHANGED");
+    }
+  };
   Object.defineProperty(releaseClaim, "acquiredAt", { value: ownerPublication.acquiredAt });
   return releaseClaim;
 }

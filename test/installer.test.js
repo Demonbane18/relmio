@@ -1472,6 +1472,20 @@ test("Codex image status attests the running owner, keeps only known fields and 
   assert.equal(imageRuns(remote).length, runs);
 });
 
+test("a replaced service cannot answer image status for its predecessor", async t => {
+  const { remote, scope } = await installedOwner(t);
+  let reads = 0;
+  remote.faults.images = async (command, selected, input) => {
+    let stdout = "";
+    const code = await runCodexImagesCli({ command: command.split(" ").at(-1), storageRoot: "/private/test",
+      registrationId: "other_registration", input: input ? [input] : [], output: { write: chunk => { stdout += chunk; } },
+      deps: { fileSystem: { lstat: async () => { reads++; throw Object.assign(new Error(), { code: "ENOENT" }); } } } });
+    return { code, stdout };
+  };
+  await assert.rejects(getVpsCodexImagesStatus(scope), { code: "images_registration_changed" });
+  assert.equal(reads, 0);
+});
+
 test("Codex image actions run only their fixed command while holding the OAuth operation lock", async t => {
   const { remote, scope } = await installedOwner(t);
   const verification = createVerificationCommands();
@@ -1489,8 +1503,9 @@ test("Codex image actions run only their fixed command while holding the OAuth o
     ["login-poll", "imagesLoginPoll"], ["login-cancel", "imagesLoginCancel", true], ["sign-out", "imagesSignOut", true]]) {
     const start = remote.commands.length;
     const result = await changeVpsCodexImages({ ...scope, action, expectedContainerId: containerId, confirmed, attemptId: pending.attemptId });
+    const call = remote.commands.slice(start).find(item => item.command === verification[key]);
+    assert.equal(JSON.parse(call.input).registrationId, scope.registrationId);
     if (["login-poll", "login-cancel"].includes(action)) {
-      const call = remote.commands.slice(start).find(item => item.command === verification[key]);
       assert.equal(JSON.parse(call.input).attemptId, pending.attemptId);
     }
     const expected = { ...outputs[verification[key]], containerId };

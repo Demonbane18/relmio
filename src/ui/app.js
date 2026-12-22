@@ -2294,7 +2294,7 @@ function renderVpsOwnerImages(images, visible = true, surface = "owner") {
   if (blocked) {
     element(`${prefix}-status`).textContent =
       (surface === "ready" ? "Sidecar installed. Save your key, then reconnect and check the installed account. " : "") +
-      (retry ? "Images are off. OpenAI did not confirm sign-out. Relmio kept only the refresh token for a retry. Retry image sign-out or delete the token before signing in again."
+      (retry ? "Images are off. OpenAI did not confirm sign-out. The refresh token has no automatic deletion date. Retry image sign-out before choosing Delete retry token."
         : "Images are off. The saved sign-in could not be matched to this connection. Revocation is unconfirmed. Sign out of images, then sign in again.");
     return;
   }
@@ -2342,7 +2342,8 @@ async function pollVpsOwnerImages(generation) {
   }
   let result;
   try {
-    result = await api("/api/siwc/vps/images/login-status", { method: "POST", body: { attemptId: state.vpsImages.pending.attemptId } });
+    result = await api("/api/siwc/vps/images/login-status", { method: "POST",
+      body: { targetId: state.vpsImages.targetId, attemptId: state.vpsImages.pending.attemptId } });
   } catch (error) {
     if (generation !== state.vpsImagesGeneration) return;
     const ready = state.vpsImagesSurface === "ready";
@@ -2371,9 +2372,9 @@ async function changeVpsOwnerImages(action, button, confirmId) {
     showError(new Error("Confirm this image sign-in change first."));
     return;
   }
-  const { pending, revocationId } = state.vpsImages ?? {};
+  const { targetId, pending, revocationId } = state.vpsImages ?? {};
   if (action === "login-cancel" && (!pending || !window.confirm("Cancel this image sign-in on the server?"))) return;
-  const body = { action, confirmed: true, ...(action === "login-cancel" && { attemptId: pending.attemptId }),
+  const body = { targetId, action, confirmed: true, ...(action === "login-cancel" && { attemptId: pending.attemptId }),
     ...(revocationId && { revocationId }) };
   clearError();
   try {
@@ -2389,9 +2390,9 @@ async function changeVpsOwnerImages(action, button, confirmId) {
     }
     if (action === "sign-out" || action === "forget-revocation") {
       const message = result.revocationId
-        ? "Images are off. OpenAI did not confirm sign-out. Relmio kept only the refresh token for a retry. Reconnect and check the installed account to retry or delete it."
+        ? "Images are off. OpenAI did not confirm sign-out. Relmio keeps the refresh token only for a retry, with no automatic deletion date. Reconnect and retry before choosing Delete retry token."
         : result.revocation === "unconfirmed"
-          ? "The saved token was removed. The sign-in may stay valid at OpenAI until it expires or you end it in ChatGPT settings."
+          ? "The saved token was removed. The image sign-in may remain valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. Contact OpenAI Support at help.openai.com."
           : "Signed out of images. The Codex image sign-in was removed from this server.";
       element("vps-owner-images-status").textContent = message;
       setMessage(message);
@@ -2699,7 +2700,7 @@ element("vps-owner-inspect").addEventListener("click", async (event) => {
 // The image sign-out that VPS sign-out runs too, reported after the session result.
 function imagesRevocationText(revocation) {
   return revocation === "confirmed" ? " The image sign-in was signed out too, and OpenAI confirmed its revocation."
-    : revocation === "unconfirmed" ? " The image sign-in is off, but OpenAI did not confirm its revocation. Check the replacement to retry or delete any saved refresh token."
+    : revocation === "unconfirmed" ? " The image sign-in is off, but OpenAI did not confirm its revocation. Check the replacement and retry before deleting the token. If no retry remains, contact OpenAI Support."
       : revocation === "unknown"
         ? " Relmio could not confirm the image sign-out. The saved image sign-in or its OpenAI authorization may still be active."
         : revocation === "unavailable"
