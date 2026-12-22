@@ -473,8 +473,9 @@ It does not start Codex's native device-code login or expose provider tokens to
 the browser. The raw App Server target is high trust and intended only for a
 trusted native client owned by the same account holder.
 
-The relay tells the client it needs no OpenAI sign-in of its own because
-the sign-in stays inside the endpoint.
+The client needs no separate OpenAI sign-in. The endpoint still sends requests
+to OpenAI with your selected ChatGPT plan, which can use up your allowance or
+eligible credits.
 The generated runtime disables agent spawning, and the relay rejects deferred
 tool loading (`tool_search`), hosted connectors/MCP OAuth, account changes,
 and marketplace/plugin/configuration mutations. This is not full App Server,
