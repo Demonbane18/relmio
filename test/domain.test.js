@@ -194,7 +194,7 @@ const networkFixtures = {
   none: { Name: "none", Driver: "null", Scope: "local", Internal: false, Options: {} },
   internal: { Name: "backend", Driver: "bridge", Scope: "local", Internal: true, Options: {} },
   userBridge: { Name: "n8n_default", Driver: "bridge", Scope: "local", Internal: false, Options: {} },
-  overlay: { Name: "swarm_net", Driver: "overlay", Scope: "swarm", Internal: false, Options: null },
+  overlay: { Name: "swarm_net", Driver: "overlay", Scope: "swarm", Internal: false, Attachable: true, Ingress: false, Options: null },
   macvlan: { Name: "lan", Driver: "macvlan", Scope: "local", Internal: false, Options: { parent: "eth0" } },
 };
 
@@ -224,9 +224,11 @@ test("the shared network check refuses only networks that certainly cannot work"
   // The default bridge is recognised by either its reserved name or Docker's own option.
   assert.equal(describeVpsNetworkSupport({ Name: "bridge" }).reason, "default-bridge");
   assert.equal(describeVpsNetworkSupport({ ...networkFixtures.defaultBridge, Name: "docker0-renamed" }).reason, "default-bridge");
-  // Missing or unreadable facts never refuse a network.
-  for (const unknown of [undefined, null, {}, { Name: "custom" }, { Name: "custom", Internal: "true" }, { Name: "custom", Driver: "bridge", Options: "unreadable" }]) {
-    assert.equal(describeVpsNetworkSupport(unknown).supported, true);
+  // Discovery may list an unknown network, but it is not live authorization.
+  for (const unknown of [undefined, null, {}, { Name: "custom" }, { Name: "custom", Internal: "true" },
+    { Name: "custom", Driver: "bridge", Options: "unreadable" }, { Name: "custom", Driver: "overlay", Internal: false }]) {
+    assert.equal(describeVpsNetworkSupport(unknown).supported, null);
+    assert.throws(() => assertVpsNetworkSupported(unknown), { code: "vps_docker_read_failed" });
   }
   // The model's own stricter rule is unchanged: it still wants a local user-defined bridge.
   assert.doesNotThrow(() => assertLocalModelNetworkEligibility(networkFixtures.userBridge));

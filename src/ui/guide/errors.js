@@ -471,10 +471,10 @@ export const GUIDE_ERRORS = {
       ],
     },
     vps_prereq_kubernetes: {
-      title: "n8n runs in Kubernetes",
-      say: "This server runs Kubernetes and has no Docker Engine for Relmio to manage.",
+      title: "Kubernetes tools found",
+      say: "Relmio found Kubernetes tools but could not find the Docker command.",
       steps: [
-        "Open Hosting options to prepare files for your cluster.",
+        "Check where n8n runs. If it uses Kubernetes, open Hosting options to prepare files for your cluster.",
         "Relmio does not change a cluster over SSH.",
       ],
     },
@@ -505,6 +505,15 @@ export const GUIDE_ERRORS = {
       ],
       targets: CONTAINER,
     },
+    n8n_not_running: {
+      title: "Check the n8n container state",
+      say: "Docker does not list this n8n container as running.",
+      steps: [
+        "Check its state in Docker or your hosting panel. It may be paused or restarting.",
+        "Retry discovery when Docker lists it as running.",
+      ],
+      targets: CONTAINER,
+    },
     n8n_stopped: {
       title: "n8n is stopped",
       say: "An n8n container exists on this server but is stopped.",
@@ -526,7 +535,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_other_runtime: {
       title: "n8n may run outside Docker Engine",
-      say: "Docker here has no n8n, but this server also runs another container system.",
+      say: "Relmio found signs of another container system but could not confirm where n8n runs.",
       steps: [
         "If n8n runs in Kubernetes, open Hosting options.",
         "If it runs under Podman or rootless Docker, Relmio cannot manage it. Use the standard Docker Engine or set up on this computer.",
@@ -543,17 +552,17 @@ export const GUIDE_ERRORS = {
       targets: CONTAINER,
     },
     n8n_main_auto_selected: {
-      title: "Why this n8n was picked",
-      say: "Relmio picked the main n8n container because the others are queue workers.",
+      title: "How to identify the main n8n",
+      say: "Docker service names suggest which container is the main n8n.",
       steps: [
-        "Queue workers run workflows for the main n8n, so the Relmio container joins the main one's network.",
-        "You can still choose another container in the list.",
+        "Check which container serves the n8n editor in your deployment.",
+        "Choose that container in the list.",
       ],
       targets: CONTAINER,
     },
     n8n_selected_is_worker: {
       title: "Choose the main n8n",
-      say: "The selected container is a queue worker, not the main n8n.",
+      say: "The selected container looks like a queue worker.",
       steps: ["Choose the main n8n container in the list. Its name usually does not say worker."],
       targets: CONTAINER,
     },
@@ -564,6 +573,15 @@ export const GUIDE_ERRORS = {
         "The Relmio container stays outside the panel.",
         "A redeploy in the panel may move n8n to another network, so check again after one.",
       ],
+    },
+    n8n_network_unverified: {
+      title: "Network details unavailable",
+      say: "Relmio could not verify this Docker network.",
+      steps: [
+        "Retry discovery or choose another network.",
+        "Check that Docker can inspect the network before installing.",
+      ],
+      targets: NETWORK,
     },
     n8n_network_auto_selected: {
       title: "Why this network was picked",
@@ -673,7 +691,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_agent_reroute: {
       title: "AI Agent may switch API format",
-      say: "On this n8n version, AI Agent nodes older than version 3 send Chat Completions to custom addresses even with Use Responses API on.",
+      say: "On this n8n version, AI Agent nodes older than version 3 may send Chat Completions to custom addresses even with Use Responses API on.",
       steps: ["If an AI Agent request fails, compare the node with Configure n8n nodes in the Relmio docs."],
     },
     n8n_assistant_module_disabled: {

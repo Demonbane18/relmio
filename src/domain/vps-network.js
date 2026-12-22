@@ -1,6 +1,5 @@
-// Refuse known incompatible Docker networks, including Swarm-only overlays.
-// Attachable overlays, macvlan and records without evidence of a refusal pass.
-// Each flow keeps its own stricter attestation.
+import { CONNECT_CODES, connectError } from "./connect-codes.js";
+
 export const VPS_NETWORK_UNSUPPORTED = "vps_network_unsupported";
 
 const DEFAULT_BRIDGE_OPTION = "com.docker.network.bridge.default_bridge";
@@ -23,10 +22,16 @@ export function describeVpsNetworkSupport(network, { outbound = true } = {}) {
       : driver === "null" || name === "none" ? "none"
         : driver === "overlay" && (network.Attachable === false || network.Ingress === true) ? "swarm-only"
           : outbound && network?.Internal === true ? "internal" : null;
+  if (reason === null && (typeof driver !== "string" || !driver.trim() ||
+      typeof network.Internal !== "boolean" ||
+      (driver === "overlay" && (network.Attachable !== true || network.Ingress !== false)))) {
+    return Object.freeze({ supported: null, reason: "unverified", message: CONNECT_CODES.n8n_network_unverified.say });
+  }
   return Object.freeze({ supported: reason === null, reason, message: reason === null ? null : MESSAGES[reason] });
 }
 
 export function assertVpsNetworkSupported(network, options) {
   const { supported, reason, message } = describeVpsNetworkSupport(network, options);
+  if (supported === null) throw connectError("vps_docker_read_failed");
   if (!supported) throw Object.assign(new Error(message), { code: VPS_NETWORK_UNSUPPORTED, reason });
 }

@@ -182,7 +182,8 @@ A refusal carries a code, and **Help** states what to do. The
   but is a link, is not owned by root, or others can write to it.
 - `vps_prereq_docker_snap`, `vps_prereq_podman`, `vps_prereq_kubernetes`,
   `n8n_native` and `vps_prereq_rootless`: the server has no usable Docker CLI
-  or socket, and the check names the likely reason. `vps_prereq_sudo` means a
+  or socket, and the check names the likely reason. Kubernetes tools alone
+  do not show where n8n runs. `vps_prereq_sudo` means a
   `sudo -n` account asked for a password. `vps_prereq_timeout` means the
   read-only checks took longer than 30 seconds.
 - `ssh_host_not_found`, `ssh_port_refused`, `ssh_unreachable`,
@@ -218,20 +219,24 @@ Discovery reads Docker metadata and, in the cases below, checks the host
 for signs of other installations. It never runs a command inside n8n,
 calls its API or reads Compose or `.env` files. Running containers come
 first so stopped containers cannot crowd them out. Each list includes the
-ID, state, image, name and five labels read by name. Discovery does not
-request proxy labels, full command lines or mounts.
+ID, state, image, name and up to five labels read by name. Discovery does
+not request proxy labels, full command lines or mounts.
 
-Each read has a 20-second deadline. A required read that times out, a list
-over 200 containers or 256 KiB, or incomplete data that leaves Relmio unable
-to rule out n8n reports `vps_docker_read_failed`. Optional reads that fail
-leave those details unknown.
+Each read has a 20-second deadline. A list can hold 200 containers or
+256 KiB. If the running list exceeds either limit, Relmio tries once more
+with only two labels, the Compose project and service. That list can hold
+2,048 containers within the same 256 KiB. If it still exceeds the limit,
+a required read times out or incomplete data leaves Relmio unable to rule
+out n8n, discovery reports `vps_docker_read_failed`. Optional reads that
+fail leave those details unknown.
 
 - **Which n8n:** running containers from the official image can be selected.
-  When several run and the others are queue workers, the main one is
-  preselected (`n8n_main_auto_selected`). A stopped official n8n
-  (`n8n_stopped`, with the `docker start` command for you to run) and a
-  container that looks like n8n but uses another image (`n8n_derived_image`)
-  explain an empty list and are never selectable.
+  Service names can suggest which one is the main n8n
+  (`n8n_main_auto_selected`). Check which one serves the editor before
+  choosing. Only an exited n8n gets a `docker start` suggestion
+  (`n8n_stopped`). For a paused or restarting container, check its state
+  (`n8n_not_running`). A custom image that looks like n8n
+  (`n8n_derived_image`) is not selectable.
 - **Host checks:** if neither an official n8n nor a custom image that looks
   like n8n is running, one optional command checks for other container
   tools, Docker sockets, an active n8n service or process, and CasaOS or
@@ -258,17 +263,20 @@ leave those details unknown.
   This limit applies to discovery, not the separate installed-sidecar check.
   Relmio keeps complete records within the first 64 KiB. A missing, stopped,
   replaced or unreadable peer, or one beyond the limit, leaves worker
-  coverage unverified. If the selected n8n is gone, stopped or replaced,
+  coverage unverified. Network names share the same byte limit. If the
+  selected n8n is gone, no longer running or replaced,
   `vps_selection_stale` asks you to choose again. An unreadable selection
   reports `vps_docker_read_failed` instead.
 - **Recommended network:** Relmio prefers a network shared by the workers
   it checked. If none was found, it suggests a network on the selected
   n8n. It prefers `proxy` within each group and avoids networks known to
-  be unsuitable when there is another choice. Missing network details do
-  not rule a network out. Relmio does not test internet access or confirm
+  be unsuitable when there is another choice. Missing network details
+  trigger a warning (`n8n_network_unverified`). Assistant setup checks
+  again before writing and stops if the details are still unknown.
+  Relmio does not test internet access or confirm
   that every worker can connect. Warnings cover a selected worker,
   workers on another network, address filtering that blocks the
-  companion hostname, an untested n8n version, the AI Agent reroute on n8n
+  companion hostname, an untested n8n version, a possible AI Agent reroute on n8n
   2.43 and later, or the agents module turned off for the Assistant. n8n on
   only the default bridge, the host network or an internal network gets the
   owner-run steps; Relmio does not change n8n or its networks.

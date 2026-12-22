@@ -159,8 +159,43 @@ test("two empty Docker lists mean not found; stopped and custom images explain a
     n8n({ id: "b2c3d4e5f6a7", name: "offline", state: "paused" }),
   ] }));
   assert.deepEqual(mixed.containers, []);
-  assert.deepEqual(mixed.candidates.map(({ name, reason }) => [name, reason]), [["offline", "stopped"], ["custom", "derived-image"]]);
-  assert.deepEqual(mixed.findings.map(({ code }) => code), ["n8n_stopped", "n8n_derived_image"]);
+  assert.deepEqual(mixed.candidates.map(({ name, reason }) => [name, reason]), [["offline", "not-running"], ["custom", "derived-image"]]);
+  assert.deepEqual(mixed.findings.map(({ code }) => code), ["n8n_not_running", "n8n_derived_image"]);
+});
+
+test("a compact running inventory finds renamed n8n after 200 unrelated containers", async () => {
+  const containers = Array.from({ length: 205 }, (_, index) => ({
+    id: index.toString(16).padStart(12, "0"), name: `pg-${index}`, image: "postgres:17",
+  }));
+  containers.push(n8n({ name: "workflows", project: "automation", service: "editor" }));
+  const result = await discoverN8n(fakeDockerHost({ containers }));
+  assert.deepEqual(result.containers.map(item => [item.name, item.composeProject]), [["workflows", "automation"]]);
+});
+
+test("all of a selected n8n's networks remain available beyond 32", async () => {
+  const names = [...Array.from({ length: 40 }, (_, index) => `private-${index}`), "proxy"];
+  const result = await discoverNetworks(fakeDockerHost({ containers: [n8n({ networks: names })] }), "n8n-n8n-1");
+  assert.deepEqual(result.networks, names);
+  assert.equal(result.recommended, "proxy");
+  assert.equal(result.support.proxy.supported, true);
+});
+
+test("paused n8n does not get a start command", async () => {
+  const result = await discoverN8n(fakeDockerHost({ containers: [n8n({ state: "paused" })] }));
+  assert.equal(result.candidates[0].state, "paused");
+  assert.equal(result.findings[0].next.command, undefined);
+  assert.equal(result.findings[0].code, "n8n_not_running");
+});
+
+test("missing or malformed network details cannot outrank a verified network", async () => {
+  for (const bad of ["", '"proxy"|"bridge"|"false"|""|false|false', '"proxy"|"overlay"|false|""|null|null',
+    '"proxy"|null|true|""|false|false', '"proxy"|"bridge"|false|{}|false|false']) {
+    const remote = fakeDockerHost({ containers: [n8n({ networks: ["proxy", "app"] })],
+      fail: { "docker network inspect": { code: 0, stdout: `${bad}\n"app"|"bridge"|false|""|false|false` } } });
+    const result = await discoverNetworks(remote, "n8n-n8n-1");
+    assert.equal(result.support.proxy.supported, null);
+    assert.equal(result.recommended, "app");
+  }
 });
 
 test("incomplete running or stopped inventories cannot attest that n8n is absent", async () => {
@@ -170,7 +205,10 @@ test("incomplete running or stopped inventories cannot attest that n8n is absent
     }));
     const complete = await discoverN8n(fakeDockerHost({ containers }));
     assert.deepEqual(complete.findings.map(({ code }) => code), ["n8n_not_found"]);
-    await assert.rejects(() => discoverN8n(fakeDockerHost({ containers: [...containers, n8n({ state })] })),
+    const overflow = state === "running" ? Array.from({ length: 2048 }, (_, index) => ({
+      id: index.toString(16).padStart(12, "0"), name: `pg-${index}`, image: "pg", state,
+    })) : containers;
+    await assert.rejects(() => discoverN8n(fakeDockerHost({ containers: [...overflow, n8n({ state })] })),
       { code: "vps_docker_read_failed" });
 
     const prefix = state === "running" ? "docker ps --filter status=running" : "docker ps --all";
@@ -274,10 +312,10 @@ test("networks that cannot carry a Relmio container are marked and never recomme
     unknown: { driver: "overlay", attachable: null, ingress: null },
   });
   assert.deepEqual(Object.fromEntries(Object.entries(mixed.support).map(([name, entry]) => [name, entry.reason])),
-    { bridge: "default-bridge", backend: "internal", n8n_default: null, swarm_net: "swarm-only", ingress: "swarm-only", attachable: null, unknown: null });
+    { bridge: "default-bridge", backend: "internal", n8n_default: null, swarm_net: "swarm-only", ingress: "swarm-only", attachable: null, unknown: "unverified" });
   assert.equal(mixed.recommended, "n8n_default");
   for (const entry of Object.values(mixed.support)) {
-    assert.equal(entry.supported, entry.reason === null);
+    assert.equal(entry.supported, entry.reason === "unverified" ? null : entry.reason === null);
     assert.equal(typeof entry.message, entry.supported ? "object" : "string");
   }
 
@@ -288,12 +326,13 @@ test("networks that cannot carry a Relmio container are marked and never recomme
   assert.equal(hostOnly.recommended, "host");
   assert.equal(hostOnly.support.host.reason, "host");
 
-  // A failed or unreadable inspect leaves networks unmarked, except Docker's predefined names.
+  // A failed or unreadable inspect leaves networks unverified, except Docker's predefined names.
   for (const failure of [{ code: 1, stdout: "private-daemon-error" }, { code: 0, stdout: "not|the|expected|shape\n{broken" }, "timeout"]) {
     const unknown = await networks(["bridge", "none", "backend"], {}, failure);
     assert.deepEqual(Object.fromEntries(Object.entries(unknown.support).map(([name, entry]) => [name, entry.reason])),
-      { bridge: "default-bridge", none: "none", backend: null });
+      { bridge: "default-bridge", none: "none", backend: "unverified" });
     assert.equal(unknown.recommended, "backend");
+    assert.ok(unknown.findings.some(item => item.code === "n8n_network_unverified"));
     assert.equal(JSON.stringify(unknown).includes("private-daemon-error"), false);
   }
 
@@ -318,6 +357,8 @@ test("only a missing selected container, not a failed or unreadable inspect, pro
 for (const [kind, changes] of [
   ["missing", null],
   ["stopped", { running: false }],
+  ["paused", { running: true, state: "paused" }],
+  ["restarting", { running: true, state: "restarting" }],
   ["replaced", { id: "c3d4e5f6a7b8" }],
   ["oversized", { env: ["N8N_ENABLED_MODULES=" + "x".repeat(70 * 1024)] }],
 ]) {
@@ -346,6 +387,7 @@ test("a selection that is gone, stopped or replaced since discovery is stale", a
     (error) => error.code === "vps_selection_stale");
   await stale([]);
   await stale([n8n({ running: false })]);
+  for (const state of ["paused", "restarting"]) await stale([n8n({ running: true, state })]);
   await stale([n8n({ id: "0f0f0f0f0f0f" })]);
   assert.equal((await discoverNetworks(fakeDockerHost({ containers: [n8n()] }), "n8n-n8n-1", { group })).networks[0], "n8n_default");
 });

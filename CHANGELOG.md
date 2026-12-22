@@ -14,7 +14,7 @@ checks the registry separately after publication.
   that does not answer, a changed host key, a missing SSH agent, a sudo that
   asks for a password, a server check that times out, a missing `/docker`
   folder (now apart from an unsafe one), Docker installed as a snap, Podman,
-  Kubernetes, and n8n running without Docker. These extra checks run only on
+  Kubernetes tools, and signs of n8n outside Docker. These extra checks run only on
   the failure path; a server that passes runs the same commands as before.
 - If SSH requires a password change or offers only keyboard-interactive
   prompts, Help explains how to finish the first sign-in in your own
@@ -26,8 +26,8 @@ checks the registry separately after publication.
   looks like n8n but uses another image, recognises common hosting shapes
   (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,
   Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) and
-  reverse proxies, and preselects the main n8n when the others are queue
-  workers.
+  reverse proxies. Docker service names suggest which container runs the
+  main n8n. Check the selection before continuing.
 - The n8n check reads the version from the n8n image and, from Docker
   metadata only, queue mode and its workers, address filtering
   (`N8N_SSRF_PROTECTION_ENABLED` and the allow list), module settings and the
@@ -48,6 +48,13 @@ checks the registry separately after publication.
 
 ### Fixed
 
+- Servers with more than 200 running containers get a shorter Docker listing
+  before discovery gives up. n8n can have more than 32 networks within the
+  same 64 KiB limit. Paused and restarting containers are not treated as
+  running, and only an exited n8n gets a start command.
+- A network with missing details now shows a warning instead of passing.
+  Assistant setup checks again before writing. A refresh clears the old
+  selection for that container even if another check starts in the meantime.
 - The server check warns if you choose a worker or if Relmio cannot check
   every container for workers. A missing, stopped or replaced worker no
   longer counts toward network coverage. A large worker record no longer

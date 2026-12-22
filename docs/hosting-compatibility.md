@@ -32,7 +32,7 @@ The read-only server check names the common reasons a VPS cannot take a
 managed companion, each with a code and a Help entry: no `/docker` folder
 (`vps_prereq_docker_dir_missing`, apart from an unsafe one), Docker installed
 as a snap (`vps_prereq_docker_snap`), Podman (`vps_prereq_podman`),
-Kubernetes (`vps_prereq_kubernetes`), rootless Docker
+Kubernetes tools (`vps_prereq_kubernetes`), rootless Docker
 (`vps_prereq_rootless`), n8n running without Docker (`n8n_native`), a
 `sudo -n` account that asks for a password (`vps_prereq_sudo`) and a check
 that takes longer than 30 seconds (`vps_prereq_timeout`). These run only when

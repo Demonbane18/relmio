@@ -113,6 +113,9 @@ function n8nRows(discovery, containerName) {
   if (containers.length === 0) {
     // A stopped or custom-image n8n explains the empty list better than the general sentence.
     const candidate = Array.isArray(discovery.candidates) ? discovery.candidates[0] : undefined;
+    if (candidate?.reason === "not-running") {
+      return [row("n8n", "warn", CONNECT_CODES.n8n_not_running.say, [], "n8n_not_running")];
+    }
     if (candidate?.reason === "stopped" && typeof candidate.name === "string") {
       return [row("n8n", "warn", bounded("n8n_stopped",
         `The n8n container ${candidate.name}${plainImage(candidate.image)} is stopped. Start it, then check again.`), [], "n8n_stopped")];
@@ -135,7 +138,9 @@ function n8nRows(discovery, containerName) {
 function hostingRows(discovery) {
   const rows = [];
   const platform = discovery?.platform?.id;
-  if (PLATFORM_NAMES.has(platform)) rows.push(row("platform", "pass", `n8n here looks like ${PLATFORM_NAMES.get(platform)}.`));
+  if (PLATFORM_NAMES.has(platform)) rows.push(row("platform", "pass", discovery.platform.signals?.includes("hint")
+    ? `Relmio found signs of ${PLATFORM_NAMES.get(platform)} on this server.`
+    : `n8n here looks like ${PLATFORM_NAMES.get(platform)}.`));
   const kinds = Array.isArray(discovery?.reverseProxy?.kinds) ? discovery.reverseProxy.kinds.filter(kind => PROXY_KINDS.includes(kind)) : [];
   if (kinds.length > 0) rows.push(row("proxy", "pass", `A reverse proxy runs on this server: ${kinds.join(", ")}.`));
   return rows;
@@ -157,7 +162,7 @@ function probeRows(networks, networkName) {
   } else rows.push(row("n8n-version", "pass", `n8n reports version ${version}.`));
 
   const topology = probe.topology;
-  if (topology?.selectedRole === "worker") {
+  if (topology?.selectedRole === "worker" || hasFinding(networks, "n8n_selected_is_worker")) {
     const { say, next } = CONNECT_CODES.n8n_selected_is_worker;
     rows.push(row("selected-worker", "warn", `${say} ${next.text}`, [], "n8n_selected_is_worker"));
   }
@@ -201,6 +206,7 @@ function probeRows(networks, networkName) {
 function networkRows(networks, networkName) {
   if (networkName === null || !Array.isArray(networks?.networks) || !networks.networks.includes(networkName)) return [];
   const support = networks.support?.[networkName];
+  if (support?.supported === null) return [row("network", "warn", support.message, [], "n8n_network_unverified")];
   if (support?.supported === false && typeof support.message === "string") {
     return support.reason === "internal"
       ? [

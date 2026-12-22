@@ -365,18 +365,20 @@ commands inside n8n, changes n8n or its networks, or runs a fix for you.
 | `vps_prereq_docker_dir_missing` | The server has no `/docker` folder. Relmio does not create it. | Run `sudo install -d -o root -g root -m 0755 /docker` on your server, then connect again. |
 | `vps_prereq_docker_snap` | Docker is the snap package, which sits outside the administrative PATH. | Back up n8n, then use Docker Engine from Docker's own packages. |
 | `vps_prereq_podman` | The server has Podman and no Docker CLI. | Use the standard Docker Engine, or set up on this computer. |
-| `vps_prereq_kubernetes` | The server has Kubernetes tools and no Docker CLI. | Use **Hosting options** for Kubernetes. |
+| `vps_prereq_kubernetes` | Relmio found Kubernetes tools but no Docker command. | Check where n8n runs. If it uses Kubernetes, open **Hosting options**. |
 | `n8n_native` | n8n runs as a system service or process outside Docker. | Move n8n to Docker with n8n's Compose guide; n8n 3 no longer supports npm installs. |
-| `vps_docker_read_failed` | A required Docker read failed, the selected record was unreadable, or one list exceeded 200 containers or 256 KiB. Optional network or version checks can fail without stopping discovery. | Check `docker ps` on the server, then retry discovery. Running and stopped containers have separate limits. |
+| `vps_docker_read_failed` | A required read failed, a record was unreadable or a Docker listing exceeded its limit. Running lists over 200 containers get a second, shorter check for up to 2,048 containers. Each list must fit in 256 KiB. | Check `docker ps` on the server, then retry discovery. Running and stopped containers have separate limits. |
 | `n8n_not_found` | Docker runs no n8n container, and the server shows no other place n8n runs. | Start n8n in Docker from the official image, then check again. |
 | `n8n_stopped` | An official n8n container exists but is stopped. | Start it yourself, for example with `docker start` and its name. Relmio never starts n8n. |
+| `n8n_not_running` | Docker reports a state such as paused or restarting. | Check the container in Docker or your hosting panel. Retry discovery when it is running. |
 | `n8n_derived_image` | A running container looks like n8n but uses another image. Relmio lists official images only. | Nothing to fix for Relmio; that container cannot be selected. |
-| `n8n_other_runtime` | Docker has no n8n, and the server also has Podman, Kubernetes, rootless Docker or snap Docker. | Use **Hosting options** for Kubernetes; otherwise use the standard Docker Engine. |
+| `n8n_other_runtime` | The server shows signs of Podman, Kubernetes tools, rootless Docker or snap Docker. | Check where n8n runs. Use **Hosting options** for Kubernetes; otherwise use the standard Docker Engine. |
 | `vps_selection_stale` | The selected container or network is no longer what discovery found, for example after n8n was recreated. | Look for n8n again, choose again, then review. |
-| `n8n_main_auto_selected` | Several n8n containers run and the others are queue workers, so the main one was preselected. | Nothing to fix. You can still choose another. |
-| `n8n_selected_is_worker` | The selected container runs `worker`. | Choose the main n8n container. |
+| `n8n_main_auto_selected` | Docker service names suggest which container is the main n8n. | Check which container serves the editor and choose it. |
+| `n8n_selected_is_worker` | The container command or service name suggests a queue worker. | Check that you chose the main n8n container. |
 | `n8n_panel_managed` | Docker details for this n8n suggest a panel manages it. Relmio is untested there. | Check the network again after a panel redeploy. |
-| `n8n_network_auto_selected` | Relmio suggested one of the selected container's networks, preferring one shared by the workers it found. It did not test internet access. | Check that your workers can reach it and that it allows the outbound connections you need. You can choose another network. |
+| `n8n_network_auto_selected` | Discovery prefers a network shared by the workers it found. It does not test internet access. | Check that your workers can reach the network and that it allows the outbound connections you need. |
+| `n8n_network_unverified` | Docker did not return enough information to check this network. | Retry discovery or choose another network. Assistant setup must verify the network before writing. |
 | `n8n_network_default_bridge` | n8n is only on Docker's default bridge. | Run `docker network create relmio-n8n` and `docker network connect relmio-n8n <n8n container>` yourself, keep that network in your Compose file or panel, then check again. |
 | `n8n_network_host` | n8n uses the host network. | Move n8n to a user-defined network in your own deployment. Relmio publishes no host port. |
 | `n8n_network_internal_only` | n8n is only on internal networks. | Attach n8n to a network with outbound access. |

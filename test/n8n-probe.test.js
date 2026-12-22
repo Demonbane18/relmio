@@ -19,7 +19,7 @@ const SECRETS = ["N8N_ENCRYPTION_KEY=private-encryption-key", "DB_POSTGRESDB_PAS
 // One record the way the instance probe template prints it, for a container
 // whose environment holds `env`. Keys outside the allowlist print nothing.
 function probeRecord({ id = "a".repeat(64), name = "n8n", image = `sha256:${"b".repeat(64)}`, running = true, networks = ["n8n_default"], cmd = [], env = [] } = {}) {
-  const lines = [`c ${id}`, `name ${JSON.stringify(`/${name}`)}`, `image ${JSON.stringify(image)}`, `running ${running}`,
+  const lines = [`c ${id}`, `name ${JSON.stringify(`/${name}`)}`, `image ${JSON.stringify(image)}`, `status ${running ? "running" : "exited"}`,
     ...networks.map((network) => `net ${JSON.stringify(network)}`), ...cmd.map((token) => `cmd ${token}`)];
   for (const entry of env) {
     const [key, ...rest] = entry.split("=");
@@ -87,7 +87,7 @@ test("the container inventory budget counts UTF-8 bytes before trimming", () => 
   const json = row("a1b2c3d4e5f6", "db", "postgres:17", { workingDir: "é".repeat(100000) });
   const exact = json + " ".repeat(256 * 1024 - Buffer.byteLength(json));
   assert.equal(parseContainerFacts(exact).readable, true);
-  assert.deepEqual(parseContainerFacts(`${exact}\n`), { rows: [], readable: false });
+  assert.deepEqual(parseContainerFacts(`${exact}\n`), { rows: [], readable: false, overflow: true });
 });
 
 test("host shapes give their candidates, platform and findings", () => {
@@ -169,14 +169,29 @@ test("the instance probe parser rejects any line the template never prints", () 
     assert.equal([...parsed.env.values()].some((value) => value.includes("private")), false, line);
   }
   assert.equal(parseInstanceProbe(probeRecord().replace("\nend", ""))[0].unknown, true, "a record needs its end line");
-  // Oversized output is never read past the limit, and no record keeps more networks than the cap.
+  // The 64 KiB record budget bounds network names too.
   const flood = Array.from({ length: 9000 }, (_, index) => `net "n${index}"`).join("\n");
   const oversized = parseInstanceProbe(`${probeRecord().replace("\nend", `\n${flood}\nend`)}\n${probeRecord({ id: "f".repeat(64), name: "late" })}`);
   assert.deepEqual(oversized.map(({ name, unknown }) => [name, unknown]), [["n8n", true]], "a record past the limit is never read");
-  assert.equal(oversized[0].networks.length, 32);
-  const crowded = record({ networks: Array.from({ length: 33 }, (_, index) => `net${index}`) });
-  assert.deepEqual([crowded.unknown, crowded.networks.length], [true, 32], "more networks than the cap");
-  assert.equal(record({ networks: Array.from({ length: 32 }, (_, index) => `net${index}`) }).unknown, false);
+  assert.ok(oversized[0].networks.length < 9000);
+});
+
+test("a probe cannot end with extra text or contradict its own status or image", () => {
+  for (const line of ["end unexpected", "end ", `image "sha256:${"a".repeat(64)}"\nend`, "status paused\nend"]) {
+    const wire = probeRecord().replace(/\nend$/u, `\n${line}`);
+    assert.equal(parseInstanceProbe(wire)[0].unknown, true, line);
+  }
+});
+
+test("a service name alone cannot confirm a worker or a shared network", () => {
+  const main = record({ env: ["EXECUTIONS_MODE=queue"], networks: ["proxy", "app"] });
+  const peer = record({ name: "worker", networks: ["app"] });
+  const discovered = new Map([["worker", { id: peer.id, roleHint: "worker" }]]);
+  const summary = summarizeInstance({ selected: main, peers: [peer], discovered, support: supported(main.networks) });
+  assert.equal(summary.probe.topology.workers.found, 0);
+  assert.deepEqual(summary.probe.topology.sharedNetworks, []);
+  assert.ok(summary.findings.some(item => item.code === "n8n_queue_unverified"));
+  assert.equal(summary.recommended, "proxy");
 });
 
 test("the instance probe accepts exactly 64 KiB, never a complete line past the UTF-8 boundary", () => {

@@ -1144,9 +1144,20 @@ function invalidateLocalModelVpsPlan(state) {
 }
 
 
-function beginVpsDiscoveryRefresh(state) {
+function clearVpsDiscovery(state) {
+  state.discovery = null;
+  state.networksByContainer.clear();
+  state.vpsRefreshGenerations.clear();
+}
+
+function beginVpsDiscoveryRefresh(state, key) {
   invalidateVpsPlans(state);
+  // Plans depend on any discovery change. Reads compete only with a newer
+  // inventory or another refresh of the same container.
+  if (key === null) clearVpsDiscovery(state);
+  else state.networksByContainer.delete(key);
   state.vpsDiscoveryGeneration += 1;
+  state.vpsRefreshGenerations.set(key, state.vpsDiscoveryGeneration);
   return state.vpsDiscoveryGeneration;
 }
 
@@ -1258,8 +1269,7 @@ function detachVpsConnection(
     state.connection = null;
     state.connectionIdentity = null;
     advanceVpsLifecycleGeneration(state);
-    state.discovery = null;
-    state.networksByContainer.clear();
+    clearVpsDiscovery(state);
     invalidateVpsPlans(state);
     if (clearScannedHost) {
       state.scannedHost = null;
@@ -1307,7 +1317,9 @@ function requireUnchangedVpsSession(
     state.vpsLifecycleGeneration !== snapshot.lifecycleGeneration ||
     (
       snapshot.discoveryGeneration !== undefined &&
-      state.vpsDiscoveryGeneration !== snapshot.discoveryGeneration
+      (snapshot.refreshKey === undefined
+        ? state.vpsDiscoveryGeneration
+        : state.vpsRefreshGenerations.get(snapshot.refreshKey)) !== snapshot.discoveryGeneration
     )
   ) {
     throw Object.assign(
@@ -1531,6 +1543,7 @@ function requireFreshAssistantInstallState(plan, networks, body) {
   if (plan.instanceAi?.status !== instanceAi.status) {
     throw new Error("Review a fresh AI Assistant plan after prerequisite discovery.");
   }
+  if (typeof networks.support?.[body.networkName]?.supported !== "boolean") throw connectError("vps_docker_read_failed");
 }
 
 // Read from discovery's marking of the selected network, so the plan makes no remote read. The
@@ -5793,8 +5806,7 @@ async function handleApi(request, response, path, state) {
       state.connectionIdentity = null;
       connectionOperation.operation.lifecycleGeneration =
         advanceVpsLifecycleGeneration(state);
-      state.discovery = null;
-      state.networksByContainer.clear();
+      clearVpsDiscovery(state);
       invalidateVpsPlans(state);
       closeVpsConnectionBestEffort(previousConnection);
 
@@ -5827,35 +5839,25 @@ async function handleApi(request, response, path, state) {
 
   if (path === "/api/discover" || path === "/api/networks") {
     rejectActiveVpsMutation(state);
-    const inventory = path === "/api/discover";
     const connectionUse = acquireVpsConnectionUse(state);
     const { connection } = connectionUse;
-    const sessionSnapshot = {
-      connection,
-      lifecycleGeneration: state.vpsLifecycleGeneration,
-      discoveryGeneration: beginVpsDiscoveryRefresh(state),
-    };
-    let result;
     try {
-      if (inventory) result = await state.services.discoverN8n(connection);
-      else {
-        requireDiscoveredContainer(state, body.containerName);
-        result = await state.services.discoverNetworks(connection, body.containerName,
-          { group: discoveredGroup(state, body.containerName) });
-      }
+      const refreshKey = path === "/api/discover" ? null : requireDiscoveredContainer(state, body.containerName).name;
+      const snapshot = {
+        connection, refreshKey,
+        lifecycleGeneration: state.vpsLifecycleGeneration,
+        discoveryGeneration: beginVpsDiscoveryRefresh(state, refreshKey),
+      };
+      const result = refreshKey === null
+        ? await state.services.discoverN8n(connection)
+        : await state.services.discoverNetworks(connection, refreshKey, { group: discoveredGroup(state, refreshKey) });
+      requireUnchangedVpsSession(state, snapshot);
+      if (refreshKey === null) state.discovery = result;
+      else state.networksByContainer.set(refreshKey, result);
+      sendJson(response, 200, result);
     } finally {
       connectionUse.release();
-      // A failed read revokes the old eligibility. A superseded read must
-      // neither publish nor evict a newer request's result or reviewed plans.
-      requireUnchangedVpsSession(state, sessionSnapshot);
-      if (inventory) {
-        state.discovery = result ?? null;
-        state.networksByContainer.clear();
-      } else if (result) state.networksByContainer.set(body.containerName, result);
-      else state.networksByContainer.delete(body.containerName);
-      invalidateVpsPlans(state);
     }
-    sendJson(response, 200, result);
     return;
   }
 
@@ -7125,6 +7127,7 @@ export async function startWizardServer({
     vpsConnectionOperation: null,
     vpsLifecycleGeneration: 0,
     vpsDiscoveryGeneration: 0,
+    vpsRefreshGenerations: new Map(),
     discovery: null,
     networksByContainer: new Map(),
     sidecarPlan: null,

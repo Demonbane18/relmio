@@ -85,7 +85,7 @@ function probeFormatter(command) {
 
   return container => render(stack[0], {
     ".Id": fullId(container.id), ".Name": `/${container.name}`, ".Image": container.imageId ?? `sha256:${"e".repeat(64)}`,
-    ".State.Running": container.running ?? (container.state ?? "running") === "running",
+    ".State.Status": container.state ?? (container.running === false ? "exited" : "running"),
     ".NetworkSettings.Networks": Object.fromEntries((container.networks ?? []).map(name => [name, {}])),
     ".Config.Cmd": container.cmd ?? [], ".Config.Env": container.env ?? [],
   });
@@ -112,7 +112,8 @@ export function fakeDockerHost(host = {}) {
         (!service || container.service === service)).slice(0, limit);
       return { code: 0, stdout: listed.map((container) => JSON.stringify([
         container.id, container.state ?? "running", container.image, container.names ?? container.name,
-        container.project ?? "", container.service ?? "", container.workingDir ?? "", container.swarm ?? "", container.coolify ?? "",
+        container.project ?? "", container.service ?? "",
+        ...(command.includes("com.docker.compose.project.working_dir") ? [container.workingDir ?? "", container.swarm ?? "", container.coolify ?? ""] : []),
       ]) + "\n").join("") };
     }
     if (command.startsWith("docker container inspect --format '{{.Id}}|{{.Config.Image}}' ")) {

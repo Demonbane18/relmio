@@ -21,10 +21,9 @@ const MODULE_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
 export const NON_RUNNING_STATES = Object.freeze(["created", "restarting", "removing", "paused", "exited", "dead"]);
 const DOCKER_STATES = new Set(["running", ...NON_RUNNING_STATES]);
 export const MAX_FACT_ROWS = 200;
+export const MAX_COMPACT_ROWS = 2048;
 const MAX_FACT_BYTES = 256 * 1024;
 const MAX_PROBE_BYTES = 64 * 1024;
-// More networks than any n8n container joins. Past it the record is unknown.
-const MAX_PROBE_NETWORKS = 32;
 const MAX_ENV_VALUE = 4096;
 const MAX_CANDIDATES = 5;
 const MAX_STOPPED_IMAGE_LOOKUPS = 16;
@@ -97,20 +96,22 @@ function composeDirectory(value) {
 
 // Keep usable rows beside an odd name, but never mistake a partial list for
 // proof that n8n is absent. Count the raw bytes, including line endings.
-export function parseContainerFacts(output) {
+export function parseContainerFacts(output, { compact = false } = {}) {
   const rows = [];
-  if (typeof output !== "string" || output.length > MAX_FACT_BYTES || Buffer.byteLength(output) > MAX_FACT_BYTES) {
-    return { rows, readable: false };
+  const limit = compact ? MAX_COMPACT_ROWS : MAX_FACT_ROWS;
+  if (typeof output !== "string") return { rows, readable: false };
+  if (output.length > MAX_FACT_BYTES || Buffer.byteLength(output) > MAX_FACT_BYTES) {
+    return { rows, readable: false, overflow: true };
   }
   const text = output.trim();
   if (!text) return { rows, readable: true };
-  const lines = text.split("\n", MAX_FACT_ROWS + 1);
-  if (lines.length > MAX_FACT_ROWS) return { rows, readable: false };
+  const lines = text.split("\n", limit + 1);
+  if (lines.length > limit) return { rows, readable: false, overflow: true };
   for (const line of lines) {
     let fields;
     try { fields = JSON.parse(line); } catch { continue; }
-    if (!Array.isArray(fields) || fields.length !== 9 || fields.some((field) => typeof field !== "string")) continue;
-    const [id, state, image, names, project, service, workingDir, swarmService, coolify] = fields;
+    if (!Array.isArray(fields) || fields.length !== (compact ? 6 : 9) || fields.some((field) => typeof field !== "string")) continue;
+    const [id, state, image, names, project, service, workingDir = "", swarmService = "", coolify] = fields;
     const name = firstDockerName(names);
     if (!CONTAINER_ID.test(id) || !DOCKER_STATES.has(state) || name === null ||
         !(IMAGE_ID.test(image) || IMAGE_REFERENCE.test(image))) continue;
@@ -166,7 +167,8 @@ export function classifyContainers(rows, images = new Map()) {
   const pick = containers.find((container) => container.roleHint === "main") ?? containers[0];
   if (pick) pick.recommended = true;
   const candidates = [
-    ...official.filter((row) => row.state !== "running").map((row) => ({ name: row.name, image: row.image, state: row.state, reason: "stopped" })),
+    ...official.filter(row => row.state !== "running").map(({ name, image, state }) =>
+      ({ name, image, state, reason: state === "exited" ? "stopped" : "not-running" })),
     ...derived.map((row) => ({ name: row.name, image: row.image, state: row.state, reason: "derived-image" })),
   ].slice(0, MAX_CANDIDATES);
   return { resolved, sandboxProjects, containers, candidates, nothingRunning: containers.length === 0 && derived.length === 0 };
@@ -214,14 +216,18 @@ function discoveryFindings({ containers, candidates, hints, platform }) {
     const mains = containers.filter((container) => container.roleHint === "main");
     if (mains.length === 1 && containers.length > 1) {
       findings.push(finding("n8n_main_auto_selected", {
-        text: bounded("n8n_main_auto_selected", `Relmio picked ${mains[0].name} because the other n8n containers here are queue workers.`),
+        text: bounded("n8n_main_auto_selected", `Docker service names suggest ${mains[0].name} is the main n8n container.`),
       }));
     }
     if (PANELS.has(platform.id)) findings.push(finding("n8n_panel_managed"));
     return findings;
   }
-  const stopped = candidates.find((candidate) => candidate.reason === "stopped");
-  if (stopped) {
+  const stopped = candidates.find(candidate => candidate.reason !== "derived-image");
+  if (stopped?.reason === "not-running") {
+    findings.push(finding("n8n_not_running", {
+      text: bounded("n8n_not_running", `Docker reports ${stopped.name} as ${stopped.state}.`),
+    }));
+  } else if (stopped) {
     findings.push(finding("n8n_stopped", {
       text: bounded("n8n_stopped", `The n8n container ${stopped.name} exists on this server but is stopped.`),
       next: { command: `docker start ${stopped.name}` },
@@ -236,7 +242,7 @@ function discoveryFindings({ containers, candidates, hints, platform }) {
   const other = OTHER_RUNTIMES.find(([hint]) => hints.includes(hint));
   if (other) {
     const [, label, next] = other;
-    findings.push(finding("n8n_other_runtime", { text: `Docker here has no n8n, but this server also runs ${label}.`, next }));
+    findings.push(finding("n8n_other_runtime", { text: `Relmio found signs of ${label} on this server but could not confirm where n8n runs.`, next }));
   } else {
     findings.push(finding(hints.includes("n8n-process") ? "n8n_native" : "n8n_not_found"));
   }
@@ -260,13 +266,9 @@ export function describeDiscovery({ resolved, sandboxProjects, containers, candi
 }
 
 function readProbeLine(record, prefix, rest) {
-  if (prefix === "end") {
-    record.complete = true;
-    return true;
-  }
-  if (prefix === "running") {
-    if (rest !== "true" && rest !== "false") return false;
-    record.running = rest === "true";
+  if (prefix === "status") {
+    if (record.running !== null || !DOCKER_STATES.has(rest)) return false;
+    record.running = rest === "running";
     return true;
   }
   if (prefix === "cmd") {
@@ -293,17 +295,13 @@ function readProbeLine(record, prefix, rest) {
   if (!["name", "image", "net"].includes(prefix)) return false;
   const value = JSON.parse(rest);
   if (typeof value !== "string") return false;
-  if (prefix === "image") record.imageId = IMMUTABLE_IMAGE_ID.test(value) ? value : null;
-  else if (prefix === "name") {
+  if (prefix === "image") {
+    if (record.imageId !== undefined) return false;
+    record.imageId = IMMUTABLE_IMAGE_ID.test(value) ? value : null;
+  } else if (prefix === "name") {
     if (record.name !== null) return false;
     record.name = validateDockerName(value.replace(/^\//u, ""));
-  } else {
-    const network = validateDockerName(value);
-    if (!record.networks.includes(network)) {
-      if (record.networks.length >= MAX_PROBE_NETWORKS) return false;
-      record.networks.push(network);
-    }
-  }
+  } else record.networks.add(validateDockerName(value));
   return true;
 }
 
@@ -324,20 +322,25 @@ export function parseInstanceProbe(output) {
     const rest = space < 0 ? "" : line.slice(space + 1);
     if (prefix === "c") {
       record = {
-        id: FULL_CONTAINER_ID.test(rest) ? rest : null, name: null, imageId: null, running: null,
-        networks: [], commands: new Set(), env: new Map(), unreadable: new Set(), files: new Set(), present: new Set(),
+        id: FULL_CONTAINER_ID.test(rest) ? rest : null, name: null, running: null,
+        networks: new Set(), commands: new Set(), env: new Map(), unreadable: new Set(), files: new Set(), present: new Set(),
         complete: false, unknown: !FULL_CONTAINER_ID.test(rest),
       };
       records.push(record);
     } else if (record === null || record.complete) {
       if (record !== null) record.unknown = true;
+    } else if (line === "end") {
+      record.complete = true;
     } else {
       let understood = false;
       try { understood = readProbeLine(record, prefix, rest); } catch { /* unknown below */ }
       if (!understood) record.unknown = true;
     }
   }
-  for (const item of records) if (!item.complete) item.unknown = true;
+  for (const item of records) {
+    if (!item.complete || !item.name || item.running === null || item.imageId === undefined) item.unknown = true;
+    item.networks = [...item.networks];
+  }
   return records;
 }
 
@@ -487,7 +490,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   const hint = (record) => discovered.get(record.name)?.roleHint;
   const role = (record) => (record.unknown ? "unknown"
     : record.commands.has("worker") ? "worker" : record.commands.has("webhook") ? "webhook"
-      : ["worker", "webhook"].includes(hint(record)) ? hint(record) : "main");
+      : record.commands.has("start") || !["worker", "webhook"].includes(hint(record)) ? "main" : "unknown");
   const own = discovered.get(selected.name);
   // Peers include a slot for each discovered name, even beyond the inspect cap.
   const live = peers.filter(peer => {
@@ -495,17 +498,18 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
     const expected = discovered.get(peer.name);
     return !expected || (CONTAINER_ID.test(expected.id) && peer.id.startsWith(expected.id));
   });
-  const incomplete = live.length !== peers.length;
-  const members = live.filter(peer => own?.composeProject || ["worker", "webhook"].includes(role(peer)));
+  const incomplete = live.length !== peers.length || live.some(peer => role(peer) === "unknown");
+  const members = live.filter(peer => own?.composeProject || role(peer) !== "main");
   const workers = members.filter((peer) => role(peer) === "worker");
   const considered = [selected, ...members];
   const selectedRole = role(selected);
 
   const networks = selected.networks;
-  const usable = networks.filter((network) => support[network]?.supported !== false);
+  const usable = networks.filter(network => support[network]?.supported === true);
+  const unverified = networks.filter(network => support[network]?.supported === null);
   const observed = workers.length ? networks.filter(network => workers.every(worker => worker.networks.includes(network))) : [];
-  const shared = observed.filter(network => support[network]?.supported !== false);
-  const pool = shared.length > 0 ? shared : usable.length > 0 ? usable : networks;
+  const shared = observed.filter(network => support[network]?.supported === true);
+  const pool = shared.length ? shared : usable.length ? usable : unverified.length ? unverified : networks;
   const recommended = pool.includes("proxy") ? "proxy" : pool[0] ?? null;
   const offRecommendedNetwork = recommended === null ? []
     : workers.filter((worker) => !worker.networks.includes(recommended)).map((worker) => worker.name);
@@ -545,7 +549,9 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   };
 
   const findings = [];
-  if (usable.length === 0) findings.push(noUsableNetwork(networks, support, selected.name));
+  if (usable.length === 0) {
+    findings.push(unverified.length ? finding("n8n_network_unverified") : noUsableNetwork(networks, support, selected.name));
+  }
   if (workers.length > 0 && usable.length > 0) {
     const missing = usable.filter((network) => !shared.includes(network));
     if (shared.length === 0) {
@@ -559,8 +565,10 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
       }));
     }
   }
-  if (selectedRole === "worker") findings.push(finding("n8n_selected_is_worker"));
-  if (incomplete) findings.push(finding("n8n_queue_unverified"));
+  if (selectedRole === "worker" || (selectedRole === "unknown" && own?.roleHint === "worker")) {
+    findings.push(finding("n8n_selected_is_worker"));
+  }
+  if (incomplete || selectedRole === "unknown") findings.push(finding("n8n_queue_unverified"));
   else if (mode === "queue" && workers.length === 0 && selectedRole !== "worker") findings.push(finding("n8n_queue_workers_elsewhere"));
   if (protection === "on" && (allowList === null || allowList.wildcard || ipRangesSet)) {
     findings.push(finding("n8n_ssrf_unverified", { flows: MODEL_FLOWS }));
@@ -576,7 +584,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   } else if (protection === "unknown") {
     findings.push(finding("n8n_ssrf_unverified", { flows: MODEL_FLOWS, text: "Relmio could not read whether this n8n blocks private addresses." }));
   }
-  if (recommended !== null && overlays.has(recommended) && support[recommended]?.supported !== false) {
+  if (recommended !== null && overlays.has(recommended) && support[recommended]?.supported === true) {
     findings.push(finding("n8n_network_shared_overlay"));
   }
   if (modules.agents === "off") findings.push(finding("n8n_agents_module_off", { flows: ["assistant"] }));
@@ -585,7 +593,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
   else if (!testedVersion(release.version)) {
     findings.push(finding("n8n_version_untested", { text: `Relmio is tested with n8n 2.36 to 2.42, and this n8n reports ${release.version}.` }));
   }
-  if (networks.length > 1 && recommended !== null && support[recommended]?.supported !== false &&
+  if (networks.length > 1 && recommended !== null && support[recommended]?.supported === true &&
       !findings.some((item) => item.code === "n8n_queue_worker_off_network")) {
     findings.push(finding("n8n_network_auto_selected", {
       text: bounded("n8n_network_auto_selected", `Relmio suggested ${recommended} from the networks Docker lists for this n8n. Internet access was not tested.`),

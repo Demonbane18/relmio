@@ -1,6 +1,6 @@
 import { connectError } from "../domain/connect-codes.js";
 import {
-  IMMUTABLE_IMAGE_ID, INSTANCE_ENV_KEYS, MAX_FACT_ROWS, N8N_SANDBOX_SERVICE, NON_RUNNING_STATES, PROBE_SCHEMA,
+  IMMUTABLE_IMAGE_ID, INSTANCE_ENV_KEYS, MAX_COMPACT_ROWS, MAX_FACT_ROWS, N8N_SANDBOX_SERVICE, NON_RUNNING_STATES, PROBE_SCHEMA,
   classifyContainers, describeDiscovery, imageLookupIds, parseContainerFacts, parseHints, parseImageVersions,
   parseInstanceProbe, summarizeInstance,
 } from "../domain/n8n-probe.js";
@@ -15,9 +15,11 @@ const DOCKER_VERSION_COMMAND =
 const COMPOSE_VERSION_COMMAND = "docker compose version --short";
 // --last includes all states, so filter before the limit and ask for one
 // overflow row. Only the five named labels may leave Docker.
-const FACTS_FORMAT = `--last ${MAX_FACT_ROWS + 1} ` +
-  "--format '[{{json .ID}},{{json .State}},{{json .Image}},{{json .Names}},{{json (.Label \"com.docker.compose.project\")}},{{json (.Label \"com.docker.compose.service\")}},{{json (.Label \"com.docker.compose.project.working_dir\")}},{{json (.Label \"com.docker.swarm.service.name\")}},{{json (.Label \"coolify.managed\")}}]'";
+const CORE_FIELDS = '{{json .ID}},{{json .State}},{{json .Image}},{{json .Names}},{{json (.Label "com.docker.compose.project")}},{{json (.Label "com.docker.compose.service")}}';
+const HOST_FIELDS = '{{json (.Label "com.docker.compose.project.working_dir")}},{{json (.Label "com.docker.swarm.service.name")}},{{json (.Label "coolify.managed")}}';
+const FACTS_FORMAT = `--last ${MAX_FACT_ROWS + 1} --format '[${CORE_FIELDS},${HOST_FIELDS}]'`;
 const RUNNING_FACTS = `docker ps --filter status=running ${FACTS_FORMAT}`;
+const COMPACT_RUNNING = `docker ps --filter status=running --last ${MAX_COMPACT_ROWS + 1} --format '[${CORE_FIELDS}]'`;
 const NON_RUNNING = `docker ps --all ${NON_RUNNING_STATES.map((state) => `--filter status=${state}`).join(" ")}`;
 const STOPPED_FACTS = `${NON_RUNNING} ${FACTS_FORMAT}`;
 const STOPPED_SANDBOXES = `${NON_RUNNING} --filter label=com.docker.compose.service=${N8N_SANDBOX_SERVICE} ${FACTS_FORMAT}`;
@@ -39,7 +41,7 @@ const IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$/u;
 const MAX_PROBE_NAMES = 16;
 const MAX_VERSION_IMAGES = 8;
 const NONE_FOUND_MESSAGE =
-  "No running container from the official n8n image (n8nio/n8n) was found. Only running containers can be selected. Start n8n in Docker on this server, then check again.";
+  "No running container from the official n8n image (n8nio/n8n) was found. Check the container's state in Docker, then check again.";
 
 // A read that times out wrote nothing, so it reports Docker's silence rather
 // than an unknown remote outcome.
@@ -81,8 +83,14 @@ export function parseContainerImagesOutput(output, containerIds) {
 }
 
 async function readInventory(remote, command, prior) {
-  const { rows, readable } = parseContainerFacts(await runReadOnly(remote, command));
   const runningOnly = command === RUNNING_FACTS;
+  let facts = parseContainerFacts(await runReadOnly(remote, command));
+  // Keep arbitrary container names and image tags discoverable. Drop only
+  // optional hosting labels on the second, still byte-bounded list.
+  if (runningOnly && facts.overflow) {
+    facts = parseContainerFacts(await runReadOnly(remote, COMPACT_RUNNING), { compact: true });
+  }
+  const { rows, readable } = facts;
   const sandboxOnly = command === STOPPED_SANDBOXES;
   if ((!runningOnly && !readable) || rows.some((row) => (row.state === "running") !== runningOnly ||
       (sandboxOnly && row.service !== N8N_SANDBOX_SERVICE))) throw connectError("vps_docker_read_failed");
@@ -139,7 +147,7 @@ export async function discoverN8n(remote) {
 // other entry inside its own process and prints nothing for it.
 const keys = (list) => list.map((key) => `"${key}"`).join(" ");
 const INSTANCE_PROBE_TEMPLATE =
-  "{{println \"c\" .Id}}{{println \"name\" (json .Name)}}{{println \"image\" (json .Image)}}{{println \"running\" .State.Running}}" +
+  "{{println \"c\" .Id}}{{println \"name\" (json .Name)}}{{println \"image\" (json .Image)}}{{println \"status\" .State.Status}}" +
   "{{range $name, $_ := .NetworkSettings.Networks}}{{println \"net\" (json $name)}}{{end}}" +
   "{{range .Config.Cmd}}{{if eq . \"worker\" \"webhook\" \"start\"}}{{println \"cmd\" .}}{{end}}{{end}}" +
   "{{range .Config.Env}}{{$parts := split . \"=\"}}{{$key := index $parts 0}}" +
@@ -171,8 +179,7 @@ export function createImageVersionsCommand(imageIds) {
 }
 
 // Docker's predefined networks are known by name alone; other checks need the
-// inspect. A failed or unreadable inspect leaves a network unmarked instead of
-// refused.
+// inspect. A name-only record is unverified, not evidence of compatibility.
 function parseNetworkRecords(output, networkNames) {
   const records = new Map(networkNames.map((name) => [name, { Name: name }]));
   for (const line of typeof output === "string" ? output.split("\n") : []) {
@@ -180,12 +187,13 @@ function parseNetworkRecords(output, networkNames) {
     if (parts.length !== 6) continue;
     try {
       const [name, driver, internal, defaultBridge, attachable, ingress] = parts.map((part) => JSON.parse(part));
-      if (records.has(name)) {
-        records.set(name, {
-          Name: name, Driver: driver, Internal: internal, Attachable: attachable, Ingress: ingress,
-          Options: { [DEFAULT_BRIDGE_OPTION]: defaultBridge },
-        });
-      }
+      if (!records.has(name) || typeof driver !== "string" || !driver.trim() || typeof internal !== "boolean" ||
+          ![null, "", "true", "false"].includes(defaultBridge) ||
+          (driver === "overlay" && (typeof attachable !== "boolean" || typeof ingress !== "boolean"))) continue;
+      records.set(name, {
+        Name: name, Driver: driver, Internal: internal, Attachable: attachable, Ingress: ingress,
+        Options: { [DEFAULT_BRIDGE_OPTION]: defaultBridge },
+      });
     } catch { /* this network keeps its name-only record */ }
   }
   return records;
@@ -211,7 +219,7 @@ export async function discoverNetworks(remote, containerName, { group = [] } = {
       /^(?:Error(?: response from daemon)?: )?No such (?:object|container): (.+)$/u.exec(line.trim())?.[1] === selectedName);
     throw connectError(missing ? "vps_selection_stale" : "vps_docker_read_failed");
   }
-  if (selected.unknown || selected.running === null) throw connectError("vps_docker_read_failed");
+  if (selected.unknown) throw connectError("vps_docker_read_failed");
   if (!selected.running || (CONTAINER_ID.test(expectedId ?? "") && !selected.id.startsWith(expectedId))) {
     throw connectError("vps_selection_stale");
   }
