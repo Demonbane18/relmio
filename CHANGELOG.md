@@ -7,6 +7,14 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- Signing out of images no longer deletes the saved image sign-in when its
+  ownership or permissions are wrong. Relmio refuses and keeps it, so you can
+  fix them and try again.
+- Signing out of images now works at once after a sign-in that was interrupted
+  just after it was saved, instead of refusing until the device code expired.
+
 ### Added
 
 - A guide to building n8n workflows with your own Codex or Claude Code

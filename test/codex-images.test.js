@@ -479,6 +479,63 @@ test('image sign-out keeps the last credential on a transient read failure, incl
   assert.equal((await signOutCodexImages(scope, deps)).revocation, 'confirmed');
 });
 
+test('wrong permissions or ownership refuse sign-out and keep the saved sign-in for a retry', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const scope = { storageRoot, registrationId };
+  await seedSession(storageRoot);
+  const { deps, calls } = harness({ '/oauth/revoke': json({}) });
+  const path = join(storeDir(storageRoot), 'session.json');
+  const foreignOwner = { ...deps, fileSystem: { ...fs, async lstat(file) {
+    const found = await fs.lstat(file);
+    if (file === path) found.uid += 1;
+    return found;
+  } } };
+  const before = await readFile(path);
+  const refused = async using => {
+    await rejectsWith(signOutCodexImages(scope, using), 'images_unavailable');
+    assert.ok(before.equals(await readFile(path)));
+    assert.equal(calls.length, 0);
+  };
+  await chmod(path, 0o640);
+  await refused(deps);
+  await chmod(path, 0o600);
+  await refused(foreignOwner);
+  assert.equal((await signOutCodexImages(scope, deps)).revocation, 'confirmed');
+});
+
+test('a sign-in interrupted before its pending record was removed can be signed out at once', { skip: containerStoreSkip }, async t => {
+  for (const spent of [false, true]) {
+    const storageRoot = await root(t);
+    const scope = { storageRoot, registrationId };
+    const { clock, deps } = harness({
+      '/api/accounts/deviceauth/usercode': deviceCode(),
+      '/api/accounts/deviceauth/token': grant,
+      '/oauth/token': body => body.grant_type === 'refresh_token' ? json({ error: 'invalid_grant' }, 400)() : tokens()(),
+      '/oauth/revoke': json({}),
+    });
+    const { attemptId } = (await startCodexImagesLogin(scope, deps)).pending;
+    const pendingPath = join(storeDir(storageRoot), 'pending.json');
+    const interrupted = { ...deps, fileSystem: { ...fs, async rm(file, ...args) {
+      if (file === pendingPath) throw Object.assign(new Error('interrupted'), { code: 'EIO' });
+      return fs.rm(file, ...args);
+    } } };
+    clock.t = T0 + 5_000;
+    await rejectsWith(pollCodexImagesLogin({ ...scope, attemptId }, interrupted), 'images_unavailable');
+    assert.equal((await codexImagesStatus(scope, deps)).state, 'signed-in');
+    if (spent) {
+      // A refresh that ends the session must not bring the used code back.
+      const session = await readSession(storageRoot);
+      await seedSession(storageRoot, { ...session, accessExpiresAt: iso(T0) });
+      await rejectsWith(getCodexImagesLease(scope, deps), 'images_reauthorize');
+      assert.deepEqual(await codexImagesStatus(scope, deps), { state: 'reauthorize' });
+    }
+    // A failed refresh leaves the rotation outcome unknown.
+    assert.deepEqual(await signOutCodexImages(scope, deps),
+      { state: 'off', revocation: spent ? 'unconfirmed' : 'confirmed' });
+    assert.deepEqual(await readdir(storeDir(storageRoot)), []);
+  }
+});
+
 test('an old helper lock is never removed on the strength of its timestamp', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
   await mkdir(storeDir(storageRoot), { mode: 0o700 });

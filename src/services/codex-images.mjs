@@ -54,6 +54,9 @@ const off = () => new CodexImagesError('images_off', 'Image generation is off. S
 const reauthorize = () => new CodexImagesError('images_reauthorize', 'Sign in for images again for this ChatGPT connection.');
 const unsafeStorage = () => new CodexImagesError('images_unavailable', 'Codex image sign-in storage is unsafe or invalid.');
 const invalidRecord = () => Object.assign(unsafeStorage(), { invalidRecord: true });
+// Not an invalid record: the credential may be good, so nothing may clear it.
+const unsafePermissions = () => new CodexImagesError('images_unavailable',
+  'Codex image sign-in storage has unsafe ownership or permissions. Nothing was removed. Fix them, then try again.');
 const busy = () => new CodexImagesError('images_unavailable', 'Codex image sign-in is busy. Try again shortly.');
 const refreshFailed = () => new CodexImagesError('images_unavailable', 'Codex image sign-in could not be refreshed. Try again later.');
 const loginFailed = () => new CodexImagesError('images_login_failed', 'The Codex sign-in request failed. Try again.');
@@ -107,13 +110,15 @@ async function storeDirectory(storageRoot, cfg, create = false) {
     assertOwned(await cfg.fileSystem.lstat(directory), 'directory');
   } catch (error) {
     if (!create && error?.code === 'ENOENT') return null;
+    if (error instanceof CodexImagesError) throw error;
     throw unsafeStorage();
   }
   return directory;
 }
 function assertOwned(stat, kind) {
-  if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() || stat.nlink !== 1 : !stat.isDirectory()) ||
-      (uid !== undefined && stat.uid !== uid) || (stat.mode & 0o077) !== 0) throw invalidRecord();
+  if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() || stat.nlink !== 1 : !stat.isDirectory()))
+    throw invalidRecord();
+  if ((uid !== undefined && stat.uid !== uid) || (stat.mode & 0o077) !== 0) throw unsafePermissions();
   return stat;
 }
 async function readRecord(path, cfg) {
@@ -365,6 +370,8 @@ async function exchange(grant, cfg) {
 async function refresh(directory, session, cfg) {
   const path = join(directory, 'session.json');
   const settle = (refreshState) => writeRecord(path, { ...session, refreshState, updatedAt: iso(cfg.now()) }, cfg);
+  // A code left beside a signed-in session was already used; drop it before the session can end.
+  await removeRecord(join(directory, 'pending.json'), cfg);
   await settle('in-flight');
   let response;
   try {
@@ -517,16 +524,21 @@ export async function signOutCodexImages({ storageRoot, registrationId, revocati
   const directory = await storeDirectory(storageRoot, cfg);
   if (!directory) return { state: 'off', revocation: 'not-applicable' };
   return locked(directory, cfg, async () => {
-    // A pending attempt has a separate confirmed cancel. Sign-out must never
-    // discard a newer code that arrived since the owner reviewed this action.
-    const pending = await readPending(directory, cfg);
-    if (pending && cfg.now() < Date.parse(pending.expiresAt)) throw changed();
     let session = null;
     let revocation = 'not-applicable';
     try { session = await readSession(directory, cfg); }
     catch (error) {
       if (!error.invalidRecord) throw error;
       revocation = 'unconfirmed';
+    }
+    // A pending attempt has a separate confirmed cancel. Sign-out must never
+    // discard a newer code that arrived since the owner reviewed this action.
+    const pending = await readPending(directory, cfg);
+    if (pending && cfg.now() < Date.parse(pending.expiresAt)) {
+      // This registration's saved session means the login finished but was
+      // interrupted before it removed the code.
+      if (session?.refreshState !== 'ok' || session.registrationId !== registrationId) throw changed();
+      await removeRecord(join(directory, 'pending.json'), cfg);
     }
     if (revocationId !== undefined && (!session?.revocationOnly || session.revocationId !== revocationId)) throw changed();
     const path = join(directory, 'session.json');
