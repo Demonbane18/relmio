@@ -599,7 +599,9 @@ test("VPS integration review keeps summary fields and shows the stored sign-in w
   await review.reviewPlan();
   assertWarningVisible();
   state.integrationKind = "assistant";
-  review.renderIntegrationReview({ includeSearxng: true, networkName: "n8n_default" });
+  review.renderIntegrationReview({ includeSearxng: true, networkName: "n8n_default",
+    networkId: plan.networkId, current: "Installed on n8n_default", key: "Keep the saved key" });
+  assert.equal(elements.get("review-intro").textContent, "Installed on n8n_default");
   assert.equal(warning.hidden, true, "the Assistant companion stores no ChatGPT sign-in");
   state.integrationKind = "sidecar";
   await review.reviewPlan();

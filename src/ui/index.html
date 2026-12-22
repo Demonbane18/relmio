@@ -411,8 +411,15 @@
                       <label id="manage-vps-searxng-row" class="rm-check rm-check--boxed" hidden>
                         <input id="manage-vps-searxng" type="checkbox" />
                         <span>
-                          <strong>Include SearXNG JSON web search</strong>
-                          <span class="rm-check__hint">Off by default. It stays on the private network.</span>
+                          <strong>Add SearXNG web search</strong>
+                          <span class="rm-check__hint">If search is already on, it stays on.</span>
+                        </span>
+                      </label>
+                      <label id="manage-vps-rotate-key-row" class="rm-check rm-check--boxed" hidden>
+                        <input id="manage-vps-rotate-key" type="checkbox" autocomplete="off" />
+                        <span>
+                          <strong>Replace an existing sandbox key</strong>
+                          <span class="rm-check__hint">The old key will stop working. You must update n8n with the new key.</span>
                         </span>
                       </label>
                     </div>

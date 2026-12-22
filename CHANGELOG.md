@@ -7,6 +7,19 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- Running Assistant setup again on a server keeps the sandbox key saved in
+  n8n unless you choose to replace it. Review shows the existing network and
+  web search setting. If an update fails, Relmio tries to restore the
+  previous companion instead of removing it.
+
+### Security
+
+- Assistant setup checks the reviewed installation and Docker network again
+  under a server lock. It rejects malformed container IDs before inspecting
+  any network members.
+
 ## [0.25.2] - 2026-12-22
 
 Relmio 0.25.2 contains fixes only. It moves to patched releases of Node.js,

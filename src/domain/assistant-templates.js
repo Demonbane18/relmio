@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  ASSISTANT_ROOT,
   getAssistantContainerNames,
   getAssistantLabels,
   validateAssistantInstallation,
@@ -19,7 +21,7 @@ const SANDBOX_SECRET_FIELDS = Object.freeze([
   "runnerApiKey",
 ]);
 
-function createSecret(randomBytes) {
+export function createAssistantSecret(randomBytes) {
   const value = randomBytes(32);
   if (!Buffer.isBuffer(value) || value.length !== 32) {
     throw new TypeError("The local secret generator is unavailable.");
@@ -38,10 +40,10 @@ export function createAssistantSecrets({ randomBytes, includeSearxng }) {
   }
   const selectedSearxng = validateAssistantSearxngSelection(includeSearxng);
   const secrets = {
-    sandboxApiKey: createSecret(randomBytes),
-    runnerRegistrationToken: createSecret(randomBytes),
-    runnerApiKey: createSecret(randomBytes),
-    searxngSecret: createSecret(randomBytes),
+    sandboxApiKey: createAssistantSecret(randomBytes),
+    runnerRegistrationToken: createAssistantSecret(randomBytes),
+    runnerApiKey: createAssistantSecret(randomBytes),
+    searxngSecret: createAssistantSecret(randomBytes),
   };
   if (new Set(Object.values(secrets)).size !== getRequiredSecretFields(selectedSearxng).length) {
     throw new TypeError("AI Assistant secrets must be independently generated.");
@@ -77,6 +79,18 @@ search:
     - html
     - json
 `;
+}
+
+// A rollback must never run an operator-edited Compose file. Accept older
+// immutable image pins and the original template without explicit container names.
+export function createAssistantComposeGuard({ networkName, installation }) {
+  const pin = ":[a-zA-Z0-9._-]+@sha256:[a-f0-9]{64}";
+  const shape = createAssistantComposeFile({ networkName, installation })
+    .replaceAll(new RegExp(pin, "gu"), ":@sha256:");
+  const legacy = shape.replaceAll(/^    container_name: .+\n/gmu, "");
+  const digest = text => createHash("sha256").update(text).digest("hex");
+  return `shape=$(LC_ALL=C sed -E 's/${pin}/:@sha256:/g' ${ASSISTANT_ROOT}/docker-compose.yml | sha256sum) && ` +
+    `{ [ "$shape" = "${digest(shape)}  -" ] || [ "$shape" = "${digest(legacy)}  -" ]; }`;
 }
 
 export function createAssistantComposeFile({ networkName, installation }) {
