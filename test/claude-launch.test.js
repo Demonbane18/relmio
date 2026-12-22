@@ -34,7 +34,7 @@ async function fixture(t) {
     cwd: join(accountRoot, "empty"),
     home: await realpath(homedir()),
     configDir: join(accountRoot, "config"),
-    version: "2.1.317",
+    version: "2.1.352",
     models: ["claude-sonnet-5-5", "claude-opus-5-5"],
   };
   const executableSha256 = createHash("sha256").update(binary).digest("hex");

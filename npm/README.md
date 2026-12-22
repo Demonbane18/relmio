@@ -237,8 +237,9 @@ To let Claude build workflows, run Claude Code yourself and
 [connect it to n8n's MCP server](https://relmio.jpfusin.tech/docs/claude-subscription#let-claude-code-build-n8n-workflows).
 
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
-process for each text request. It needs pinned Claude Code `2.1.317` and your
-own reviewed subscription login. Since 0.24.0 the browser wizard can set up its
+process for each text request. It needs pinned Claude Code `2.1.352` and your
+own reviewed subscription login. Replace older companions for the security fix
+and give n8n the new key. Since 0.24.0 the browser wizard can set up its
 private Docker companion beside an existing n8n: choose **Claude on my server**
 in the VPS wizard (`relmio vps`) or **Claude for n8n** in the local wizard
 (`relmio local`). The VPS route and **Hosting options** are not limited to

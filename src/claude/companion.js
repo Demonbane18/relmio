@@ -26,6 +26,10 @@ const PINS = Object.freeze({
     amd64: "eb224419e344575faa4a1f39b290b649425a10cd5ee2ef1d003480cd9ae57eb0",
     arm64: "563a0d60ad0c223d9415768210997acb0f7134ea51dc3c238e88bc2e18ddeefa",
   }),
+  "2.1.352": Object.freeze({
+    amd64: "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa",
+    arm64: "c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588",
+  }),
 });
 const PLATFORMS = Object.freeze({ amd64: "linux-x64", arm64: "linux-arm64" });
 // The image pins one executable path; the launcher pins whichever binary the Dockerfile verified.
@@ -51,13 +55,11 @@ export function claudeArchFromMachine(text) {
   throw new Error("This Docker host is not amd64 (x86_64) or arm64 (aarch64), so the Claude companion cannot run on it.");
 }
 
-// The pinned official binary for one architecture, shown to the owner before any review answer.
-export function claudeCompanionPin(arch) {
+// New bundles always use the current pin. Maintenance can look up an earlier, known release.
+export function claudeCompanionPin(arch, version = CANDIDATE_VERSION) {
   if (typeof arch !== "string" || !Object.hasOwn(PLATFORMS, arch)) throw new Error("The architecture must be amd64 or arm64.");
-  return {
-    arch, platform: PLATFORMS[arch], executable: executablePath(CANDIDATE_VERSION),
-    executableSha256: PINS[CANDIDATE_VERSION][arch], version: CANDIDATE_VERSION,
-  };
+  if (typeof version !== "string" || !Object.hasOwn(PINS, version)) throw new TypeError("The Claude Code release is invalid.");
+  return { arch, platform: PLATFORMS[arch], executable: executablePath(version), executableSha256: PINS[version][arch], version };
 }
 
 // The pinned binary the owner reviews before any bundle exists. Throws on any invalid input.

@@ -42,7 +42,7 @@ async function fixture(t, flags = {}) {
   const n8n = () => ({ Id: flags.changedN8n ? "f".repeat(64) : N8N, Name: flags.changedN8n ? "/new-n8n" : "/fixture-n8n", State: { Running: true },
     NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: flags.claimAlias ? ["relmio-claude"] : ["n8n"] } } } });
   const container = async () => ({ Id: COMPANION, Name: "/relmio-claude", Image: IMAGE_ID,
-    Config: { Image: "relmio-claude:2.1.317", User: "10001:10001", Labels: flags.manual ? { "com.relmio.managed": "claude-companion" } : await labels() },
+    Config: { Image: flags.image ?? "relmio-claude:2.1.352", User: "10001:10001", Labels: flags.manual ? { "com.relmio.managed": "claude-companion" } : await labels() },
     State: flags.restarting ? { Status: "restarting", Running: true, Restarting: true, Health: { Status: "unhealthy" } }
       : started && !flags.stopped ? { Status: "running", Running: true, Restarting: false, Health: { Status: flags.health ?? "healthy" } }
         : { Status: "exited", Running: false, Restarting: false },
@@ -160,6 +160,7 @@ test("local Claude install, filtered status, renewal, sign-out and removal stay 
   const before = f.calls.length;
   const status = await getLocalN8nClaudeStatus(f.dependencies);
   assert.equal(status.state, "healthy");
+  assert.equal(status.snapshot.securityRebuild, undefined);
   assert.equal(JSON.stringify(status).includes(result.clientKey), false);
   assert.equal(f.calls.slice(before).some(spec => ["run", "exec", "up", "restart"].includes(spec.args[0])), false);
   assert.deepEqual(await getLocalN8nClaudeAuthStatus({}, f.dependencies), { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro" });
@@ -224,27 +225,21 @@ test("Claude companions from earlier releases keep status, sign-out and removal 
   const f = await fixture(t);
   await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, f.dependencies);
   await useReleaseApproval(f.root, CLAUDE_LAUNCH_JSON);
-  assert.equal((await getLocalN8nClaudeStatus(f.dependencies)).state, "healthy");
-  assert.deepEqual(await changeLocalN8nClaude({ action: "sign-out", confirmed: true }, f.dependencies), { target: "n8n-claude-oauth", changed: true });
-  assert.deepEqual(await changeLocalN8nClaude({ action: "remove", confirmed: true }, f.dependencies), { target: "n8n-claude-oauth", removed: true, loginKept: false });
-});
-
-test("after a Claude Code pin change, status, sign-out and removal still work and renewal asks for a rebuild", async t => {
-  const f = await fixture(t);
-  await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, f.dependencies);
-  // A later Relmio pins another Claude Code release; this companion keeps the one it was built with.
-  const later = { ...f.dependencies, claudeVersion: "2.1.400" };
-  const status = await getLocalN8nClaudeStatus(later);
-  assert.equal(status.state, "healthy");
+  f.flags.image = "relmio-claude:2.1.317";
+  const status = await getLocalN8nClaudeStatus(f.dependencies);
+  assert.equal(status.managed, true);
   assert.equal(status.snapshot.canRemove, true);
+  assert.deepEqual(status.snapshot.securityRebuild, ["claude-code"]);
   for (const attempt of [
-    () => changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, later),
-    () => getLocalN8nClaudeAuthStatus({}, later),
-    () => discoverLocalN8nClaudeModels({ clientKey: "k".repeat(43) }, later),
-  ]) await assert.rejects(attempt, /Claude Code 2\.1\.317.*set it up again/u);
-  assert.deepEqual(await changeLocalN8nClaude({ action: "sign-out", confirmed: true }, later), { target: "n8n-claude-oauth", changed: true });
+    () => changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, f.dependencies),
+    () => attestLocalN8nClaudeInstallation({ installDirectory: f.root }, f.dependencies),
+    () => discoverLocalN8nClaudeModels({ clientKey: "k".repeat(43) }, f.dependencies),
+  ]) await assert.rejects(attempt);
+  assert.equal((await getLocalN8nClaudeAuthStatus({}, f.dependencies)).loggedIn, true);
+  assert.ok(f.calls.findLast(spec => spec.args.includes("status")).args.includes("/opt/claude/2.1.317/claude"));
+  assert.deepEqual(await changeLocalN8nClaude({ action: "sign-out", confirmed: true }, f.dependencies), { target: "n8n-claude-oauth", changed: true });
   assert.ok(f.calls.findLast(spec => spec.args.includes("logout")).args.includes("/opt/claude/2.1.317/claude"));
-  assert.deepEqual(await changeLocalN8nClaude({ action: "remove", confirmed: true }, later), { target: "n8n-claude-oauth", removed: true, loginKept: false });
+  assert.deepEqual(await changeLocalN8nClaude({ action: "remove", confirmed: true }, f.dependencies), { target: "n8n-claude-oauth", removed: true, loginKept: false });
   assert.deepEqual(f.calls.findLast(spec => spec.args[0] === "image" && spec.args[1] === "rm").args, ["image", "rm", "relmio-claude:2.1.317"]);
 });
 
@@ -274,7 +269,7 @@ test("Claude status, sign-out and removal still refuse edited files and an edite
   };
   // An approval for a Claude Code release or binary Relmio never pinned, with its stored hash updated to match.
   for (const [label, approval] of [
-    ["version", launch.replaceAll("2.1.317", "2.1.318")],
+    ["version", launch.replaceAll(JSON.parse(launch).version, "2.1.318")],
     ["binary hash", launch.replaceAll(JSON.parse(launch).executableSha256, "e".repeat(64))],
   ]) {
     assert.notEqual(approval, launch, label);

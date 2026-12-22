@@ -9,7 +9,7 @@ import { formatLocalDateTime } from "../src/ui/time.js";
 
 const source = await readFile(new URL("../src/ui/claude-vps.js", import.meta.url), "utf8");
 const fields = ["officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled"];
-const candidate = { version: "2.1.317", arch: "amd64", platform: "linux-x64", executableSha256: "a".repeat(64) };
+const candidate = { version: "2.1.352", arch: "amd64", platform: "linux-x64", executableSha256: "a".repeat(64) };
 const installation = { installId: "a".repeat(32), network: "n8n_default", arch: "amd64", models: ["claude-sonnet-5-5"], expiresAt: "2026-11-11T12:00:00Z", approvalExpired: false, container: "running", endpoint: "http://relmio-claude:14502/v1" };
 const status = { state: "installed", candidate, installation, loginCommand: "ssh -t root@fixture.example sh /docker/n8n-openai-oauth/claude/login.sh" };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -76,6 +76,25 @@ function plan(action) {
   return { planId: "fixture-plan", plan: { action, installDirectory: "/docker/n8n-openai-oauth/claude", endpoint: installation.endpoint, network: installation.network,
     ...candidate, models: installation.models, expiresAt: installation.expiresAt, keepsClaudeLogin: action !== "install", existingN8nChanges: [], restarts: 0, publishedPorts: [], operationLockPath: "/docker/n8n-openai-oauth/.claude-operation.lock" } };
 }
+
+test("VPS replacement warning supersedes renewal and keeps sign-out and removal available", async () => {
+  const f = fixture(); await settle();
+  for (const container of ["running", "restarting"]) {
+    f.ui.renderStatus({ ...status, installation: { ...installation, container, approvalExpired: true, securityRebuild: ["claude-code"] } });
+    assert.match(f.element("installation-state").textContent, /replace.*security/i);
+    assert.equal(f.element("installation-state").classList["rm-callout--warning"], true);
+    assert.equal(f.element("login-command").textContent, "");
+    assert.equal(f.element("settings-panel").hidden, false);
+    assert.match(f.element("login-state").textContent, /replace.*security/i);
+    assert.equal(f.element("companion-management").open, true);
+    assert.deepEqual(f.actions.filter(button => !button.hidden).map(button => button.dataset.action), ["replace", "sign-out", "remove"]);
+  }
+  f.ui.renderStatus(status);
+  assert.equal(f.element("login-command").textContent, status.loginCommand);
+  assert.equal(f.element("companion-management").open, false);
+  assert.equal(f.element("renew").hidden, false);
+  assert.equal(f.element("login-state").dataset.tone, undefined);
+});
 
 test("Claude owner review defaults unchecked and final consent gates exact action payloads", async () => {
   const f = fixture(); await settle();

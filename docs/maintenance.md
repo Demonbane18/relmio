@@ -272,10 +272,12 @@ For Codex, use the separately reviewed
 Fresh setup and reviewed replacement are separate operations that build this
 release's generated runtime.
 
-A Claude companion on this computer keeps the Claude Code release it was built
-with. When a later Relmio pins a newer release, status, sign-out and removal
-still work. Renewal, sign-in and model checks ask you to remove the companion
-with **Keep my Claude sign-in for a reinstall**, then set it up again.
+A Claude companion keeps the Claude Code release it was built with. The
+dashboard and VPS page flag older companions that lack the security fix.
+You can still check status, sign out of a running companion and remove it.
+Before signing in, checking models or renewing approval, [replace the
+companion](claude-subscription.md#update-an-older-claude-connection) and give
+n8n the new key.
 
 When you publish a release, add its version, the Grok base image it generates
 and why its runtimes need a security rebuild, if they do, to
@@ -321,8 +323,9 @@ with until it is rebuilt:
 | Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. An interrupted Qwen3.5 download from 0.25.1 or earlier cannot be retried, because Ollama withdrew those files; remove it and set it up again. |
 
 The dashboard's security-rebuild warning covers the two local Codex endpoints,
-the two local SuperGrok targets and the local ChatGPT sidecar. Ownership
-acceptance remains separate from that warning, as described in
+the two local SuperGrok targets and the local ChatGPT sidecar. For Claude,
+the dashboard and VPS page check the Claude Code version, not the Node base.
+Ownership checks remain separate from that warning, as described in
 [Companions after a Relmio upgrade](#companions-after-a-relmio-upgrade).
 The other targets in the table do not carry this freshness fact; follow their
 listed update steps even if their status has no warning.

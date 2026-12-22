@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { COMPANION_HOST, anthropicConfigDir, startClaudeChatGateway } from "../gateway/claude-chat.js";
 
-export const CANDIDATE_VERSION = "2.1.317";
+export const CANDIDATE_VERSION = "2.1.352";
 export const MAX_QUALIFICATION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CONFIG_BYTES = 16 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/u;

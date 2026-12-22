@@ -1086,7 +1086,7 @@ confirmation and affects only the attested companion resources.
 The experimental **Claude for n8n** connection (badges **Official sign-in** and
 **Experimental**) installs a separate owned companion, `relmio-claude`, on one
 selected local n8n Docker network. It runs the pinned official Claude Code
-`2.1.317` with your own Claude Pro or Max plan, answers text-only Chat
+`2.1.352` with your own Claude Pro or Max plan, answers text-only Chat
 Completions at `http://relmio-claude:14502/v1`, publishes no host port and does
 not change or restart n8n. Native n8n uses the `relmio claude` commands
 instead; this wizard has no loopback Claude endpoint for apps on this
@@ -1119,6 +1119,10 @@ Unhealthy or Stopped. Starting is normal for about the first minute.
 **Keep my Claude sign-in for a reinstall** leaves the login volume, including
 any account lock in it. That option does not clear the lock. n8n and its
 network stay.
+
+If the dashboard says **Replace with this version**, remove and reinstall
+the companion for the Claude Code security fix. You can keep the sign-in.
+Give n8n the new key. Renewing approval does not update Claude Code.
 
 A companion made with `relmio claude companion prepare` is not adopted. The
 wizard refuses, changes nothing and asks you to remove it first; removing its

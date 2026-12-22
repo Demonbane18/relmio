@@ -1,5 +1,6 @@
 import { validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { validateDockerName } from "./validation.js";
+import { copySecurityRebuild } from "./local-endpoints.js";
 import { validateDockerObjectId } from "./local-n8n-sidecar.js";
 import { validModels, MODEL_RULES } from "../claude/launcher.js";
 import { reviewClaudeCompanion } from "../claude/companion.js";
@@ -93,6 +94,7 @@ export function createSafeLocalN8nClaudeSnapshot(snapshot) {
     auth: { configured: true, disclosure: "one-time" }, canRemove: true,
     models: [...snapshot.models], expiresAt: snapshot.expiresAt, approvalExpired: snapshot.approvalExpired,
     runtime: snapshot.runtime,
+    ...copySecurityRebuild(snapshot.securityRebuild),
   };
 }
 

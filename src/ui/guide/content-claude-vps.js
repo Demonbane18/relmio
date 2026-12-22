@@ -137,7 +137,7 @@ export const GUIDE = {
           target: "#selection-continue",
           action: "press",
           title: "Already installed",
-          say: "Claude is already set up here. Press Continue to see its sign-in command, approval expiry and n8n settings.",
+          say: "Press Continue to check this companion and see which actions are available.",
           done: "clicked",
         },
         {
@@ -163,7 +163,7 @@ export const GUIDE = {
           action: "read",
           title: "Check the official binary",
           say: "Compare the version and SHA-256 with Anthropic's official release. A matching checksum alone does not establish permission.",
-          example: "2.1.317",
+          example: "2.1.352",
           find: "Anthropic publishes a manifest with the SHA-256 for each Claude Code version. The Claude setup and review guide below links to it.",
           done: "manual",
         },
@@ -188,7 +188,7 @@ export const GUIDE = {
           target: "[data-review=effectivePolicyReviewed]",
           action: "check",
           title: "Review the effective policy",
-          say: "Tick this once you have read the Claude policy that applies to you and it permits this personal use.",
+          say: "Check that policy permits this use. Managed hooks and plugins can run even in safe mode. Do not continue if they run commands, add tools or change sign-in or models.",
           done: "checked",
         },
         {
@@ -315,7 +315,7 @@ export const GUIDE = {
           target: "#approval-expiry",
           action: "read",
           title: "Check approval expiry",
-          say: "Approval lasts 7 days minus 1 hour. After it ends the helper stops answering until you renew it under Manage companion and login storage.",
+          say: "Approval lasts 7 days minus 1 hour. Renew it before it expires. If you see a security warning, replace the companion instead.",
           done: "manual",
         },
         {

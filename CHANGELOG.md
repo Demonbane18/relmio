@@ -25,6 +25,16 @@ checks the registry separately after publication.
   without a second sign-in. Account changes and provider overrides remain
   blocked.
 
+### Security
+
+- New Claude companions use Claude Code 2.1.352, which includes Anthropic's
+  [security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
+  The dashboard and VPS page flag older companions for replacement. You can
+  still check status, sign out and remove them. On a VPS, choose **Replace
+  companion and key**. On this computer, remove and reinstall the companion.
+  You can keep your Claude sign-in. Give n8n the new key. For native n8n,
+  install 2.1.352 and repeat the review with `relmio claude local prepare`.
+
 ## [0.25.2] - 2026-12-22
 
 Relmio 0.25.2 contains fixes only. It moves to patched releases of Node.js,
