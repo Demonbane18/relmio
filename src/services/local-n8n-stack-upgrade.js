@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { NODE_24_IMAGE } from "../domain/local-endpoints.js";
 import {
-  LOCAL_N8N_STACK_TARGET, LOCAL_N8N_VERSION, STACK_TEMPLATES, localN8nPin, stackDataVolume,
+  LOCAL_N8N_STACK_TARGET, LOCAL_N8N_VERSION, STACK_TEMPLATES, getLocalN8nStackServiceNames, localN8nPin, stackDataVolume,
   validStackOperationId, validateLocalN8nStackMarker, validateStackInspector,
 } from "../domain/local-n8n-stack.js";
 import { lockDownLocalPath, runLocalProcess } from "../infrastructure/local-process.js";
@@ -233,7 +233,7 @@ function candidate(j) {
 
 function validatedJournal(j) {
   requireEvidence(j.schemaVersion === 1 && validStackOperationId(j.operationId) && PHASES.includes(j.phase) &&
-    Number.isSafeInteger(j.createdAt) && j.createdAt > 0 && j.toVersion === LOCAL_N8N_VERSION &&
+    Number.isSafeInteger(j.createdAt) && j.createdAt > 0 && localN8nPin(j.toVersion) &&
     validDigest(j.source.id) && validDigest(j.source.volume) && validDigest(j.source.keyHash) && validDigest(j.source.filesHash) &&
     validDigest(j.source.runtime) && (j.restoredId === undefined || validDigest(j.restoredId)) &&
     (j.candidateId === undefined || validDigest(j.candidateId)) && (j.working === undefined || validDigest(j.working)) &&
@@ -369,6 +369,22 @@ async function ready(ctx, binding, id) {
   await verifySearxngSearch(ctx);
 }
 
+async function startStoppedCompanions(ctx) {
+  const stopped = [];
+  for (const service of getLocalN8nStackServiceNames(ctx.marker)) {
+    if (service === "n8n" || service === "relmio-sandbox-certs") continue;
+    const name = `${ctx.marker.projectName}-${service}-1`;
+    const c = await inspect(ctx, "container", name);
+    requireEvidence(validDigest(c.Id) && c.Name === `/${name}` && ownedLabels(ctx.marker, c.Config.Labels) &&
+      c.Config.Labels["com.docker.compose.service"] === service);
+    if (!c.State.Running) {
+      requireEvidence(["created", "exited"].includes(c.State.Status));
+      stopped.push(c.Id);
+    }
+  }
+  if (stopped.length) await docker(ctx, ["start", ...stopped]);
+}
+
 async function completeUpdated(ctx, j) {
   const dir = await verifyOriginal(ctx, j);
   await checkBindings(ctx, j);
@@ -482,6 +498,13 @@ async function reconcile(base) {
     requireEvidence(next && compose === staged && validDigest(j.candidateId));
     const updated = upgraded(ctx, j);
     requireEvidence(raw === json(updated.marker));
+    await verifyOriginal(ctx, j);
+    const c = await attestContainer(updated, next.spec, next, j.candidateId);
+    await startStoppedCompanions(updated);
+    if (!c.State.Running) {
+      requireEvidence(["exited", "created"].includes(c.State.Status));
+      await docker(updated, ["start", c.Id]);
+    }
     await ready(updated, next, j.candidateId);
     return completeUpdated(ctx, j);
   }
@@ -540,8 +563,9 @@ async function reconcile(base) {
     source = await attestContainer(ctx, j.source.spec, j.source, sourceId);
     requireEvidence(!source.State.Running && source.State.Status === "exited");
   }
+  await startStoppedCompanions(ctx);
   if (!source.State.Running) {
-    requireEvidence(["exited", "created"].includes(source.State.Status) && !["prepare", "pull", "helper", "pre-stop"].includes(j.step));
+    requireEvidence(["exited", "created"].includes(source.State.Status));
     if (!j.working && j.step === "create-volume") {
       const name = stackDataVolume(ctx.marker, j.operationId);
       if (await docker(ctx, ["volume", "ls", "--quiet", "--filter", `name=^${name}$`]) === name) {
@@ -557,6 +581,29 @@ async function reconcile(base) {
   return finish(ctx, j, "restored");
 }
 
+async function liveResult(base, j) {
+  if (!await exists(base.fileSystem, base.installRoot)) return { stackState: "removed" };
+  try {
+    await checkPath(base, base.installRoot);
+    const raw = await readPrivate(base, join(base.installRoot, MARKER));
+    const parsed = JSON.parse(raw);
+    const ctx = await stackContext(base, validateLocalN8nStackMarker(parsed));
+    const spec = sourceSpec(parsed, ctx.marker, await readPrivate(ctx, join(ctx.cwd, COMPOSE)));
+    const { key } = await configuration(ctx, spec);
+    const binding = { ...await imageBinding(ctx, spec), keyHash: digest(key),
+      network: await networkIdentity(ctx, spec), volume: await volumeIdentity(ctx, spec.operationId ?? null) };
+    const c = await attestContainer(ctx, spec, binding);
+    if (!c.State.Running && ["created", "exited"].includes(c.State.Status)) return { stackState: "stopped" };
+    requireEvidence(c.State.Running && c.State.Status === "running" && c.State.Health?.Status === "healthy");
+    await verifyRunningStack({ ...ctx, spec });
+    await probe(ctx, c.Id, spec, binding.keyHash, false);
+    const matches = j.outcome === "updated" ? raw === json(upgraded({ marker: validatedJournal(j) }, j).marker) &&
+        c.Id === j.candidateId
+      : raw === j.source.raw && c.Id === (j.restoredId ?? j.source.id);
+    return { stackState: "running", ...(matches ? { outcome: j.outcome } : {}) };
+  } catch { return { stackState: "unverified" }; }
+}
+
 async function readStatus(ctx) {
   const backups = await listBackups(ctx);
   const pending = await exists(ctx.fileSystem, ctx.journal);
@@ -564,9 +611,9 @@ async function readStatus(ctx) {
   try {
     const j = JSON.parse(await readPrivate(ctx, pending ? ctx.journal : ctx.result));
     return { ...summary(j), pending, backups: backups.filter(b => !pending || b.operationId !== j.operationId),
-      ...(pending ? await stackOperationActive(ctx) ? {} : outcomeRequired : { outcome: j.outcome }) };
+      ...(pending ? await stackOperationActive(ctx) ? {} : outcomeRequired : await liveResult(ctx, j)) };
   } catch {
-    return { ...outcomeRequired, backups };
+    return { ...(pending ? outcomeRequired : { pending, stackState: "unverified" }), backups };
   }
 }
 

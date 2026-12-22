@@ -192,6 +192,10 @@ async function fixture(t, version = "0.22.0") {
       if (sub === "rm") { volumes.delete(last); return out(last); }
     }
     if (op === "container" && sub === "ls" && a.includes("label=io.relmio.upgrade")) return out("");
+    if (op === "container" && sub === "inspect" && last === `${project}-ngrok-1`) {
+      return out({ Id: "f".repeat(64), Name: `/${last}`, Config: { Labels: { ...labels, "com.docker.compose.service": "ngrok" } },
+        State: { Running: !f.companionStopped, Status: f.companionStopped ? "exited" : "running" } });
+    }
     if (op === "container" && sub === "inspect") return c && [name, c.Id].includes(last) ? out(c) : { code: 1, stderr: "missing" };
     if (op === "image") return out({ Id: `sha256:${hash(last)}`, Config: { Env: [] }, RepoDigests: [`n8nio/n8n@${last.split("@")[1]}`] });
     if (op === "pull") return out("");
@@ -216,6 +220,7 @@ async function fixture(t, version = "0.22.0") {
     if (op === "stop" && c?.Id === last) { setState("exited"); return out(last); }
     if (op === "rm" && c?.Id === last && !c.State.Running) { f.current = null; return out(last); }
     if (op === "start" && c?.Id === last) { setState("running"); return out(last); }
+    if (op === "start" && last === "f".repeat(64)) { f.companionStopped = false; return out(last); }
     if (op === "compose") {
       if (a.includes("config")) return out(last === "json" ? { services: { n8n: { environment: { N8N_ENCRYPTION_KEY: key } } } } : "");
       if (a.includes("up")) {
@@ -231,7 +236,7 @@ async function fixture(t, version = "0.22.0") {
         f.current = null; f.removed = true; return out("");
       }
       if (a.includes("start")) { setState("running"); return out(""); }
-      if (a.includes("--services")) return out("n8n\nngrok");
+      if (a.includes("--services")) return out(f.companionStopped ? "n8n" : "n8n\nngrok");
       const n8n = last === "n8n";
       return out({ Service: last, State: c.State.Status, Health: !n8n && version === "0.10.0" ? "" : "healthy",
         Image: n8n ? c.Config.Image : LOCAL_N8N_STACK_IMAGES.ngrok,
@@ -668,6 +673,50 @@ test("a short-lived writer after the copy forces restoration before the candidat
   assert.equal(f.current.Mounts[0].Name, original);
   assert.equal(f.calls.some(args => args[0] === "start" && args[1] === "b".repeat(64)), false);
   assert.deepEqual(f.violations, []);
+});
+
+test("recovery starts stopped legacy services before and after the commit point", async t => {
+  const baseline = await fixture(t, "0.10.0");
+  await baseline.apply();
+  for (const [fault, after, outcome] of [[3, false, "restored"], [baseline.effects.length - 1, false, "updated"]]) {
+    const f = await fixture(t, "0.10.0");
+    Object.assign(f, { fault, after });
+    await f.apply();
+    f.offline = false;
+    f.setState("exited");
+    f.companionStopped = true;
+    const result = await recover({ ...f.deps, confirmed: true });
+    assert.equal(result.outcome, outcome);
+    assert.equal(f.current.State.Running, true);
+    assert.equal(f.companionStopped, false);
+  }
+});
+
+test("saved results do not report n8n ready after it stops or is removed", async t => {
+  const f = await fixture(t);
+  await f.apply();
+  f.setState("exited");
+  let result = await status(f.deps);
+  assert.equal(result.outcome, undefined);
+  assert.equal(result.stackState, "stopped");
+  assert.equal(result.backups.length, 1);
+  f.network.Containers = {};
+  await removeLocalN8nStack({ ...f.deps, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION });
+  result = await status(f.deps);
+  assert.equal(result.outcome, undefined);
+  assert.equal(result.stackState, "removed");
+  assert.equal(result.backups.length, 1);
+});
+
+test("a finished result from a prior pin is readable, and an unreadable result is not pending", async t => {
+  const f = await fixture(t, "0.10.0");
+  await f.apply();
+  const path = join(f.local, "n8n-stack-upgrade-result.json");
+  const record = JSON.parse(await fs.readFile(path, "utf8"));
+  await fs.writeFile(path, JSON.stringify({ ...record, toVersion: "2.42.5" }));
+  assert.equal((await status(f.deps)).toVersion, "2.42.5");
+  await fs.writeFile(path, "unreadable");
+  assert.equal((await status(f.deps)).pending, false);
 });
 
 test("power loss around every publication and Docker effect never starts the wrong writer", async t => {
