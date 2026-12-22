@@ -245,9 +245,11 @@ for (const failure of ["before install", "after install", "while polling", "whil
     element("sidecar-ready-content").toggleAttribute = () => {};
     element("result-model-picker").append = () => {};
     const timers = new Set();
+    const answers = [false, true];
     Object.assign(window, {
       setInterval() {}, clearInterval() {},
       setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+      confirm: () => answers.shift(),
     });
 
     // Run the page's guard, request helper and click handler together, without startup sign-in.
@@ -275,7 +277,13 @@ for (const failure of ["before install", "after install", "while polling", "whil
     }
     unavailable = true;
     if (failure === "while polling") await pollVpsOwnerImages(state.vpsImagesGeneration);
-    if (failure === "while cancelling") await changeVpsOwnerImages("login-cancel", element("result-images-cancel"));
+    if (failure === "while cancelling") {
+      const cancel = () => changeVpsOwnerImages("login-cancel", element("result-images-cancel"));
+      await cancel();
+      assert.equal(element("result-images-pending").hidden, false, "answering No keeps the pending code");
+      await cancel();
+      assert.deepEqual(answers, []);
+    }
     assert.deepEqual(posts.map(([path]) => path), ["/api/install"]);
     assert.equal(posts[0][1].imagesConsent, true);
     assert.equal(state.step, 5, element("global-message-text").textContent);
