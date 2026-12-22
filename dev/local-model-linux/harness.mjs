@@ -17,6 +17,7 @@ import {
   installLocalN8nModel,
   reviewLocalN8nModelAction,
 } from "../../src/services/local-n8n-model-installer.js";
+import { isPatchedNodeRuntime } from "../../src/cli.js";
 import { createCacheInventoryProgram, validatePartialInventory } from "./cache-inventory.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -489,12 +490,12 @@ async function createFixture(engine) {
 export async function runCli(argv = process.argv.slice(2)) {
   const command = argv[0] ?? "help";
   if (command === "help" || command === "--help") {
-    process.stdout.write(`Private real-Linux Docker local-model acceptance\n\nUsage: node dev/local-model-linux/harness.mjs <command>\nCommands: ${[...commands].join(", ")}\n\nSequence: preflight; fixture; review; install; wait; reconnect (new process); workflow; fault; retry; workflow; remove-model; teardown.\nAll mutation approvals require a human TTY and exact displayed target. No --yes, cleanup trap, CI bypass, host ports, tunnel, credential, or Docker socket mount.\nNo automatic retry. Failed runs retain resources and cache. status/wait/reconnect never repair.\nEvidence and isolated home remain under dev/local-model-linux/.runtime after approved teardown.\nA cold run needs registry egress, measured production model budget, Linux Docker Engine, Compose >=2.17, and Node >=24.\n`);
+    process.stdout.write(`Private real-Linux Docker local-model acceptance\n\nUsage: node dev/local-model-linux/harness.mjs <command>\nCommands: ${[...commands].join(", ")}\n\nSequence: preflight; fixture; review; install; wait; reconnect (new process); workflow; fault; retry; workflow; remove-model; teardown.\nAll mutation approvals require a human TTY and exact displayed target. No --yes, cleanup trap, CI bypass, host ports, tunnel, credential, or Docker socket mount.\nNo automatic retry. Failed runs retain resources and cache. status/wait/reconnect never repair.\nEvidence and isolated home remain under dev/local-model-linux/.runtime after approved teardown.\nA cold run needs registry egress, measured production model budget, Linux Docker Engine, Compose >=2.17, and Node 24.24.0+ (24.x) or 26.15.1+ (26.x).\n`);
     process.stdout.write("Distinct cold-interruption sequence (separate fresh checkout/fixture): fixture; install-midpull; reconnect; retry; workflow; remove-model; teardown. install-midpull observes real positive partial progress and asks before stopping the exact writer. interrupt-pull reconnects to that observation/proof stage. A completed download before confirmation is NOT-RUN, never success. Read-only cache inspector creation and removal each require exact-target approval. Partial bytes are proved retained before restart; network byte-offset resume is not claimed.\nProduction resource review uses a separately approved exact-named no-network read-only disk probe, removed on its normal exit only after explicit creation/removal approval. Workflow execution always requires its own exact-target approval.\n");
     return;
   }
   requireThat(argv.length === 1 && commands.has(command), "Unknown command or extra arguments; use --help. Approval flags are not supported.");
-  requireThat(Number(process.versions.node.split(".")[0]) >= 24, "Node.js 24 or newer is required.");
+  requireThat(isPatchedNodeRuntime(process.versions.node), "Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer) is required.");
   const engine = await preflight();
   if (command === "preflight") { emit("preflight-ok", engine); return; }
   await secureDirectory(runtime, command === "fixture");

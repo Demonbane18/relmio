@@ -10,6 +10,7 @@ import {
   buildNpmPackage,
   resolveNpmInvocation,
 } from "../scripts/build-npm-package.js";
+import { isPatchedNodeRuntime } from "../src/cli.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -105,7 +106,10 @@ test("the packed npm tarball installs offline and its npx command reports its ve
     },
   );
 
-  assert.equal(stderr, "");
+  // The installed CLI warns, and still runs, when the Node.js running it lacks the security fixes.
+  assert.match(stderr, isPatchedNodeRuntime(process.versions.node)
+    ? /^$/u
+    : /^Warning: Node\.js \S+ is not a patched Node\.js 24 or 26 release\. [^\n]+\n$/u);
   assert.equal(stdout.trim(), packageJson.version);
   const installedManifest = JSON.parse(
     await readFile(join(consumerDirectory, "node_modules", "relmio", "package.json"), "utf8"),

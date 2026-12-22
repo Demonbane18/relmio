@@ -48,6 +48,13 @@ test("local model completion reflects acquisition, failure, and verified inferen
   assert.equal(element("local-model-settings").hidden, false);
   assert.equal(element("local-model-installed-id").textContent, "qwen3:0.6b");
   assert.match(messages.at(-1), /Verified private inference/u);
+  const runtimeWarning = "Security warning for the installed model";
+  renderStatus({ ...downloading, status: "model-ready", progress: null, runtimeWarning });
+  assert.ok(element("local-model-state").textContent.includes(runtimeWarning));
+  assert.equal(element("local-model-settings").hidden, false);
+  renderStatus({ ...downloading, status: "model-error", progress: null, runtimeWarning, downloadUnavailable: true });
+  assert.equal(element("local-model-review-retry").hidden, true);
+  assert.equal(element("local-model-review-remove").hidden, false);
 });
 
 test("VPS model recovery appears only when discovery confirms no running n8n", async () => {
@@ -115,7 +122,7 @@ test("the install key warning names the selected target's own boundary", async (
   prepare();
   assert.equal(element("codex-install-warning").hidden, false);
   assert.match(element("codex-install-warning-title").textContent, /endpoint/u);
-  assert.match(element("codex-install-warning-detail").textContent, /SuperGrok/u);
+  assert.match(element("codex-install-warning-detail").textContent, /Grok/u);
   assert.doesNotMatch(element("codex-install-warning-detail").textContent, /Codex|ChatGPT/u);
 
   for (const target of ["codex-chatgpt", "codex-chat"]) {

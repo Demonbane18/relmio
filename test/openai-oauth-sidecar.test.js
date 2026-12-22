@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { CODEX_CLI_VERSION, createSidecarHandler, createSidecarServer, listSiwcModels } from "../src/gateway/openai-oauth-sidecar.mjs";
 
 const credential = "local_client_credential_123456789";
@@ -254,6 +256,66 @@ test("each text request sent to OpenAI counts once with its outcome, streamed or
   assert.deepEqual(discovery.entries, []);
 });
 
+test("a top-level Responses error ends both text routes once and preserves recovery and accounting", async () => {
+  for (const [code, status, recovery] of [
+    ["subscription_sharing_usage_limit_exceeded", 429, "manage-usage"],
+    ["subscription_sharing_usage_unavailable", 503, "retry-later"],
+    ["subscription_sharing_user_unavailable", 503, "retry-later"],
+    ["subscription_sharing_unsupported_capability", 400, "fix-request"],
+    ["subscription_sharing_invalid_user", 401, "reauthorize"],
+    ["subscription_sharing_user_not_eligible", 403, "fix-configuration"],
+    ["subscription_sharing_route_not_supported", 403, "fix-configuration"],
+    ["chatpass_v2_scope_not_authorized", 403, "fix-configuration"],
+    ["chatpass_v2_invalid_authorization_context", 403, "fix-configuration"],
+    ["unknown_error", 502, "fix-configuration"],
+    [undefined, 502, "fix-configuration"],
+  ]) {
+    const error = event({ type: "error", sequence_number: 7, code, message: "Plan problem for provider-token", param: "tools",
+      request_id: "req_provider-token", extra: "private detail" });
+    for (const [path, body] of textRoutes("gpt-6-astra")) {
+      const discovery = countingDiscovery();
+      const { handler } = fake(() => new Response(error), { discovery });
+      const response = await handler(request(path, body));
+      const wire = await response.text();
+      assert.equal(response.status, body.stream ? 200 : status, `${path} ${code}`);
+      assert.doesNotMatch(wire, /provider-token|private detail|stream_interrupted|\[DONE\]/u);
+      const frames = body.stream ? parseEvents(wire) : [JSON.parse(wire)];
+      assert.equal(frames.length, 1);
+      const [failure] = frames;
+      assert.deepEqual([failure.status, failure.recovery, failure.requestId], [status, recovery, "req_[redacted]"]);
+      assert.equal(failure.error.message, "Plan problem for [redacted]");
+      assert.equal(failure.error.code ?? undefined, code);
+      if (body.stream && body.input) {
+        assert.match(wire, /^event: error\n/u);
+        assert.deepEqual([failure.type, failure.sequence_number, failure.message, failure.code, failure.param],
+          ["error", 7, failure.error.message, code ?? null, "tools"]);
+      }
+      assert.equal(failure.error.param, "tools");
+      assert.deepEqual(discovery.entries, [{ model: body.model, accepted: false, outcome: "failed", usage: undefined, code }]);
+      assert.deepEqual(discovery.outcomes, []);
+    }
+  }
+});
+
+test("an explicit error after partial text stops both streams before any later completion", async () => {
+  const added = { type: "response.output_item.added", output_index: 0,
+    item: { type: "message", id: "msg_1", role: "assistant", status: "in_progress", content: [] } };
+  const delta = { type: "response.output_text.delta", output_index: 0, item_id: "msg_1", content_index: 0, delta: "part" };
+  const code = "subscription_sharing_usage_limit_exceeded";
+  const upstream = event(added) + event(delta) + event({ type: "error", code, message: "Limit", param: null }) + terminal("response.completed", completed);
+  for (const [path, body] of textRoutes("gpt-6-astra").filter(([, body]) => body.stream)) {
+    const discovery = countingDiscovery();
+    const { handler } = fake(() => new Response(upstream), { discovery });
+    const frames = parseEvents(await (await handler(request(path, body))).text());
+    assert.equal(frames.length, body.input ? 3 : 2);
+    assert.equal(body.input ? frames[1].delta : frames[0].choices[0].delta.content, "part");
+    const failure = frames.at(-1);
+    assert.deepEqual([failure.error.code, failure.status, failure.recovery], [code, 429, "manage-usage"]);
+    assert.deepEqual(discovery.entries.map(({ outcome, code }) => [outcome, code]), [["failed", code]]);
+    assert.deepEqual(discovery.outcomes, []);
+  }
+});
+
 test("a request the client abandons counts with no outcome", async () => {
   const added = { type: "response.output_item.added", output_index: 0,
     item: { type: "message", id: "msg_1", role: "assistant", status: "in_progress", content: [] } };
@@ -331,7 +393,7 @@ test("rejects unsupported parameters, tools, routes, and storage before provider
   for (const [body, param] of [
     [{ ...base, store: "yes" }, "store"],
     [{ ...base, previous_response_id: "resp" }, "previous_response_id"], [{ ...base, tools: [{ type: "image_generation" }] }, "tools"],
-    [{ ...base, input: [{ type: "message", role: "system", content: "bypass" }] }, "input"],
+    [{ ...base, input: [{ type: "additional_tools", role: "system", tools: [{ type: "function", name: "get" }] }] }, "input"],
     [{ ...base, include: ["file_search_call.results"] }, "include"],
     [{ ...base, input: [{ role: "user", content: [{ type: "input_audio", data: "AA==" }] }] }, "input"],
   ]) {
@@ -343,6 +405,58 @@ test("rejects unsupported parameters, tools, routes, and storage before provider
     assert.equal((await handler(request(path, base))).status, 404);
   }
   assert.equal(calls.length, 0);
+});
+
+test("Responses refuses unsupported media and hosted tool history before leasing a token", async () => {
+  const { handler, tokenCalls, calls } = fake();
+  const video = { type: "input_video_reference", execution: "client", video_id: "video_1" };
+  const result = (output) => ({ type: "function_call_output", call_id: "call_1", output });
+  const send = (items) => handler(request("/v1/responses", { model: "gpt-6-astra", input: [question, ...items] }));
+  for (const items of [
+    [{ role: "user", content: [{ type: "input_text", text: "Watch" }, video] }],
+    [functionCall("1"), result([video])],
+    [{ type: "function", name: "not_a_definition", parameters: [{ type: "input_audio" }] }],
+    [{ type: "additional_tools", role: "developer", tools: [{ type: "web_search", content: [{ type: "input_audio" }] }] }],
+    [{ type: "configuration_update", tools: { add: [{ definition: { type: "tool_search" } }] } }],
+    [{ type: "configuration_update", tools: { add: [{ definition: { type: "function", name: "x", parameters: [{ type: "input_audio" }] } }] } }],
+    [{ type: "configuration_update", content: [{ type: "function", parameters: { type: "input_audio", data: "AA==" } }] }],
+    [{ type: "configuration_update", text: { format: { type: "text", schema: { type: "input_audio" } } } }],
+    ...["input_audio", "input_video", "input_video_reference", "video_read_call", "video_metadata_call",
+      "video_read_call_output", "video_metadata_call_output", "tool_search_call", "tool_search_output",
+      "computer_call", "computer_call_output", "mcp_call", "mcp_list_tools", "mcp_approval_request", "mcp_approval_response",
+      "file_search_call", "code_interpreter_call", "image_generation_call", "program", "program_output"].map((type) => [{ type }]),
+  ]) {
+    const response = await send(items);
+    assert.equal(response.status, 400, JSON.stringify(items));
+    assert.equal((await response.json()).error.param, "input");
+  }
+  assert.deepEqual([tokenCalls.length, calls.length], [0, 0]);
+
+  const history = [reasoningItem("rs_1"), { type: "web_search_call", id: "ws_1", status: "completed" },
+    functionCall("1"), result([{ type: "input_text", text: JSON.stringify(video) },
+      { type: "input_image", image_url: "https://example.test/cat.png" }, { type: "input_file", file_id: "file_1" }])];
+  assert.equal((await send(history)).status, 200);
+  assert.deepEqual(JSON.parse(calls[0].options.body).input, [question, ...history]);
+});
+
+test("a function's own parameter schema may describe media types", async () => {
+  const parameters = { type: "object", properties: { attachment: { type: "object", examples: [{ type: "audio" }, { type: "computer" }] } } };
+  const tool = { type: "function", name: "describe_file", parameters };
+  for (const body of [
+    { input: [question], tools: [tool] },
+    { input: [{ type: "additional_tools", role: "developer", tools: [tool] }, question] },
+  ]) {
+    const { handler, calls } = fake();
+    const response = await handler(request("/v1/responses", { model: "gpt-6-astra", ...body }));
+    assert.equal(response.status, 200, JSON.stringify(body));
+    const offered = JSON.parse(calls[0].options.body).input.find((item) => item.type === "additional_tools");
+    assert.deepEqual(offered.tools[0].parameters, parameters);
+  }
+  const { handler, calls } = fake();
+  const input = [question, { type: "configuration_update", tools: { replace: [{ definition: tool }] },
+    text: { format: { type: "json_schema", name: "reply", schema: parameters } } }];
+  assert.equal((await handler(request("/v1/responses", { model: "gpt-6-astra", input }))).status, 200);
+  assert.deepEqual(JSON.parse(calls[0].options.body).input, input);
 });
 
 test("image and file input remain available through public Responses without generation routes", async () => {
@@ -516,8 +630,100 @@ test("chat compatibility preserves text history and translates flat client tools
     temperature: 0.5 }))).status, 400);
   assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages,
     tools: [{ type: "code_interpreter" }] }))).status, 400);
-  assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages: [{ role: "system", content: "system priority" }] }))).status, 400);
+  for (const message of [{ role: "system", content: "Be brief", name: "rules" }, { role: "system", content: [{ type: "text", text: "Be brief" }] },
+    { role: "system", type: "message", content: "Be brief" }, { role: "system", content: [{ type: "input_text", text: "Be brief" }] }]) {
+    assert.equal((await handler(request("/v1/chat/completions", { model: "gpt-6.1-sol", messages: [message, ...messages] }))).status, 400);
+  }
   assert.equal(calls.length, 2);
+});
+
+// SIWC accepts instructions or developer messages and rejects explicit system-role message items; OpenAI documents both roles as
+// developer-provided instructions. LangChain sends role "system" for ids such as gpt-6-astra, and the AI SDK's
+// OpenAI-compatible provider, which n8n's Assistant uses from 2.43.7, always does.
+test("system messages reach upstream as developer messages on both text routes", async () => {
+  const { handler, calls } = fake();
+  const chat = await handler(request("/v1/chat/completions", { model: "gpt-6-astra",
+    messages: [{ role: "system", content: "Be brief" }, { role: "user", content: "Hello" }, { role: "system", content: "Answer in English" }] }));
+  assert.equal(chat.status, 200);
+  assert.deepEqual(JSON.parse(calls[0].options.body).input,
+    [{ role: "developer", content: "Be brief" }, { role: "user", content: "Hello" }, { role: "developer", content: "Answer in English" }]);
+  const parts = [{ type: "input_text", text: "Use tools" }, { type: "input_text", text: "Check the result" }];
+  const developer = { type: "message", role: "developer", content: "Stay on topic", status: "completed" };
+  const input = [{ type: "message", role: "system", content: "Be brief" }, developer, { role: "system", content: parts },
+    { role: "user", content: "Hello" }, { role: "system", content: "Answer in English" }, { type: "message", role: "system", content: parts }];
+  const responses = await handler(request("/v1/responses", { model: "gpt-6-astra", input }));
+  assert.equal(responses.status, 200);
+  assert.deepEqual(JSON.parse(calls[1].options.body).input, [{ type: "message", role: "developer", content: "Be brief" }, developer,
+    { role: "developer", content: parts }, { role: "user", content: "Hello" }, { role: "developer", content: "Answer in English" },
+    { type: "message", role: "developer", content: parts }]);
+  assert.equal(calls.length, 2);
+});
+
+test("a complete tool history is refused when the call has the system role", async () => {
+  for (const [path, field, call, result] of [
+    ["/v1/responses", "input", functionCall("1"), { type: "function_call_output", call_id: "call_1", output: "Paris" }],
+    ["/v1/chat/completions", "messages", { role: "assistant", content: "Checking",
+      tool_calls: [{ id: "call_1", type: "function", function: { name: "lookup", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "call_1", content: "Paris" }],
+  ]) {
+    const { handler, tokenCalls, calls } = fake();
+    const send = (item) => handler(request(path, { model: "gpt-6-astra", [field]: [question, item, result] }));
+    const rejected = await send({ ...call, role: "system" });
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error.param, field);
+    assert.deepEqual([tokenCalls.length, calls.length], [0, 0]);
+    assert.equal((await send(call)).status, 200);
+  }
+});
+
+test("Responses rejects malformed system items before a lease or provider request", async () => {
+  const { handler, calls, tokenCalls } = fake();
+  const text = { type: "input_text", text: "Be brief" };
+  for (const fields of [
+    { content: "Be brief", name: "rules" }, { type: "message", content: [text], tool_calls: [] },
+    { type: "message", content: "Be brief", status: "completed" }, { type: "reasoning", content: "Be brief" },
+    { type: "item_reference", id: "msg_unknown" }, { type: null, content: "Be brief" },
+    {}, { content: null }, { content: text }, { content: [] }, { content: [null] },
+    { content: [{ type: "text", text: "Be brief" }] }, { content: [{ type: "input_text", text: 42 }] },
+    { content: [text, { type: "input_image", image_url: "https://example.test/cat.png" }] },
+    { type: "message", content: [{ ...text, name: "rules" }] },
+  ]) {
+    const input = [{ role: "user", content: "Hello" }, { role: "system", ...fields }];
+    const response = await handler(request("/v1/responses", { model: "gpt-6-astra", input }));
+    assert.equal(response.status, 400, JSON.stringify(fields));
+    assert.equal((await response.json()).error.param, "input");
+  }
+  assert.equal(tokenCalls.length, 0);
+  assert.equal(calls.length, 0);
+});
+
+test("an asynchronous listener failure exits with the same single diagnostic as invalid startup configuration", async t => {
+  const root = await mkdtemp(join(tmpdir(), "relmio-listen-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const marker = join(root, "listen");
+  // Exercise the entry point without binding the production port or depending on its availability.
+  const refuseListen = `import { Server } from "node:http";
+    import { writeFileSync } from "node:fs";
+    Server.prototype.listen = function () {
+      process.nextTick(() => {
+        writeFileSync(${JSON.stringify(marker)}, "EADDRINUSE");
+        this.emit("error", new Error("EADDRINUSE: private address"));
+      });
+      return this;
+    };`;
+  const script = fileURLToPath(new URL("../src/gateway/openai-oauth-sidecar.mjs", import.meta.url));
+  const start = (env) => spawnSync(process.execPath, [`--import=data:text/javascript,${encodeURIComponent(refuseListen)}`, script],
+    { env, encoding: "utf8", timeout: 5000 });
+  const invalid = start({});
+  assert.equal(invalid.status, 1);
+  await assert.rejects(readFile(marker), { code: "ENOENT" });
+  const occupied = start({ N8N_OPENAI_OAUTH_HOME: registration.storageRoot, RELMIO_REGISTRATION_ID: registration.registrationId,
+    RELMIO_RUNTIME_ID: "runtime-1", RELMIO_GATEWAY_TOKEN_SHA256: verifier.toString("hex") });
+  assert.equal(occupied.status, 1);
+  assert.equal(await readFile(marker, "utf8"), "EADDRINUSE");
+  assert.equal(occupied.stdout, "");
+  assert.match(invalid.stderr, /^[^\r\n]+\n$/u);
+  assert.equal(occupied.stderr, invalid.stderr);
 });
 
 test("HTTP listener carries authenticated request to the selected provider and no credential in health", async (t) => {

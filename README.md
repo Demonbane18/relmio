@@ -23,22 +23,27 @@ are checked separately. Relmio does not import a personal Codex login or turn
 ChatGPT sign-in into an OpenAI Platform API key. SuperGrok uses its own session.
 The website's `/api/chat` remains off and returns `410 Gone`; local setup does
 not enable hosted chat. See the
-[2026-12-02 OpenAI source check](docs/openai-source-check-2026-12-02.md) for
+[2026-12-22 OpenAI source check](docs/openai-source-check-2026-12-22.md) for
 the current comparison. The
+[2026-12-02 source check](docs/openai-source-check-2026-12-02.md),
 [2026-11-11 source check](docs/openai-source-check-2026-11-11.md),
 [2026-10-05 source check](docs/openai-source-check-2026-10-05.md) and
 [v0.22.2 addendum](docs/openai-source-check-2026-10-07.md#addendum-v0222-release)
 are historical. The
-[Claude wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
-covers the Claude path. Persistent VPS token storage and the
+[2026-12-11 Claude source check](docs/claude-source-check-2026-12-11.md)
+covers the Claude path; the
+[2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
+is historical. Persistent VPS token storage and the
 connected-application question remain unresolved. This check makes no claim
-of Terms compliance.
+of Terms compliance. The
+[2026-12-11 xAI source check](docs/xai-source-check-2026-12-11.md) covers the
+SuperGrok path. SpaceXSI (xAI) has not approved it, and whether its terms allow
+this use is unresolved.
 
-Relmio 0.25.1 is the current stable release. It fixes problems found in an
-audit of 0.25.0, including one-time keys that could be lost, a SuperGrok key
-rotation that never took effect and installers that trusted the folder they
-were started from. It is available through npm `latest` and the hosted
-installers.
+Relmio 0.25.2 is the current stable release. It moves to patched releases of
+Node.js, n8n, Ollama and `ws`, keeps local companions manageable after a Relmio
+or n8n update, and repairs local key rotation, ChatGPT account replacement and
+model setup. It is available through npm `latest` and the hosted installers.
 
 
 The local wizard's **Test AI Chat** console keeps partial response text visible
@@ -63,8 +68,8 @@ to review and stop an exact owned endpoint.
 
 ## Quick install
 
-With Node.js 24 or newer on macOS, Linux, WSL, Windows PowerShell, or Command
-Prompt:
+With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer) on macOS,
+Linux, WSL, Windows PowerShell, or Command Prompt:
 
 ```bash
 npx --yes --ignore-scripts relmio@latest
@@ -72,13 +77,13 @@ npx --yes --ignore-scripts relmio@latest
 
 Run this from your home directory or another trusted folder.
 
-`@latest` selects stable 0.25.1, including the setup guide. Hosted
+`@latest` selects stable 0.25.2, including the setup guide. Hosted
 installers use the same stable default.
 
 
 On Git Bash, use the hosted launcher. It uses Git for Windows' bundled `winpty`
-bridge and a checksum-verified temporary Node.js runtime, even when Node.js 24
-is already installed:
+bridge and a checksum-verified temporary Node.js runtime, even when Node.js is
+already installed:
 
 ```bash
 curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
@@ -107,9 +112,14 @@ off choice, in `ui-preferences.json` in its
 ChatGPT sign-in folder (`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when
 set). Read marks stay in the current tab. See [Use the setup guide](docs/getting-started.md#use-the-setup-guide).
 
-No Node.js yet? The hosted guide has native curl, Homebrew, PowerShell, and
-Command Prompt options. Homebrew installs the persistent `relmio` command and
-Node.js. It does not open the wizard, so run `relmio` next. The curl,
+No Node.js yet, or an older one? The hosted guide has native curl, Homebrew,
+PowerShell, and Command Prompt options. The curl, PowerShell, and Command
+Prompt launchers reuse an installed Node.js only at the versions above and only
+with the `npx` in its folder. Otherwise they say why and use a
+checksum-verified temporary runtime. The `relmio` command warns on any other
+Node.js version and still starts. Homebrew installs the persistent `relmio`
+command and Node.js. It does
+not open the wizard, so run `relmio` next. The curl,
 PowerShell, and Command Prompt launchers open the foreground wizard with the
 same platform security checks. Registry installs with npm 10 or 11 honour
 the packaged `npm-shrinkwrap.json`; npm 12 and later ignore it.
@@ -122,8 +132,9 @@ are not in the npm package.
 
 ## Keep the local dashboard available
 
-For a persistent command, install Relmio with Node.js 24 or newer, then manage
-its owner-scoped loopback dashboard explicitly:
+For a persistent command, install Relmio with Node.js 24 (24.24.0 or newer) or
+Node.js 26 (26.15.1 or newer), then manage its owner-scoped loopback dashboard
+explicitly:
 
 ```bash
 npm install --global --ignore-scripts relmio@latest
@@ -177,12 +188,13 @@ the old service is not resumed automatically; inspect the retained resources.
 OpenAI documents dynamic registration for local open-source apps without a
 partner-issued client ID or client secret. Its
 [Usage Policies](https://openai.com/policies/usage-policies/), effective
-November 20, 2026, require prior review and approval for services that give
-third parties direct access to OpenAI models. An app does not need that review
+December 17, 2026, require prior review and approval for services that give
+third parties direct access to OpenAI models. This rule took effect on
+November 20, 2026. An app does not need that review
 merely because it uses models for its own features. The source check does not
 establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved
 it. [Service Terms](https://openai.com/policies/service-terms/) section 15,
-updated November 13, 2026, incorporates the
+updated December 14, 2026, incorporates the
 [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 The user still separately grants ChatGPT plan use and confirms the first-use
@@ -195,7 +207,7 @@ SIWC Terms §1 says persistent authentication tokens must be local and
 user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
 VPS storage. See [VPS and n8n](docs/vps-and-n8n.md) and the
-[2026-12-02 source check](docs/openai-source-check-2026-12-02.md).
+[2026-12-22 source check](docs/openai-source-check-2026-12-22.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -218,6 +230,13 @@ ownership-safe management. No existing n8n restart or provider change is require
 
 ## Claude subscription (experimental)
 
+For Claude in n8n, the recommended route is your own Anthropic API key in
+n8n's built-in Anthropic credential. It needs no Relmio companion and works
+with the AI Agent's tools, Chat Hub and the n8n AI Assistant. See
+[Recommended: your own Anthropic API key in n8n](docs/claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n).
+To let Claude build workflows, run Claude Code yourself and
+[connect it to n8n's MCP server](docs/claude-subscription.md#let-claude-code-build-n8n-workflows).
+
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
 process for each text request. It needs pinned Claude Code `2.1.317` and your
 own reviewed subscription login. Since 0.24.0 the browser wizard can set up its
@@ -230,7 +249,7 @@ wizard shows one sign-in command, and you run it yourself
 in your own terminal: `ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh`
 for a VPS, `relmio claude companion login` for this computer. Relmio never
 handles the paste code or your Claude credentials. Native n8n and the advanced
-Docker path use the `relmio claude` commands (Node.js 24+, macOS or Linux;
+Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.1+, macOS or Linux;
 `relmio claude --help`). Follow the
 [wizard guide](docs/claude-subscription.md#set-up-in-the-browser-wizard) or the
 [technical guide](docs/claude-native-prompt.md).
@@ -250,8 +269,21 @@ Docker path use the `relmio claude` commands (Node.js 24+, macOS or Linux;
 > relates to the restriction even though sign-in stays in the official CLI.
 > Relmio has no Anthropic approval for this gateway or wizard. That permission
 > question remains unresolved; this experimental, owner-run use may stop
-> working or be disallowed. See the
-> [source check](docs/claude-wizard-source-check-2026-11-04.md).
+> working or be disallowed.
+>
+> Since November 12, 2026, Anthropic's
+> [Usage Policy](https://www.anthropic.com/legal/aup) has prohibited providing
+> access to Claude through unauthorized means, "including services that route
+> requests through consumer subscriptions". Anthropic has not said publicly
+> whether an owner-only, self-hosted adapter like this one is authorized, and
+> it says it may
+> [bill third-party tool use to usage credits](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)
+> or [enforce its rules without prior notice](https://code.claude.com/docs/en/legal-and-compliance),
+> which can affect your Claude account. See
+> [Policy risk](docs/claude-subscription.md#policy-risk), the
+> [2026-12-11 source check](docs/claude-source-check-2026-12-11.md) and the
+> historical
+> [2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md).
 >
 > Turn extra usage off in your Claude account. Relmio refuses Fable, but
 > extra-usage billing remains an account setting, not an adapter-enforced cap.
@@ -291,12 +323,16 @@ Docker path use the `relmio claude` commands (Node.js 24+, macOS or Linux;
 - In n8n, use a Basic LLM Chain with **Use Responses API off**, **Max Retries
   0**, **Timeout at least 135000 ms**, and **Batch Size 1**. Keep workflow
   retries off and tools/fallback routes disconnected. For full AI Agent tool
-  workflows, use n8n's Anthropic API-key integration instead; eligible Max
-  monthly API credit is a separate billing route.
+  workflows, use n8n's Anthropic API-key integration instead (see the
+  [recommended route](docs/claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n));
+  monthly API credits on Max, Ultra and Team plans are a separate billing
+  route.
 
-Read the [wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
+Read the [2026-12-11 source check](docs/claude-source-check-2026-12-11.md)
 and [dated verification record](docs/claude-native-prompt.md#verification-record)
-before setup.
+before setup. The
+[2026-11-04 wizard source check](docs/claude-wizard-source-check-2026-11-04.md)
+is historical.
 
 ## Pick a path
 
@@ -348,7 +384,7 @@ separate. Relmio never imports an old Codex credential.
 After a new registration's first verified plan grant, Relmio enables eligible
 text plan use and shows **You're using your ChatGPT plan**. Choose **Got it**
 before model access. Existing paused accounts stay paused on reconnect; use
-**Pause plan use** or **Resume plan use** to change that setting. Sign-in opens
+**Pause plan use** or **Use ChatGPT plan** to change that setting. Sign-in opens
 in the same browser when a new tab is allowed, with the system browser as a
 fallback. n8n background workflows still need their separate approval.
 Open **Manage usage** for usage limits and credits. A listed model or connected
@@ -407,8 +443,9 @@ API key: <one-time Relmio bearer shown by the wizard>
 Use Responses API: On
 ```
 
-The sidecar lists the selected account's text models. OpenAI filters its
-catalog by an undocumented `client_version` parameter, so the sidecar asks as
+The sidecar lists the selected account's text models. OpenAI documents
+`client_version` for Codex-compatible gateways, but not how it filters the
+public SIWC catalog by version. The sidecar asks as
 the newest stable Codex release on npm, never below Relmio's pin (0.160.0). It
 checks npm about every 12 hours, when n8n next asks for models. That
 request sends no credentials; `registry.npmjs.org` sees the sidecar host's IP
@@ -435,13 +472,17 @@ The sidecar sends supported requests to `/v1/responses`. The
 `/v1/chat/completions` compatibility route translates text messages and
 function tools into a Responses request. Function tools go upstream in one
 `additional_tools` item, and n8n runs the tools itself. The route allows up to
-32 tool calls, 128 KiB of arguments per call, and 2 MiB of streamed arguments
-in total. It rejects a named `tool_choice`, tool namespaces, custom tools in
-streamed requests, system messages, and inputs it cannot preserve. Chat
-clients receive only final-answer text; reasoning items and intermediate
-commentary are not passed on. The Responses route passes OpenAI's events
-through unchanged, except failure events, which it rewrites with a safe
-error. On 2026-10-05 a two-turn LangChain tool test passed through the real
+128 tools per list, 32 tool calls per message or response,
+128 KiB of arguments per call, and 2 MiB of streamed arguments
+in total. It sends system messages upstream as developer messages and rejects
+a named `tool_choice`, tool namespaces, custom tools in streamed requests,
+and inputs it cannot preserve. On the Responses route, a system message can
+contain text or a nonempty list of `input_text` parts. Extra fields are
+refused before the sidecar sends the message as a developer instruction.
+Chat clients receive only final-answer text. The sidecar refuses unsupported
+media and tool history before sending the request. The Responses route passes
+through OpenAI's events but replaces failures and explicit stream errors with
+safe errors. On 2026-10-05 a two-turn LangChain tool test passed through the real
 gateway on one ChatGPT account, streaming over both routes. That is not a
 guarantee for other accounts or models. Audio, video, file-management routes,
 stored responses/conversations, moderation, the Responses `image_generation`
@@ -593,14 +634,35 @@ route behind Basic Auth. Code Sandbox and SearXNG stay off the host network.
 
 ### I want to use SuperGrok
 
-The experimental **SuperGrok** adapter uses official OAuth with your eligible
-subscription. Local apps and n8n use `/v1/chat/completions` and a separate
-local Relmio bearer. The current account catalog listed `grok-4.6` and
-`grok-4.5`; discovery is not per-model tool proof. Explicit `grok-4.6` passed
-the n8n Assistant node-catalog tool and a Calculator workflow (`317 × 29 =
-9193`). `grok-build` remains a legacy alias, not a claim that every request
-uses Grok 4.6. Existing n8n is never reconfigured or restarted by this setup.
-No xAI API key is requested.
+Relmio's experimental adapter for your Grok account (called **SuperGrok** in
+these docs) signs in through the official Grok CLI's device sign-in. On The X
+Subscription, Grok and Grok Build share a weekly pool. Extra usage can draw on
+prepaid credit or Auto Top-up. Set a monthly cap in your Grok billing settings.
+Third-party models send data to their provider and use prepaid credit from
+the first request. Relmio labels every model `xai`, so check the provider
+before use. Billing for this proxy is unconfirmed.
+Local apps and n8n use `/v1/chat/completions` and a separate local
+Relmio bearer. On September 6, 2026, one account's catalog listed `grok-4.6`
+and `grok-4.5`. SpaceXSI now also lists Grok 4.7 for Grok Build, so use the
+names your own catalog returns. A listed model is not proof that it supports
+tools. In September 2026, explicit `grok-4.6` passed the n8n Assistant
+node-catalog tool and a Calculator workflow (`317 × 29 = 9193`). `grok-build`
+is a legacy alias and does not say which model answers. Existing n8n is never
+reconfigured or restarted by this setup. No xAI API key is requested.
+
+> [!WARNING]
+> Experimental; not affiliated with, endorsed by or approved by SpaceX Super
+> Intelligence LLC (SpaceXSI, xAI). Use only your own Grok account for your own
+> work. SpaceXSI's terms say you "may not share your account credentials or make
+> your account available to anyone else", and its Acceptable Use Policy
+> prohibits "Accessing the Services through unauthorized automated or non-human
+> means, whether through a bot, script, or otherwise". SpaceXSI points scripts
+> and CI to API keys, and it has announced subscription sign-in for some named
+> open-source agents. None of its sources covers Relmio, n8n, or an app that
+> reuses the Grok CLI's session, so whether this use is allowed is unresolved.
+> Anyone who can run workflows in your n8n can use your Grok account through
+> this connection. SpaceXSI may block this use at any time. See the
+> [2026-12-11 xAI source check](docs/xai-source-check-2026-12-11.md).
 
 After installing the local SuperGrok endpoint, sign in:
 
@@ -674,12 +736,15 @@ back to separately billed API access. Configure unrelated API-key connections
 and operator-generated hosting artifacts separately in n8n or on the target
 platform. Retired API installations and their data remain untouched.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
 Local apps use `/v1/chat/completions` with a separate Relmio client bearer.
 `grok-build` is a supported legacy routing alias; a fresh authenticated catalog
@@ -728,6 +793,14 @@ Relmio is free to use. If it helped you, you can buy me a coffee.
 
 Relmio is an unofficial, community-maintained project. It is not affiliated
 with, endorsed by, or sponsored by OpenAI.
+
+Relmio is not affiliated with, endorsed by, or sponsored by SpaceX Super
+Intelligence LLC (SpaceXSI, xAI). Grok and SuperGrok are SpaceXSI marks;
+Relmio uses them to refer to SpaceXSI's service and the account a connection
+signs in to. You are responsible for following SpaceXSI's
+[Terms of Service](https://x.ai/legal/terms-of-service),
+[Acceptable Use Policy](https://x.ai/legal/acceptable-use-policy) and any plan
+terms that apply to your account.
 
 Treat ChatGPT/Codex credentials like passwords. Use only your own account. Do
 not pool, share, forward, or sell access tokens. Any request made with those

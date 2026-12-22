@@ -56,15 +56,19 @@ claim for personal Codex credentials. Relmio refreshes the selected SIWC
 registration. Provider errors do not select another account or fall back to
 separately billed API access.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
-Local apps use `/v1/chat/completions` with model `grok-build` and a separate
-Relmio client bearer. n8n executes its own tools and returns matching results.
+Local apps use `/v1/chat/completions` with a model name from the account
+catalog, or the legacy alias `grok-build`, and a separate Relmio client bearer.
+n8n executes its own tools and returns matching results.
 The legacy simple `/chat` request shape remains available through the direct
 transport. Browser bundles must not hold the local bearer or call it directly.
 
@@ -77,7 +81,12 @@ n8n environment changes and restarts remain outside this setup.
 The session volume must be empty at first initialization or already carry
 this installation's matching fresh-session marker. An older unmarked Grok
 store is refused rather than imported. Authentication or quota failures never
-select a different account or fall back to API-key billing.
+select a different account or fall back to API-key billing. Relmio cannot stop
+SpaceXSI from charging usage beyond your weekly pool to prepaid credit.
+Third-party models use prepaid credit from the first request and send data
+to their provider. Relmio labels all listed models `xai`. Check the provider
+before use. Billing for the proxy is unconfirmed. Use the
+spending controls in your Grok billing settings.
 
 See the [direct OAuth route](supergrok-oauth-route-decision.md) and
 [n8n acceptance contract](local-n8n-xai-spec.md).
@@ -90,8 +99,8 @@ See the [direct OAuth route](supergrok-oauth-route-decision.md) and
 - Docker Engine or Docker Desktop with Docker Compose v2 on the local computer.
 - A free loopback port for a local endpoint: `14500` for native Codex, `14501`
   for Codex Chat Adapter, or `14502` for the Grok Build adapter.
-- For a private n8n companion, a running official n8n container and existing
-  shared Docker network.
+- To install a private n8n companion, a running official n8n container and
+  an existing shared Docker network.
 - For the local-model companion, enough measured Docker-engine memory, CPU and
   available disk for one allowlisted model. See [Private local models](local-models.md)
   for capacity details and the download/resource review.
@@ -131,8 +140,10 @@ project on the local computer.
    ```
 
 2. Relmio opens the local dashboard through an owner-only, single-use browser
-   handoff. If it does not open, press Enter in the active foreground terminal
-   or run `relmio open` from a persistent install. Then select **Add connection**.
+   handoff. If the browser launch fails, fix your default browser and rerun the
+   foreground command or run `relmio open` for a persistent dashboard. After
+   an accepted launch, press Enter in the active foreground terminal to reopen
+   the page. Then select **Add connection**.
    The first time, the wizard asks whether to start the
    [setup guide](getting-started.md#use-the-setup-guide).
 3. Choose **ChatGPT for n8n**, **Grok for n8n**, **Claude for n8n**, **Local model for n8n**,
@@ -211,11 +222,21 @@ its selected model and measured resource plan. No marker contains a provider
 credential. Relmio uses those identities to distinguish its resources from
 another checkout or user's resources on the same Docker Engine.
 
+Once setup finishes, you can manage ChatGPT, Grok, Claude, local models and
+Assistant tools even if you rename or stop n8n, or Compose replaces its
+container. Use the original Docker host. Actions that start a service or
+sign you in still require the original network ID and no conflicting aliases.
+A healthy companion does not tell you whether n8n can reach it.
+
+You can remove an owned companion even if the network disappears or another
+container takes its alias. ChatGPT must already be signed out. Model removal
+still requires separate confirmation to delete the cache.
+
 ## Self-hosted n8n bridge
 
-The OpenAI-compatible n8n sidecar uses the selected SIWC registration and
-requires an existing n8n container and shared Docker network. The wizard
-re-attests the selected container, network, and Docker host before writing.
+The OpenAI-compatible n8n sidecar uses the selected SIWC registration. For
+installation, replacement and session transfer, the wizard checks the
+reviewed running n8n container, network and Docker host before writing.
 Sidecar installation leaves n8n's Compose file, image and lifecycle unchanged.
 For n8n created by Relmio, the approved install can add its local connection
 credential. Other n8n installations require manual entry.
@@ -236,7 +257,8 @@ Requests use `GET /v1/models` and `POST /v1/responses`. For the n8n sidecar,
 the catalog `client_version` follows the newest stable Codex release from npm,
 checked about every 12 hours and never below Relmio's pin (0.160.0). The registry
 sees the server's IP address but receives no credentials. The sidecar caches
-the catalog for 5 minutes. OpenAI does not document this version filter.
+the catalog for 5 minutes. OpenAI documents `client_version` for Codex-compatible
+gateways, but not how it filters the public SIWC catalog by version.
 Local Codex clients and the pre-install account picker still use the pin.
 Local n8n sidecars have no model-check controls and default to checks off; they
 still learn from completed requests and hide model-level failures for a day.
@@ -249,10 +271,13 @@ shows the requests sent through this sidecar in the last 30 days. See
 The sidecar also has a
 Chat Completions compatibility path that accepts text messages and function
 tools. Function tools go upstream in one `additional_tools` item, and n8n runs
-the tools itself. Limits are 32 tool calls, 128 KiB of arguments per call, and
-2 MiB of streamed arguments in total. It rejects a named `tool_choice`, tool
-namespaces, custom tools in streamed requests, system messages, and
-unsupported request fields. Chat clients receive only final-answer text;
+the tools itself. Limits are 128 tools per list, 32 tool calls per message
+or response, 128 KiB of arguments per call, and
+2 MiB of streamed arguments in total. It sends system messages upstream as
+developer messages and rejects a named `tool_choice`, tool namespaces, custom
+tools in streamed requests, and unsupported request fields. The Responses
+route also sends system message items upstream as developer messages. Chat clients
+receive only final-answer text;
 reasoning items and intermediate commentary are not passed on. On 2026-10-05
 a two-turn LangChain tool test passed through the real gateway on one ChatGPT
 account, streaming over both routes. There is no account rotation or Platform
@@ -354,6 +379,13 @@ This experimental connection uses the official Grok runtime's OAuth and a
 separate one-time local bearer. No xAI API key is requested, stored, or used as
 a fallback. The companion publishes no host port and leaves the selected n8n
 untouched. It works locally or through the VPS wizard without ChatGPT sign-in.
+
+Anyone who can run workflows in the selected n8n can use your Grok account
+through this connection, including scheduled and webhook runs while you are
+away. SpaceXSI's terms do not allow making your account available to anyone
+else, so keep that n8n and its credentials to yourself. SpaceXSI has not
+approved this connection; see the
+[2026-12-11 xAI source check](xai-source-check-2026-12-11.md).
 
 ## n8n AI Assistant tools
 
@@ -470,6 +502,7 @@ putting it in the command line:
 
 ```bash
 read -r -s CODEX_REMOTE_TOKEN
+export CODEX_REMOTE_TOKEN
 printf '\n'
 codex --remote ws://127.0.0.1:14500 \
   --remote-auth-token-env CODEX_REMOTE_TOKEN
@@ -595,6 +628,9 @@ key. The private key exists only in local server memory, expires after a few
 minutes, has a bounded session count, and can be invalidated with **Forget
 tester**. The browser retains only ciphertext and key ID for the test session;
 it keeps prompts and transcript only in current-page memory and DOM.
+**Forget tester** clears the browser transcript and invalidates the wizard's
+key. Codex may keep thread history in the connection's `codex-state` Docker
+volume, which Docker administrators and backups can access.
 
 This reduces accidental credential transit and storage exposure. It is not
 encryption at rest or end-to-end encryption, and it cannot protect against a
@@ -614,9 +650,12 @@ terminal event arrives. These presentation states do not change the adapter's
 The experimental `xai-grok-build` target defaults to `http://127.0.0.1:14502`.
 Use `http://127.0.0.1:14502/v1` in a Chat Completions client. `grok-build` is
 a supported legacy routing alias. The runtime's fresh OAuth catalog uses the
-official CLI proxy's fixed `GET /v1/models` endpoint; the current live account
-listed `grok-4.6` and `grok-4.5`. A listing is not per-model tool proof. It also
-accepts the bounded Relmio `POST /chat` contract and streams SSE. Keep its
+official CLI proxy's fixed `GET /v1/models` endpoint. On September 6, 2026, one
+live account listed `grok-4.6` and `grok-4.5`; SpaceXSI now also lists Grok 4.7
+for Grok Build. A listing is not per-model tool proof. SpaceXSI's Grok Build
+README says most models behind the proxy only support streaming, so send
+`stream: true` unless you have tested non-streaming with your model. The target
+also accepts the bounded Relmio `POST /chat` contract and streams SSE. Keep its
 local bearer in a trusted backend. Browser-origin requests are rejected, and
 the Responses API is not supported.
 
@@ -627,23 +666,30 @@ relmio grok login
 ```
 
 Approve the displayed device code on the official provider page. The login has
-a fifteen-minute limit. `relmio grok logout` explicitly signs this runtime out;
-it does not affect another application's account. Interrupted login cleanup
-fails closed when the container's termination cannot be established.
+a fifteen-minute limit. `relmio grok logout` runs the official `grok logout`,
+which SpaceXSI describes as "Sign out and clear cached credentials". SpaceXSI
+does not say whether it also ends the session on its servers. To end other
+sessions, use the session controls at accounts.x.ai. The command does not
+affect another application's account. Interrupted login cleanup fails closed
+when the container's termination cannot be established.
 
 The pinned official Grok CLI owns sign-in and sign-out in the runtime's fresh
 private volume. Complete device login in an interactive terminal; do not copy
 tokens into Relmio or configure an xAI API key. The HTTP handler reads only this
-runtime's marked session and never consumes refresh tokens. Expiry requires
-another explicit official sign-in.
+runtime's marked session and never consumes refresh tokens. SpaceXSI's Grok
+Build README says `auth.json` tokens expire after 7 days. Relmio never refreshes
+them and stops using a token one minute before its saved expiry, so requests
+fail with `login_required` until you sign in again.
 
-The generated image pins the executable for credential actions. Inference
-uses direct HTTP and does not invoke CLI tools. Explicit `grok-4.6` passed an
-actual n8n Assistant node-catalog tool and an n8n AI Agent Calculator workflow
-with `317 × 29 = 9193`. Live disposable OAuth and n8n tool/result acceptance
-passed; fresh private-installer acceptance also passed. Live logout/refusal,
-browser, and release gates remain separate. A healthy container alone proves
-neither OAuth readiness nor credential isolation.
+The generated image pins Grok CLI 1.0.13, released August 28, 2026, for
+credential actions. Since November 30, 2026, SpaceXSI calls that 1.x line the
+legacy Grok CLI and ships Grok Build 2.x as the new CLI. Relmio has not tested
+2.x. Inference uses direct HTTP and does not invoke CLI tools. Explicit
+`grok-4.6` passed an actual n8n Assistant node-catalog tool and an n8n AI Agent
+Calculator workflow with `317 × 29 = 9193`. Live disposable OAuth and n8n
+tool/result acceptance passed; fresh private-installer acceptance also passed.
+Live logout/refusal, browser, and release gates remain separate. A healthy
+container alone proves neither OAuth readiness nor credential isolation.
 
 ## Network and container boundary
 
@@ -731,7 +777,8 @@ They are not safe until you verify ownership. First open, but do not execute or
 shell-evaluate, the exact target's `.managed-by-relmio.json`. Manually copy its
 literal values only after confirming all of these conditions:
 
-- `schemaVersion` is `2` and `target` is the target you intend to operate on;
+- `schemaVersion` is `2` for a legacy credential-copy install or `3` for a
+  current SIWC install, and `target` is the target you intend to operate on;
 - `installId` is exactly 32 lowercase hexadecimal characters;
 - `projectName` is exactly `relmio-<target>-<installId>`;
 - `dockerHost` is a `unix:///absolute/socket/path` that you recognize; and
@@ -743,6 +790,108 @@ already-validated literal. Do not use `eval`, source the JSON, or construct a
 Docker command from unvalidated marker text. The only valid service name is
 `codex` for `codex-chatgpt` or `codex-chat`
 for `codex-chat`.
+
+### Recover a schema-3 Codex installation with no image
+
+Use this only for `codex-chatgpt` or `codex-chat` with marker schema `3`.
+Relmio already tries the exact owned container's retained image when only its
+tag is missing. If the image itself is gone, sign-out, pause and the normal
+replacement account check cannot run. Do not build the old Dockerfile or use
+`compose up` or `compose run` as recovery.
+
+This is a manual removal with a choice about the old data. Close the wizard
+and other Relmio operations first. Use the verified local Docker socket and
+literal values from the marker as described above. Stop if any check fails.
+Do not apply these commands to an n8n container or sidecar.
+
+1. Review the exact schema-3 marker, installation ID and target directory.
+   Check that the directory has no symbolic-link ancestor. The only expected
+   container name is `<projectName>-codex-1` for native Codex or
+   `<projectName>-codex-chat-1` for Codex Chat Adapter. List the project:
+
+   ```bash
+   docker --host <dockerHost> ps -a --no-trunc \
+     --filter label=com.docker.compose.project=<projectName>
+   docker --host <dockerHost> container inspect <literal-container-id>
+   ```
+
+   Inspect each result. Require matching `io.relmio.managed=true`,
+   `io.relmio.target`, `io.relmio.install`, `com.docker.compose.project` and
+   `com.docker.compose.service` labels. The container must mount exactly these
+   three volumes, with no bind mounts or extra volumes:
+
+   | Exact volume name | Container destination |
+   | --- | --- |
+   | `<projectName>_codex-state` | `/home/node/.codex` |
+   | `<projectName>_siwc-store` | `/home/node/.relmio-siwc` |
+   | `<projectName>_codex-workspace` | `/workspace` |
+
+   Stop if there is an extra container, including an unfinished one-off helper,
+   or if a volume or network belongs to another project. Inspect the exact
+   `<projectName>_default` network and all three volumes and compare their
+   ownership labels with the marker before continuing.
+
+2. Choose **retain offline** or **discard**. Retaining leaves all three named
+   volumes on disk, including SIWC credentials, Codex state and workspace.
+   The archived directory in step 5 keeps the marker, configuration, source
+   files and any earlier migration archives. No container should use these
+   volumes after recovery.
+
+   Before discarding credentials, revoke the connection where the provider
+   supports it. For the ChatGPT plan, use the connected-apps or sign-in settings
+   in your ChatGPT account. Review the provider's result yourself. Removing a
+   local container or volume does not request or prove upstream revocation.
+   A retained sign-in may also remain authorized upstream.
+
+3. Re-inspect the exact container and confirm its identity before stopping it.
+   Then inspect it again and require `Running: false` and `Paused: false`
+   before removing that one container:
+
+   ```bash
+   docker --host <dockerHost> container inspect <literal-container-id>
+   docker --host <dockerHost> container stop --time 30 <literal-container-id>
+   docker --host <dockerHost> container inspect <literal-container-id>
+   docker --host <dockerHost> container rm <literal-container-id>
+   ```
+
+   Do not use `--force` or `--volumes`. Re-inspect the exact
+   `<projectName>_default` network, require its matching ownership labels and
+   an empty `Containers` map, then remove only that network:
+
+   ```bash
+   docker --host <dockerHost> network inspect <literal-project-default-network>
+   docker --host <dockerHost> network rm <literal-project-default-network>
+   ```
+
+4. For **retain offline**, do not remove any volume. For **discard**, repeat the
+   checks below for each of the three exact volume names in the table.
+   Recheck its name and ownership labels immediately before removal. The
+   container listing must be empty; otherwise stop:
+
+   ```bash
+   docker --host <dockerHost> volume inspect <literal-volume-name>
+   docker --host <dockerHost> ps -a --filter volume=<literal-volume-name>
+   docker --host <dockerHost> volume rm <literal-volume-name>
+   ```
+
+   This permanently deletes the selected local data. It is not evidence of
+   provider revocation. Do not use a wildcard, a prune command or a guessed name.
+
+5. In your file manager, re-open the exact target directory's schema-3 marker
+   and compare its installation ID with the one just reviewed. Rename only
+   that directory to `codex-chatgpt.retired-<installId>` or
+   `codex-chat.retired-<installId>` in the same `.relmio/local` directory.
+   Keep it private; do not delete `.relmio`, the other target, or an earlier
+   archive. Confirm that the original target path is now absent.
+
+Fresh setup in the current wizard can now create a new installation and
+registration with new volumes. It does not reuse the retained sign-in,
+workspace or old runtime files. Keep the offline data until you have made a
+separate decision about its retention.
+
+The remaining recovery sections describe ordinary owned-resource cleanup.
+For a schema-3 install with a missing image, finish the steps above so a
+retained marker does not send fresh setup back to the unavailable old account.
 
 ### Recover from a failed install
 
@@ -802,8 +951,9 @@ docker --host <dockerHost> compose \
   down
 ```
 
-Do not add `--volumes`. The named Codex home and workspace volumes retain the
-installed SIWC session data and workspace. Keep the managed target directory
+Do not add `--volumes`. Schema-3 installs retain `codex-state`, `siwc-store`
+and `codex-workspace`; legacy schema-2 installs retain `codex-home` and
+`codex-workspace`. Keep the managed target directory
 and marker as well; they preserve ownership identity needed for safe reuse or
 later removal. Never remove the parent `~/.relmio`, use a wildcard, or remove
 the other target.

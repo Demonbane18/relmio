@@ -127,7 +127,49 @@ test("launcher uses fixed dedicated paths, verifier only, and keeps account excl
   assert.equal(f.signalTarget.listenerCount("SIGTERM"), 0);
   const next = await runClaudeChat(f.options);
   await next.close();
-  assert.deepEqual((await readdir(f.accountRoot)).sort(), ["config", "empty"]);
+  await assert.rejects(lstat(join(f.accountRoot, ".relmio-claude.lock")), { code: "ENOENT" });
+});
+
+test("a qualified 0.25.1 account gains an empty private profile directory without changing login or approval", async (t) => {
+  const f = await fixture(t);
+  const profiles = join(f.accountRoot, "anthropic");
+  await mkdir(f.accountRoot, { mode: 0o700 });
+  await mkdir(f.runtime.configDir, { mode: 0o700 });
+  await mkdir(f.runtime.cwd, { mode: 0o500 });
+  const login = join(f.runtime.configDir, "opaque-state");
+  await writeFile(login, "existing synthetic login", { mode: 0o600 });
+  const before = await readFile(f.configPath);
+  f.clock.value += 60_000;
+  await assert.rejects(runClaudeChat(f.options), { code: "runtime_unqualified" });
+  await assert.rejects(lstat(profiles), { code: "ENOENT" });
+  f.clock.value -= 60_000;
+  const app = await runClaudeChat(f.options);
+  await app.close();
+  assert.equal((await lstat(profiles)).mode & 0o777, 0o700);
+  assert.deepEqual(await readdir(profiles), []);
+  assert.deepEqual(await readFile(f.configPath), before);
+  assert.equal(await readFile(login, "utf8"), "existing synthetic login");
+});
+
+test("launcher refuses linked and shared Anthropic profile directories without repairing them", async (t) => {
+  const f = await fixture(t);
+  await mkdir(f.accountRoot, { mode: 0o700 });
+  const profiles = join(f.accountRoot, "anthropic");
+  const outside = join(f.directory, "other");
+  await mkdir(outside, { mode: 0o700 });
+  await symlink(outside, profiles);
+  await assert.rejects(runClaudeChat(f.options), { code: "unsafe_runtime_path" });
+  assert.deepEqual(await readdir(outside), []);
+  await rm(profiles);
+  await mkdir(profiles, { mode: 0o700 });
+  await chmod(profiles, 0o750);
+  await assert.rejects(runClaudeChat(f.options), { code: "unsafe_runtime_path" });
+  assert.equal((await lstat(profiles)).mode & 0o777, 0o750);
+  await chmod(profiles, 0o700);
+  await writeFile(join(profiles, "active_config"), "other");
+  await assert.rejects(runClaudeChat(f.options), { code: "unsafe_runtime_path" });
+  assert.equal(await readFile(join(profiles, "active_config"), "utf8"), "other");
+  assert.equal(f.captured.length, 0);
 });
 
 test("qualification binds every runtime value and rejects missing, stale, future or incomplete review", async (t) => {
@@ -408,6 +450,12 @@ test("each native launch refuses expired review, binary/config changes and cwd c
     async (f) => { f.clock.value += 60_000; },
     async (f) => { await writeFile(f.executable, "changed synthetic binary\n"); },
     async (f) => { f.config.models = ["claude-haiku-5-5"]; await f.save(); },
+    async (f) => { await writeFile(join(f.accountRoot, "anthropic", "active_config"), "other"); },
+    async (f) => {
+      const profiles = join(f.accountRoot, "anthropic");
+      await rename(profiles, join(f.accountRoot, "old-profiles"));
+      await mkdir(profiles, { mode: 0o700 });
+    },
     async (f) => {
       await chmod(f.runtime.cwd, 0o700);
       await writeFile(join(f.runtime.cwd, "unexpected"), "synthetic");

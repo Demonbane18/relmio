@@ -124,6 +124,7 @@ async function localInit(request, { log, initLocal }) {
   log(
     `  cd ${quote(join(setup.accountRoot, "empty"))} && env -i TERM="$TERM" HOME=${quote(setup.home)} USER=${quote(user)} ` +
       `LOGNAME=${quote(user)} CLAUDE_CONFIG_DIR=${quote(join(setup.accountRoot, "config"))} ` +
+      `ANTHROPIC_CONFIG_DIR=${quote(join(setup.accountRoot, "anthropic"))} ` +
       `PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp ${quote(setup.executable)} auth login`,
   );
   log("- Run the same command with auth status instead of auth login. It must show loggedIn true and authMethod claude.ai.");
