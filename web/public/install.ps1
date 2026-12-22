@@ -46,11 +46,12 @@
           -ErrorAction Stop
         return
       } catch {
-        # Windows PowerShell 5.1 reports an error page as a WebException too, but with a response.
+        # An error page, a rejected certificate or a local problem would only repeat.
         $failure = $_.Exception
-        $answered = $failure -is [System.Net.WebException] -and $null -ne $failure.Response
-        $connectionErrors = @("WebException", "HttpRequestException", "TaskCanceledException")
-        if ($attempt -eq 9 -or $answered -or $failure.GetType().Name -notin $connectionErrors) {
+        $timedOut = $failure -is [System.OperationCanceledException] -or
+          ($failure -is [System.Net.WebException] -and $failure.Status -eq "Timeout")
+        $neverOpened = $failure.InnerException -is [System.Net.Sockets.SocketException]
+        if ($attempt -eq 9 -or -not ($timedOut -or $neverOpened)) {
           throw
         }
         Write-RelmioInstallerMessage "The connection stalled. Trying again..."

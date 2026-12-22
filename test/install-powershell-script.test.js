@@ -482,7 +482,7 @@ test("PowerShell installer refuses a latest-v24.x manifest older than the patche
 });
 
 // Runs PowerShell's own Invoke-WebRequest with a local server in place of nodejs.org.
-async function downloadManifestFrom(powershell, t, answer) {
+async function downloadManifestFrom(powershell, t, answer, scheme = "http") {
   const root = await mkdtemp(join(tmpdir(), "relmio-powershell-stall-"));
   let requests = 0;
   const server = createServer((_request, response) => {
@@ -525,7 +525,7 @@ async function downloadManifestFrom(powershell, t, answer) {
         ...process.env,
         ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: "AMD64" }),
         RELMIO_INSTALL_SCRIPT: resolve(installScript),
-        RELMIO_TEST_SERVER: `http://127.0.0.1:${server.address().port}`,
+        RELMIO_TEST_SERVER: `${scheme}://127.0.0.1:${server.address().port}`,
       },
     },
   );
@@ -560,6 +560,13 @@ test("PowerShell installer replaces a stalled connection, and only that", async 
       });
       assert.match(stdout, /ERROR:Relmio installer: .*404/u);
       assert.equal(requests, 1);
+    });
+
+    await t.test(`${powershell}: a secure connection that is refused`, async (subtest) => {
+      // The server speaks plain HTTP, so TLS fails as it does for a rejected certificate.
+      const { stdout } = await downloadManifestFrom(powershell, subtest, () => {}, "https");
+      assert.match(stdout, /ERROR:Relmio installer: /u);
+      assert.doesNotMatch(stdout, /Trying again/u);
     });
   }
 });
