@@ -173,7 +173,6 @@ function fakeDocker(destinationRoot, {
   let maintenanceFault = null;
   let n8nStopped = false;
   let networkMissing = false;
-  let buildFallbacks = 0;
   const projectName = `relmio-n8n-openai-oauth-${projectInstallId}`;
   const labels = {
     "com.docker.compose.project": projectName,
@@ -221,15 +220,12 @@ function fakeDocker(destinationRoot, {
     const args = spec.args;
     const joined = args.join(" ");
     const ok = stdout => ({ code: 0, stdout, stderr: "" });
-    if (maintenanceFault && args.includes("run") && !args.includes("credential-seed")) {
+    if (args.includes("run") && args.includes("/app/services/siwc-handoff.mjs")) {
       const path = args[args.indexOf("--file") + 1];
-      const model = path === "docker-compose.yml"
-        ? { services: { "openai-oauth": { build: {} } } } : JSON.parse(await readFile(path, "utf8"));
+      const model = JSON.parse(await readFile(path, "utf8"));
       const service = model.services["openai-oauth"];
-      if (service.build || service.pull_policy !== "never") {
-        buildFallbacks++;
-        return { code: 1, stdout: "", stderr: "unsafe implicit build or pull" };
-      }
+      assert.equal(service.build, undefined);
+      assert.equal(service.pull_policy, "never");
       assert.equal(service.image, `sha256:${"7".repeat(64)}`);
       assert.equal(service.user, "node");
       assert.equal(service.read_only, true);
@@ -249,7 +245,6 @@ function fakeDocker(destinationRoot, {
         N8N_OPENAI_OAUTH_HOME: "/home/node/.relmio-siwc", RELMIO_RUNTIME_ID: projectInstallId,
       });
       assert.doesNotMatch(JSON.stringify(model), /private-sentinel|fake-local-refresh|registration_local_n8n/u);
-      if (maintenanceFault === "image-vanished") return { code: 1, stdout: "" };
     }
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return ok(`${JSON.stringify(contextHost)}\n`);
     if (joined === "context show") return ok("desktop-linux\n");
@@ -361,7 +356,6 @@ function fakeDocker(destinationRoot, {
   runner.setImageMissing = value => { imageMissing = value; };
   runner.setTagMissing = value => { tagMissing = value; };
   runner.setMaintenanceFault = value => { maintenanceFault = value; };
-  runner.buildFallbacks = () => buildFallbacks;
   runner.recreateN8n = () => { n8n.Id = "9".repeat(64); n8n.Name = "/recreated-n8n"; };
   runner.setN8nStopped = () => { n8nStopped = true; };
   runner.changeNetwork = () => { networkDrift = true; };
@@ -957,6 +951,7 @@ async function bridgeFromRelease(t, release) {
       const model = JSON.parse(await readFile(spec.args[spec.args.indexOf("--file") + 1], "utf8"));
       const service = model.services["openai-oauth"];
       assert.equal(service.ports, undefined);
+      assert.equal(service.image, `sha256:${"7".repeat(64)}`);
       assert.equal(service.build, undefined);
       assert.equal(service.pull_policy, "never");
       if (service.network_mode) {
@@ -1091,17 +1086,15 @@ test("sidecar freshness warns about old Node and ws and refuses resume before Do
   assert.equal((await remove()).removed, true);
 });
 
-test("sidecar reconciliation never builds after a platform mismatch or tag disappearance", async t => {
-  for (const fault of ["platform-mismatch", "tag-vanished"]) {
-    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
-    const runner = fakeDocker(destinationRoot, { rejectAccept: true });
-    await assert.rejects(() => installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true },
-      deps(homeDirectory, runner)));
-    runner.setMaintenanceFault(fault);
-    assert.equal((await reconcileLocalN8nSiwcHandoff({ registration, confirmed: true },
-      deps(homeDirectory, runner))).outcome, "not-accepted");
-    assert.equal(runner.buildFallbacks(), 0);
-  }
+test("sidecar reconciliation checks the receipt with an image-only helper", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker(destinationRoot, { rejectAccept: true });
+  await assert.rejects(() => installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true },
+    deps(homeDirectory, runner)));
+  const before = runner.calls.length;
+  assert.equal((await reconcileLocalN8nSiwcHandoff({ registration, confirmed: true },
+    deps(homeDirectory, runner))).outcome, "not-accepted");
+  assert.ok(runner.calls.slice(before).some(({ args }) => args.includes("run") && args.at(-1) === "receipt"));
 });
 
 test("sidecar reconciliation refuses a truly missing image without thawing the source", async t => {
@@ -1117,15 +1110,18 @@ test("sidecar reconciliation refuses a truly missing image without thawing the s
   assert.equal((await listRegistrations({ storageRoot: registration.storageRoot }))[0].ownership, "handoff-pending");
 });
 
-test("sidecar removal uses image-only account and stopped image-signout helpers", async t => {
+test("sidecar removal uses the stopped container's retained image for both helpers when the tag vanishes", async t => {
   const { runner, status, manage, remove } = await bridgeFromRelease(t, "0.22.2");
   const current = await status();
   await manage("sign-out", current.snapshot.auth.account.generation);
-  runner.setMaintenanceFault("platform-mismatch");
+  runner.setTagMissing(true);
   const before = runner.calls.length;
   assert.equal((await remove()).removed, true);
-  assert.equal(runner.buildFallbacks(), 0);
-  const oneoffs = runner.calls.slice(before).filter(({ args }) => args.includes("run"));
+  const calls = runner.calls.slice(before);
+  assert.ok(calls.some(({ args }) => args[0] === "image" && args.at(-1) === `${projectName}:local`));
+  assert.ok(calls.some(({ args }) => args[0] === "container" && args.at(-1) === `${projectName}-openai-oauth-1`));
+  assert.ok(calls.some(({ args }) => args[0] === "image" && args.at(-1) === `sha256:${"7".repeat(64)}`));
+  const oneoffs = calls.filter(({ args }) => args.includes("run"));
   assert.ok(oneoffs.some(({ args }) => args.at(-1) === "account"));
   assert.ok(oneoffs.some(({ args }) => args.includes(IMAGES_CLI)));
   assert.equal(oneoffs.every(({ args }) => args[args.indexOf("--file") + 1] !== "docker-compose.yml"), true);
@@ -1159,11 +1155,9 @@ test("sidecar resume never builds or pulls and missing-tag recovery still permit
   const { runner, status, manage, inspectStopped } = await bridgeFromRelease(t, "0.22.2");
   const initial = await status();
   const paused = await manage("disable-plan", initial.snapshot.auth.account.generation);
-  runner.setMaintenanceFault("tag-vanished");
   const before = runner.calls.length;
   const resumed = await manage("enable-plan", paused.account.generation);
   assert.equal(resumed.account.planEnabled, true);
-  assert.equal(runner.buildFallbacks(), 0);
   const starts = runner.calls.slice(before).filter(({ args }) => args.includes("up"));
   assert.equal(starts.length, 1);
   assert.ok(starts[0].args.includes("--no-build"));

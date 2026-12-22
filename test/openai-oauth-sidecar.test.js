@@ -695,20 +695,30 @@ test("Responses rejects malformed system items before a lease or provider reques
   assert.equal(calls.length, 0);
 });
 
-test("an asynchronous listener failure exits with the same single diagnostic as invalid startup configuration", () => {
+test("an asynchronous listener failure exits with the same single diagnostic as invalid startup configuration", async t => {
+  const root = await mkdtemp(join(tmpdir(), "relmio-listen-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const marker = join(root, "listen");
   // Exercise the entry point without binding the production port or depending on its availability.
   const refuseListen = `import { Server } from "node:http";
+    import { writeFileSync } from "node:fs";
     Server.prototype.listen = function () {
-      process.nextTick(() => this.emit("error", new Error("EADDRINUSE: private address")));
+      process.nextTick(() => {
+        writeFileSync(${JSON.stringify(marker)}, "EADDRINUSE");
+        this.emit("error", new Error("EADDRINUSE: private address"));
+      });
       return this;
     };`;
   const script = fileURLToPath(new URL("../src/gateway/openai-oauth-sidecar.mjs", import.meta.url));
   const start = (env) => spawnSync(process.execPath, [`--import=data:text/javascript,${encodeURIComponent(refuseListen)}`, script],
     { env, encoding: "utf8", timeout: 5000 });
   const invalid = start({});
+  assert.equal(invalid.status, 1);
+  await assert.rejects(readFile(marker), { code: "ENOENT" });
   const occupied = start({ N8N_OPENAI_OAUTH_HOME: registration.storageRoot, RELMIO_REGISTRATION_ID: registration.registrationId,
     RELMIO_RUNTIME_ID: "runtime-1", RELMIO_GATEWAY_TOKEN_SHA256: verifier.toString("hex") });
   assert.equal(occupied.status, 1);
+  assert.equal(await readFile(marker, "utf8"), "EADDRINUSE");
   assert.equal(occupied.stdout, "");
   assert.match(invalid.stderr, /^[^\r\n]+\n$/u);
   assert.equal(occupied.stderr, invalid.stderr);

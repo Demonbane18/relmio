@@ -136,7 +136,9 @@ claude mcp add --transport http n8n https://<your-n8n-domain>/mcp-server/http
 Replace `<your-n8n-domain>` with your n8n address and follow the rest of n8n's
 guide.
 
-This lets Claude create, edit and run the workflows your n8n account can reach.
+This lets Claude run the workflows your n8n account can reach and, from
+[n8n 2.13](https://docs.n8n.io/connect/connect-to-n8n-mcp-server), create and
+edit them.
 Check what it changed before you activate or publish anything. It counts toward
 your plan's usage limits. Relmio is not in this path: it does not set up the
 connection and never reads the MCP token or sign-in grant, which stay in

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import test from "node:test";
 import { runLocalModelAcquisition, parseLocalModelOperationStatus } from "../src/local-model/acquisition.mjs";
 import { getLocalModelDefinition } from "../src/local-model/catalog.mjs";
+import { getLocalModelDefinition as previousModel } from "../src/local-model/catalog-2026-09-26.mjs";
 
 const modelId = "qwen3:0.6b";
 const operationId = "a".repeat(32);
@@ -68,26 +69,38 @@ test("pull progress alone cannot mark ready: digest and real inference complete 
   assert.deepEqual(parseLocalModelOperationStatus(harness.records.map(value => JSON.stringify(value)).join("\n"), { modelId, operationId }), result);
 });
 
-test("Qwen3.5 verifies the Linux manifest and quantization, not a parent list or the previous download", async () => {
+test("Qwen3.5 verifies the Linux manifest and rejects the previous digest or wrong quantization before inference", async () => {
   for (const [id, quantization, context, child] of [
     ["qwen3.5:2b", "Q8_0", 4096, "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a"],
     ["qwen3.5:4b", "Q4_K_M", 4096, "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"],
     ["qwen3.5:9b", "Q4_K_M", 8192, "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"],
   ]) {
-    let installed = false;
-    const status = await runLocalModelAcquisition({ modelId: id, operationId }, {
-      emit() {},
-      async fetchImpl(url) {
-        if (url.endsWith("/api/pull")) { installed = true; return Response.json({ status: "success" }); }
-        if (url.endsWith("/api/tags")) return Response.json({ models: installed
-          ? [{ name: id, digest: child, details: { quantization_level: quantization } }] : [] });
-        if (url.endsWith("/api/chat")) return Response.json({ model: id, done: true, eval_count: 1, message: { content: "4" } });
-        if (url.endsWith("/api/ps")) return Response.json({ models: [{ name: id, digest: `sha256:${child}`, context_length: context }] });
-        throw new Error("Unexpected request");
-      },
-    });
-    assert.equal(status.state, "model-ready", id);
-    assert.equal(status.modelDigest, `sha256:${child}`);
+    for (const [manifest, level, errorCode] of [
+      [child, quantization, null],
+      [previousModel(id).manifestDigest.slice(7), quantization, "model-identity-changed"],
+      [child, "Q5_K_M", "quantization-changed"],
+    ]) {
+      let installed = false;
+      let inferred = false;
+      const status = await runLocalModelAcquisition({ modelId: id, operationId }, {
+        emit() {},
+        async fetchImpl(url) {
+          if (url.endsWith("/api/pull")) { installed = true; return Response.json({ status: "success" }); }
+          if (url.endsWith("/api/tags")) return Response.json({ models: installed
+            ? [{ name: id, digest: manifest, details: { quantization_level: level } }] : [] });
+          if (url.endsWith("/api/chat")) {
+            inferred = true;
+            return Response.json({ model: id, done: true, eval_count: 1, message: { content: "4" } });
+          }
+          if (url.endsWith("/api/ps")) return Response.json({ models: [{ name: id, digest: `sha256:${child}`, context_length: context }] });
+          throw new Error("Unexpected request");
+        },
+      });
+      assert.equal(status.state, errorCode ? "model-error" : "model-ready", id);
+      assert.equal(status.errorCode, errorCode, id);
+      assert.equal(inferred, !errorCode, id);
+      if (!errorCode) assert.equal(status.modelDigest, `sha256:${child}`);
+    }
   }
 });
 

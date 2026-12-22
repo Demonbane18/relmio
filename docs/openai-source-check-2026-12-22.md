@@ -146,7 +146,7 @@ how retries, catalog errors or thread bindings work.
 | Finding | Status | Effect |
 | --- | --- | --- |
 | 1. Unsupported input items | Fixed in 0.25.2 | Reject unsupported media and tool history locally, including replayed items. A function's own parameter schema may still name those types. |
-| 2. Stream error events | Fixed in 0.25.2 | Handle explicit upstream errors once instead of reporting a second interruption, with the HTTP status OpenAI documents for each code. |
+| 2. Stream error events | Fixed in 0.25.2 | Handle explicit upstream errors once instead of reporting a second interruption. The event's `status` field carries the HTTP status OpenAI documents for each code; the response itself stays 200 once streaming has started. |
 | 3. Model-check pause | Open and not changed in 0.25.2 | An interrupted or unanswered background run pauses checks for an hour in sidecar memory. Enabling checks runs separately. A restart or initial unanswered check can allow an immediate retry. |
 | 4. Plan-limit back-off | Open and not changed in 0.25.2 | A workflow limit does not block later requests or checks. A probe run can continue after HTTP 503 even when usage is unavailable. No evidence establishes billing beyond a limit. |
 | 5. Catalog errors | Open and not changed in 0.25.2 | Except on 401, a cached list can mask denials for up to an hour. Without it, 503 can mean denial, invalid response or transport failure. |
