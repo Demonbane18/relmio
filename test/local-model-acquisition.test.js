@@ -68,6 +68,29 @@ test("pull progress alone cannot mark ready: digest and real inference complete 
   assert.deepEqual(parseLocalModelOperationStatus(harness.records.map(value => JSON.stringify(value)).join("\n"), { modelId, operationId }), result);
 });
 
+test("Qwen3.5 verifies the Linux manifest and quantization, not a parent list or the previous download", async () => {
+  for (const [id, quantization, context, child] of [
+    ["qwen3.5:2b", "Q8_0", 4096, "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a"],
+    ["qwen3.5:4b", "Q4_K_M", 4096, "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"],
+    ["qwen3.5:9b", "Q4_K_M", 8192, "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"],
+  ]) {
+    let installed = false;
+    const status = await runLocalModelAcquisition({ modelId: id, operationId }, {
+      emit() {},
+      async fetchImpl(url) {
+        if (url.endsWith("/api/pull")) { installed = true; return Response.json({ status: "success" }); }
+        if (url.endsWith("/api/tags")) return Response.json({ models: installed
+          ? [{ name: id, digest: child, details: { quantization_level: quantization } }] : [] });
+        if (url.endsWith("/api/chat")) return Response.json({ model: id, done: true, eval_count: 1, message: { content: "4" } });
+        if (url.endsWith("/api/ps")) return Response.json({ models: [{ name: id, digest: `sha256:${child}`, context_length: context }] });
+        throw new Error("Unexpected request");
+      },
+    });
+    assert.equal(status.state, "model-ready", id);
+    assert.equal(status.modelDigest, `sha256:${child}`);
+  }
+});
+
 test("a known installed digest skips mutable-tag pulls; missing or changed identity fails before writes", async t => {
   const cached = await runtime(t, { installed: true });
   assert.equal((await cached.run({ expectedDigest: digest })).state, "model-ready");

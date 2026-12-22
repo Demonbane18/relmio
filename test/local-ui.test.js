@@ -48,6 +48,13 @@ test("local model completion reflects acquisition, failure, and verified inferen
   assert.equal(element("local-model-settings").hidden, false);
   assert.equal(element("local-model-installed-id").textContent, "qwen3:0.6b");
   assert.match(messages.at(-1), /Verified private inference/u);
+  const runtimeWarning = "Security warning for the installed model";
+  renderStatus({ ...downloading, status: "model-ready", progress: null, runtimeWarning });
+  assert.ok(element("local-model-state").textContent.includes(runtimeWarning));
+  assert.equal(element("local-model-settings").hidden, false);
+  renderStatus({ ...downloading, status: "model-error", progress: null, runtimeWarning, downloadUnavailable: true });
+  assert.equal(element("local-model-review-retry").hidden, true);
+  assert.equal(element("local-model-review-remove").hidden, false);
 });
 
 test("VPS model recovery appears only when discovery confirms no running n8n", async () => {

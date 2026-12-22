@@ -8,6 +8,7 @@ import {
 import { initWizardTopbar } from "./topbar.js";
 import { createDeviceCodeControls } from "./device-code.js";
 import { formatLocalDateTime } from "./time.js";
+import { isModelRuntimeForAction, copyModelRuntimeNotice } from "../local-model/runtime.js";
 
 const CLAUDE_REVIEW_KEYS = ["officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled"];
 // Docker reports "starting" for about a minute after every install, renewal or Docker
@@ -1081,20 +1082,22 @@ function normalizeN8nSuperGrokDashboardSnapshot(snapshot) {
 const LOCAL_MODEL_IDS = new Set(["qwen3:0.6b", "qwen3:1.7b", "qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b"]);
 
 function normalizeLocalModelDashboardSnapshot(snapshot) {
-  assertDashboardKeys(snapshot, ["target", "endpoint", "model", "canRetry", "canRemove"]);
+  const notice = copyModelRuntimeNotice(snapshot);
+  assertDashboardKeys(snapshot, ["target", "endpoint", "model", "canRetry", "canRemove", ...Object.keys(notice)]);
   assertDashboardKeys(snapshot.model, ["state", "id", "digest"]);
   if (snapshot.target !== "n8n-local-model" ||
     snapshot.endpoint !== "http://n8n-local-model:11434/v1" ||
     !["missing", "downloading", "ready", "failed", "partial"].includes(snapshot.model.state) ||
     !LOCAL_MODEL_IDS.has(snapshot.model.id) ||
     (snapshot.model.digest !== null && !/^[a-f0-9]{64}$/u.test(snapshot.model.digest)) ||
-    snapshot.canRetry !== ["missing", "failed"].includes(snapshot.model.state) ||
+    snapshot.canRetry !== (!snapshot.downloadUnavailable && ["missing", "failed"].includes(snapshot.model.state)) ||
     snapshot.canRemove !== (snapshot.model.state !== "downloading") ||
     (snapshot.model.state === "ready" && snapshot.model.digest === null)) throw dashboardContractError();
   return {
     target: snapshot.target, endpoint: snapshot.endpoint,
     model: { state: snapshot.model.state, id: snapshot.model.id, digest: snapshot.model.digest },
     canRetry: snapshot.canRetry, canRemove: snapshot.canRemove,
+    ...notice,
   };
 }
 
@@ -1347,6 +1350,7 @@ function dashboardStateLabel(serviceState) {
 // for about a minute after every install, renewal or Docker restart. An owned runtime that
 // an earlier release built without later security fixes is never shown as healthy either.
 function dashboardServiceStatus(service) {
+  if (service.snapshot?.runtimeWarning) return { tone: "partial", label: "Security update needed" };
   if (service.snapshot?.securityRebuild) return { tone: "partial", label: "Replace with this version" };
   const claude = service.kind === "n8n-claude" ? service.snapshot : null;
   if (!claude || (service.state === "healthy" && claude.runtime === "running" && !claude.approvalExpired)) {
@@ -1379,6 +1383,7 @@ function dashboardServiceDescription(service) {
     }
     if (service.snapshot.approvalExpired) return "The approval has expired. Renew it before use.";
   }
+  if (service.snapshot?.runtimeWarning) return service.snapshot.runtimeWarning;
   if (service.snapshot?.securityRebuild) {
     const reasons = service.snapshot.securityRebuild.map(reason => SECURITY_REBUILD_TEXT[reason]).join(" and ");
     return `An earlier Relmio built this runtime with ${reasons}. ${SECURITY_REBUILD_STEPS[service.target]}`;
@@ -4026,8 +4031,7 @@ function validateLocalModelPlan(plan) {
   ]) ||
     plan.kind !== "n8n-local-model" || plan.target !== "n8n-local-model" ||
     plan.endpoint !== "http://n8n-local-model:11434/v1" ||
-    !LOCAL_MODEL_IDS.has(plan.modelId) || plan.catalogRevision !== "2026-09-26" ||
-    plan.runtimeImage !== "ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551" ||
+    !LOCAL_MODEL_IDS.has(plan.modelId) || !isModelRuntimeForAction(plan.runtimeImage, "install", plan.catalogRevision) ||
     !/^sha256:[a-f0-9]{64}$/u.test(plan.approvedModelDigest) ||
     plan.managedPath !== "~/.relmio/local/n8n-local-model" ||
     plan.hostPublication !== "none" || plan.authentication !== "none" ||
@@ -4338,6 +4342,7 @@ function validateLocalModelStatus(result) {
     "target", "managed", "status", "installId", "modelId", "modelDigest",
     "endpoint", "networkName", "containerName", "resourceBudget",
     "operationId", "progress", "reason",
+    ...Object.keys(copyModelRuntimeNotice(result)),
     ...(result?.n8nCredential !== undefined ? ["n8nCredential"] : []),
   ]) || result.target !== "n8n-local-model" ||
     !["absent", "unavailable", "partial", "runtime-ready", "downloading", "model-ready", "model-error"].includes(result.status) ||
@@ -4388,7 +4393,7 @@ function renderLocalModelStatus(status) {
   const owned = ["partial", "runtime-ready", "downloading", "model-ready", "model-error"].includes(status.status);
   element("n8n-local-model-management").hidden = false;
   element("local-model-settings").hidden = !ready;
-  element("local-model-review-retry").hidden = !["partial", "runtime-ready", "model-error"].includes(status.status);
+  element("local-model-review-retry").hidden = status.downloadUnavailable || !["partial", "runtime-ready", "model-error"].includes(status.status);
   element("local-model-review-remove").hidden = !owned || active;
   const messages = {
     absent: "No managed private model is installed.",
@@ -4399,7 +4404,7 @@ function renderLocalModelStatus(status) {
     "model-ready": `Verified private inference for ${status.modelId}. Configure n8n using this model ID.`,
     "model-error": "The model transfer or inference verification failed. Review a retry or cache-deleting removal.",
   };
-  element("local-model-state").textContent = messages[status.status];
+  element("local-model-state").textContent = status.runtimeWarning ?? messages[status.status];
   state.localModelReady = ready;
   const completion = ready ? "Ready" : active
     ? status.progress?.status === "verifying" ? "Verifying inference" : "Downloading model"
@@ -4408,10 +4413,11 @@ function renderLocalModelStatus(status) {
   element("success-mark").hidden = !ready || element("done-step-caption").hidden;
   element("done-title").textContent = ready ? "Private local model is ready"
     : active ? "Private model acquisition in progress" : "Private model needs attention";
+  const detail = status.downloadUnavailable ? "The original model files cannot be downloaded again." : messages[status.status];
   element("done-detail").textContent = ready
     ? "Model settings are ready for n8n. Other containers on this network can reach the model API. It has no login."
-    : messages[status.status];
-  if (state.step === 4 && state.installedTarget === "n8n-local-model") setMessage(messages[status.status]);
+    : detail;
+  if (state.step === 4 && state.installedTarget === "n8n-local-model") setMessage(detail);
   element("local-model-progress").hidden = !active;
   element("local-model-progress").textContent = active
     ? status.progress?.completed !== null && status.progress?.completed !== undefined && status.progress?.total
