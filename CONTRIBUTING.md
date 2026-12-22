@@ -15,7 +15,8 @@ reports, documentation fixes, and careful security feedback are welcome.
 
 ## Local development
 
-Use Node.js 24 or newer and the pinned npm version from `package.json`:
+Use Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer) and the
+pinned npm version from `package.json`:
 
 ```bash
 npm ci --ignore-scripts
@@ -41,6 +42,12 @@ have been reviewed.
 
 ## Issues and security
 
-Use a focused issue for reproducible bugs or documentation improvements. For
-security concerns, follow [Security and limitations](docs/security.md) and do
-not disclose secrets or exploit details in a public issue.
+Use the issue forms: a bug report, a report for an n8n host Relmio does not
+support yet, or a feature request. Report security problems privately as
+described in the [security policy](SECURITY.md), and do not disclose secrets
+or exploit details in a public issue.
+
+## Conduct
+
+Everyone taking part in this project follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).

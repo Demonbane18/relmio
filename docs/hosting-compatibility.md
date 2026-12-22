@@ -37,7 +37,11 @@ Approval expires within 7 days and can be renewed in the wizard.
 
 Experimental. Not affiliated with or endorsed by Anthropic. Uses the official
 Claude Code that you sign in to yourself; Relmio never sees your Claude login.
-Personal use only; Anthropic's terms apply and this may stop working.
+Personal use only; Anthropic's terms apply and this may stop working. Since
+November 12, 2026, Anthropic's Usage Policy has prohibited providing access to
+Claude through unauthorized means, including services that route requests
+through consumer subscriptions. Read about the
+[policy risk](claude-subscription.md#policy-risk).
 
 Use Basic LLM Chain with OpenAI Chat Model: Use Responses API off,
 Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one
@@ -48,7 +52,11 @@ See [Claude subscription](claude-subscription.md#set-up-in-the-browser-wizard)
 for the steps and [Security](security.md#claude-companion-custody) for what the
 Docker host can read. Whether Anthropic permits this use is unresolved, and
 the wizard does offer a Claude setup path; see the
-[source check](claude-wizard-source-check-2026-11-04.md).
+[2026-12-11 source check](claude-source-check-2026-12-11.md). The
+[2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md) is
+historical. For agent workflows, use
+[your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n);
+it needs no Relmio companion.
 
 The authenticated `/hosting` page loads its provider catalog and profile schemas via `/api/hosting/providers`; the existing wizard session token is required, and plan POSTs are same-origin. Validated plan submissions go to `/api/hosting/plan`. They use allowlisted model IDs and declared nonsecret fields to render manual settings, requirements, limitations, source links, connection details and ordered operator instructions. A plan is marked `not-live-tested`. The UI offers individual file downloads and a complete ZIP that keeps relative nested paths and hidden `.dockerignore` files intact. Input changes invalidate an existing review. Neither endpoint reads SSH/Docker state or contacts a cloud account. Generation provisions no resource, executes no command, applies no file, exposes no endpoint and changes no existing n8n definition.
 
@@ -249,11 +257,11 @@ AWS Arm images and OCI A1; exact runtime-image support must still match.
 | Example plan | Advertised capacity | Suggested catalog start | Catalog memory allowance / context | Notes |
 |---|---|---|---|---|
 | Hostinger KVM 1 | 1 vCPU / 4 GB | `qwen3:0.6b` · Q4_K_M · 0.523 GB download | ~2 GiB / 2,048 tokens | Experiment or low-volume short extraction; very limited headroom and response quality. |
-| Hostinger KVM 2 | 2 vCPU / 8 GB | `qwen3.5:2b` · Q8_0 · 2.741 GB download | ~5 GiB / 4,096 tokens | Light n8n workloads only; `qwen3:1.7b` is a smaller alternative if engine capacity is tight. |
-| Hostinger KVM 4 | 4 vCPU / 16 GB | `qwen3.5:4b` · Q4_K_M · 3.390 GB download | ~7 GiB / 4,096 tokens | Keep headroom for n8n, OS, Docker, databases, other containers and workload peaks. |
-| Hostinger KVM 8 | 8 vCPU / 32 GB | `qwen3.5:9b` · Q4_K_M · 6.594 GB download | ~11 GiB / 8,192 tokens | Larger model does not imply GPU-class throughput; consider the smaller model for interactive latency. |
+| Hostinger KVM 2 | 2 vCPU / 8 GB | `qwen3.5:2b` · Q8_0 · 2.683 GB download | ~5 GiB / 4,096 tokens | Light n8n workloads only; `qwen3:1.7b` is a smaller alternative if engine capacity is tight. |
+| Hostinger KVM 4 | 4 vCPU / 16 GB | `qwen3.5:4b` · Q4_K_M · 3.324 GB download | ~7 GiB / 4,096 tokens | Keep headroom for n8n, OS, Docker, databases, other containers and workload peaks. |
+| Hostinger KVM 8 | 8 vCPU / 32 GB | `qwen3.5:9b` · Q4_K_M · 6.551 GB download | ~11 GiB / 8,192 tokens | Larger model does not imply GPU-class throughput; consider the smaller model for interactive latency. |
 
-Model allowances are conservative, unmeasured catalog planning values—not minimums, measured peak RSS, or a throughput promise. Actual memory depends on runtime, context, prompt, concurrency, Docker's allocation and other services. Quantization and download-size figures are point-in-time Ollama registry observations from 2026-09-26. Every model download is separate from the Ollama container image. No model or Hostinger plan has a guaranteed tokens/second result. Shared vCPU performance varies; measure the chosen workflow on the purchased instance.
+Model allowances are planning estimates. They do not guarantee a minimum memory requirement, peak usage or throughput. Actual memory depends on runtime, context, prompt, concurrency, Docker's allocation and other services. Quantization and download sizes reflect the Linux model manifests in the Ollama registry on 2026-12-22. Every model download is separate from the Ollama container image. No model or Hostinger plan has a guaranteed tokens/second result. Shared vCPU performance varies; measure the chosen workflow on the purchased instance.
 
 Hostinger's [VPS page](https://www.hostinger.com/vps-hosting) advertised KVM 1/2/4/8 with 1/2/4/8 vCPU and 4/8/16/32 GB RAM at retrieval. Its KVM VPS is CPU-based compute; Hostinger's separate GPU products are not GPU allocation on these KVM plans. Do not infer a guest's exact EPYC SKU or AVX feature exposure from marketing hardware. Other providers' tier capacity, regional availability, and total prices change independently.
 
@@ -273,8 +281,8 @@ A separate **paid private service** can run Ollama for an existing Render n8n de
 ### Create only the model service
 
 1. In Render choose **New → Private Service → Existing Image**. Use the same workspace and region as n8n's request-executing service, including queue workers, and an environment whose private-network rules permit that traffic. Do not relax environment isolation automatically.
-2. Use a reviewed `linux/amd64` Ollama image digest. The managed catalog currently uses `docker.io/ollama/ollama:0.34.4@sha256:8262851b2846b87c649eddf3e76beb270c52f4d1bc94559f47efde16b0841551`; verify the selected image against Render's current image requirements. Do not deploy an arm64-only laptop build.
-3. Choose paid CPU/RAM capacity for **the model service itself**, separate from n8n's quota. As unmeasured starting estimates, 2 GB is a tight tiny `qwen3:0.6b` experiment, 4 GB gives that tiny model more room, and 8 GB is a more defensible start for `qwen3.5:2b`. Its current Q8_0 weights alone are about 2.741 GB; a 2 GB service is not a credible baseline. No plan guarantees latency, peak-memory fit or GPU acceleration.
+2. Use a reviewed `linux/amd64` Ollama image digest. The managed catalog uses `docker.io/ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d`. Verify it against Render's current image requirements. If you deployed 0.34.4 manually, replace that image yourself because of [CVE-2026-103663](https://nvd.nist.gov/vuln/detail/CVE-2026-103663). For a Relmio-managed install, follow [Replace an older Ollama runtime](local-models.md#replace-an-older-ollama-runtime).
+3. Choose paid CPU/RAM capacity for **the model service itself**, separate from n8n's quota. As unmeasured starting estimates, 2 GB is a tight tiny `qwen3:0.6b` experiment, 4 GB gives that tiny model more room, and 8 GB is a more defensible start for `qwen3.5:2b`. Its current Q8_0 model layers total about 2.683 GB; a 2 GB service is not a credible baseline. No plan guarantees latency, peak-memory fit or GPU acceleration.
 4. Attach the model service's **own** persistent disk at `/var/data`. Set the environment below and preserve the image's normal `ollama serve` startup. The disk is not n8n's disk and cannot be shared with another helper service.
 
 ```text

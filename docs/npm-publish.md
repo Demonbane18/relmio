@@ -31,8 +31,8 @@ authoritative publication check.
 
 ## Stable and experimental release channels
 
-Relmio 0.25.0 is the current stable release and the npm `latest` version.
-Hosted installers also use `latest`.
+The npm `latest` tag identifies the current stable release. Hosted installers
+use `relmio@latest`. Check the version with `npm view relmio dist-tags.latest`.
 
 For a future prerelease such as `0.x.y-experimental.N`, use that exact version
 in package metadata, the Git tag, and GitHub Release. Mark the GitHub Release
@@ -134,9 +134,11 @@ uses that file install. Setup, example and diagram
 screenshots stay in the repository and are excluded from the package. The
 animated banner and logo used by the docs remain packaged.
 
-When `web/**` changed, also run the web lint, typecheck, tests, production
-Vercel build, and the approved browser QA. When installer or package-manager
-surfaces changed, run their platform-focused tests and artifact checks.
+When `web/**` changed, run the [web release checks](../web/README.md#release-checks)
+and the approved browser QA. `npm test` builds and tests the production
+Cloudflare Worker. The Vercel project is paused. Keep checking its Next.js
+build for rollback. When installer or package-manager surfaces changed, run
+their platform-focused tests and artifact checks.
 
 ### 4. Open the release pull request
 
@@ -146,11 +148,19 @@ request must record:
 - the previous release tag and intended version;
 - the provider/security boundary for changed behavior;
 - root, web, installer, package, audit, and browser results as applicable;
-- npm, Vercel, Homebrew, WinGet, and installer applicability;
+- npm, Cloudflare, Homebrew, WinGet, and installer applicability;
 - every known skip or unresolved risk.
 
-Wait for required review, CI, package-manager validation, and Vercel preview
-checks. Do not bypass branch protection. Merge only the reviewed head commit.
+Wait for required review, CI, and package-manager validation. Do not bypass
+branch protection. Merge only the reviewed head commit.
+
+### 5. Deploy the website
+
+Merging does not deploy the site. When the website changed, use a clean
+checkout of the reviewed `main` commit after CI passes. From `web/`, run
+`npm ci --ignore-scripts`, `npm run build`, then `npx wrangler deploy`.
+Check that the `relmio-web` Worker serves <https://relmio.jpfusin.tech>.
+See the [deployment and rollback steps](../web/README.md#deployment).
 
 ## Tag and publish the exact merged commit
 
@@ -214,7 +224,8 @@ Also verify:
 - the GitHub release tag targets the reviewed merged commit and is marked
   prerelease;
 - npm renders the registry-safe README and the package has provenance;
-- the Vercel production deployment corresponds to the merged commit;
+- the Cloudflare Worker serves the reviewed website changes, and HTTP redirects
+  to HTTPS for the home page and all three installers;
 - hosted `install.sh`, `install.ps1`, and `install.cmd` still byte-match their
   tested repository sources and invoke `relmio@latest`;
 - versioned Windows assets are attached to the GitHub prerelease;
@@ -237,7 +248,7 @@ not call the release synchronized while a required surface is red.
 - GitHub release exists but publish failed: leave the tag immutable, fix the
   trusted workflow or policy, rerun the reviewed automation, and preserve the
   failure evidence.
-- Vercel or package-manager delivery failed: keep the release status explicit
+- Cloudflare or package-manager delivery failed: keep the release status explicit
   and repair only the affected reviewed surface.
 
 Do not publish from the VPS. Do not put an npm token in local config, CI, chat,

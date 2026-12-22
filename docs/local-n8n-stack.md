@@ -1,7 +1,9 @@
 # New local n8n with optional ngrok
 
 Relmio creates a new disposable n8n installation, private to this computer by
-default. The stack uses n8n 2.42.5. You can opt into a public ngrok URL
+default. New stacks use [n8n 2.50.17](https://github.com/n8n-io/n8n/releases/tag/n8n%402.50.17).
+For an existing stack, see [Upgrade an older stack](#upgrade-an-older-stack).
+You can opt into a public ngrok URL
 protected by Basic Auth. Use this option when you do not already run local
 n8n. Add-ons are reviewed separately after setup.
 
@@ -147,6 +149,49 @@ the ngrok and Basic Auth fields, and ask you to check the hostname and active
 agent authtoken before retrying. Any uncertain cleanup or remaining owned
 resource instead stays in partial recovery.
 
+## Upgrade an older stack
+
+Relmio cannot upgrade n8n in place. Updating Relmio or choosing **Resume owned
+stack** keeps the installed image. Select **Local n8n stack** on the dashboard
+to see a warning if Relmio recognizes an older image. **Healthy** means the
+stack is running, not that it has the latest security fixes. The stack turns
+off n8n's own version notifications.
+
+**Removal permanently deletes the data volume and the encryption key.** Keep
+backups outside the managed directory. Do not remove the stack if you cannot
+verify your backup or recover your credentials.
+
+1. Decide what you need to keep.
+   - **Workflows only:** Open each workflow in n8n. Choose **Export JSON** in
+     the workflow menu and check the downloaded file. Keep the files private:
+     they can include headers and credential names. Make sure you can sign in
+     again or re-enter every credential. Workflow files do not restore saved
+     credentials, users, settings or execution history.
+     Check for [deprecated code nodes](https://github.com/n8n-io/n8n/security/advisories/GHSA-9p7v-45m2-wxgj)
+     before removal. If you replace **Function**, **Function Item** or
+     **LangChain Code** with **Code**, export the updated workflow too.
+     n8n 2.50 blocks saving those older nodes by default.
+   - **Full recovery:** Back up the entire Docker volume mounted at
+     `/home/node/.n8n` and the matching `N8N_ENCRYPTION_KEY` from the stack's
+     protected `.env`. Use the volume attached to this stack's n8n container,
+     named `<project>_n8n-data`. Take a consistent snapshot or copy the volume
+     while n8n is stopped. Never copy a live SQLite file. Protect the key
+     separately and test the restore in an isolated installation using
+     [n8n's backup and restore guide](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/backup-and-restore).
+     Relmio cannot restore this backup. To keep the full instance, use
+     [n8n's update procedure](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/update-n8n)
+     on that separate installation. Do not edit the managed Compose file.
+2. For a fresh Relmio stack, export your workflows as above even if you also
+   kept a full backup. Remove attached add-ons from the dashboard first.
+3. Select **Local n8n stack**, then **Review removal**. Check the data loss
+   confirmation and choose **Remove owned stack**.
+4. In the latest Relmio wizard, choose **Add connection** and **Set up new
+   n8n**. Review the settings and install. Choose **Open n8n** and create the
+   owner account. The new stack has a new encryption key.
+5. Set up the add-ons you need again. In each new workflow, choose **Import**
+   then **From file**. Select the exported JSON, reconnect credentials, and
+   check webhook URLs. Test each workflow before publishing it.
+
 ## Data and removal
 
 n8n workflows and credentials live in the owned `n8n-data` volume at
@@ -156,9 +201,9 @@ including ngrok if enabled; closing Relmio does not stop them. The certificate
 initializer is a one-shot service.
 
 Removal is refused while add-on containers remain attached. Remove those
-add-ons first, then separately confirm **Remove local n8n stack**. That action
-deletes the owned stack resources and data. Export workflows and credentials
-first. A stack installed by Relmio 0.24.0 or earlier keeps its old ngrok
+add-ons first, then separately confirm **Remove owned stack**. That action
+deletes the owned stack resources and data. [Back up first](#upgrade-an-older-stack).
+A stack installed by Relmio 0.24.0 or earlier keeps its old ngrok
 files, including a loopback inspector if that install published one. Status
 and **Resume owned stack** do not rewrite those files, and the dashboard no
 longer shows that inspector URL. The new ngrok setup, with no host inspector

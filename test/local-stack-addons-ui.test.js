@@ -378,6 +378,15 @@ ${source("function isSafeLocalN8nUrl(value)", "\nfunction normalizeBridgeDashboa
   const snapshot = normalize(fromServer);
   assert.equal(snapshot.endpoints.n8nLocal, "http://localhost:5679");
   assert.equal(snapshot.localUrl, "http://localhost:5679");
+  const older = normalize({ ...fromServer, n8nUpdateAvailable: true });
+  const describe = runInNewContext(`${source("function dashboardServiceDescription(service)", "\nfunction dashboardStateNode")}; dashboardServiceDescription`);
+  for (const state of ["healthy", "stopped", "partial"]) {
+    const service = { kind: "n8n-stack", state, snapshot };
+    const warning = describe({ ...service, snapshot: older });
+    assert.ok(warning.startsWith(describe(service)));
+    assert.notEqual(warning, describe(service));
+  }
+  assert.throws(() => normalize({ ...fromServer, n8nUpdateAvailable: "yes" }), /Invalid dashboard response/u);
   // A localhost endpoint that does not match the validated localUrl is still refused.
   assert.throws(() => normalize({ ...fromServer, endpoints: { ...fromServer.endpoints, n8nLocal: "http://localhost:6000" } }),
     /Invalid dashboard response/u);

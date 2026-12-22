@@ -11,12 +11,44 @@ import {
   cliMode,
   hasInteractiveTerminal,
   isCliEntryPath,
+  isPatchedNodeRuntime,
   runCli,
 } from "../src/cli.js";
 
 const execFileAsync = promisify(execFile);
 const privateLaunchUrl =
   "file:///private/tmp/relmio-browser-Ab3dE9/launch-0123456789abcdef01234567.html";
+const runtimeWarning = (version) =>
+  `Warning: Node.js ${version} is not a patched Node.js 24 or 26 release. Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer).\n`;
+// A spawned CLI warns on stderr when the Node.js running these tests lacks the security fixes.
+const hostRuntimeWarning = isPatchedNodeRuntime(process.versions.node)
+  ? ""
+  : runtimeWarning(process.versions.node);
+
+test("CLI treats only Node.js 24.24.0+ and 26.15.0+ as patched runtimes", () => {
+  for (const version of ["24.24.0", "v24.24.0", "24.24.1", "24.25.0", "26.15.0", "26.15.1", "26.16.0"]) {
+    assert.equal(isPatchedNodeRuntime(version), true, version);
+  }
+  for (const version of [
+    "24.23.9", "24.22.1", "24.0.0", "26.14.9", "26.13.1", "22.24.0", "23.11.1",
+    "25.9.0", "27.0.0", "28.0.0", "24.24", "24.24.0-rc.1", " 24.24.0", "", undefined,
+  ]) {
+    assert.equal(isPatchedNodeRuntime(version), false, String(version));
+  }
+});
+
+test("CLI warns on an unpatched Node.js runtime and still runs", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "relmio-cli-runtime-"));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const packageJson = JSON.parse(await readFile("package.json", "utf8"));
+  for (const [version, expectedStderr] of [["24.22.1", runtimeWarning("24.22.1")], ["24.24.0", ""], ["26.15.0", ""]]) {
+    const preload = join(directory, `node-${version}.cjs`);
+    await writeFile(preload, `Object.defineProperty(process.versions, "node", { value: ${JSON.stringify(version)} });\n`);
+    const { stderr, stdout } = await execFileAsync(process.execPath, ["--require", preload, "src/cli.js", "--version"]);
+    assert.equal(stderr, expectedStderr, version);
+    assert.equal(stdout.trim(), packageJson.version, version);
+  }
+});
 
 test("CLI recognizes version and explicit wizard routes", () => {
   assert.equal(cliMode(["--version"]), "version");
@@ -625,7 +657,7 @@ test("legacy package aliases use a dedicated VPS compatibility entry", async () 
     ["src/legacy-vps-cli.js", "--help"],
     { cwd: process.cwd() },
   );
-  assert.equal(stderr, "");
+  assert.equal(stderr, hostRuntimeWarning);
   assert.match(stdout, /Usage: relmio/u);
 });
 
@@ -637,7 +669,7 @@ test("the installed CLI version command exits with the repository version", asyn
     { cwd: process.cwd() },
   );
 
-  assert.equal(stderr, "");
+  assert.equal(stderr, hostRuntimeWarning);
   assert.equal(stdout.trim(), packageJson.version);
 });
 
@@ -651,7 +683,7 @@ test(
     try {
       await symlink(resolve("src/cli.js"), commandPath, "file");
       const { stderr, stdout } = await execFileAsync(commandPath, ["--version"]);
-      assert.equal(stderr, "");
+      assert.equal(stderr, hostRuntimeWarning);
       assert.equal(stdout.trim(), packageJson.version);
     } finally {
       await rm(directory, { force: true, recursive: true });

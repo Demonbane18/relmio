@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
-import { chmod, copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, rmdir, symlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import nodeTest from "node:test";
 import { pathToFileURL } from "node:url";
@@ -205,6 +205,36 @@ test("companion prepare writes a private bundle whose image runs the packaged la
   assert.equal(typeof bundled.runClaudeChat, "function");
 });
 
+test("printed login and status commands isolate Anthropic profiles and discard shell credentials", async (t) => {
+  const root = await workspace(t);
+  const directory = join(root, "owner's setup");
+  const account = join(directory, "account");
+  const executable = join(root, "fake claude");
+  await writeFile(executable, `#!/bin/sh
+printf '%s\\n' "$*" "$PWD" "$HOME" "$CLAUDE_CONFIG_DIR" "$ANTHROPIC_CONFIG_DIR"
+env | cut -d= -f1 | grep -E '^(ANTHROPIC_|CLAUDE_CODE_)' | grep -v '^ANTHROPIC_CONFIG_DIR$' && exit 1
+exit 0
+`, { mode: 0o700 });
+  const { result, output } = run(["local", "init", directory, "--claude", executable], { initLocal: undefined });
+  assert.equal(await result, 0);
+  const login = output.find((line) => line.endsWith(" auth login"));
+  for (const action of ["login", "status"]) {
+    const child = spawnSync("/bin/sh", ["-c", login.replace(/auth login$/u, `auth ${action}`)], {
+      encoding: "utf8",
+      env: {
+        PATH: "/usr/bin:/bin", HOME: root, ANTHROPIC_CONFIG_DIR: root, ANTHROPIC_PROFILE: "other",
+        ANTHROPIC_FEDERATION_RULE_ID: "other", ANTHROPIC_ORGANIZATION_ID: "other",
+        ANTHROPIC_IDENTITY_TOKEN_FILE: "/unrelated", CLAUDE_CODE_USE_BEDROCK: "1",
+      },
+    });
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(child.stdout.trimEnd().split("\n"), [
+      `auth ${action}`, join(account, "empty"), await realpath(homedir()), join(account, "config"), join(account, "anthropic"),
+    ]);
+  }
+  assert.deepEqual(await readdir(join(account, "anthropic")), []);
+});
+
 test("local init, owner answers and local prepare produce a launch the launcher accepts; refusals write nothing", async (t) => {
   const root = await workspace(t);
   const directory = join(root, "setup");
@@ -225,7 +255,7 @@ test("local init, owner answers and local prepare produce a launch the launcher 
   await assert.rejects(lstat(directory), { code: "ENOENT" });
   assert.equal(await local(["init"]).result, 0);
   assert.equal((await lstat(directory)).mode & 0o777, 0o700);
-  for (const [path, mode] of [["account", 0o700], ["account/config", 0o700], ["account/empty", 0o500]]) {
+  for (const [path, mode] of [["account", 0o700], ["account/config", 0o700], ["account/anthropic", 0o700], ["account/empty", 0o500]]) {
     assert.equal((await lstat(join(directory, path))).mode & 0o777, mode, path);
   }
   assert.deepEqual(await readdir(directory), ["account"]);
@@ -264,8 +294,15 @@ test("local init, owner answers and local prepare produce a launch the launcher 
   assert.equal(captured[0].companionHost, undefined);
   const previousLaunch = await lstat(join(directory, "launch.json"));
 
+  // A 0.25.1 account has a login and approval but no dedicated Anthropic profile directory.
+  const profiles = join(directory, "account", "anthropic");
+  await rmdir(profiles);
+  assert.equal(await local(["prepare"], ["n"]).result, 1);
+  await assert.rejects(lstat(profiles), { code: "ENOENT" });
   const renewal = local(["prepare"], ["y", "y", "y", "y"]);
   assert.equal(await renewal.result, 0);
+  assert.equal((await lstat(profiles)).mode & 0o777, 0o700);
+  assert.deepEqual(await readdir(profiles), []);
   assert.notEqual((await lstat(join(directory, "launch.json"))).ino, previousLaunch.ino);
   assert.equal(await readKeyHashFile(join(directory, "key.sha256")), keyHash);
   assert.equal((await readFile(join(directory, "n8n-api-key.txt"), "utf8")).trim(), key);
@@ -375,6 +412,22 @@ test("local init and prepare reject linked, shared, or nonempty account paths be
   assert.deepEqual(await readdir(join(linkedConfig, "account")), ["config"]);
   assert.deepEqual(await readdir(configCanary.outside), ["canary.txt"]);
   await unchanged(configCanary.path, configCanary.before);
+
+  const profiles = join(root, "setup", "account", "anthropic");
+  const profileCanary = await canary();
+  const setup = join(root, "setup");
+  await mkdir(setup, { mode: 0o700 });
+  await mkdir(join(setup, "account"), { mode: 0o700 });
+  await symlink(profileCanary.outside, profiles);
+  await refuse(setup, "profile directory symlink");
+  await unchanged(profileCanary.path, profileCanary.before);
+  await rm(profiles);
+  await mkdir(profiles, { mode: 0o700 });
+  await chmod(profiles, 0o750);
+  await refuse(setup, "shared profile directory");
+  await chmod(profiles, 0o700);
+  await writeFile(join(profiles, "active_config"), "other");
+  await refuse(setup, "existing profile");
 
   const linkedEmpty = join(root, "linked-empty");
   await mkdir(linkedEmpty, { mode: 0o700 });

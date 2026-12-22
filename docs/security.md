@@ -54,12 +54,15 @@ network, publishes no host port, and rejects routes or request features it
 cannot preserve. Model discovery, sign-in, or container health does not prove
 entitlement, host admission, or completed inference.
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
 The experimental Claude companion runs the pinned official Claude Code in its
 own container. You sign in in your own terminal; the wizard has no paste-code
@@ -370,8 +373,9 @@ conversational contract for a trusted local backend.
   does not grant plan permission or allow sharing the account. Use the
   credential only for the authenticated user's approved workflows in that n8n.
 - Tool definitions, arguments, and results from n8n pass through the sidecar
-  to OpenAI; the sidecar never executes a tool. A request can list up to 128
-  tools. The Chat Completions route limits a request to 32 tool calls,
+  to OpenAI; the sidecar never executes a tool. Each list, including each
+  namespace and `additional_tools` list, can contain up to 128 tools.
+  Chat Completions allows up to 32 tool calls per message or response,
   128 KiB of arguments per call, and 2 MiB of streamed arguments in total.
   Reasoning output items are never returned to Chat Completions clients.
 - The raw Codex App Server target uses a trusted local bearer and has a
@@ -387,13 +391,15 @@ conversational contract for a trusted local backend.
 - The generated Codex App Server configuration disables agent spawning and
   request/stream retries. The relay rejects deferred tool search, hosted
   connector/MCP OAuth, account/auth RPCs, marketplace/plugin/configuration
-  mutations, per-thread provider/model/fallback overrides, and path/history/
+  mutations, per-thread provider/configuration/fallback overrides, and path/history/
   rollout selectors on resume/fork. Supported inline function/custom and local
   direct tools remain inside the high-trust boundary; this is not full App
   Server/MCP/agent parity.
 - Successful threads are stored in a protected per-registration/runtime
-  binding. A resume after restart must match that identity and model; unknown
-  or foreign thread IDs fail closed.
+  binding. A resume must match that identity. Unknown or foreign thread IDs
+  fail closed. A resume or turn can specify another catalog model. The binding
+  keeps the original model, so a later resume without an explicit model can
+  fail if the original leaves the catalog.
 
 - Local API callers do not receive provider tokens through the gateway
   protocol, responses, errors, or deliberate logs.
@@ -492,13 +498,73 @@ Anthropic's Agent SDK quickstart says that, unless previously approved, third
 parties may not offer Claude.ai login or plan rate limits for their products.
 The wizard offers a Claude setup path, which relates to that restriction even
 though sign-in stays in the official CLI. Relmio has no Anthropic approval, and
-the question is unresolved. The local wizard passed an owner-run live test on
-2026-11-05. VPS discovery also passed; VPS install, replace, renew, sign-out and
-removal have not been run live.
-The [wizard source check](claude-wizard-source-check-2026-11-04.md) records the
-sources. OpenAI flows are unchanged; the check re-read the Sign in with ChatGPT
-Terms (Effective November 4, 2026), and the persistent remote token storage and
+the question is unresolved. Since November 12, 2026, Anthropic's
+[Usage Policy](https://www.anthropic.com/legal/aup) has also prohibited
+providing access to Claude through unauthorized means, "including services
+that route requests through consumer subscriptions". Anthropic has not said
+publicly whether an owner-only, self-hosted adapter is authorized, and it says
+it may bill third-party tool use to usage credits or enforce its rules without
+prior notice, which can affect your Claude account. See
+[Policy risk](claude-subscription.md#policy-risk). Your own Anthropic API key
+in n8n's built-in Anthropic credential needs no Relmio companion; see
+[the recommended route](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n).
+The local wizard passed an owner-run live test on 2026-11-05. VPS discovery
+also passed; VPS install, replace, renew, sign-out and removal have not been
+run live.
+The [2026-12-11 source check](claude-source-check-2026-12-11.md) is the current
+record. The historical
+[2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md)
+re-read the Sign in with ChatGPT Terms (Effective November 4, 2026). OpenAI
+flows are unchanged, and the persistent remote token storage and
 connected-application questions stay open.
+
+### SuperGrok companion custody
+
+The experimental SuperGrok runtime (**Grok on this computer**, **Grok for
+n8n**, **Grok on my server**) runs the pinned official Grok CLI 1.0.13 for
+sign-in and sign-out, and Relmio's handler for requests.
+
+- **Session volume.** The CLI saves its login in `auth.json` in the
+  `grok-home` Docker volume, mounted at `/home/node/.grok`. Relmio adds only
+  `.relmio-fresh-session.json`, which holds a schema number, a kind label and
+  the install ID. Root, Docker administrators and anyone with a backup of the
+  volume can read the login. On Linux without user-namespace remapping, so can
+  an unconfined host process running as `1000:1000`.
+- **What Relmio reads.** For each request the handler opens `auth.json`
+  without following links, checks the owner-only mode and size, and uses only
+  the access token and its expiry. The file can also hold a refresh token;
+  Relmio parses it with the rest of the file and does not use it.
+- **What leaves the machine.** Requests go to `cli-chat-proxy.grok.com` with
+  the access token, the CLI's `xai-grok-cli` token type, the pinned CLI version
+  and headless-mode headers, a `relmio` client identifier and a
+  `relmio/<version> grok/1.0.13` user agent. The body carries the messages from
+  n8n or your local app, any image URLs or image data, tool definitions and
+  tool results. Before a request that names a model other than `grok-build`,
+  the handler also fetches the account catalog.
+- **Sign-in output.** On this computer the CLI prints the sign-in link and
+  code in your terminal. On a VPS, Relmio reads the last 60 lines of the
+  sign-in container's log over SSH and shows only the link, without its query,
+  and the code. Docker keeps that log on the VPS until the next sign-in or
+  sign-out, or removal.
+- **Relmio key.** An independent 32-byte bearer. Relmio stores only its
+  SHA-256, and the plaintext appears once. Anyone who holds it and can reach
+  the runtime can spend your Grok usage and send content under your account.
+  It does not reveal the Grok login.
+- **Logs.** The handler writes no request logs, and error responses carry
+  fixed codes. n8n's execution history may keep prompts and replies, depending
+  on your n8n settings.
+- **Provider side.** SpaceXSI receives sign-in, sign-out and inference traffic
+  under the terms of your Grok plan. The ordinary Consumer Terms offer a
+  training choice. Under the [X-Subscription Terms](https://spacexsi.com/legal/x-subscription-terms-of-service)
+  of December 21, 2026, SpaceXSI may use content to train its own or third-party
+  models, subject to disclosures or user settings. Safety, security and
+  evaluation uses can continue after an opt-out. Whether the CLI proxy follows
+  that setting is unknown. Zero data retention is a team or enterprise setting.
+- **Model provider and charges.** On The X Subscription, third-party models
+  send data to their provider and use prepaid credit from the first request,
+  even with weekly usage left. Relmio marks every listed model `owned_by: xai`.
+  That label does not identify the provider. Whether this CLI catalog includes
+  third-party models and how the proxy is billed remain unknown.
 
 ### AI Assistant companion image integrity
 
@@ -533,7 +599,10 @@ Before a test, the browser obtains an ephemeral RSA-OAEP SHA-256 public key
 from the local wizard, clears the credential input, and retains only ciphertext
 and key ID in page memory. The matching private key remains only in the local
 server's in-memory, time-limited, bounded session map and can be invalidated
-explicitly. Prompts and transcript are not persisted server-side.
+explicitly. The wizard does not persist prompts or the transcript. **Forget
+tester** invalidates the wizard's key and clears the browser transcript.
+Codex may keep its own thread history in the connection's `codex-state`
+Docker volume. Docker administrators can read it and backups may retain it.
 
 The Test AI Chat interface distinguishes connection setup, waiting for the
 first text, active streaming, completion, interruption, and failure. Its atomic
@@ -634,8 +703,11 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   Signing out of ChatGPT or removing the sidecar signs out of images first.
   If that sign-out does not finish, removal stops and keeps the volume so you
   can try again; if OpenAI does not confirm the revocation, the dashboard says
-  so and removal still deletes the volume. Anyone who can run workflows in
-  that n8n can make images with the account.
+  so and removal still deletes the volume. If the sidecar is stopped, a
+  short-lived container from its installed image does the image sign-out. It
+  uses the original Docker network, or Docker's default bridge when that
+  network is gone or was replaced. Anyone who can run workflows in that n8n
+  can make images with the account.
 - **Transmits:** sign-in, token exchange, refresh and revocation go to
   `https://auth.openai.com`. Image requests go to
   `https://chatgpt.com/backend-api/codex/images/generations` or
@@ -647,7 +719,8 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   type, the last six characters of the account ID, and the pending code with
   its verification page. Tokens and the device code's internal ID stay in the
   sidecar's store. On this computer, the dashboard runs the add-on's CLI with
-  `docker compose exec` in the owned running sidecar and reads only its
+  `docker compose exec` in the owned running sidecar, or in the short-lived
+  container described above when the sidecar is stopped, and reads only its
   one-line status.
 - **Logs:** the image sign-in helper uses fixed error messages. For some image
   request failures, the sidecar returns bounded OpenAI error fields after
@@ -780,9 +853,10 @@ steps and follow-up messages. Owner-facing behavior is in
   reasoning items (OpenAI's encrypted reasoning as received, and the
   reasoning summary) and assistant messages (output text and `phase`).
   Failed, incomplete or interrupted responses and Chat Completions requests
-  add nothing. It holds at most 4,096 items and 32 MiB, keeps each item for up
-  to 6 hours and drops the least recently used first. A restart or update
-  empties it.
+  add nothing. It holds at most 4,096 items and 32 MiB, uses each item for up
+  to 6 hours and drops the least recently used first. An expired item can stay
+  in the memory of an idle sidecar until the next completed response or a
+  request for that item. A restart or update empties it.
 - **Transmits:** a kept item goes only to
   `https://api.openai.com/v1/responses`, with the selected registration's
   token, as input to a later request that refers to its ID. Responses
@@ -820,17 +894,18 @@ model may repeat its content. Share the key only with trusted callers.
 
 ### Policy evidence and scope
 
-The [2026-12-02 source check](openai-source-check-2026-12-02.md) compares
+The [2026-12-22 source check](openai-source-check-2026-12-22.md) compares
 OpenAI's current sources with Relmio's implementation. The
-[2026-11-11 source check](openai-source-check-2026-11-11.md) is historical.
+[2026-12-02](openai-source-check-2026-12-02.md) and
+[2026-11-11](openai-source-check-2026-11-11.md) source checks are historical.
 
 | Recorded source finding | Scope |
 | --- | --- |
 | OpenAI documents dynamic registration for local open-source apps without a partner-issued client ID or client secret. | Relmio verifies identity, checks the separate ChatGPT plan grant, and uses the public Responses API. Eligibility, plan permission, model access, and successful inference are separate checks. |
 | The website's `/api/chat` returns `410 Gone`; the local path does not enable it. OpenAI's public cookbook request-access note applies to paid or remotely hosted apps. | Hosted site work is outside this migration. |
-| SIWC Terms §1, effective November 4, 2026, says persistent authentication tokens must be local and user-controlled, not in a remote or managed environment. The self-hosted VM guide describes a protected transfer. [Service Terms](https://openai.com/policies/service-terms/) section 15, updated November 13, 2026, incorporates the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). | Those texts do not resolve persistent VPS storage. No provider-approval claim is made. |
+| SIWC Terms §1, effective November 4, 2026, says persistent authentication tokens must be local and user-controlled, not in a remote or managed environment. The self-hosted VM guide describes a protected transfer. [Service Terms](https://openai.com/policies/service-terms/) section 15, updated December 14, 2026, incorporates the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). | Those texts do not resolve persistent VPS storage. No provider-approval claim is made. |
 | SIWC Terms §3.1, effective November 4, 2026, limits plan use to the authenticated user's activity or expressly authorized automation, on a runtime only that user controls, inside the connected application. A consent checkbox does not authorize another person's triggers or unrelated-tool access. | Whether an OpenAI-compatible endpoint for n8n fits that rule is open. This review claims no Terms compliance. |
-| OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/), effective November 20, 2026, require prior review and approval for services that give third parties direct access to OpenAI models. An app does not need that review merely because it uses models for its own features. | The source check does not establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved it. |
+| OpenAI's [Usage Policies](https://openai.com/policies/usage-policies/), effective December 17, 2026, require prior review and approval for services that give third parties direct access to OpenAI models. This rule took effect on November 20, 2026. An app does not need that review merely because it uses models for its own features. | The source check does not establish how OpenAI classifies Relmio's n8n endpoint or that OpenAI approved it. |
 
 These findings are source observations, not legal advice, runtime acceptance,
 or an interpretation of an owner's separate hosted application.
@@ -846,7 +921,7 @@ Relmio applies the documented distinctions as engineering controls:
 - The n8n AI Assistant's **OpenAI** provider uses an operator's Platform API
   key entered directly in n8n; Relmio never receives it. Pointing the
   Assistant at the SIWC sidecar is the owner's choice and stays open under
-  SIWC Terms §2. It passed one live test on 2026-10-07, on one account and
+  SIWC Terms §3.1. It passed one live test on 2026-10-07, on one account and
   model; see [AI Assistant](ai-assistant.md#optional-chatgpt-plan-sidecar).
 - Consent to background workflow use is separate from the ChatGPT plan grant.
 
@@ -856,10 +931,26 @@ supported path. See the dated source check for reviewed official sources and
 implementation evidence. Applicable OpenAI Terms remain the account owner's
 responsibility.
 
+### xAI policy evidence
+
+The [2026-12-11 xAI source check](xai-source-check-2026-12-11.md) compares
+SpaceXSI's (xAI) sources with the SuperGrok runtime.
+
+| Recorded source finding | Scope |
+| --- | --- |
+| The Acceptable Use Policy, effective August 14, 2026, prohibits "Accessing the Services through unauthorized automated or non-human means, whether through a bot, script, or otherwise" and circumventing rate limits. | Whether a companion that reuses the Grok CLI's session for n8n counts as authorized is open. |
+| The Terms of Service, last updated October 27, 2026, say you "may not share your account credentials or make your account available to anyone else". | Anyone who can run workflows in the selected n8n can use the account through the companion. |
+| Grok Build lists device-code sign-in for "SSH sessions, containers, headless hosts" and API keys for "Scripts, CI/CD, headless automation". | Relmio uses device sign-in for an unattended companion and offers no API-key path. |
+| The open-source Grok Build README shows calling `cli-chat-proxy.grok.com` with `grok login` credentials. | Product documentation and terms do not cover third-party apps doing this. No SpaceXSI approval is claimed. |
+
+These are source observations, not legal advice or a terms compliance
+determination.
+
 ## Dependency policy
 
-The current package requires Node.js 24 or newer and pins `jose` `6.2.12`,
-`ws` `8.23.1`, and `ssh2` `1.17.0`. The SIWC runtime collector packages an
+The current package requires Node.js 24 (24.24.0 or newer) or Node.js 26
+(26.15.0 or newer), the releases with the 2026-12-09 security fixes, and pins `jose` `6.2.12`,
+`ws` `8.23.4`, and `ssh2` `1.17.0`. The SIWC runtime collector packages an
 explicit source allowlist with a generated lock for pinned runtime
 dependencies. Do not substitute moving package versions or include credentials
 in a build context. Follow the upgrade checklist in [maintenance.md](maintenance.md).

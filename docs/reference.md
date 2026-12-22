@@ -152,6 +152,7 @@ named environment variable rather than placing it in the command:
 
 ```bash
 read -r -s RELMIO_CODEX_CLIENT_CREDENTIAL
+export RELMIO_CODEX_CLIENT_CREDENTIAL
 printf '\n'
 codex --remote ws://127.0.0.1:14500 \
   --remote-auth-token-env RELMIO_CODEX_CLIENT_CREDENTIAL

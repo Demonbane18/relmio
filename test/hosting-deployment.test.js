@@ -3,6 +3,7 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { createHostingDeploymentPlan } from "../src/domain/hosting-deployment.js";
+import { LOCAL_MODEL_RUNTIME_IMAGE } from "../src/local-model/runtime.js";
 
 // start.sh is the Linux container entrypoint (set -eu, ${#SEARXNG_SECRET}).
 // Native Windows has no sh, and this child PATH cannot locate one. An absolute
@@ -64,7 +65,8 @@ test("validated manual plan names only new private resources and includes self-c
   assert.equal(plan.verification, "not-live-tested");
   assert.match(plan.files.find(file => file.name === "INSTRUCTIONS.md").content, /\/api\/pull/u);
   const artifact = plan.files.map(file => file.content).join("\n");
-  assert.match(artifact, /ollama\/ollama:0\.34\.4@sha256:/u);
+  assert.match(artifact, /ollama\/ollama:\d+\.\d+\.\d+@sha256:[a-f0-9]{64}/u);
+  assert.ok(artifact.includes(LOCAL_MODEL_RUNTIME_IMAGE));
   assert.doesNotMatch(artifact, /(^|\s)(?:10531|privileged:|docker\.sock)(?:\s|$)/u);
   assert.doesNotMatch(artifact, /type:\s*web/u);
   assert.doesNotMatch(artifact, /RENDER_CONNECT_INTERNAL_ADDRESS/u);
