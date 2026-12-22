@@ -8,8 +8,8 @@ import { CODEX_CLI_VERSION } from "../services/model-discovery.mjs";
 export const GROK_BUILD_CLI_VERSION = "1.0.13";
 // Node.js base images patched by the security release of 2026-12-09, pinned to the
 // multi-arch index digest Docker Hub serves for each tag. Raise both with each release.
-export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8";
-export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070";
+export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202";
+export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 // What earlier releases wrote into the files they generated: their version and the Grok image base,
 // and why the runtime they built needs a security rebuild. Attestation also accepts the exact files each
 // of them generated, so an upgrade keeps their installs manageable, but owning an install does not make

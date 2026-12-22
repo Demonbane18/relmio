@@ -59,6 +59,18 @@ the `linux/amd64` image config reports the expected `NODE_VERSION`:
 | `node:24.24.0-bookworm-slim` | `sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8` | amd64, arm64/v8, ppc64le |
 | `node:22.24.0-bookworm-slim` | `sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070` | amd64, arm/v7, arm64/v8, ppc64le |
 
+Update, 2026-12-22: Docker rebuilt both images for the same Node.js versions
+after the review above, so Relmio 0.25.2 pins the rebuilt ones. The registry API
+returned these digests for the tags, and the earlier digests still resolve:
+
+| Tag | Index digest | Platforms |
+| --- | --- | --- |
+| `node:24.24.0-bookworm-slim` | `sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202` | amd64, arm64/v8, ppc64le |
+| `node:22.24.0-bookworm-slim` | `sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e` | amd64, arm/v7, arm64/v8, ppc64le |
+
+The Node.js release index was read again on the same day. Node.js 26.15.1 is
+newer than the floor and is not a security release, so the floors stay.
+
 Not verified here: running the pinned Windows archives on native Windows, and
 pulling or building the pinned images with a Docker engine.
 
