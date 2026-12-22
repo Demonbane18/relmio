@@ -1109,7 +1109,7 @@ export const GUIDE_ERRORS = {
     },
     invalid_grant: {
       title: "Sign in again",
-      say: "OpenAI no longer accepts this sign-in, so Relmio cleared it.",
+      say: "OpenAI no longer accepts this sign-in.",
       steps: ["Complete a fresh sign-in for the same account.", "Relmio does not switch accounts or fall back to API billing."],
     },
     // Answers from the Codex Chat Adapter, SuperGrok and Claude endpoints. The

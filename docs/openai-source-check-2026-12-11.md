@@ -416,7 +416,7 @@ or use of the bridge.
 | --- | --- | --- |
 | `subscription_sharing_usage_unavailable` (`:910-914`) and `subscription_sharing_user_unavailable` (`:915-919`) | **Confirmed.** "Try again later with the same account." matches the Errors page quotes above. | None. |
 | `access_denied` (`:887-894`) | **Confirmed.** "A declined plan request leaves your existing sign-in as it was." matches "retain the sign-in". Code: `src/services/oauth.js:135-140`. | None. |
-| `invalid_grant` (`:1006-1010`) | **Imprecise.** "OpenAI no longer accepts this sign-in, so Relmio cleared it." fits a failed refresh, where Relmio drops the tokens (`src/services/siwc-session.mjs:676-678,776-777`). The same code can come from the first code exchange (`oauth.js:28-29`), when nothing was stored. | Optional: "OpenAI did not accept this sign-in or its renewal, so Relmio cannot use it." |
+| `invalid_grant` | **Fixed on 2026-12-22.** The entry now says "OpenAI no longer accepts this sign-in." The earlier ending, "so Relmio cleared it", fits only a failed refresh, where Relmio drops the tokens (`src/services/siwc-session.mjs`). The same code can come from the first code exchange (`src/services/oauth.js`), when nothing was stored. | None. |
 | `images_login_failed` and `images_device_login_disabled` (`:960-969`) | **Confirmed** for Codex device code sign-in by the Codex authentication quote above. Whether that sign-in may serve Relmio's image route stays **Open**. | None. |
 
 No new entry claims OpenAI approval or support.

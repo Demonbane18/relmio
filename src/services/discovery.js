@@ -116,6 +116,7 @@ async function readInventory(remote, command, prior) {
       (!classified.candidates.length && classified.resolved.some((row) => row.image === null)))) {
     throw connectError("vps_docker_read_failed");
   }
+  if (runningOnly) classified.incomplete = !readable;
   return classified;
 }
 
@@ -125,6 +126,8 @@ export async function discoverN8n(remote) {
   const dockerVersion = remote.host?.dockerVersion ?? (await runReadOnly(remote, DOCKER_VERSION_COMMAND)).trim();
   const composeVersion = (await runReadOnly(remote, COMPOSE_VERSION_COMMAND)).trim();
   let classified = await readInventory(remote, RUNNING_FACTS);
+  // A running row that could not be read may be a worker, so later worker checks stay unverified.
+  const { incomplete } = classified;
   if (!classified.containers.length) {
     classified = await readInventory(remote, STOPPED_FACTS, classified);
   } else if (classified.containers.some((item) => item.composeProject && !item.n8nSandboxPresent)) {
@@ -146,6 +149,7 @@ export async function discoverN8n(remote) {
     reverseProxy,
     hints,
     findings,
+    ...(incomplete ? { incomplete } : {}),
     ...(containers.length === 0 ? { noneFoundMessage: NONE_FOUND_MESSAGE } : {}),
   };
 }
@@ -220,8 +224,8 @@ function parseNetworkRecords(output, networkNames) {
 
 // `group` is the discovered n8n containers of the selected one's Compose
 // project, or every container without a project; the probe reads them in the
-// same command, at most 16 names.
-export async function discoverNetworks(remote, containerName, { group = [] } = {}) {
+// same command, at most 16 names. `incomplete` says discovery missed a running row.
+export async function discoverNetworks(remote, containerName, { group = [], incomplete = false } = {}) {
   const selectedName = validateDockerName(containerName);
   const discovered = new Map();
   for (const container of Array.isArray(group) ? group : []) {
@@ -258,6 +262,7 @@ export async function discoverNetworks(remote, containerName, { group = [] } = {
     support,
     overlays: new Set(networks.filter((name) => networkRecords.get(name).Driver === "overlay")),
     version,
+    inventoryIncomplete: incomplete,
   });
   return {
     networks,

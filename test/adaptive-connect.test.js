@@ -33,7 +33,7 @@ async function check(host) {
   const container = discovery.containers.find((item) => item.recommended) ?? null;
   if (!container) return { discovery, discoverCommands, networks: null, probeCommands: 0 };
   const group = discovery.containers.filter((item) => item.composeProject === container.composeProject);
-  const networks = await discoverNetworks(remote, container.name, { group });
+  const networks = await discoverNetworks(remote, container.name, { group, incomplete: discovery.incomplete });
   return { discovery, discoverCommands, container, networks, probeCommands: remote.calls.length - discoverCommands };
 }
 
@@ -260,6 +260,16 @@ test("Server check on a split queue: the queue row follows the network the owner
   assert.match(queue.text, /\bproxy\b/u);
   assert.equal(serverCheck(result, "n8n_default").rows.queue.level, "pass");
   assert.deepEqual(serverCheck(result).rows.ssrf, { id: "ssrf", level: "pass", text: "This n8n does not block private addresses.", flows: [] });
+});
+
+test("Server check warns about a worker off the chosen network even when the execution mode cannot be read", async () => {
+  const host = hostingerHost({ mainNetworks: ["n8n_default", "proxy"] });
+  for (const container of host.containers) if (container.env) container.env = ["EXECUTIONS_MODE_FILE=/run/secrets/private-mode"];
+  const result = await check(host);
+  assert.deepEqual([result.networks.probe.topology.mode, result.networks.probe.topology.workers.found], ["unknown", 3]);
+  const queue = serverCheck(result, "proxy").rows.queue;
+  assert.deepEqual([queue?.level, queue?.code], ["warn", "n8n_queue_worker_off_network"]);
+  assert.notEqual(serverCheck(result, "n8n_default").rows.queue?.code, "n8n_queue_worker_off_network");
 });
 
 test("Server check with settings in a file and no version label: what could not be read warns, and the path never appears", async () => {

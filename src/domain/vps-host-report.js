@@ -170,7 +170,7 @@ function probeRows(networks, networkName) {
   const shared = Array.isArray(topology?.sharedNetworks) ? topology.sharedNetworks : [];
   if (hasFinding(networks, "n8n_queue_unverified")) {
     rows.push(row("queue", "warn", CONNECT_CODES.n8n_queue_unverified.say, [], "n8n_queue_unverified"));
-  } else if (topology?.mode === "queue" && found > 0 && networkName !== null && !shared.includes(networkName)) {
+  } else if (found > 0 && networkName !== null && !shared.includes(networkName)) {
     rows.push(row("queue", "warn", `Some n8n workers are not on ${networkName}, so workflows that run on them may not reach Relmio.`, [], "n8n_queue_worker_off_network"));
   } else if (topology?.mode === "queue" && found > 0) {
     rows.push(row("queue", "pass", `Relmio found ${found} ${found === 1 ? "worker" : "workers"} for this n8n${networkName === null ? "" : " on the selected network"}.`));

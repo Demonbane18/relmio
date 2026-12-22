@@ -1643,7 +1643,10 @@ function requireDiscoveredNetwork(state, containerName, networkName) {
 function discoveredGroup(state, containerName) {
   const containers = state.discovery?.containers ?? [];
   const project = containers.find((candidate) => candidate.name === containerName)?.composeProject ?? null;
-  return containers.filter((candidate) => (candidate.composeProject ?? null) === project);
+  return {
+    group: containers.filter((candidate) => (candidate.composeProject ?? null) === project),
+    incomplete: state.discovery?.incomplete === true,
+  };
 }
 
 export function safeErrorMessage(error) {
@@ -6116,7 +6119,7 @@ async function handleApi(request, response, path, state) {
       };
       const result = refreshKey === null
         ? await state.services.discoverN8n(connection)
-        : await state.services.discoverNetworks(connection, refreshKey, { group: discoveredGroup(state, refreshKey) });
+        : await state.services.discoverNetworks(connection, refreshKey, discoveredGroup(state, refreshKey));
       requireUnchangedVpsSession(state, snapshot);
       if (refreshKey === null) state.discovery = result;
       else state.networksByContainer.set(refreshKey, result);
@@ -6904,7 +6907,7 @@ async function handleApi(request, response, path, state) {
       const freshNetworks = await state.services.discoverNetworks(
         connection,
         body.containerName,
-        { group: discoveredGroup(state, body.containerName) },
+        discoveredGroup(state, body.containerName),
       );
       requireFreshAssistantInstallState(reviewedPlan, freshNetworks, body);
       requireAssistantNetworkSupport(freshNetworks, body.networkName, includeSearxng);

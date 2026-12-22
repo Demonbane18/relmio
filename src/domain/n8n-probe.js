@@ -495,7 +495,9 @@ const list = (names) => (names.length === 1 ? names[0] : `${names.slice(0, -1).j
 // Instance facts for the selected n8n and the containers that share its
 // deployment: its Compose project, or with no project, other n8n workers.
 // `support` and `overlays` describe the selected container's networks.
-export function summarizeInstance({ selected, peers = [], discovered = new Map(), support = {}, overlays = new Set(), version = null }) {
+export function summarizeInstance({
+  selected, peers = [], discovered = new Map(), support = {}, overlays = new Set(), version = null, inventoryIncomplete = false,
+}) {
   const hint = (record) => discovered.get(record.name)?.roleHint;
   const role = (record) => (record.unknown ? "unknown"
     : record.commands.has("worker") ? "worker" : record.commands.has("webhook") ? "webhook"
@@ -507,7 +509,7 @@ export function summarizeInstance({ selected, peers = [], discovered = new Map()
     const expected = discovered.get(peer.name);
     return !expected || (CONTAINER_ID.test(expected.id) && peer.id.startsWith(expected.id));
   });
-  const incomplete = live.length !== peers.length || live.some(peer => role(peer) === "unknown");
+  const incomplete = inventoryIncomplete || live.length !== peers.length || live.some(peer => role(peer) === "unknown");
   const members = live.filter(peer => own?.composeProject || role(peer) !== "main");
   const workers = members.filter((peer) => role(peer) === "worker");
   const considered = [selected, ...members];
