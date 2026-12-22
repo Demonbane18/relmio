@@ -664,6 +664,23 @@ runner is for development and testing. For production,
 its sandbox service with Sysbox runners on infrastructure you control, or
 Daytona if a third party may process workflow data.
 
+## Build n8n workflows with your own coding agent
+
+Codex or Claude Code can connect to n8n's MCP server from n8n 2.2.0, build
+or edit workflows from 2.13.0 and test with pinned data from 2.15.0.
+Relmio never receives your MCP token. Its skill covers private connections
+for self-hosted n8n. Start with read-only access where available and
+review each run. Even pinned tests can run code or write files.
+
+```sh
+npx skills add Demonbane18/relmio --skill relmio-n8n
+```
+
+Check the credential and Base URL before running an
+[example workflow](https://github.com/Demonbane18/relmio/tree/main/examples/n8n).
+A paid OpenAI key can incur charges. See the
+[coding agent guide](https://relmio.jpfusin.tech/docs/agentic-n8n).
+
 ## Codex App Server and Chat Adapter
 
 The local **Codex App Server** keeps its WebSocket protocol and relays to the
@@ -734,6 +751,7 @@ bundles must not hold the local bearer or call it directly.
 - https://relmio.jpfusin.tech/docs/local-models
 - https://relmio.jpfusin.tech/docs/hosting-compatibility
 - https://relmio.jpfusin.tech/docs/ai-assistant
+- https://relmio.jpfusin.tech/docs/agentic-n8n
 - https://relmio.jpfusin.tech/docs/troubleshooting
 - https://relmio.jpfusin.tech/docs/security
 - https://relmio.jpfusin.tech/changelog

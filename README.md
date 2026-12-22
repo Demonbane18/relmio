@@ -691,6 +691,23 @@ Daytona if a third party may process workflow data.
 
 [Read the AI Assistant guide](https://relmio.jpfusin.tech/docs/ai-assistant)
 
+## Build n8n workflows with your own coding agent
+
+Codex or Claude Code can connect to n8n's MCP server from n8n 2.2.0, build
+or edit workflows from 2.13.0 and test with pinned data from 2.15.0.
+Relmio never receives your MCP token. Its skill covers private connections
+for self-hosted n8n. Start with read-only access where available and
+review each run. Even pinned tests can run code or write files.
+
+```sh
+npx skills add Demonbane18/relmio --skill relmio-n8n
+```
+
+Check the credential and Base URL before running an
+[example workflow](examples/n8n/). A paid OpenAI key can incur charges.
+
+[Read the coding agent guide](https://relmio.jpfusin.tech/docs/agentic-n8n)
+
 ## Codex App Server and Chat Adapter
 
 The local **Codex App Server** keeps its WebSocket client protocol and relays
@@ -778,6 +795,7 @@ permission, unsupported-capability, rate-limit, or usage error.
 - [VPS and n8n](https://relmio.jpfusin.tech/docs/vps-and-n8n)
 - [SuperGrok on a VPS](https://relmio.jpfusin.tech/docs/vps-supergrok)
 - [n8n AI Assistant](https://relmio.jpfusin.tech/docs/ai-assistant)
+- [Build with your coding agent](https://relmio.jpfusin.tech/docs/agentic-n8n)
 - [Security and policy notes](https://relmio.jpfusin.tech/docs/security)
 - [Private local models](https://relmio.jpfusin.tech/docs/local-models)
 - [Hosting compatibility](https://relmio.jpfusin.tech/docs/hosting-compatibility)

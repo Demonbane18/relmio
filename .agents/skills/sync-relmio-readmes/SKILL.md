@@ -1,6 +1,8 @@
 ---
 name: sync-relmio-readmes
 description: Keep Relmio's GitHub and npm READMEs factually aligned when setup, installer, compatibility, provider, safety, or other user-visible package behavior changes. Preserve each render target and verify the packaged npm README without authorizing publication.
+metadata:
+  internal: "true"
 ---
 
 # Synchronize Relmio READMEs
