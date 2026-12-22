@@ -173,6 +173,9 @@ function hasUnsupportedInput(item) {
     if (unsupportedInputTypes.has(value.type)) return true;
     for (const key in value) {
       const child = value[key];
+      // A configuration update can carry JSON Schemas, whose examples may use any word as "type".
+      if (item.type === "configuration_update" && isObject(child) &&
+          (key === "parameters" && value.type === "function" || key === "schema" && value.type === "json_schema")) continue;
       if (child !== null && typeof child === "object") pending.push(child);
     }
   }
