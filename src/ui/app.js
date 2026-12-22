@@ -36,7 +36,7 @@ const state = {
   loginIntent: { purpose: "sign-in" },
   catalogLabels: new Map(),
   vpsOwner: null,
-  vpsReplacementReview: null,
+  vpsStoppedOwnerReview: null,
   vpsOwnerUpdate: null,
   vpsImagesGeneration: 0,
   vpsImagesTimer: null,
@@ -1007,6 +1007,8 @@ const siwc = createSiwcControls({
   onChange(account) {
     invalidateReviewedPlan();
     state.catalogLabels.clear();
+    // Source account changes invalidate a pause on the server, but not a sign-out.
+    if (state.vpsStoppedOwnerReview?.account.session !== "signed-out") state.vpsStoppedOwnerReview = null;
     resetVpsOwner();
     renderAuthStatus(account);
   },
@@ -1841,8 +1843,8 @@ function clearEndedVpsConnectionState({ preserveOwner = false } = {}) {
   element("container-select").replaceChildren();
   element("network-select").replaceChildren();
   element("detected-vps-integration-management").hidden = true;
-  // The next connection must match a sign-out receipt before offering replacement.
-  if (!preserveOwner || state.vpsOwner?.account?.session === "signed-out") resetVpsOwner();
+  // Never show stopped-owner controls until the next connection matches the review.
+  if (!preserveOwner || state.vpsOwner?.reviewedStopped) resetVpsOwner();
   else if (state.vpsOwner) state.vpsOwner.checkedAt = 0;
 }
 
@@ -2129,11 +2131,10 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
   state.vpsOwner = { ...target, state: status.state,
     registrationId: status.registrationId ?? account?.registrationId ?? status.staging?.registrationId, account,
     reviewedStopped, reviewedAt, checkedAt: 0 };
-  // Reconnecting checks the default n8n first. Keep sign-out separate from the
-  // current selection until a fresh status matches the reviewed destination.
+  // Reconnecting checks the default n8n first. Keep the stopped owner separate
+  // from the selection until fresh status matches the reviewed destination.
   if (reviewedStopped) {
-    state.vpsReplacementReview = account?.session === "signed-out" && !account.planEnabled &&
-      account.ownership === "owned" ? state.vpsOwner : null;
+    state.vpsStoppedOwnerReview = account?.ownership === "owned" ? state.vpsOwner : null;
   }
   const stopped = status.state === "stopped" && !account && Boolean(status.registrationId);
   element("vps-owner-inspect-row").hidden = !stopped;
@@ -2586,13 +2587,13 @@ async function checkVpsOwner(button, { quiet = false } = {}) {
     const destination = result.destination;
     current.n8nContainerId = destination?.n8nContainerId;
     current.networkId = destination?.networkId;
-    const prior = state.vpsReplacementReview ?? state.vpsOwner;
-    const fresh = prior?.reviewedStopped && prior.account && recentOwnerReview(prior.reviewedAt, prior);
+    const prior = state.vpsStoppedOwnerReview;
+    const fresh = prior && recentOwnerReview(prior.reviewedAt, prior);
     const sameTarget = fresh && sameVpsOwnerTarget(prior, current);
     if (sameTarget && result.state === "stopped" && result.registrationId === prior.registrationId) {
       renderVpsOwner({ ...result, account: prior.account }, { reviewedStopped: true, reviewedAt: prior.reviewedAt });
     } else {
-      if (!fresh || sameTarget) state.vpsReplacementReview = null;
+      if (!fresh || sameTarget) state.vpsStoppedOwnerReview = null;
       renderVpsOwner(result);
     }
     const owner = state.vpsOwner;
@@ -2686,6 +2687,7 @@ async function manageVpsOwner(action, button) {
         ...(action === "enable-plan" ? { backgroundConsent: true } : {}),
       } }));
     if (!result) return;
+    state.vpsStoppedOwnerReview = null;
     renderVpsOwner({ state: result.runtimeStopped ? "stopped" : "owned",
       registrationId: result.account.registrationId, account: result.account,
       destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } },
