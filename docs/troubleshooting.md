@@ -136,7 +136,7 @@ you already have.
 macOS, Linux, WSL, or Git Bash:
 
 ```bash
-curl -fsSL https://relmio.jpfusin.tech/install.sh | sh
+curl -fsSL --connect-timeout 10 --retry 3 https://relmio.jpfusin.tech/install.sh | sh
 ```
 
 Homebrew (macOS or Linux):
@@ -154,7 +154,7 @@ irm https://relmio.jpfusin.tech/install.ps1 | iex
 Windows Command Prompt:
 
 ```bat
-for /f "delims=" %F in ("%TEMP%\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else ("%SystemRoot%\System32\curl.exe" -fsSL --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F")
+for /f "delims=" %F in ("%TEMP%\relmio-install-%RANDOM%-%RANDOM%-%RANDOM%.cmd") do @if exist "%~F" (exit /b 80) else ("%SystemRoot%\System32\curl.exe" -fsSL --connect-timeout 10 --retry 3 --remove-on-error https://relmio.jpfusin.tech/install.cmd -o "%~F" && set "RELMIO_SELF_DELETE=%~F" && call "%~F")
 ```
 
 These commands do not require Node.js to be installed. The curl (outside Git
@@ -266,8 +266,10 @@ bypassed.
 | Symptom | Meaning | Fix |
 |---|---|---|
 | `node: command not found`, `node is not recognized`, or Node.js is older than 24.24.0 (24.x) or 26.15.1 (26.x) | The NPX fallback cannot use the local runtime, or it lacks the Node.js security fixes of 2026-12-09 and 2026-12-17. `relmio` prints `Warning: Node.js <version> is not a patched Node.js 24 or 26 release.` | Update Node.js, or use the macOS/Linux curl command or the native Windows PowerShell/Command Prompt command above. Either can run with a verified temporary runtime. Do not install Node.js on the VPS for the wizard. |
+| The install command prints nothing for more than a few seconds | The connection to `relmio.jpfusin.tech` stalled before the installer arrived. Commands copied before this fix could wait more than a minute without a message. | Press Control+C, copy the command above again and run it. It leaves a stalled connection after 10 seconds, says so and tries three more times. If it still fails, use another network. With a patched Node.js 24 or 26 you can also run `npx --yes --ignore-scripts --maxsockets=1 relmio@latest`, which does not use this website. |
+| `npx` shows its spinner for half a minute or longer | npm opens up to 15 connections at once, and some networks stall part of them. npm waits before it tries again. | Leave it running, or press Control+C and run `npx --yes --ignore-scripts --maxsockets=1 relmio@latest`. The hosted installers already use one connection. |
 | `curl` or `sh` is not recognized on Windows | The macOS/Linux command was pasted into a native Windows terminal. | Use the PowerShell command in PowerShell or the collision-safe temporary-file command shown above in Command Prompt. Git Bash is not required. If Command Prompt does not have `curl`, update Windows or use the PowerShell route. |
-| Git Bash reports that stdin or stdout is not a TTY | Direct NPX on older Git Bash can pass mintty pipes to native Node.js. | Use `curl -fsSL https://relmio.jpfusin.tech/install.sh \| sh`; the hosted launcher uses the bundled `winpty` bridge. For direct NPX on Git Bash 2.38.1 only, prefix the process with `MSYS=enable_pcon`. Do not add a global Git setting. |
+| Git Bash reports that stdin or stdout is not a TTY | Direct NPX on older Git Bash can pass mintty pipes to native Node.js. | Use `curl -fsSL --connect-timeout 10 --retry 3 https://relmio.jpfusin.tech/install.sh \| sh`; the hosted launcher uses the bundled `winpty` bridge. For direct NPX on Git Bash 2.38.1 only, prefix the process with `MSYS=enable_pcon`. Do not add a global Git setting. |
 | Windows cannot locate its built-in security tool or apply owner-only protection | The bootstrap may have started successfully, but the running wizard could not use the inbox Windows PowerShell security API to protect and verify its local files. | Setup stops before saving secrets. Ask the Windows administrator to allow the inbox security API, then retry. PowerShell, Command Prompt, `npx`, and other Windows launch methods all use this same check and do not bypass it. |
 | The bootstrap stays on a `Please wait` stage | Node.js is missing, older than the patched 24.24.0 or 26.15.1, another release line, not a program file on an absolute PATH entry, or has no `npx` in its folder, so the bootstrap is downloading, checking, or extracting a temporary Node.js 24 runtime. | Keep the terminal open while the deterministic stage messages advance. The runtime is verified before it runs and is not installed system-wide. After the wizard exits, the installer tries to remove its temporary files up to three times. |
 | `Temporary installer files remain at "..."; you can delete this directory.` | Cleanup could not remove the installer's temporary directory. The wizard's result is unchanged. | Wait for programs using the files to release them, then delete only the printed directory. It may contain the Node.js download, checksum files, unpacked runtime and, on Git Bash, a small runtime-path helper. |

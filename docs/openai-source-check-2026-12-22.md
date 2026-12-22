@@ -338,3 +338,24 @@ connection. Both now describe what happens.
 Terms' rule for connected applications, whether OpenAI permits this use or
 tokens stored on a server, live model access, token lifetime and charges, and
 what OpenAI keeps.
+
+## Addendum: installer downloads, December 23
+
+This change alters how the hosted installers download Relmio. It does not touch
+sign-in, plan permission, model access or stored credentials, so no other
+OpenAI document applies to it.
+
+The [Sign in with ChatGPT article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+was fetched again on December 23, 2026. It shows "Updated 21 days ago", the same
+revision as in the [source table](#sources-and-dates).
+
+**Identity, plan permission and capability.** Unchanged. The installers request
+no scope and call no OpenAI service.
+
+**Data.** The installers read the version of the installed Node.js. They fetch
+the script from `relmio.jpfusin.tech`, Relmio and its dependencies from
+`registry.npmjs.org`, and Node.js from `nodejs.org` only when no patched version
+is installed. The change adds no recipient and sends no new data. npm keeps its
+own debug log on this computer, as before.
+
+**Unknown.** Nothing new. The points above remain open.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   access,
@@ -14,6 +14,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -32,8 +33,9 @@ const pseudoTerminal =
   process.platform === "darwin" || process.platform === "linux"
     ? "python3"
     : null;
-const pipedInstallerCommand =
-  "curl -fsSL https://relmio.jpfusin.tech/install.sh | sh";
+// The command people copy, so the tests below run what is really published.
+const [pipedInstallerCommand] = (await readFile("README.md", "utf8"))
+  .match(/^curl .*\/install\.sh \| sh$/mu);
 const pseudoTerminalProgram = String.raw`
 import errno
 import os
@@ -563,15 +565,15 @@ test("curl installer scopes foreground wizard mode to both Relmio child paths", 
 
   assert.match(
     script,
-    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*"\$npx_path" --yes --ignore-scripts relmio@latest/u,
+    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*"\$npx_path" --yes --ignore-scripts --maxsockets=1 relmio@latest/u,
   );
   assert.match(
     script,
-    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*PATH=[^\n]+\\\s+"\$node_binary" "\$npx_cli" --yes --ignore-scripts relmio@latest/u,
+    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*PATH=[^\n]+\\\s+"\$node_binary" "\$npx_cli" --yes --ignore-scripts --maxsockets=1 relmio@latest/u,
   );
   assert.match(
     script,
-    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*MSYS2_ENV_CONV_EXCL=[^\n]+\\\s+PATH="\$windows_path" \\\s+"\$winpty_binary" "\$node_binary" --require "\$node_path_preload" "\$npx_cli" --yes --ignore-scripts relmio@latest/u,
+    /RELMIO_FOREGROUND_WIZARD=1\s+\\?\s*MSYS2_ENV_CONV_EXCL=[^\n]+\\\s+PATH="\$windows_path" \\\s+"\$winpty_binary" "\$node_binary" --require "\$node_path_preload" "\$npx_cli" --yes --ignore-scripts --maxsockets=1 relmio@latest/u,
   );
   assert.match(
     script,
@@ -647,6 +649,7 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
             "--yes",
             "--ignore-scripts",
+            "--maxsockets=1",
             "relmio@latest",
             "foreground=1",
           ]);
@@ -888,6 +891,7 @@ test(
     assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
       "--yes",
       "--ignore-scripts",
+      "--maxsockets=1",
       "relmio@latest",
     ]);
   },
@@ -921,6 +925,45 @@ test(
       /An interactive terminal is required to start Relmio/u,
     );
     await assert.rejects(readFile(log, "utf8"), { code: "ENOENT" });
+  },
+);
+
+test(
+  "the published curl command leaves a connection that never answers and tries again",
+  { skip: !pseudoTerminal },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "relmio-stalled-download-test-"));
+    const sockets = [];
+    const { promise: retried, resolve: retry } = Promise.withResolvers();
+    // Accepts connections and stays silent. Without a limit curl waits minutes and prints nothing.
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      if (sockets.push(socket) === 2) retry("tried again");
+    });
+    await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+    await writeFile(
+      join(root, ".curlrc"),
+      `connect-to = "relmio.jpfusin.tech:443:127.0.0.1:${server.address().port}"\n`,
+    );
+    const child = spawn("/bin/sh", ["-c", pipedInstallerCommand], {
+      env: { PATH: process.env.PATH, HOME: root, CURL_HOME: root },
+      stdio: "ignore",
+      detached: true,
+    });
+    let limit;
+    t.after(async () => {
+      clearTimeout(limit);
+      try { process.kill(-child.pid, "SIGKILL"); } catch { /* It already ended. */ }
+      for (const socket of sockets) socket.destroy();
+      server.close();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const outcome = await Promise.race([
+      retried,
+      new Promise((expired) => { limit = setTimeout(expired, 25_000, "still waiting"); }),
+    ]);
+    assert.equal(outcome, "tried again");
   },
 );
 
@@ -1004,6 +1047,7 @@ test(
     assert.deepEqual(invocation.slice(1), [
       "--yes",
       "--ignore-scripts",
+      "--maxsockets=1",
       "relmio@latest",
       "foreground=1",
     ]);

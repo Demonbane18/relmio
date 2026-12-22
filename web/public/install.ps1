@@ -114,8 +114,10 @@
         Write-RelmioInstallerMessage "Installed Node.js $installedNodeVersion has no $npxName in its folder; using a verified temporary runtime."
       } else {
         Write-RelmioInstallerMessage "Using installed Node.js $installedNodeVersion runtime."
+        Write-RelmioInstallerMessage "Starting the newest Relmio wizard. Please wait..."
         [Environment]::SetEnvironmentVariable("RELMIO_FOREGROUND_WIZARD", "1", "Process")
-        & (Join-Path $nodeDirectory $npxName) --yes --ignore-scripts relmio@latest
+        # One npm connection: some networks stall npm's default burst of up to 15.
+        & (Join-Path $nodeDirectory $npxName) --yes --ignore-scripts --maxsockets=1 relmio@latest
         $relmioStatus = $LASTEXITCODE
         if ($relmioStatus -ne 0) {
           throw "Relmio finished with status $relmioStatus."
@@ -201,13 +203,13 @@
       throw "The verified Node.js archive did not contain npm."
     }
 
-    Write-RelmioInstallerMessage "Starting the newest Relmio wizard."
+    Write-RelmioInstallerMessage "Starting the newest Relmio wizard. Please wait..."
     [Environment]::SetEnvironmentVariable("RELMIO_FOREGROUND_WIZARD", "1", "Process")
     # npm's .cmd bin shims call `node` from PATH, so expose the portable runtime to the child.
     $previousPath = $env:Path
     $pathChanged = $true
     $env:Path = (Split-Path -Parent $nodeBinary) + [IO.Path]::PathSeparator + $env:Path
-    & $nodeBinary $npxCli --yes --ignore-scripts relmio@latest
+    & $nodeBinary $npxCli --yes --ignore-scripts --maxsockets=1 relmio@latest
     $relmioStatus = $LASTEXITCODE
     if ($relmioStatus -ne 0) {
       throw "Relmio finished with status $relmioStatus."

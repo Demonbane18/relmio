@@ -32,7 +32,7 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /if %RELMIO_REMOVE_ATTEMPTS% GEQ 3/u);
   assert.doesNotMatch(script, /if "%RELMIO_EXIT_CODE%"=="0" set "RELMIO_EXIT_CODE=1"/u);
   assert.match(script, /echo Relmio installer: Temporary installer files remain at "%RELMIO_TEMPORARY_DIRECTORY%"; you can delete this directory\./u);
-  assert.match(script, /--yes --ignore-scripts relmio@latest/u);
+  assert.equal(script.match(/--yes --ignore-scripts --maxsockets=1 relmio@latest/gu)?.length, 2);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD=1"/gu)?.length, 2);
   assert.equal(script.match(/set "RELMIO_FOREGROUND_WIZARD="/gu)?.length, 2);
   assert.match(script, /^setlocal EnableExtensions DisableDelayedExpansion$/mu);
@@ -177,9 +177,8 @@ async function createInstalledNodeEnvironment({ npxExitCode = 0, nodeVersion = "
     join(fakeBin, "npx.cmd"),
     [
       "@echo off",
-      '> "%RELMIO_TEST_LOG%" echo %~1',
-      '>> "%RELMIO_TEST_LOG%" echo %~2',
-      '>> "%RELMIO_TEST_LOG%" echo %~3',
+      // The real npx.cmd also passes %* on. cmd splits %1, %2, ... at an equals sign.
+      '> "%RELMIO_TEST_LOG%" echo %*',
       '>> "%RELMIO_TEST_LOG%" echo foreground=%RELMIO_FOREGROUND_WIZARD%',
       `exit /b ${npxExitCode}`,
       "",
@@ -425,9 +424,7 @@ test(
 
     assert.match(stdout, /Using installed Node\.js v24\.24\.0 runtime/u);
     assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u), [
-      "--yes",
-      "--ignore-scripts",
-      "relmio@latest",
+      "--yes --ignore-scripts --maxsockets=1 relmio@latest",
       "foreground=1",
     ]);
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
@@ -444,11 +441,10 @@ test(
     const { stdout } = await runCmdInstaller(setup.env);
 
     assert.match(stdout, /Using installed Node\.js v26\.15\.1 runtime/u);
-    assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u).slice(0, 3), [
-      "--yes",
-      "--ignore-scripts",
-      "relmio@latest",
-    ]);
+    assert.equal(
+      (await readFile(setup.log, "utf8")).split(/\r?\n/u)[0],
+      "--yes --ignore-scripts --maxsockets=1 relmio@latest",
+    );
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
   },
 );
@@ -596,9 +592,7 @@ test(
 
     await assert.rejects(runCmdInstaller(setup.env), { code: 23 });
     assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u), [
-      "--yes",
-      "--ignore-scripts",
-      "relmio@latest",
+      "--yes --ignore-scripts --maxsockets=1 relmio@latest",
       "foreground=1",
     ]);
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
@@ -655,8 +649,8 @@ test(
       fakeCurl,
       [
         "@echo off",
-        'if not "%~4"=="-o" exit /b 91',
-        'copy /y "%RELMIO_TEST_INSTALL_SOURCE%" "%~5" >nul',
+        'if not "%~8"=="-o" exit /b 91',
+        'copy /y "%RELMIO_TEST_INSTALL_SOURCE%" "%~9" >nul',
         "exit /b %errorlevel%",
         "",
       ].join("\r\n"),
@@ -714,6 +708,7 @@ test(
     assert.deepEqual(invocation.slice(1), [
       "--yes",
       "--ignore-scripts",
+      "--maxsockets=1",
       "relmio@latest",
       "child-node-ok",
       "foreground=1",
@@ -849,9 +844,7 @@ test(
       [
         "@echo off",
         `> "${setup.log}" echo cwd=%CD%`,
-        `>> "${setup.log}" echo %~1`,
-        `>> "${setup.log}" echo %~2`,
-        `>> "${setup.log}" echo %~3`,
+        `>> "${setup.log}" echo %*`,
         "",
       ].join("\r\n"),
       "utf8",
@@ -882,7 +875,7 @@ test(
 
     const invocation = (await readFile(setup.log, "utf8")).trim().split(/\r?\n/u);
     assert.equal(invocation[0].replace(/^cwd=/iu, "").toLowerCase(), profile.toLowerCase());
-    assert.deepEqual(invocation.slice(1), ["--yes", "--ignore-scripts", "relmio@latest"]);
+    assert.deepEqual(invocation.slice(1), ["--yes --ignore-scripts --maxsockets=1 relmio@latest"]);
     await assert.rejects(readFile(marker, "utf8"), { code: "ENOENT" });
     const loggedNodes = (await readFile(nodeLog, "utf8")).split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
     const expectedNode = await realpath(join(setup.fakeBin, "node.exe"));

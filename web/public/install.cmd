@@ -42,9 +42,11 @@ if defined RELMIO_NODE_REJECT_REASON call :message "%RELMIO_NODE_REJECT_REASON%;
 goto :portable_runtime
 
 :use_installed_node
-call :message "Using installed Node.js %RELMIO_INSTALLED_NODE_VERSION% runtime; starting Relmio without a download."
+call :message "Using installed Node.js %RELMIO_INSTALLED_NODE_VERSION% runtime."
+call :message "Starting the newest Relmio wizard. Please wait..."
 set "RELMIO_FOREGROUND_WIZARD=1"
-call "%RELMIO_INSTALLED_NPX%" --yes --ignore-scripts relmio@latest
+rem One npm connection: some networks stall npm's default burst of up to 15.
+call "%RELMIO_INSTALLED_NPX%" --yes --ignore-scripts --maxsockets=1 relmio@latest
 set "RELMIO_CHILD_EXIT_CODE=%errorlevel%"
 set "RELMIO_FOREGROUND_WIZARD="
 exit /b %RELMIO_CHILD_EXIT_CODE%
@@ -149,10 +151,10 @@ if not exist "%RELMIO_NPX_CLI%" (
   exit /b 1
 )
 
-call :message "Starting the newest Relmio wizard."
+call :message "Starting the newest Relmio wizard. Please wait..."
 set "PATH=%RELMIO_RUNTIME_DIRECTORY%;%PATH%"
 set "RELMIO_FOREGROUND_WIZARD=1"
-"%RELMIO_NODE_BINARY%" "%RELMIO_NPX_CLI%" --yes --ignore-scripts relmio@latest
+"%RELMIO_NODE_BINARY%" "%RELMIO_NPX_CLI%" --yes --ignore-scripts --maxsockets=1 relmio@latest
 set "RELMIO_CHILD_EXIT_CODE=%errorlevel%"
 set "RELMIO_FOREGROUND_WIZARD="
 exit /b %RELMIO_CHILD_EXIT_CODE%

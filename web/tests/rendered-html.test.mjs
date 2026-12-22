@@ -635,9 +635,9 @@ test("renders a command-first self-hosted n8n install page", async () => {
   );
   assert.match(
     html,
-    /curl -fsSL https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh/,
+    /curl -fsSL --connect-timeout 10 --retry 3 https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh/,
   );
-  assert.match(html, /<noscript>[\s\S]*?curl -fsSL https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh[\s\S]*?npx --yes --ignore-scripts relmio@latest[\s\S]*?<\/noscript>/u);
+  assert.match(html, /<noscript>[\s\S]*?curl -fsSL --connect-timeout 10 --retry 3 https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh[\s\S]*?npx --yes --ignore-scripts relmio@latest[\s\S]*?<\/noscript>/u);
   const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/u)?.[1] ?? "";
   assert.equal((fallback.match(/<details\b/gu) ?? []).length, 4);
   assert.doesNotMatch(fallback, /<details\b[^>]*\bopen\b/u);
@@ -700,8 +700,8 @@ test("renders a command-first self-hosted n8n install page", async () => {
   assert.match(html, /relmio stop/);
   assert.match(html, /never stops[^<]*n8n or a managed companion/);
   assert.match(installScript, /^#!\/bin\/sh/m);
-  assert.match(installScript, /--ignore-scripts relmio@latest/);
-  assert.match(commandPromptInstallScript, /--ignore-scripts relmio@latest/u);
+  assert.match(installScript, /--ignore-scripts --maxsockets=1 relmio@latest/);
+  assert.match(commandPromptInstallScript, /--ignore-scripts --maxsockets=1 relmio@latest/u);
   assert.match(powerShellInstallScript, /--ignore-scripts/);
   assert.match(html, /<h2[^>]*>What you need<\/h2>/u);
   const afterRun = html.match(/<section[^>]*aria-labelledby="after-run-title"[\s\S]*?<\/section>/u)?.[0] ?? "";

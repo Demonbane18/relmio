@@ -7,6 +7,16 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- **Install command that seems to do nothing.** When the connection to the
+  website stalled, the curl command printed nothing and kept waiting, for 75
+  seconds on macOS. The macOS, Linux and Command Prompt commands now leave a
+  stalled connection after 10 seconds, say so and try again.
+- **Slow start after the download.** The hosted installers now get Relmio over
+  one npm connection. npm's default of up to 15 at once stalled for half a
+  minute or longer on some networks.
+
 ## [0.26.0] - 2026-12-22
 
 Relmio 0.26.0 guides you from choosing an AI to a working n8n connection. It
