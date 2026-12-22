@@ -11,6 +11,7 @@ const actionLabels = {
   renew: "Renew Claude approval", "sign-out": "Sign out of Claude", remove: "Remove Claude companion",
 };
 const approvalActions = ["install", "replace", "renew"];
+const replacementWarning = "Replace the companion for a Claude Code security fix. Keep your sign-in and give n8n the new key.";
 // What Docker says about a companion that is not simply running.
 const companionTrouble = {
   stopped: "is stopped", missing: "has no container",
@@ -217,13 +218,15 @@ function selectOptions(node, values) {
 function renderStatus(next) {
   if (!["absent", "manual", "installed", "invalid"].includes(next.state)) throw new Error("Claude status is unreadable. Refresh status before continuing.");
   const previousRuntime = state.status?.installation?.container;
+  const wasOutdated = state.status?.installation?.securityRebuild;
   state.status = next;
   const installed = next.state === "installed" && next.installation;
   const running = installed && installed.container === "running";
+  const replace = Boolean(installed?.securityRebuild);
   const trouble = installed && !running ? `The Claude companion ${companionTrouble[installed.container] ?? "is not running"}.` : "";
-  const expired = Boolean(trouble) && installed.approvalExpired === true;
+  const expired = !replace && Boolean(trouble) && installed.approvalExpired === true;
   // A short warning stays in the step. The recovery steps sit in the rail notes ([data-runtime-help]).
-  element("installation-state").textContent = expired
+  element("installation-state").textContent = replace ? replacementWarning : expired
     ? `${trouble} Its approval also expired. Review Renew approval under Manage companion and login storage.`
     : trouble || {
       absent: "No Claude companion is installed on this VPS.",
@@ -231,12 +234,15 @@ function renderStatus(next) {
       installed: "Claude companion found. Check its approval and sign-in before using it.",
       invalid: "This installation is unrecognized. Relmio will not change it. Inspect it with your server administrator.",
     }[next.state];
-  element("installation-state").classList.toggle("rm-callout--warning", Boolean(trouble));
-  element("installation-state").classList.toggle("rm-callout--neutral", !trouble);
+  element("installation-state").classList.toggle("rm-callout--warning", replace || Boolean(trouble));
+  element("installation-state").classList.toggle("rm-callout--neutral", !replace && !trouble);
   // Runtime state and approval expiry are facts, not a diagnosis of a restart loop.
   if (trouble) element("installation-state").dataset.guideState = expired ? "expired" : "not-running";
   else delete element("installation-state").dataset.guideState;
-  element("login-command").textContent = installed ? next.loginCommand : "";
+  element("settings-title").textContent = replace ? "Replace the Claude companion" : "Sign in and connect n8n";
+  if (replace || wasOutdated) element("companion-management").open = replace;
+  for (const control of document.querySelectorAll("[data-claude-current]")) control.hidden = replace;
+  element("login-command").textContent = installed && !replace ? next.loginCommand : "";
   if (installed) {
     element("approval-expiry").replaceChildren(`${installed.approvalExpired ? "Approval expired" : "Approval expires"}: `, dateNode(installed.expiresAt));
     // The live field shows the receipt key only once a status confirms the same installation on the
@@ -246,29 +252,30 @@ function renderStatus(next) {
     const fresh = element("copy-key").dataset.guideState === "fresh";
     if (confirmed && (fresh || !element("client-key").value)) showClientKey(state.receipt.key, true);
     else if (!confirmed && fresh) showClientKey("");
-    if (trouble) {
-      showLoginState(`${trouble}${expired ? " Its approval also expired. Review Renew approval." : ""}`);
+    if (replace || trouble) {
+      showLoginState(replace ? `${trouble} ${replacementWarning}`.trim() : `${trouble}${expired ? " Its approval also expired. Review Renew approval." : ""}`);
       element("login-state").dataset.tone = "warning";
-    } else if (previousRuntime && previousRuntime !== "running") {
+    } else if (wasOutdated || (previousRuntime && previousRuntime !== "running")) {
       showLoginState("Sign-in has not been checked.");
     }
   } else {
     showClientKey("");
     element("models-result").textContent = "";
   }
-  if (installed?.approvalExpired === true) element("approval-expiry").dataset.guideState = "expired";
+  if (!replace && installed?.approvalExpired === true) element("approval-expiry").dataset.guideState = "expired";
   else delete element("approval-expiry").dataset.guideState;
   for (const link of document.querySelectorAll("[data-runtime-help]")) link.hidden = !trouble;
   element("selection-continue").hidden = !installed;
   for (const button of document.querySelectorAll("[data-action]")) {
     button.hidden = button.dataset.action === "install" ? next.state !== "absent" || !element("network").value
-      : button.dataset.action === "replace" ? !["manual", "installed"].includes(next.state) || !element("network").value : !installed;
+      : button.dataset.action === "replace" ? !["manual", "installed"].includes(next.state) || !element("network").value
+        : !installed || (replace && button.dataset.action === "renew");
   }
   // One primary action per view: Continue once a companion is installed, the review otherwise.
   element("selection-replace").classList.toggle("rm-button--primary", !installed);
   // Keep a just-issued key in view. Other runtime trouble starts at inspection;
   // expired approval can be reviewed from the companion's settings.
-  showView(installed && (running || expired || element("copy-key").dataset.guideState === "fresh") ? "settings-panel" : "selection-panel");
+  showView(installed && (replace || running || expired || element("copy-key").dataset.guideState === "fresh") ? "settings-panel" : "selection-panel");
 }
 async function refreshStatus() {
   invalidateReview();
@@ -470,6 +477,12 @@ element("apply-button").addEventListener("click", () => {
 element("auth-button").addEventListener("click", () => void perform("Checking Claude sign-in…", async () => {
   const result = await api("/api/vps/claude/auth-status");
   const signedIn = result.loggedIn === true && result.authMethod === "claude.ai";
+  if (state.status?.installation?.securityRebuild) {
+    showLoginState(`${signedIn ? "Signed in to a Claude plan." : "No Claude plan sign-in confirmed."} ${replacementWarning}`);
+    element("login-state").dataset.tone = "warning";
+    setMessage("Sign-in check finished.");
+    return;
+  }
   showLoginState(signedIn
     ? `Claude plan sign-in confirmed${result.subscriptionType ? ` (${result.subscriptionType})` : ""}. Check models next.`
     : "Claude plan sign-in is not ready. Complete sign-in in your own terminal, then check again.", signedIn ? "ready" : "waiting");

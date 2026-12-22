@@ -18,6 +18,7 @@ import {
   createGrokBuildDockerfile,
   GENERATED_RELEASES,
   GROK_BUILD_CLI_VERSION,
+  hasPatchedCodexBase,
   LOCAL_IMAGE_MISSING,
   createLocalDeploymentPlan,
   createLocalDockerignore,
@@ -1628,11 +1629,11 @@ async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) 
   // A checkout can share a published release's version and Compose bytes. Prefer the published
   // release's reasons when the Dockerfile is older or unreadable. Neither file alone proves ownership.
   const dockerfile = await readBoundedRegularFile(fileSystem, join(installRoot, "Dockerfile")).catch(() => null);
-  const current = dockerfile === (chat ? createCodexChatDockerfile() : createCodexDockerfile());
+  const patchedBase = hasPatchedCodexBase(dockerfile, chat);
   const matches = ({ version }) => contents === create({ ...options, version });
-  const release = current ? GENERATED_RELEASES.find(matches) : GENERATED_RELEASES.findLast(matches);
+  const release = patchedBase ? GENERATED_RELEASES.find(matches) : GENERATED_RELEASES.findLast(matches);
   if (!release) throw ownedFileMismatch("The installed Codex Compose file changed.");
-  const reasons = securityRebuildReasons(marker.target, release, current);
+  const reasons = securityRebuildReasons(marker.target, release, patchedBase);
   if (!reasons.includes("codex-ws")) {
     const lock = await readBoundedRegularFile(fileSystem, join(installRoot, "package-lock.json")).catch(() => null);
     if (needsWsSecurityRebuild(lock)) reasons.push("codex-ws");
