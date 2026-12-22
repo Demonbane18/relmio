@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { pageMetadata } from "./page-metadata";
 import { preload } from "react-dom";
-import "./relmio-ui.css";
+import "./kit.css";
 import { SiteFooter } from "./components/ui/SiteFooter";
 import { TopBar } from "./components/ui/TopBar";
 import { Providers } from "./providers";

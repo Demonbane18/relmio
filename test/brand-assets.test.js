@@ -5,7 +5,7 @@ import test from "node:test";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const SOCIAL_PREVIEW_SHA256 =
-  "84538f14cb3c36cbf7708407eb07609ba4fb121589d170d3d4f674841b0a0985";
+  "bd41cde148227965db9472c0dfa9ff5d2962f05fb53ed06b07a8a9db681b8f25";
 
 test("gateway android is the canonical logo across public surfaces", async () => {
   const [

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SavedSignInCleanup } from "./components/SavedSignInCleanup";
 import { DoorwayHero } from "./components/relay/DoorwayHero";
 import { HowItWorks } from "./components/relay/HowItWorks";
+import { World } from "./components/relay/World";
 import { classNames } from "./components/ui/classNames";
 import { Icon } from "./components/ui/Icon";
 import { creatorLinks } from "./components/ui/SiteFooter";
@@ -78,7 +79,8 @@ export default async function Home() {
         <div className={`rm-container ${styles.heroInner}`}>
           <div className={styles.intro}>
             <h1 id="home-title" className={`rm-display ${styles.title}`}>
-              Bring your AI <span className={styles.highlight}>sign-ins</span> to your tools.
+              <span>Bring your AI</span> <span className={styles.highlight}>sign-ins</span>{" "}
+              <span>to your tools.</span>
             </h1>
             <p className={`rm-lede ${styles.lede}`}>
               Use your own ChatGPT, Claude or SuperGrok plan, or a local model, in your
@@ -97,10 +99,12 @@ export default async function Home() {
             </div>
           </div>
         </div>
-        <DoorwayHero className={styles.scene} />
+        <DoorwayHero className={styles.scene}>
+          <World />
+        </DoorwayHero>
       </section>
 
-      <HowItWorks className={classNames(site.hillEdge, styles.how)} />
+      <HowItWorks className={styles.how} />
 
       <section className={styles.chat} id="chat" aria-labelledby="chat-title">
         <div className={`rm-container ${styles.chatGrid}`}>
@@ -182,9 +186,9 @@ export default async function Home() {
               <Icon name="arrow-right" size="xs" />
             </Link>
           </div>
-          <ul className={classNames(styles.boundaryList, site.reveal)}>
+          <ul className={styles.boundaryList}>
             {boundaries.map((boundary) => (
-              <li key={boundary.title}>
+              <li key={boundary.title} className={site.reveal}>
                 <span className={styles.boundaryIcon}>
                   <Icon name="shield" />
                 </span>

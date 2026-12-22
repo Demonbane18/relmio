@@ -339,6 +339,39 @@ Terms' rule for connected applications, whether OpenAI permits this use or
 tokens stored on a server, live model access, token lifetime and charges, and
 what OpenAI keeps.
 
+## Follow-up: website artwork, motion and logo
+
+Checked December 22 for the website update after 0.26.0. Fetched again:
+[Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[plan use](https://help.openai.com/articles/20001542),
+[active sessions](https://help.openai.com/articles/20001257), the
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[Usage Policies](https://openai.com/policies/usage-policies/) and
+[Privacy Policy](https://openai.com/policies/privacy-policy/). Read for the first
+time here: OpenAI's [brand guidelines](https://openai.com/brand/), which show no
+revision date. Nothing material changed since the record above.
+
+**Flow.** Not affected. The update changes drawings, styles, one explanation and
+the logo. The artwork is inline SVG, served by the site itself. It adds no OAuth
+scope, credential, stored value, request, recipient or log. Hosted chat stays
+off, and `/api/chat` still answers 410.
+
+**Identity, permission and capability.** The home page now explains the route in
+three steps: n8n uses a Relmio key, the companion keeps the sign-in and
+publishes no host port, and the request goes on with the owner's own sign-in.
+That describes the existing route in [architecture.md](architecture.md). It does
+not say that OpenAI permits the use. The page still calls that unresolved and
+still promises no model access.
+
+**Website data.** Unchanged. Cloudflare hosts the site and receives ordinary
+request data. The browser keeps the color theme choice. The server asks GitHub
+and npm for the star count and version without visitor data. The site itself
+logs nothing; what Cloudflare logs and keeps is unknown.
+
+**Open.** The sources cannot confirm the state of Relmio's application for
+hosted sign-in. Whether "Codex Chat Adapter" fits OpenAI's naming rules needs an
+owner's review.
+
 ## Addendum: installer downloads, December 23
 
 This change alters how the hosted installers download Relmio. It does not touch
