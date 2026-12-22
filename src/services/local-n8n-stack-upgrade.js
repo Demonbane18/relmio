@@ -385,8 +385,11 @@ async function apply(ctx, j, key, compose) {
   await noCompanionInstall(ctx);
   await saveOriginal(ctx, j, key, compose);
   await persist(ctx, j, "pull", "downloading");
-  await docker(ctx, ["pull", targetImage], undefined, LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS);
-  const target = await imageBinding(ctx, newSpec(j));
+  // This exact digest may already be here. Ask the registry only when it is not.
+  const target = await imageBinding(ctx, newSpec(j)).catch(async () => {
+    await docker(ctx, ["pull", targetImage], undefined, LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS);
+    return imageBinding(ctx, newSpec(j));
+  });
   j.targetImage = target.image;
   j.targetRuntime = target.runtime;
   requireEvidence(j.targetImage !== j.source.image);

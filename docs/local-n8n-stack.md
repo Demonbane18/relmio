@@ -170,8 +170,9 @@ not apply to a VPS or to n8n you set up yourself.
 4. After **n8n updated**, sign in and check your workflows and credentials.
    Review older Code nodes before saving changes.
 
-If the update fails, Relmio tries to restart the previous version on the
-original data. **Previous version restored** means that version is running.
+If the download fails, nothing changes and n8n keeps running. If a later
+step fails, Relmio tries to restart the previous version on the original
+data. **Previous version restored** means that version is running.
 For **Recovery needed**, start Docker and choose **Recover update**. Leave
 both volumes and the managed files alone. If recovery still cannot verify
 the stack, keep the files and seek help before making any Docker changes.

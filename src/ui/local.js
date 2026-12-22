@@ -1854,8 +1854,10 @@ function showStackResult(result) {
   state.n8nContainers = [];
   const updated = result.outcome === "updated";
   const restored = result.outcome === "restored";
-  const title = updated ? "n8n updated" : restored ? "Previous version restored" : "n8n update status";
+  const untouched = restored && ["checking", "downloading"].includes(result.phase);
+  const title = updated ? "n8n updated" : untouched ? "n8n was not updated" : restored ? "Previous version restored" : "n8n update status";
   const message = updated ? `n8n ${result.toVersion} is ready. Check your workflows before relying on them.`
+    : untouched ? `Relmio could not get the new version ready, so nothing was changed. n8n ${result.fromVersion} is still running. Check your internet connection, then try again.`
     : restored ? `The update did not finish. n8n ${result.fromVersion} is running on your previous data.`
     : result.error || "There is no pending update.";
   updateScreen(title, result.code === "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE" ? `${message} ${result.error}` : message);

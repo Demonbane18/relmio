@@ -548,12 +548,22 @@ test("only environment used by n8n binds an update review", async t => {
   assert.ok(!g.effects.includes("stop"));
 });
 
-test("a failed pull leaves no extra encryption key, failed migration copies can be retired", async t => {
+test("an image that is already here needs no registry", async t => {
   const f = await fixture(t);
   const run = f.deps.runProcess;
   f.deps.runProcess = spec => spec.args[0] === "pull" ? { code: 1 } : run(spec);
+  assert.equal((await f.apply()).outcome, "updated");
+});
+
+test("a failed pull leaves no extra encryption key, failed migration copies can be retired", async t => {
+  const f = await fixture(t);
+  const run = f.deps.runProcess;
+  f.deps.runProcess = spec => spec.args[0] === "pull" || (spec.args[0] === "image" && spec.args.at(-1) === target)
+    ? { code: 1 } : run(spec);
   const stopped = await f.apply();
   assert.equal(stopped.outcome, "restored");
+  assert.equal(stopped.phase, "downloading");
+  assert.ok(!f.effects.includes("stop"));
   assert.deepEqual(await fs.readdir(join(f.local, "n8n-backups")), []);
   f.deps.runProcess = run;
   f.migrationFails = true;
