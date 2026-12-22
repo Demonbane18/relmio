@@ -39,7 +39,7 @@ async function connect(origin, headers = { Authorization: `Bearer ${credential}`
   return socket;
 }
 async function rpc(socket, message) {
-  const arrived = once(socket, "message");
+  const arrived = once(socket, "message", { signal: AbortSignal.timeout(5000) });
   socket.send(JSON.stringify(message));
   const [data] = await arrived;
   return JSON.parse(data.toString("utf8"));
@@ -185,7 +185,7 @@ test("the relay keeps only owned threads, receipts for this page and owned searc
   const other = { id: "foreign_thread" };
   const receipt = { revision: "current", firstUnread: null };
   fixture.children[0].results = {
-    "thread/list": { data: [other, owned], nextCursor: "next", readStates: {
+    "thread/list": { data: [other, owned, { id: "fork_456", turns: {} }], nextCursor: "next", readStates: {
       thread_123: receipt, fork_456: { revision: "off-page" },
       foreign_thread: { revision: "secret", firstUnread: { type: "turn", turnId: "other-turn" } },
     } },
@@ -223,23 +223,47 @@ test("foreign receipt, metadata, search and nested thread notifications cannot r
   assert.deepEqual(JSON.parse(data), receipt);
 });
 
-test("nested thread references in metadata and read results must belong to this account", async t => {
+test("project creation, import, update and listing preserve unrelated metadata that resembles thread fields", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const metadata = { thread: "support", threadId: "local", customerThreadIds: "free text", forkedFromId: "template" };
+  const project = { id: "p1", name: "Support", roots: [], metadata };
+  const page = { data: [project, { ...project, id: "p2", metadata: {} }], nextCursor: "more" };
+  const child = fixture.children[0];
+  child.results = { "project/list": page };
+  for (const method of ["project/create", "project/import", "project/update"]) {
+    const params = { name: project.name, roots: [], metadata,
+      ...(method === "project/update" ? { projectId: project.id } : { idempotencyKey: "key" }) };
+    child.results[method] = { project };
+    assert.deepEqual((await rpc(socket, { id: 1, method, params })).result, { project });
+    assert.deepEqual(child.messages.at(-1).params.metadata, metadata);
+  }
+  assert.deepEqual((await rpc(socket, { id: 2, method: "project/list", params: {} })).result, page);
+});
+
+test("nested thread references are filtered per list entry and foreign thread reads are refused", async t => {
   const fixture = runtime();
   const relay = await fixture.start(); t.after(() => relay.close());
   const socket = await connect(relay.origin); t.after(() => socket.terminate());
   const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
   const other = "foreign_thread";
-  fixture.children[0].results = {
-    "thread/metadata/list": { data: [{ record: { card: { clientThreadId: other } } }] },
-    "thread/turns/list": { data: [{ metadata: { data: [{ record: { activity: { senderThreadId: other } } }] } }] },
-    "thread/read": { thread: { id: other }, readState: { revision: "private" } },
-    "thread/items/read": { data: [{ receiverThreadIds: [threadId, other] }] },
-  };
-  for (const method of Object.keys(fixture.children[0].results)) {
+  const results = { "thread/read": { thread: { id: other }, readState: { revision: "private" } } };
+  fixture.children[0].results = results;
+  for (const [method, row] of [
+    ["thread/metadata/list", id => ({ record: { card: { clientThreadId: id } } })],
+    ["thread/turns/list", id => ({ metadata: { data: [{ record: { activity: { senderThreadId: id } } }] } })],
+    ["thread/items/read", id => ({ item: { receiverThreadIds: [threadId, id] } })],
+    ["thread/items/list", id => ({ item: { memoryCitation: { threadIds: [id] } } })],
+    ["thread/timeline/list", id => ({ type: "item", item: { agentThreadId: id } })],
+  ]) {
+    results[method] = { data: [row(other), row(threadId)], nextCursor: "more" };
     const reply = await rpc(socket, { id: 2, method, params: { threadId } });
-    assert.equal(reply.error?.code, -32602, method);
-    assert.equal(JSON.stringify(reply).includes(other), false);
+    assert.deepEqual(reply.result, { data: [row(threadId)], nextCursor: "more" }, method);
   }
+  const reply = await rpc(socket, { id: 3, method: "thread/read", params: { threadId } });
+  assert.equal(reply.error?.code, -32602);
+  assert.equal(JSON.stringify(reply).includes(other), false);
 });
 
 test("positional parameters cannot bypass model, provider, thread or collaboration checks", async t => {

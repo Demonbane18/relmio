@@ -33,25 +33,61 @@ const blockedMethods = new Set([
 ]);
 const unavailable = { code: -32602, message: "The method, model or thread is not available for this registration." };
 
-// Only walk protocol containers, never arbitrary tool arguments, text or JSON schemas.
-const threadContainers = new Set([
-  "thread", "goal", "turn", "turns", "initialTurnsPage", "item", "items", "memoryCitation",
-  "data", "metadata", "record", "card", "activity", "source", "subAgent", "thread_spawn",
-]);
-function ownedReferences(value, owns, depth = 0) {
-  if (!value || typeof value !== "object") return true;
-  if (depth > 24) return false;
-  if (Array.isArray(value)) return value.every(entry => ownedReferences(entry, owns, depth + 1));
-  for (const key of Object.keys(value)) {
-    const field = value[key];
-    if (field == null) continue;
-    if (key === "thread" && !owns(field.id)) return false;
-    if (/(?:[tT]hreadId|parent_thread_id|forkedFromId|conversationId)$/u.test(key) && !owns(field)) return false;
-    if (/(?:[tT]hreadIds|savedSideChatIds)$/u.test(key) && (!Array.isArray(field) || !field.every(owns))) return false;
-    if (key === "agentsStates" && !Object.keys(field).every(owns)) return false;
-    if (threadContainers.has(key) && !ownedReferences(field, owns, depth + 1)) return false;
-  }
-  return true;
+// Follow the App Server's typed thread fields, not free-form project metadata or tool input.
+function threadScope(owns) {
+  const optional = id => id == null || owns(id);
+  const all = (values, accept) => values == null || (Array.isArray(values) && values.every(accept));
+  const many = ids => all(ids, owns);
+  const item = value => optional(value?.agentThreadId) && optional(value?.senderThreadId) &&
+    many(value?.receiverThreadIds) && many(value?.memoryCitation?.threadIds) &&
+    (!value?.agentsStates || Object.keys(value.agentsStates).every(owns));
+  const metadata = row => {
+    const { card, activity } = row?.record ?? {};
+    return optional(card?.threadId) && optional(card?.clientThreadId) && optional(activity?.threadId) &&
+      optional(activity?.agentThreadId) && optional(activity?.senderThreadId);
+  };
+  const turn = value => all(value?.items, item) && all(value?.metadata?.data, metadata);
+  const thread = value => owns(value?.id) && optional(value.attachedToThreadId) && optional(value.parentThreadId) &&
+    optional(value.forkedFromId) && optional(value.source?.subAgent?.thread_spawn?.parent_thread_id) &&
+    all(value.turns, turn);
+  const entry = row => item(row.item);
+  const lists = new Map([
+    ["thread/list", thread], ["thread/search", row => thread(row.thread)],
+    ["thread/metadata/list", metadata], ["thread/turns/list", turn],
+    ["thread/items/read", entry], ["thread/items/list", entry], ["thread/timeline/list", entry],
+  ]);
+  return {
+    acceptsRequest(method, params) {
+      if (!optional(params?.threadId)) return false;
+      if (method === "thread/list") return optional(params?.ancestorThreadId) && optional(params?.attachedToThreadId) &&
+        optional(params?.parentThreadId) && many(params?.includedThreadIds) && many(params?.excludedThreadIds);
+      if (method === "thread/delete") return many(params?.savedSideChatIds);
+      if (method === "thread/section/move") return optional(params?.beforeThreadId);
+      if (method === "project/import") return many(params?.threads);
+      return true;
+    },
+    acceptsPayload(method, payload) {
+      if (!payload) return true;
+      if (!optional(payload.threadId) || !optional(payload.conversationId)) return false;
+      if (method === "review/start") return optional(payload.reviewThreadId) && turn(payload.turn);
+      if (method.startsWith("thread/goal/")) return optional(payload.goal?.threadId);
+      if (method === "item/started" || method === "item/completed") return item(payload.item);
+      if (method.startsWith("turn/") || method === "thread/queue/start") return turn(payload.turn);
+      if (method.startsWith("thread/") && payload.thread && !thread(payload.thread)) return false;
+      return method !== "thread/resume" || all(payload.initialTurnsPage?.data, turn);
+    },
+    filterList(method, result) {
+      const accept = lists.get(method);
+      if (!accept) return;
+      if (!Array.isArray(result?.data)) throw new Error("invalid_threads");
+      result.data = result.data.filter(row => isRecord(row) && accept(row));
+      if (method === "thread/list" && result.readStates != null) {
+        if (!isRecord(result.readStates)) throw new Error("invalid_receipts");
+        const retained = new Set(result.data.map(row => row.id));
+        for (const id of Object.keys(result.readStates)) if (!retained.has(id)) delete result.readStates[id];
+      }
+    },
+  };
 }
 const validId = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(value);
 const validHost = (value) => /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/u.test(value ?? "");
@@ -163,6 +199,7 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
         .filter((value) => typeof value === "string" && value.length >= 8);
       const allowedModels = new Set(models.map((model) => model.slug));
       const owns = threadId => threads.get(threadId)?.binding === binding;
+      const scope = threadScope(owns);
       const pending = new Map();
       const serverRequests = new Set();
       const decoder = new StringDecoder("utf8");
@@ -204,22 +241,13 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
             if (closed) return;
             threads.set(threadId, { binding, model: requested.model });
           }
-          if (!message.error && ["thread/list", "thread/search"].includes(requested.method)) {
-            const { result } = message;
-            if (!Array.isArray(result?.data)) throw new Error("invalid_threads");
-            const search = requested.method === "thread/search";
-            result.data = result.data.filter(row => owns(search ? row?.thread?.id : row?.id) && ownedReferences(row, owns));
-            if (result.readStates != null) {
-              if (!isRecord(result.readStates)) throw new Error("invalid_receipts");
-              const retained = new Set(result.data.map(row => row.id));
-              for (const id of Object.keys(result.readStates)) if (!retained.has(id)) delete result.readStates[id];
-            }
-          } else if (!ownedReferences(message.result, owns)) {
-            message = { id: message.id, error: unavailable };
+          if (!message.error) {
+            scope.filterList(requested.method, message.result);
+            if (!scope.acceptsPayload(requested.method, message.result)) message = { id: message.id, error: unavailable };
           }
         } else {
           const { method, params, id } = message;
-          const valid = typeof method === "string" && (params === undefined || isRecord(params)) && ownedReferences(params, owns);
+          const valid = typeof method === "string" && (params === undefined || isRecord(params)) && scope.acceptsPayload(method, params);
           if (id !== undefined) {
             if (!valid || accountMethod.test(method) || method.startsWith("config/") ||
                 serverRequests.size >= 128 || serverRequests.has(id)) throw new Error("invalid_server_request");
@@ -284,11 +312,10 @@ export async function startCodexAppServerRelay({ host = "127.0.0.1", port = 4500
           || method.startsWith("config/") && method !== "config/read"
           || method.startsWith("modelProvider/") && !["modelProvider/list", "modelProvider/capabilities/read"].includes(method)
           || method === "model/list" && params?.modelProvider != null && params.modelProvider !== "openai_chatgpt_plan"
-          || method === "project/import" && params?.threads != null && (!Array.isArray(params.threads) || !params.threads.every(owns))
           || method === "environment/add" && params?.skills != null
           || (method === "thread/settings/update" || method === "turn/settings/update") && params?.environments != null
           || /^(?:marketplace\/(?:add|remove|upgrade)|plugin\/(?:install|uninstall)|externalAgentConfig\/import|experimentalFeature\/enablement\/set|mcpServer\/oauth\/login)$/iu.test(method)
-          || !ownedReferences(params, owns)
+          || !scope.acceptsRequest(method, params)
           || (selectsModel || method === "thread/start" || method === "thread/resume") && unsafeThreadParams(method, params);
         const unsupportedTools = !blocked && unsupportedToolConfig(params);
         let allowed = !blocked && !unsupportedTools;
