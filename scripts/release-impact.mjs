@@ -35,8 +35,8 @@ export const RULES = [
   [/^Start Wizard\.(bat|command)$/u, ["installers"]],
   [/^packaging\//u, ["packaging"]],
 
-  // Local browser wizard. The UI kit, fonts and icons are copied into web/.
-  [/^src\/ui\/(relmio-ui\.css|fonts\/|relmio-icon)/u, ["wizard-ui", "web"]],
+  // Local browser wizard. The UI kit, fonts, icons and figures are copied into web/.
+  [/^src\/ui\/(relmio-ui\.css|fonts\/|relmio-icon|figures\/)/u, ["wizard-ui", "web"]],
   [/^src\/ui\/hosting/u, ["wizard-ui", "hosting"]],
   [/^src\/ui\/local-model-vps/u, ["wizard-ui", "local-model", "vps"]],
   [/^src\/ui\/supergrok-vps/u, ["wizard-ui", "supergrok", "vps"]],

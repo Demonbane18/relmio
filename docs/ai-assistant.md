@@ -296,10 +296,10 @@ nobody else uses this n8n: their Assistant chats would use your ChatGPT plan.
 
 How the sidecar handles the Assistant's requests:
 
-- In n8n 3.6, leave **API format** on **Automatic** for a GPT model.
+- From n8n 3.6, leave **API format** on **Automatic** for a GPT model.
   It tries Responses first and uses Chat Completions if the endpoint lacks
   that route. Choosing a specific format turns off fallback.
-- The n8n 3.6 model check no longer sets a token limit. The sidecar drops
+- From n8n 3.6, the model check no longer sets a token limit. The sidecar drops
   the 16-token limit older versions request because Sign in with ChatGPT
   doesn't support it.
 - When the Assistant refers to earlier reasoning and replies by ID instead

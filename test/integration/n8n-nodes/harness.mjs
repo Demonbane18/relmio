@@ -7,7 +7,7 @@ import { createSidecarHandler, createSidecarServer } from "../../../src/gateway/
 
 // A fixed, made-up client key. The sidecar keeps only its SHA-256; nothing here reaches OpenAI.
 export const TEST_KEY = "relmio-harness-test-key-not-secret";
-// LangChain 1.4.4 (n8n 2.40.7 to 3.6.8) sends a system prompt as role "developer" only for ids starting "gpt-5"
+// LangChain 1.4.4 (n8n 2.40.7 to 3.7.4) sends a system prompt as role "developer" only for ids starting "gpt-5"
 // (except "gpt-5-chat") or "o<digit>", and as role "system" for any other id. This id keeps the "gpt-5" prefix so the
 // older fixtures cover the
 // developer path; CATALOG_MODEL covers the system path.

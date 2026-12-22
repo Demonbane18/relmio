@@ -41,7 +41,7 @@ test("web-only is exact and excludes the served installers", () => {
     assert.equal(classifyPaths(paths).webOnly, false, paths.join(" "));
   }
   assert.deepEqual(classifyPaths(["web/public/install.ps1"]).areas, ["installers"]);
-  assert.deepEqual(classifyPaths(["src/ui/relmio-ui.css"]).areas, ["web", "wizard-ui"]);
+  for (const copied of ["src/ui/relmio-ui.css", "src/ui/figures/fingerprint.svg"]) assert.deepEqual(classifyPaths([copied]).areas, ["web", "wizard-ui"], copied);
 });
 
 test("unknown and empty changes fail safe to root and run everything", () => {

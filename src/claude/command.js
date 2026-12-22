@@ -8,7 +8,7 @@ import { CANDIDATE_VERSION, readKeyHashFile, runClaudeChat } from "./launcher.js
 import { MAX_APPROVAL_HOURS, initLocalClaude, prepareLocalClaude } from "./local.js";
 import { runClaudeCompanionLogin } from "../services/claude-login.js";
 
-export const DEFAULT_CLAUDE_MODELS = Object.freeze(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
+export const DEFAULT_CLAUDE_MODELS = Object.freeze(["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]);
 export const CLAUDE_DISCLAIMER = Object.freeze([
   "Experimental. Not affiliated with or endorsed by Anthropic.",
   "Uses the official Claude Code CLI that you install and sign in to yourself. Relmio never opens, copies, refreshes or sends your Claude credentials.",

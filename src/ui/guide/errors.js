@@ -737,7 +737,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_version_untested: {
       title: "An untested n8n version",
-      say: "This n8n version is outside the ones Relmio is tested with: 2.36 to 2.50 and 3.5 to 3.6.",
+      say: "This n8n version is outside the ones Relmio is tested with: 2.36 to 2.50 and 3.5 to 3.7.",
       steps: ["Setup may still work.", "After setup, send a test request from n8n before you rely on it."],
     },
     n8n_version_unknown: {
@@ -1053,8 +1053,8 @@ export const GUIDE_ERRORS = {
     },
     images_reauthorize: {
       title: "Sign in for images again",
-      say: "The Codex image sign-in expired, so image requests stopped.",
-      steps: ["Choose Sign in for images again.", "Relmio never retries an old refresh token."],
+      say: "This ChatGPT connection needs a new Codex image sign-in, so image requests stopped.",
+      steps: ["If Sign out of images is offered, choose it first.", "Choose Sign in for images.", "Relmio never retries a refresh with an old token."],
     },
     images_unavailable: {
       title: "Image sign-in unavailable",

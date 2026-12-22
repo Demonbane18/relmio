@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import { DatabaseSync } from "node:sqlite";
+import { lockDownLocalPath } from "../src/infrastructure/local-process.js";
+import { runDoctor } from "../src/services/doctor.js";
 import { STACK_COPY } from "../src/templates/local-n8n-stack/backup.js";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,7 +14,8 @@ import { getLocalN8nStackLabels, LOCAL_N8N_STACK_REMOVE_CONFIRMATION, LOCAL_N8N_
 import { createLocalN8nStackComposeFile, LOCAL_N8N_STACK_IMAGES, renderStackCompose } from "../src/templates/local-n8n-stack/index.js";
 import { getLocalN8nStackStatus, removeLocalN8nStack, resumeLocalN8nStack } from "../src/services/local-n8n-stack-installer.js";
 import { reviewLocalN8nStackUpgrade as review, upgradeLocalN8nStack as upgrade, recoverLocalN8nStackUpgrade as recover,
-  getLocalN8nStackUpgradeStatus as status, deleteLocalN8nStackBackup as retire } from "../src/services/local-n8n-stack-upgrade.js";
+  getLocalN8nStackUpgradeStatus as status, getUnfinishedLocalN8nStackUpgrade as unfinished,
+  deleteLocalN8nStackBackup as retire } from "../src/services/local-n8n-stack-upgrade.js";
 import { acquireLocalIntegrationLifecycleLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { withTestLocalSecurity } from "./helpers/local-security.js";
 import * as legacy from "./fixtures/local-n8n-stack-v0.24.0.mjs";
@@ -523,6 +526,43 @@ test("a volume subpath or a mount outside the inspected volume root blocks revie
   f.current.Mounts[0].Source += "/other";
   await assert.rejects(() => review(f.deps));
   assert.deepEqual(f.effects, []);
+});
+
+test("the check for an unfinished update names an interrupted one and runs nothing in a container", async t => {
+  const f = await fixture(t);
+  const run = f.deps.runProcess;
+  const ask = async () => {
+    f.calls.length = 0;
+    const answer = await unfinished(f.deps);
+    assert.equal(f.calls.some(args => args.includes("exec") || args.includes("run")), false);
+    return answer;
+  };
+  assert.deepEqual(await ask(), { pending: false });
+  f.deps.runProcess = async spec => {
+    if (spec.args[0] === "stop") { f.offline = true; throw new Error("lost response"); }
+    return run(spec);
+  };
+  assert.equal((await f.apply()).outcome, "recovery-required");
+  f.offline = false;
+  f.deps.runProcess = run;
+  assert.equal((await ask()).outcome, "recovery-required");
+  // The doctor finds it with this computer's real files and permission checks, without the test replacements.
+  const journal = join(f.local, "n8n-stack-upgrade.json");
+  const relmioRoot = join(f.homeDirectory, ".relmio");
+  for (const path of [relmioRoot, f.local]) await lockDownLocalPath(path);
+  for (const path of [join(relmioRoot, ".managed-by-relmio-root.json"), journal]) await lockDownLocalPath(path, { kind: "file" });
+  const { findings } = await runDoctor({
+    relmioVersion: "0.26.0", nodeVersion: "24.24.0", nodePatched: true, env: {}, homeDirectory: f.homeDirectory,
+    getDockerStatus: async () => ({ dockerAvailable: false }),
+  });
+  assert.ok(findings.some(({ code }) => code === "n8n_update_interrupted"));
+  // A record that cannot be read proves nothing, so the caller falls back to checking the stack itself.
+  const record = await fs.readFile(journal, "utf8");
+  await fs.writeFile(journal, "{");
+  await assert.rejects(ask, { code: "ATTESTATION_FAILED" });
+  await fs.writeFile(journal, record);
+  assert.equal((await recover({ ...f.deps, confirmed: true })).outcome, "restored");
+  assert.deepEqual(await ask(), { pending: false });
 });
 
 test("recovery settles an accepted stop even when Docker still reports healthy", async t => {

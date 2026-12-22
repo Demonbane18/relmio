@@ -6,8 +6,8 @@
 //
 // then call renderFigures(). Each slot receives the figure's wide and narrow
 // drawings from /figures/, inlined so the kit recolors them for the theme and
-// picks one by width. A drawing that fails to load leaves its slot empty; the
-// label and the nearby text still carry the meaning. See DESIGN.md, Figures.
+// picks one by width. A drawing that fails to load removes its figure; nearby
+// text still carries the meaning. See DESIGN.md, Figures.
 
 export const FIGURE_NAMES = Object.freeze([
   "connect",
@@ -43,7 +43,26 @@ export async function renderFigures(root = document) {
       const drawings = await Promise.all([name, `${name}-narrow`].map(loadDrawing));
       slot.replaceChildren(...drawings);
     } catch {
-      // The slot stays empty; its label and the page text keep the meaning.
+      slot.closest?.(".rm-figure")?.remove();
     }
   }));
+}
+
+const boundDisclosures = new WeakSet();
+
+// One attempt per disclosure, including a failed request or a quick reopen.
+export function bindFigureDisclosures(root = document) {
+  for (const slot of root.querySelectorAll("[data-figure]")) {
+    const details = slot.closest("details");
+    if (!details || boundDisclosures.has(details)) continue;
+    boundDisclosures.add(details);
+    let loaded = false;
+    const load = () => {
+      if (!details.open || loaded) return;
+      loaded = true;
+      void renderFigures(details);
+    };
+    details.addEventListener("toggle", load);
+    load();
+  }
 }

@@ -21,9 +21,9 @@ sign-in is not required for this flow.
    SuperGrok. Do not enable root/password SSH to bypass that boundary.
 2. Select the running n8n container and its existing Docker network.
 3. Review installation. Confirm the exact action before any remote write.
-4. Save the newly generated **local bridge bearer** directly into an n8n OpenAI
-   credential. Its Base URL is `http://n8n-supergrok:14502/v1`. The bearer is not an
-   xAI API key; it is shown only in the current browser session.
+4. Save the newly generated **Relmio key** directly into an n8n OpenAI
+   credential. Its Base URL is `http://n8n-supergrok:14502/v1`. The Relmio key
+   is not an xAI API key; it is shown only in the current browser session.
 5. Choose **Sign in with Grok**, review and confirm, then follow the official
    device-sign-in link and enter the displayed code. A fresh session stays inside
    the companion's Docker volume on the VPS. No local/Mac provider session is
@@ -37,8 +37,17 @@ sign-in is not required for this flow.
    from Relmio's **OpenAI OAuth/Codex recipe, which uses Responses API ON**.
    Recheck the switch whenever changing providers, save, and run a fresh test.
    For Assistant, use its custom OpenAI-compatible
-   endpoint with the same URL, local bearer and text model ID. Assistant's sandbox
+   endpoint with the same URL, Relmio key and text model ID. Assistant's sandbox
    is a separate companion with its own prerequisites.
+
+The Ready screen's **In n8n** block shows the credential and node fields to
+copy. Its OpenAI recipe stays first. An available Custom Endpoint recipe
+sits in a closed disclosure marked as untested on your n8n version and
+refers to the same Relmio key without displaying it again.
+
+**Copy test workflow** copies the bundled Grok example with no key or saved
+Grok sign-in. Paste it onto the n8n canvas, select your credential and model,
+then run it once after signing in. The copy action does not run a workflow.
 
 Test each n8n path separately: Chat, Assistant node search, and an AI Agent with
 Calculator. Ask the
@@ -95,7 +104,7 @@ do not assume the lock is empty or remove it recursively to bypass a refusal.
 See [operation-lock recovery](maintenance.md#vps-build-state-and-operation-lock-recovery).
 An incomplete owned installation can be reviewed and removed; it is never
 silently overwritten. Do not delete an existing installation merely to
-recover a bearer until you have considered its saved Grok session.
+recover a Relmio key until you have considered its saved Grok session.
 
 The VPS needs existing approved direct-root SSH access, rootful Docker Engine
 with Compose targeting that same local daemon (Buildx is expected; without it

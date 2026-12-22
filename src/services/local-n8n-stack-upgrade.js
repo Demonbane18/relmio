@@ -633,6 +633,16 @@ export async function getLocalN8nStackUpgradeStatus(options = {}) {
   return safe(options, readStatus);
 }
 
+// For `relmio doctor`, which runs nothing inside a container. It reads only the record of an unfinished
+// update and rejects one it cannot read. The status above also checks the live result of a finished one.
+export async function getUnfinishedLocalN8nStackUpgrade(options = {}) {
+  return safe(options, async ctx => {
+    if (!await exists(ctx.fileSystem, ctx.journal)) return { pending: false };
+    const j = JSON.parse(await readPrivate(ctx, ctx.journal));
+    return { ...summary(j), pending: true, ...(await stackOperationActive(ctx) ? {} : outcomeRequired) };
+  });
+}
+
 export async function upgradeLocalN8nStack(options = {}) {
   confirm(options);
   const plan = reviews.get(options.review);

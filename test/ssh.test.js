@@ -607,7 +607,8 @@ test("refused exclusive OPEN reports no remote effect, but lost OPEN acknowledgm
     if (error) done(error);
   });
   let failure;
-  await assert.rejects(() => remote.publishManagedFile(target, "staged", 0o600, { timeoutMs: 100 }), error => {
+  // The deadline covers the checks before OPEN too, so a busy machine needs room to create the file.
+  await assert.rejects(() => remote.publishManagedFile(target, "staged", 0o600, { timeoutMs: 1000 }), error => {
     failure = error;
     return error.remoteOutcomeUnknown === true && error.timedOut === true;
   });
@@ -654,7 +655,8 @@ test("stalled SFTP transfer expires, retains its exclusive temp and closes only 
   const remote = await connect(client);
   t.after(() => remote.close());
   let failure;
-  await assert.rejects(() => remote.publishManagedFile(target, "private-fixture", 0o600, { timeoutMs: 100 }), error => {
+  // The deadline covers the checks before OPEN too, so a busy machine needs room to create the file.
+  await assert.rejects(() => remote.publishManagedFile(target, "private-fixture", 0o600, { timeoutMs: 1000 }), error => {
     failure = error;
     return error.remoteOutcomeUnknown === true && error.timedOut === true && !error.message.includes("private-fixture");
   });

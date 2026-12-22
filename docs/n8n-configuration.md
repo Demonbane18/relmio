@@ -9,7 +9,8 @@ API key, which need no Relmio companion.
 
 ## Before setup
 
-1. Open the Relmio wizard and select **n8n with ChatGPT sign-in**.
+1. Open the Relmio wizard. Answer where your n8n runs, choose **ChatGPT plan**
+   and open **n8n with ChatGPT sign-in**.
 2. Create a fresh Relmio sign-in or select one of your saved registrations.
    Personal Codex credentials are not imported, and matching email addresses do
    not merge registrations.
@@ -17,8 +18,11 @@ API key, which need no Relmio companion.
    connection does not authorize model requests.
 4. Select the existing n8n container and one of its Docker networks. Review the
    exact plan and separately approve background workflow use before install.
-5. Copy the one-time Relmio bearer from the result screen and enter it manually
-   in n8n. Relmio does not edit n8n's credential or Compose configuration.
+5. Save the one-time Relmio key from the result screen. For n8n created by
+   Relmio on this computer, select the credential it added if that succeeded.
+   For other n8n installations, or if the credential could not be confirmed,
+   check n8n and enter the settings manually. Relmio does not change your
+   existing n8n Compose configuration.
 
 The sidecar publishes no host port. From n8n, use its private Docker hostname:
 
@@ -28,8 +32,8 @@ http://n8n-openai-oauth:10531/v1
 
 ![n8n and the Relmio companion share one private Docker network on your server. The companion publishes no port to the internet, so it is reachable only on that network, at its private address.](../src/ui/figures/docker-network.svg)
 
-In the n8n OpenAI credential, enter the one-time Relmio bearer shown by the
-wizard in the API key field. It authorizes the sidecar, not OpenAI. On OpenAI
+In the n8n OpenAI credential, enter the one-time Relmio key shown by the
+wizard in the API Key field. It authorizes the sidecar, not OpenAI. On OpenAI
 Chat Model node version 1.3, turn **Use Responses API** on. The wizard's model
 catalog belongs to the selected account; a listed model is not proof of
 entitlement or host admission.
@@ -50,7 +54,36 @@ Which node and credential to use depends on the n8n version:
   **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
 
 These request shapes were checked against the sidecar with the client
-libraries that n8n 2.50.9, 3.5.6 and 3.6.8 use, not with a live n8n.
+libraries that n8n 2.50.9, 3.5.6, 3.6.8 and 3.7.4 use, not with a live n8n.
+
+### Follow the Ready screen
+
+The wizard's **In n8n** block puts the credential fields beside the model
+node's settings, with a copy button for each value you need. **Relmio key**
+is the key that protects your companion; it is not your ChatGPT sign-in or
+an OpenAI Platform API key. Save it directly in n8n's credential store.
+
+For ChatGPT on n8n 2.50.9, 2.50.17, 3.5.6, 3.6.8 or 3.7.4, the wizard shows
+the tested Custom Endpoint recipe first. Otherwise it starts with the OpenAI
+credential and shows Custom Endpoint as an alternative when available. If the
+version is unknown, check the version requirements before choosing. The
+alternative refers to the same Relmio key without displaying it again.
+
+**Copy test workflow** copies bundled JSON from this wizard, with no key,
+saved sign-in or chosen model added to it. Paste it onto the n8n canvas.
+If copying is blocked, open **Workflow steps**, download the JSON and
+import it into n8n. Select your Relmio credential and model, then run the
+workflow once. Copying or downloading
+does not contact n8n or run the workflow. For the ChatGPT connection, running
+it sends the prompt through your sidecar to OpenAI and uses your ChatGPT plan;
+your plan limits and any credits you allowed apply. Keep a key held for an
+incomplete installation private and unused until its warning is resolved.
+
+Claude, SuperGrok and local-model Ready screens use the same field layout
+with their own settings. Claude uses text-only Basic LLM Chain workflows;
+SuperGrok uses Chat Completions. A local model uses the ignored `local-only`
+placeholder, not a Relmio key. Follow the recipe for that connection rather
+than copying another connection's API setting.
 
 ## Supported request paths
 
@@ -65,14 +98,14 @@ For a basic OpenAI Chat Model workflow, select a catalog model and begin with
 a simple text prompt. A Responses request uses the full input array; send
 history in the request instead of a stored response/conversation ID.
 
-A simple HTTP Request node can call the private Responses route. Keep the bearer
+A simple HTTP Request node can call the private Responses route. Keep the Relmio key
 in an n8n credential, not in a URL, browser bundle, workflow text, or command
 argument:
 
 ```text
 Method: POST
 URL: http://n8n-openai-oauth:10531/v1/responses
-Authorization: Bearer <one-time Relmio bearer from the wizard>
+Authorization: Bearer <Relmio key from the wizard>
 Content-Type: application/json
 ```
 
@@ -227,7 +260,7 @@ Responses reference documents its shape.
 ## AI Assistant requests
 
 For a custom OpenAI-compatible URL and a GPT model, n8n 2.50.9 and 3.5.6
-use Chat Completions. In n8n 3.6, **Automatic** tries Responses first and
+use Chat Completions. From n8n 3.6, **Automatic** tries Responses first and
 falls back to Chat Completions if the route is missing. Selecting either
 format explicitly disables fallback. The Responses client sends `store:false`
 and full items. See [Assistant setup](ai-assistant.md#optional-chatgpt-plan-sidecar)
@@ -235,7 +268,7 @@ and n8n's [routing](https://github.com/n8n-io/n8n/pull/45703) and
 [format](https://github.com/n8n-io/n8n/pull/46544) changes.
 
 Output-token caps are dropped. The n8n 2.40.7 model check sends
-`max_output_tokens: 16`. The n8n 3.6 check no longer sets a cap.
+`max_output_tokens: 16`. From n8n 3.6, the check no longer sets a cap.
 SIWC lists `max_output_tokens` as unsupported
 ([source check](openai-source-check-2026-10-05.md#check-3-model-and-inference-capability-no-tts)),
 so no cap can be honored: the sidecar removes the field and the reply is not

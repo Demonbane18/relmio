@@ -280,6 +280,18 @@ test("the Overview is healthy only when the Claude companion runs with a current
   assert.equal(element("dashboard-runtime-detail").children.length, 1);
 });
 
+test("a running n8n that can be updated reads as an update, and never hides a service that needs recovery", async () => {
+  const { element, render, truths, state } = snapshotRenderer(await loadScript());
+  state.dashboardSelectedTarget = "xai-grok-build";
+  const withUpdate = (snapshot) => ({ ...snapshot, services: snapshot.services.map((service) => (service.kind !== "n8n-stack" ? service
+    : { ...service, managed: true, state: "healthy", actions: ["upgrade", "remove"], snapshot: { target: service.target, publicAccess: "none",
+      localUrl: "http://localhost:5679", endpoints: { n8nLocal: "http://localhost:5679", ngrokPublic: null }, components: { n8n: true }, assistantMode: "disabled", n8nUpdateAvailable: true } })) });
+  const health = (snapshot) => { render(snapshot, { stale: false }); return truths.get("dashboard-runtime-health"); };
+  assert.deepEqual(health(withUpdate(oauthOnlySnapshot())), { label: "Update available", status: "partial" });
+  assert.match(element("dashboard-runtime-detail").children[1].children[0].textContent, /n8n stack: Update available/u);
+  assert.deepEqual(health(withUpdate(withClaude("partial", { runtime: "stopped" }))), { label: "Needs recovery", status: "partial" });
+});
+
 test("an Overview attention link selects its connection without re-enabling stale actions", async () => {
   const ui = snapshotRenderer(await loadScript());
   const snapshot = withClaude("partial", { approvalExpired: true });
@@ -308,7 +320,9 @@ test("a refresh keeps its button focusable and a failed inventory takes focus", 
   const definitions = oauthOnlySnapshot().services.map(({ target, label, kind }) => ({ target, label, kind }));
   const rerendered = [];
   const state = { dashboardBusy: false, dashboardSnapshot: null };
-  const [checking, fail] = runInNewContext(`${sourceBetween(script, "function renderDashboardChecking", "\nfunction renderDashboardSnapshot")}\n${sourceBetween(script, "function renderDashboardFailure", "\nasync function loadLocalDashboard")}; [renderDashboardChecking, renderDashboardFailure];`, { captureDashboardFocusIdentity() { return null; }, clearDashboardStaleTimer() {}, DASHBOARD_SERVICE_DEFINITIONS: definitions, dashboardStatusDot() { return {}; }, document: { body: { dataset: {} }, createElement() { return { append() {}, textContent: "" }; }, querySelectorAll() { return []; } }, element, renderDashboardRelayPath() {}, renderDashboardTruth(id, label) { element(id).textContent = label; }, renderDashboardCompactService(service) { return { service, lastElementChild: { textContent: "" } }; }, renderDashboardSectionStatus() { return {}; }, renderDashboardServiceRow(service) { return { service }; }, renderDashboardSnapshot(snapshot, options) { rerendered.push(options); focused.push("row"); }, state });
+  const link = sourceBetween(script, "const INCOMPLETE_LINK", "\nasync function api(");
+  let session = "session";
+  const [checking, fail] = runInNewContext(`${sourceBetween(script, "function renderDashboardChecking", "\nfunction renderDashboardSnapshot")}\n${sourceBetween(script, "function renderDashboardFailure", "\nasync function loadLocalDashboard")}; ${link} [renderDashboardChecking, renderDashboardFailure];`, { get token() { return session; }, captureDashboardFocusIdentity() { return null; }, clearDashboardStaleTimer() {}, DASHBOARD_SERVICE_DEFINITIONS: definitions, dashboardStatusDot() { return {}; }, document: { body: { dataset: {} }, createElement() { return { append() {}, textContent: "" }; }, querySelectorAll() { return []; } }, element, renderDashboardRelayPath() {}, renderDashboardTruth(id, label) { element(id).textContent = label; }, renderDashboardCompactService(service) { return { service, lastElementChild: { textContent: "" } }; }, renderDashboardSectionStatus() { return {}; }, renderDashboardServiceRow(service) { return { service }; }, renderDashboardSnapshot(snapshot, options) { rerendered.push(options); focused.push("row"); }, state });
 
   // A disabled button would drop keyboard focus to the page while the check runs.
   checking();
@@ -326,6 +340,13 @@ test("a refresh keeps its button focusable and a failed inventory takes focus", 
   assert.equal(element("dashboard-inventory-freshness").textContent, "Unavailable");
   assert.equal(element("dashboard-error").hidden, false);
   assert.deepEqual(focused, ["dashboard-error"], "the blocking error takes focus");
+
+  // A page opened without its private link names that cause and the way back.
+  session = "";
+  fail();
+  assert.match(element("dashboard-error").textContent, /link is incomplete.*relmio open/u);
+  session = "session";
+  focused.length = 0;
 
   // With an earlier inventory the stale rerender restores row focus first; the error still ends with focus.
   state.dashboardSnapshot = oauthOnlySnapshot();
@@ -360,7 +381,7 @@ test("navigation clears one-time local values", async () => {
   };
   const clear = runInNewContext(`${source}; clearOneTimeSetupValues;`, { element, state: {}, clearChatTesterState() {} });
   clear();
-  for (const id of ["result-credential", "n8n-elsewhere-key", "result-sandbox-key", "result-n8n-settings"]) assert.equal(element(id).textContent, "");
+  for (const id of ["result-credential", "claude-client-key", "result-sandbox-key", "result-n8n-settings"]) assert.equal(element(id).textContent, "");
 });
 
 test("local OAuth endpoint planning emits only target and port", async () => {
@@ -477,7 +498,7 @@ test("guidance and management views clear completion chrome and ordinary setup r
       textContent: "",
     };
   };
-  for (const id of ["setup-progress", "done-step-caption", "success-mark", "done-title", "done-detail", "page-title"]) {
+  for (const id of ["setup-progress", "done-step-caption", "success-mark", "done-title", "done-detail", "page-title", "installed-siwc-plan-badge"]) {
     nodes.set(id, makeNode());
   }
   const panels = [1, 2, 3, 4].map((step) => makeNode({ step: String(step) }));
@@ -499,6 +520,7 @@ test("guidance and management views clear completion chrome and ordinary setup r
       },
       element(id) { return nodes.get(id); },
       preferredScrollBehavior() { return "auto"; },
+      focusSetupHeading(heading) { heading.focus(); },
       resetDashboardActionReview() {},
       setMessage() {},
       state,
