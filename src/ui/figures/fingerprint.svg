@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="rm-fig rm-fig--wide" viewBox="0 0 640 196" width="640" height="196" aria-hidden="true" font-family="Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <rect class="rm-fig-bg" width="640" height="196" rx="16" fill="#e5f4ce"/>
+  <!-- The same SSH fingerprint in Relmio and in your host's console -->
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 7">
+    <path d="M290 84H300"/>
+    <path d="M340 84H350"/>
+  </g>
+  <g class="rm-fig-tile rm-fig-line" fill="#f4fbe3" stroke="#515242" stroke-width="2">
+    <rect x="24" y="36" width="264" height="96" rx="14"/>
+    <circle cx="320" cy="84" r="18"/>
+  </g>
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 72H288"/>
+  </g>
+  <g>
+    <rect fill="#141413" x="352" y="36" width="264" height="96" rx="14"/>
+    <g fill="#a8a293"><circle cx="368" cy="52" r="3"/><circle cx="379" cy="52" r="3"/><circle cx="390" cy="52" r="3"/></g>
+  </g>
+  <g transform="translate(38 46) scale(0.085)">
+    <path fill="#f6f0e9" stroke="#12211f" stroke-width="29.41" stroke-linejoin="round" d="M0 220V102C0 39 42 0 112 0s112 39 112 102v118h-46V108c0-40-22-63-66-63s-66 23-66 63v112z"/>
+    <path fill="#087f7b" d="M64 220v-79c0-30 18-47 48-47s48 17 48 47v79z"/>
+    <circle fill="#f6f0e9" cx="94" cy="141" r="10"/>
+    <circle fill="#f6f0e9" cx="130" cy="141" r="10"/>
+  </g>
+  <g class="rm-fig-gold" fill="none" stroke="#7d6200" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(310 74) scale(0.83)" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></g>
+    <path d="M40 124h36m9 0h36m9 0h36m9 0h36"/>
+  </g>
+  <g fill="none" stroke="#bdec74" stroke-width="2" stroke-linecap="round"><path d="M368 124h36m9 0h36m9 0h36m9 0h36"/></g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="12" font-weight="600" text-anchor="start">
+    <text x="64" y="61">Relmio</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="12" font-weight="600" text-anchor="middle">
+    <text x="320" y="26">Same value</text>
+  </g>
+  <g fill="#f5f1e3" font-size="12" font-weight="600" text-anchor="start">
+    <text x="398" y="57">Host console</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="12" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">
+    <text x="40" y="96">SHA256:</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">
+    <text x="40" y="118" textLength="171" lengthAdjust="spacing">Q9fK 2mXv Lr7T 8pWc</text>
+  </g>
+  <g fill="#a8a293" font-size="12" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">
+    <text x="368" y="96"><tspan fill="#bdec74">$</tspan> ssh-keygen -lf …</text>
+  </g>
+  <g fill="#f5f1e3" font-size="15" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">
+    <text x="368" y="118" textLength="171" lengthAdjust="spacing">Q9fK 2mXv Lr7T 8pWc</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" font-weight="600" text-anchor="middle">
+    <text x="156" y="158">In Relmio</text>
+    <text x="484" y="158">In your host's console</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="13" text-anchor="middle">
+    <text x="156" y="177">Shown before you sign in</text>
+    <text x="484" y="177">Open it on your host's website</text>
+  </g>
+</svg>

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="rm-fig rm-fig--wide" viewBox="0 0 640 204" width="640" height="204" aria-hidden="true" font-family="Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <rect class="rm-fig-bg" width="640" height="204" rx="16" fill="#e5f4ce"/>
+  <!-- Your AI plan, sign-in, the Relmio companion on a private network, the Relmio key, your n8n -->
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 7">
+    <path d="M136 80H226"/>
+    <path d="M414 80H506"/>
+  </g>
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M142 74l-6 6 6 6"/>
+    <path d="M422 74l-6 6 6 6"/>
+  </g>
+  <!-- One request travels from n8n to the plan. Hidden unless a page animates it. -->
+  <circle class="rm-fig-dot rm-fig-packet" fill="#7d6200" opacity="0" cx="504" cy="80" r="6"/>
+  <g class="rm-fig-tile rm-fig-line" fill="#f4fbe3" stroke="#515242" stroke-width="2">
+    <rect x="50" y="42" width="76" height="76" rx="18"/>
+    <rect x="514" y="42" width="76" height="76" rx="18"/>
+    <circle cx="180" cy="80" r="15"/>
+    <circle cx="460" cy="80" r="15"/>
+  </g>
+  <g class="rm-fig-zone rm-fig-sage" fill="#dcedc0" stroke="#46704f" stroke-width="2" stroke-dasharray="6 6">
+    <rect x="232" y="24" width="176" height="118" rx="20"/>
+  </g>
+  <ellipse fill="#12211f" opacity=".14" cx="320" cy="121" rx="38" ry="4"/>
+  <g transform="translate(286.4 54) scale(0.3)">
+    <path fill="#f6f0e9" stroke="#12211f" stroke-width="8.33" stroke-linejoin="round" d="M0 220V102C0 39 42 0 112 0s112 39 112 102v118h-46V108c0-40-22-63-66-63s-66 23-66 63v112z"/>
+    <path fill="#087f7b" d="M64 220v-79c0-30 18-47 48-47s48 17 48 47v79z"/>
+    <circle fill="#f6f0e9" cx="94" cy="141" r="10"/>
+    <circle fill="#f6f0e9" cx="130" cy="141" r="10"/>
+  </g>
+  <g class="rm-fig-gold" fill="none" stroke="#7d6200" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M84 68C84 80.16 87.84 84 100 84C87.84 84 84 87.84 84 100C84 87.84 80.16 84 68 84C80.16 84 84 80.16 84 68Z"/>
+    <path d="M107 52.5C107 57.44 108.56 59 113.5 59C108.56 59 107 60.56 107 65.5C107 60.56 105.44 59 100.5 59C105.44 59 107 57.44 107 52.5Z"/>
+    <g transform="translate(172 72) scale(0.67)" stroke-width="3"><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/><circle cx="12" cy="16" r="1"/></g>
+    <g transform="translate(452 72) scale(0.67)" stroke-width="3"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/></g>
+  </g>
+  <g class="rm-fig-sage" fill="none" stroke="#46704f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(535 63) scale(1.42)" stroke-width="1.41"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></g>
+    <path d="M38 118v-13M38 113c-6 0-9-4-9-9 5 0 8 3 9 9M38 110c5 0 8-3 8-8-5 0-8 3-8 8"/>
+    <path d="M602 118v-13M602 113c-6 0-9-4-9-9 5 0 8 3 9 9M602 110c5 0 8-3 8-8-5 0-8 3-8 8"/>
+  </g>
+  <g class="rm-fig-caption" fill="#46704f" font-size="12" font-weight="600" text-anchor="middle">
+    <text x="320" y="44">Private network</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="12" font-weight="600" text-anchor="middle">
+    <text x="180" y="54">Sign-in</text>
+    <text x="460" y="54">Relmio key</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" font-weight="600" text-anchor="middle">
+    <text x="88" y="146">Your AI plan</text>
+    <text x="320" y="166">Relmio companion</text>
+    <text x="552" y="146">Your n8n</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="13" text-anchor="middle">
+    <text x="88" y="165">ChatGPT, Claude</text>
+    <text x="88" y="181">or SuperGrok</text>
+    <text x="320" y="185">On your server, no public port</text>
+    <text x="552" y="165">Unchanged</text>
+  </g>
+</svg>

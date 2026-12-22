@@ -156,6 +156,18 @@ how retries, catalog errors or thread bindings work.
 | 10. Thread registry | Open and not changed in 0.25.2 | The binding record reaches capacity at 128 KiB or 1,024 entries, whichever comes first. Reconnecting does not free space. |
 | 11. Citations and limits | Fixed in 0.25.2 | Correct policy dates, §3.1, version filtering and image cost scope. Each list, including each namespace or `additional_tools` list, allows 128 tools. Chat Completions allows 32 calls per message or response. |
 
+## Website and guide figures, December 22
+
+The [sign-in article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[plan controls](https://help.openai.com/articles/20001542), SIWC sign-in,
+VM, inference and preview guides, SIWC Terms and Privacy Policy listed above
+were checked again for the site refresh. The home page distinguishes sign-in,
+plan permission and background approval. None guarantees model access.
+The setup figure describes where the companion keeps the sign-in, not where
+the user signs in. The site adds no provider calls, permissions or credential
+storage. The scopes and data flows above still apply. The VM guide and SIWC
+Terms do not resolve whether OpenAI permits this use.
+
 ## Remaining unknowns and acceptance boundary
 
 Actual account catalogs, CLI 0.179.0 compatibility, live inference, logout
