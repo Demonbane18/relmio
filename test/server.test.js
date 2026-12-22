@@ -4554,6 +4554,27 @@ test("the Assistant review warns when n8n's agents module is off and refuses mod
   }
 });
 
+test("a running container the list could not read leaves the worker and address checks unverified", async t => {
+  // Docker accepts names longer than Relmio reads, so this worker's row is dropped from the list.
+  const n8n = { image: "docker.n8n.io/n8nio/n8n:2.50.9", project: "n8n", networks: ["proxy"] };
+  const main = { ...n8n, id: "a1b2c3d4e5f6", name: "n8n-n8n-1", service: "n8n", env: [] };
+  const worker = { ...n8n, id: "b1c2d3e4f5a6", name: "w".repeat(129), service: "n8n-worker", cmd: ["worker"],
+    env: ["N8N_SSRF_PROTECTION_ENABLED=true"] };
+  for (const [containers, protection, unverified] of [[[main], "off", false], [[main, worker], "unknown", true]]) {
+    const remote = Object.assign(fakeDockerHost({ containers }), { close() {} });
+    const { services } = createServices();
+    Object.assign(services, { connectVerified: async request => verifiedSshFixture(request, remote), discoverN8n, discoverNetworks });
+    const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+    t.after(() => wizard.close());
+    const setup = await prepareVpsNetwork(wizard.origin);
+    const networks = await (await api(wizard.origin, "/api/networks", {
+      method: "POST", headers: setup.originHeader, body: JSON.stringify({ containerName: "n8n-n8n-1" }),
+    })).json();
+    assert.equal(networks.probe.ssrf.protection, protection);
+    assert.equal(networks.findings.some(({ code }) => code === "n8n_queue_unverified"), unverified);
+  }
+});
+
 for (const recovered of [false, true]) {
   test(`Assistant writes only after unknown discovery details are verified live (recovered: ${recovered})`, async t => {
     const source = {

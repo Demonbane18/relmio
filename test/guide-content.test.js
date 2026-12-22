@@ -870,6 +870,15 @@ test("first sign-in challenges select their own Help instead of generic request 
   }
 });
 
+test("every code a page can receive opens its own Help, ahead of the recovery and HTTP status beside it", () => {
+  for (const code of new Set([...ONE_SENTENCE_CODES, ...RUNTIME_CODES])) {
+    for (const recovery of ["retry-later", "reauthorize", "fix-request"]) {
+      const shown = wizardApiError({ code, error: "fixture", recovery }, 400);
+      assert.equal(lookupError(GUIDE_ERRORS, shown), GUIDE_ERRORS.codes[code], `${code} beside ${recovery}`);
+    }
+  }
+});
+
 test("image failures route to image Help before generic ChatGPT recovery or HTTP status", async () => {
   const credential = "synthetic-local-client-credential";
   for (const [leaseError, expected, recovery] of [
