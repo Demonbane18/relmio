@@ -28,6 +28,7 @@ import {
 } from "../templates/local-n8n-stack/index.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
+import { MAX_INSTALL_MARKER_BYTES, MAX_ROOT_MARKER_BYTES, readBoundedRegularFile } from "./bounded-managed-file.js";
 
 const MANAGED_ROOT = ".relmio";
 const LOCAL_DIRECTORY = "local";
@@ -1061,7 +1062,7 @@ async function readOwnedMarker({ fileSystem, installRoot }) {
   if (!markerMetadata?.isFile?.() || markerMetadata.isSymbolicLink()) {
     throw new Error("The local n8n stack directory is unmanaged. Nothing was changed.");
   }
-  try { return validateLocalN8nStackMarker(JSON.parse(await fileSystem.readFile(markerPath, "utf8"))); } catch {
+  try { return validateLocalN8nStackMarker(JSON.parse(await readBoundedRegularFile(fileSystem, markerPath, MAX_INSTALL_MARKER_BYTES))); } catch {
     throw new Error("The local n8n stack ownership marker is invalid.");
   }
 }
@@ -1084,7 +1085,7 @@ async function validateManagedLocalRootOwnership({ fileSystem, installRoot }) {
     throw new Error("The Relmio local storage directory is not an owned managed root. Nothing was changed.");
   }
   try {
-    const parsed = JSON.parse(await fileSystem.readFile(paths.rootMarkerPath, "utf8"));
+    const parsed = JSON.parse(await readBoundedRegularFile(fileSystem, paths.rootMarkerPath, MAX_ROOT_MARKER_BYTES));
     if (parsed?.schemaVersion !== 1 || parsed?.kind !== "relmio-local-root") throw new Error("mismatch");
   } catch {
     throw new Error("The Relmio local storage directory is not an owned managed root. Nothing was changed.");
@@ -1181,6 +1182,7 @@ function withLocalN8nStackStatusSnapshot(coarseStatus, marker, runtime) {
 }
 
 export async function getLocalN8nStackStatus({
+  onPublicationPlan,
   runProcess = runLocalProcess,
   fileSystem = defaultFileSystem,
   homeDirectory = homedir(),
@@ -1222,6 +1224,10 @@ export async function getLocalN8nStackStatus({
     if (dockerHost !== marker.dockerHost) {
       return LOCAL_N8N_STACK_UNAVAILABLE;
     }
+    onPublicationPlan?.(marker.target, {
+      service: "n8n", hostPort: marker.n8nPort, targetPort: 5678,
+      legacyInspector: marker.schemaVersion !== 3 && marker.publicAccess === "ngrok",
+    });
     const runtime = await classifyOwnedStackRuntime({
       runProcess,
       cwd: installRoot,
