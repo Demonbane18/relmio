@@ -352,10 +352,11 @@ revision as in the [source table](#sources-and-dates).
 **Identity, plan permission and capability.** Unchanged. The installers request
 no scope and call no OpenAI service.
 
-**Data.** The installers read the version of the installed Node.js. They fetch
-the script from `relmio.jpfusin.tech`, Relmio and its dependencies from
-`registry.npmjs.org`, and Node.js from `nodejs.org` only when no patched version
-is installed. The change adds no recipient and sends no new data. npm keeps its
-own debug log on this computer, as before.
+**Data.** The installers read the version of the installed Node.js, except on
+Git Bash. They fetch Relmio and its dependencies from `registry.npmjs.org`, and
+Node.js from `nodejs.org` when they find no patched version they can reuse, or
+always on Git Bash. The script itself comes from `relmio.jpfusin.tech`. The
+change adds no recipient and sends no new data. npm keeps its own debug log on
+this computer, as before.
 
 **Unknown.** Nothing new. The points above remain open.

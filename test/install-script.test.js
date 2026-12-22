@@ -1078,6 +1078,12 @@ test(
       invocation[0].replaceAll("\\", "/"),
       new RegExp(`${setup.fixture.basename}/node_modules/npm/bin/npx-cli\\.js$`, "u"),
     );
+    assert.deepEqual(invocation.slice(1, 5), [
+      "--yes",
+      "--ignore-scripts",
+      "--maxsockets=1",
+      "relmio@latest",
+    ]);
     assert.equal(invocation.at(-3), "child-node-ok");
     assert.equal(invocation.at(-1), "stdin-is-a-tty");
     assert.ok(invocation.includes("foreground=1"));

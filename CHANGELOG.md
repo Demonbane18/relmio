@@ -11,8 +11,8 @@ checks the registry separately after publication.
 
 - **Install command that seems to do nothing.** When the connection to the
   website stalled, the curl command printed nothing and kept waiting, for 75
-  seconds on macOS. The macOS, Linux and Command Prompt commands now leave a
-  stalled connection after 10 seconds, say so and try again.
+  seconds on macOS. The macOS, Linux and Command Prompt commands now give up on
+  a connection that is not set up within 10 seconds, and try three more times.
 - **Slow start after the download.** The hosted installers now get Relmio over
   one npm connection. npm's default of up to 15 at once stalled for half a
   minute or longer on some networks.
