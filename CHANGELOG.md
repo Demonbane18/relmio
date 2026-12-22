@@ -10,9 +10,10 @@ checks the registry separately after publication.
 ### Added
 
 - `relmio doctor` checks Node.js, Docker and the Relmio connections on this
-  computer and changes nothing. It reports a companion that publishes a host
-  port it should not and an install made by another Relmio version, with one
-  next step for each finding. `relmio doctor --json` prints the same report as a
+  computer without changing anything. It flags missing security fixes, older
+  n8n stacks and unfinished, failed or withdrawn model downloads. It
+  also reports installs made by another Relmio version and tells you how to
+  secure an unexpected open port. `relmio doctor --json` prints the report as a
   versioned object (`schema: 1`) with fixed finding codes for scripts and
   agents. It exits with 0 whenever the check ran. The codes are in the
   troubleshooting guide.

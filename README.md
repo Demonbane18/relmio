@@ -162,9 +162,10 @@ restart n8n, ngrok, model endpoints, bridges, Assistant companions, or
 unrelated containers.
 
 `relmio doctor` checks Node.js, Docker and the Relmio connections on this
-computer, and changes nothing. It reports a companion that publishes a host
-port it should not and an install made by another Relmio version, with one next
-step for each finding. `relmio doctor --json` prints the same report as a
+computer without changing anything. It flags unexpected open ports, missing
+security fixes, older n8n stacks and model downloads that have not finished.
+It also reports installs made by another Relmio version and suggests a next
+step for each problem. `relmio doctor --json` prints the same report as a
 versioned JSON object for scripts. Both exit with 0 whenever the check ran, even
 if it found problems. With NPX, run
 `npx --yes --ignore-scripts relmio@latest doctor`. The finding codes are in

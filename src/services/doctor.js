@@ -29,16 +29,16 @@ const VERSIONED_INSTALLS = Object.freeze({
 const MAX_COMPOSE_BYTES = 64 * 1024;
 
 async function readPublications({ runProcess, dockerHost, cwd }) {
-  try {
-    const outputs = await Promise.all(PUBLICATION_QUERIES.map(async (args) => {
-      const result = await runProcess({ file: "docker", args, cwd, dockerHost, timeoutMs: 20_000, maxOutputBytes: 256 * 1024 });
-      if (result?.code !== 0 || typeof result.stdout !== "string") throw new Error("Docker did not list its containers.");
-      return result.stdout;
-    }));
-    return unexpectedPublications(outputs.join("\n"));
-  } catch {
-    return null;
-  }
+  // A failed Assistant check must not hide a published port on another connection, or vice versa.
+  const checks = await Promise.allSettled(PUBLICATION_QUERIES.map(async (args) => {
+    const result = await runProcess({ file: "docker", args, cwd, dockerHost, timeoutMs: 20_000, maxOutputBytes: 256 * 1024 });
+    if (result?.code !== 0) throw new Error("Docker did not list its containers.");
+    return unexpectedPublications(result.stdout);
+  }));
+  return {
+    publications: checks.flatMap(check => check.status === "fulfilled" ? check.value : []),
+    publicationsUnchecked: checks.some(check => check.status === "rejected"),
+  };
 }
 
 async function checkedDirectory(fileSystem, directory) {
@@ -100,9 +100,9 @@ export async function runDoctor({
     runProcess,
     readLiveAccounts: false,
   });
-  const publications = dockerAvailable
+  const ports = dockerAvailable
     ? await readPublications({ runProcess, dockerHost: docker.dockerHost, cwd: homeDirectory })
-    : [];
+    : {};
   const installedVersions = {};
   for (const { target, state, ownedMismatch } of services) {
     if (state === "absent" || !Object.hasOwn(VERSIONED_INSTALLS, target)) continue;
@@ -110,5 +110,5 @@ export async function runDoctor({
     const version = await readInstalledVersion({ target, env, homeDirectory, fileSystem, platform });
     if (version) installedVersions[target] = version;
   }
-  return buildDoctorReport({ relmioVersion, nodeVersion, nodePatched, dockerAvailable, services, publications, installedVersions });
+  return buildDoctorReport({ relmioVersion, nodeVersion, nodePatched, dockerAvailable, services, ...ports, installedVersions });
 }

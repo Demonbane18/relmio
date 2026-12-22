@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { cliMode, runCli } from "../src/cli.js";
 import { createCodexComposeFile } from "../src/domain/local-endpoints.js";
+import { modelRuntimeNotice, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE } from "../src/local-model/runtime.js";
 import { buildDoctorReport, formatDoctorReport, unexpectedPublications } from "../src/domain/doctor.js";
 import { runDoctor } from "../src/services/doctor.js";
 
@@ -42,14 +43,14 @@ function pathKey(value) {
 }
 
 // Docker and files are fakes. Only reads exist on them: any write or other command fails the test.
-async function doctor({ docker = DOCKER, states = {}, ports = "", files = {}, nodePatched = true } = {}) {
+async function doctor({ docker = DOCKER, states = {}, snapshots = {}, ports = "", assistantPorts = "", files = {}, nodePatched = true } = {}) {
   const commands = [];
   const openedPaths = [];
   const runProcess = async (spec) => {
     commands.push(spec.args);
     assert.equal(spec.file, "docker");
     assert.equal(spec.args[0], "ps", "the doctor ran a Docker command that is not a read");
-    return { code: 0, stdout: spec.args.includes("label=io.relmio.managed=true") ? ports : "", stderr: "" };
+    return { code: 0, stdout: spec.args.includes("label=io.relmio.managed=true") ? ports : assistantPorts, stderr: "" };
   };
   const stored = new Map(Object.entries(files).map(([name, text]) => [pathKey(name), text]));
   const fileSystem = {
@@ -94,7 +95,7 @@ async function doctor({ docker = DOCKER, states = {}, ports = "", files = {}, no
   };
   const services = DEFINITIONS.map(([target, label]) => ({
     target, label, managed: Boolean(states[target]), state: states[target] ?? "absent", actions: [],
-    snapshot: states[target] ? { auth: { account: { label: SECRET, email: `owner+${SECRET}@example.com` } } } : null,
+    snapshot: states[target] ? { ...snapshots[target], auth: { account: { label: SECRET, email: `owner+${SECRET}@example.com` } } } : null,
   }));
   const report = await runDoctor({
     relmioVersion: "0.25.1", nodeVersion: "24.24.0", nodePatched,
@@ -125,6 +126,7 @@ test("without Docker the doctor reports it, checks no container and still finish
   assert.deepEqual(commands, []);
   assert.equal(report.schema, 1);
   assert.match(finding(report, "node_runtime_unpatched").next, /24\.24\.0 or newer/u);
+  assert.match(finding(report, "node_runtime_unpatched").next, /26\.15\.1/u);
 });
 
 test("with Docker and nothing installed the doctor runs only its two container reads", async () => {
@@ -145,6 +147,90 @@ test("a healthy connection is ok and a stopped one has a fixed next step", async
   );
   const stopped = finding(report, "connection_stopped");
   assert.deepEqual([stopped.target, stopped.level, stopped.next], ["n8n-openai-oauth", "warn", "Run relmio open and check it under Connections."]);
+});
+
+test("security rebuilds survive missing version metadata and coexist with stopped and older installs", async () => {
+  const { report } = await doctor({
+    states: { "n8n-openai-oauth": "healthy", "codex-chat": "stopped", "xai-grok-build": "healthy" },
+    snapshots: {
+      "n8n-openai-oauth": { securityRebuild: ["codex-ws"] },
+      "codex-chat": { securityRebuild: ["node-base", "codex-ws"] },
+      "xai-grok-build": { securityRebuild: ["node-base"] },
+    },
+    files: { [`${RELMIO_HOME}/local/codex-chat/docker-compose.yml`]: compose("RELMIO_PACKAGE_VERSION", "0.24.0") },
+  });
+  assert.deepEqual(report.findings.filter(({ code }) => code === "security_rebuild_required")
+    .map(({ target, level, securityRebuild }) => [target, level, securityRebuild]), [
+    ["codex-chat", "warn", ["node-base", "codex-ws"]],
+    ["xai-grok-build", "warn", ["node-base"]],
+    ["n8n-openai-oauth", "warn", ["codex-ws"]],
+  ]);
+  assert.equal(finding(report, "connection_stopped").target, "codex-chat");
+  assert.equal(finding(report, "install_older_version").target, "codex-chat");
+  assert.equal(finding(report, "connection_healthy"), undefined);
+  assert.doesNotMatch(formatDoctorReport(report), /ZZZZZZZZ/u);
+});
+
+test("the model must be ready before a running Ollama container counts as healthy", async () => {
+  const target = "n8n-local-model";
+  for (const [state, code] of [["missing", "model_missing"], ["failed", "model_failed"],
+    ["downloading", "model_downloading"], ["ready", "connection_healthy"]]) {
+    const { report } = await doctor({ states: { [target]: "healthy" }, snapshots: { [target]: { model: { state } } } });
+    assert.deepEqual(report.findings.filter(entry => entry.target === target).map(entry => [entry.code, entry.level]),
+      [[code, state === "ready" ? "ok" : "warn"]]);
+  }
+});
+
+test("outdated Ollama and withdrawn downloads override healthy and never suggest a blocked retry", async () => {
+  const target = "n8n-local-model";
+  for (const [state, modelState, withdrawn] of [["healthy", "ready", false], ["healthy", "failed", true], ["partial", "partial", true]]) {
+    const snapshot = { model: { state: modelState }, ...modelRuntimeNotice(PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, withdrawn) };
+    const { report } = await doctor({ states: { [target]: state }, snapshots: { [target]: snapshot } });
+    assert.equal(finding(report, "model_runtime_outdated").level, "warn");
+    assert.equal(Boolean(finding(report, "model_download_unavailable")), withdrawn);
+    assert.equal(finding(report, "connection_healthy"), undefined);
+    if (modelState === "failed") assert.equal(finding(report, "model_failed").target, target);
+    if (withdrawn) assert.doesNotMatch(formatDoctorReport(report), /retry/iu);
+  }
+});
+
+test("one-click n8n update notices survive both running and stopped stack states", async () => {
+  const target = "local-n8n-stack";
+  for (const state of ["healthy", "stopped"]) {
+    const { report } = await doctor({ states: { [target]: state }, snapshots: { [target]: { n8nUpdateAvailable: true } } });
+    assert.equal(finding(report, "n8n_update_available").level, "warn");
+    assert.equal(finding(report, "connection_healthy"), undefined);
+    assert.equal(Boolean(finding(report, "connection_stopped")), state === "stopped");
+  }
+});
+
+test("unexpected publications require containment and the correct boundary, not dashboard removal", async () => {
+  const targets = DEFINITIONS.map(([target]) => target);
+  const { report } = await doctor({
+    states: Object.fromEntries(targets.map(target => [target, "healthy"])),
+    snapshots: { "n8n-local-model": { model: { state: "failed" }, ...modelRuntimeNotice(PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, true) } },
+    ports: targets.filter(target => target !== "local-n8n-assistant").map(target => `${target}|0.0.0.0:12345->12345/tcp`).join("\n"),
+    assistantPorts: "local-n8n-assistant|0.0.0.0:12345->12345/tcp",
+  });
+  for (const target of targets) {
+    const entries = report.findings.filter(entry => entry.target === target);
+    const failure = entries.find(entry => entry.code === "published_port_unexpected");
+    assert.equal(failure?.level, "fail", target);
+    assert.equal(entries.some(entry => entry.level === "ok"), false, target);
+    for (const entry of entries) assert.doesNotMatch(entry.next, /remove|reinstall|retry/iu, target);
+    if (["codex-chatgpt", "codex-chat", "xai-grok-build", "local-n8n-stack"].includes(target)) {
+      assert.match(failure.next, /127\.0\.0\.1/u, target);
+    } else {
+      assert.doesNotMatch(failure.next, /127\.0\.0\.1/u, target);
+    }
+  }
+});
+
+test("one unreadable Docker list does not hide a port exposed in the other list", async () => {
+  const { report } = await doctor({ ports: "codex-chat|0.0.0.0:14501->14501/tcp", assistantPorts: "unreadable" });
+  assert.equal(finding(report, "published_port_unexpected")?.target, "codex-chat");
+  assert.equal(finding(report, "published_ports_unchecked")?.level, "warn");
+  assert.equal(finding(report, "connections_none"), undefined);
 });
 
 test("a companion publishing a host port fails; loopback endpoints and exposed-only ports pass", async () => {
@@ -231,7 +317,7 @@ test("relmio doctor exits 0 after a check with problems and prints a versioned r
         ["node_runtime_unpatched", "docker_ok", "connection_stopped", "published_port_unexpected"]);
     } else {
       assert.match(printed, /^FAIL {2}Local model for n8n publishes a port/mu);
-      assert.match(printed, /^ {6}Next: Run relmio open and check it under Connections\.$/mu);
+      assert.ok(printed.includes(finding(report, "published_port_unexpected").next));
     }
   }
 });
@@ -509,7 +595,8 @@ test("doctor inventory creates nothing and runs nothing inside a container", asy
   assert.ok(commands.some((args) => args.includes("codex") && args.includes("ps")), commands.map((args) => args.join(" ")).join("\n"));
   assert.equal(JSON.stringify(report).includes(registrationId), false);
   assert.equal(JSON.stringify(report).includes("client_fixture"), false);
-  assert.equal(report.findings.some(({ target }) => target === "codex-chatgpt"), true);
+  assert.deepEqual(finding(report, "security_rebuild_required").securityRebuild, ["node-base"]);
+  assert.equal(finding(report, "connection_healthy"), undefined);
 });
 
 test("ancestor symlinks and directory replacements after the first check are rejected before reading", async () => {

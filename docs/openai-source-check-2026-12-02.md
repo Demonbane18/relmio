@@ -63,6 +63,15 @@ existing sign-in and plan scopes, token custody, inference recipients and
 usage logging described below stay unchanged. These checks do not settle
 permission for remote credential storage, an intermediary or the image route.
 
+December 22, 2026: Rechecked the five sources above against the local
+diagnostics. Doctor now reports security and update notices from the local
+inventory, including checks of managed Dockerfiles and dependency locks.
+It reads model download status locally. It requests no OAuth scopes, sends
+nothing to OpenAI or any other provider and saves no report. The terminal
+receives finding codes, versions, connection labels, known rebuild reasons
+and advice. This check cannot establish model or TTS access or resolve the
+permission questions above.
+
 ## Sources and dates
 
 All fetches were public-document reads on the check date. “Success” means readable content returned; no HTTP status is inferred. Relative update dates are reproduced as displayed. No third-party page was used as evidence of OpenAI permission.

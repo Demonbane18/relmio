@@ -1,16 +1,16 @@
 // Findings for `relmio doctor`. Pure: the service passes in what it read. A report holds fixed
 // codes and texts plus validated names and version numbers, never file contents, Docker output,
 // keys or sign-in links.
+import { copySecurityRebuild } from "./local-endpoints.js";
 import { PROVIDER_TARGET_BINDINGS } from "./provider-lifecycle.js";
 
 export const DOCTOR_SCHEMA = 1;
 
-// code: [level, message, the one fixed next step]. Messages fill in {label}, {version} and
-// {installedVersion}; next steps never change.
+// code: [level, message, next step]. Only known connection facts select the advice.
 const FINDINGS = Object.freeze({
-  node_runtime_ok: ["ok", "Node.js {version} has the Node.js security fixes of December 9, 2026.", "No action needed."],
+  node_runtime_ok: ["ok", "Node.js {version} meets Relmio's security requirements.", "No action needed."],
   node_runtime_unpatched: ["warn", "Node.js {version} is not a patched Node.js 24 or 26 release.",
-    "Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.0 or newer)."],
+    "Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer)."],
   docker_ok: ["ok", "Docker and Docker Compose answer.", "No action needed."],
   docker_unavailable: ["warn", "Docker or Docker Compose did not answer, so Relmio could not check its containers.",
     "Start Docker Desktop or Docker Engine, wait until docker info works, then run relmio doctor again."],
@@ -23,16 +23,26 @@ const FINDINGS = Object.freeze({
     "Run relmio open and review its migration under Connections."],
   connection_unavailable: ["warn", "Relmio could not check {label}.",
     "Make sure Docker is running, then run relmio open and check Connections."],
-  published_port_unexpected: ["fail", "{label} publishes a port on this computer that Relmio never opens for it.",
-    "Remove it from the dashboard and set it up again. Until then, anything that can reach that port can use it."],
-  published_ports_unchecked: ["warn", "Relmio could not read which ports its containers publish.",
+  security_rebuild_required: ["warn", "{label} needs security fixes for {securityRebuild}.",
+    "Run relmio open and follow the replacement steps for this connection under Connections."],
+  n8n_update_available: ["warn", "{label} uses an older n8n image.",
+    "Back up your data and encryption key before replacing the stack. Relmio cannot upgrade it in place."],
+  model_runtime_outdated: ["warn", "{label} uses an older Ollama release with a known security issue.",
+    "After any download finishes, remove the model and set it up again. Removal deletes the cache."],
+  model_download_unavailable: ["warn", "The original Qwen3.5 download for {label} is no longer available.",
+    "Use the current model in a fresh setup. Removing the old model deletes its cache."],
+  model_missing: ["warn", "{label} has no model ready to use.", "Run relmio open and check the download under Connections."],
+  model_failed: ["warn", "The download or inference check for {label} failed.", "Run relmio open and check the model under Connections."],
+  model_downloading: ["warn", "{label} is still downloading.", "Wait for the download to finish, then run relmio doctor again."],
+  published_port_unexpected: ["fail", "{label} publishes a port on this computer that Relmio never opens for it.", publicationAdvice],
+  published_ports_unchecked: ["warn", "Relmio could not check all published ports.",
     "Run relmio doctor again. If this repeats, check that Docker works."],
   install_older_version: ["warn", "{label} was set up by Relmio {installedVersion}, an older version.",
-    "Set it up again with this version. The troubleshooting guide says how for each connection."],
+    "Check Connections for a security warning before deciding whether to replace it."],
   install_newer_version: ["warn", "{label} was set up by Relmio {installedVersion}, a newer version.",
     "Manage it with that Relmio version or a newer one."],
 });
-const STATES = new Set(["healthy", "stopped", "partial", "staged", "legacy", "unavailable"]);
+const WARNING_STATES = new Set(["stopped", "partial", "staged", "legacy", "unavailable"]);
 const VERSION = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z.-]{1,40}))?$/u;
 const TARGET = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ()-]{0,63}$/u;
@@ -43,6 +53,14 @@ function allowedPublication(target) {
   if (target === "local-n8n-stack") return "loopback";
   if (target === "local-n8n-assistant") return PROVIDER_TARGET_BINDINGS["n8n-ai-assistant"].publish;
   return Object.hasOwn(PROVIDER_TARGET_BINDINGS, target) ? PROVIDER_TARGET_BINDINGS[target].publish : null;
+}
+
+function publicationAdvice(target) {
+  const first = "Block access to the port now. Match the Docker project and labels to the installation before making changes.";
+  if (target === "local-n8n-stack") return `${first} Only 127.0.0.1 is expected. Protect your data and encryption key before any recovery.`;
+  if (allowedPublication(target) === "loopback") return `${first} Have the Docker owner restore this endpoint's 127.0.0.1 binding.`;
+  if (target === "n8n-local-model") return `${first} Ask the Docker owner to close the model's host port. Relmio blocks removal while it is published.`;
+  return `${first} Have the Docker owner close the companion's host port. Leave n8n unchanged.`;
 }
 
 // Lines of `<target>|<docker ps Ports column>`. Returns the targets that publish a port they
@@ -94,7 +112,7 @@ function compareVersions(left, right) {
 }
 
 export function buildDoctorReport({
-  relmioVersion, nodeVersion, nodePatched, dockerAvailable, services, publications, installedVersions = {},
+  relmioVersion, nodeVersion, nodePatched, dockerAvailable, services, publications, publicationsUnchecked, installedVersions = {},
 }) {
   if (!VERSION.test(relmioVersion ?? "")) throw new TypeError("The Relmio version is invalid.");
   const labels = new Map();
@@ -103,9 +121,14 @@ export function buildDoctorReport({
   }
   const labelOf = (target) => labels.get(target) ?? PROVIDER_TARGET_BINDINGS[target]?.label ?? target;
   const findings = [];
+  const exposed = new Set(dockerAvailable === true ? publications : []);
   const add = (code, details = {}) => {
-    const [level, message, next] = FINDINGS[code];
-    const text = message.replace(/\{(\w+)\}/gu, (_, name) => details[name]);
+    const [level, message, advice] = FINDINGS[code];
+    const text = message.replace(/\{(\w+)\}/gu, (_, name) => name === "securityRebuild"
+      ? details.securityRebuild.map(reason => reason === "node-base" ? "Node.js" : "ws").join(" and ")
+      : details[name]);
+    const next = typeof advice === "function" ? advice(details.target)
+      : exposed.has(details.target) ? "Secure the published port first." : advice;
     findings.push({ code, level, ...details, message: text, next });
   };
 
@@ -114,14 +137,25 @@ export function buildDoctorReport({
   });
   add(dockerAvailable === true ? "docker_ok" : "docker_unavailable");
   const installed = services.filter(({ target, state }) => TARGET.test(target ?? "") && state !== "absent");
-  if (installed.length === 0) add("connections_none");
-  for (const { target, state } of installed) {
-    add(`connection_${STATES.has(state) ? state : "unavailable"}`, { target, label: labelOf(target) });
+  if (installed.length === 0 && exposed.size === 0) add("connections_none");
+  for (const { target, state, snapshot } of installed) {
+    const details = { target, label: labelOf(target) };
+    const before = findings.length;
+    if (state !== "healthy") add(`connection_${WARNING_STATES.has(state) ? state : "unavailable"}`, details);
+    if (snapshot?.securityRebuild) {
+      add("security_rebuild_required", { ...details, ...copySecurityRebuild(snapshot.securityRebuild) });
+    }
+    if (target === "local-n8n-stack" && snapshot?.n8nUpdateAvailable === true) add("n8n_update_available", details);
+    if (target === "n8n-local-model") {
+      if (snapshot?.runtimeWarning) add("model_runtime_outdated", details);
+      if (snapshot?.downloadUnavailable === true) add("model_download_unavailable", details);
+      const modelState = snapshot?.model?.state;
+      if (["missing", "failed", "downloading"].includes(modelState)) add(`model_${modelState}`, details);
+    }
+    if (findings.length === before && !exposed.has(target)) add("connection_healthy", details);
   }
-  if (dockerAvailable === true) {
-    if (publications === null) add("published_ports_unchecked");
-    else for (const target of publications) add("published_port_unexpected", { target, label: labelOf(target) });
-  }
+  for (const target of exposed) add("published_port_unexpected", { target, label: labelOf(target) });
+  if (dockerAvailable === true && publicationsUnchecked) add("published_ports_unchecked");
   for (const [target, installedVersion] of Object.entries(installedVersions)) {
     if (!TARGET.test(target) || !VERSION.test(installedVersion ?? "")) continue;
     const order = compareVersions(installedVersion, relmioVersion);
