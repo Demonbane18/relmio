@@ -96,6 +96,12 @@ test("host shapes give their candidates, platform and findings", () => {
   assert.deepEqual(stopped.candidates, [{ name: "n8n-old", image: "n8nio/n8n:2.40.7", state: "exited", reason: "stopped" }]);
   assert.deepEqual(stopped.findings.map(({ code, next }) => [code, next.kind, next.command]), [["n8n_stopped", "owner", "docker start n8n-old"]]);
   assert.equal(stopped.nothingRunning, true);
+  for (const [state, advice] of [["paused", /resume/iu], ["restarting", /wait/iu], ["removing", /finish/iu], ["dead", /recover/iu]]) {
+    const [issue] = discover([row("a1b2c3d4e5f6", "n8n", "n8nio/n8n:2.40.7", { state })]).findings;
+    assert.equal(issue.code, "n8n_not_running");
+    assert.match(issue.next.text, advice);
+    assert.equal(issue.next.command, undefined);
+  }
 
   const derived = discover([
     row("a1b2c3d4e5f6", "n8n-ffmpeg", "ghcr.io/acme/n8n-ffmpeg:1"),

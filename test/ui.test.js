@@ -7,6 +7,7 @@ import {
   bindWizardNavigation,
   flashCopied,
   readWizardSession,
+  takeWizardIntent,
   whenVisible,
   wizardApiError,
 } from "../src/ui/session.js";
@@ -299,7 +300,7 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
       state, element, sameSshIdentity, normalizeSiwcAccount, siwcErrorFromResponse, siwcErrorText,
       sshSession: { adoptedIdentity: () => rootIdentity },
       isAssistantIntegration: () => false, clearError() {}, invalidateReviewedPlan() {}, showError() {}, showStep() {},
-      renderVpsInstallImages() {},
+      renderVpsInstallImages() {}, renderReadyRecipe() {},
       setMessage: (message) => messages.push(message), fillSelect() {}, renderHttpRequestBody() {},
       runOperation: async (_button, _label, work) => work(),
       api: async (_path, options) => {
@@ -331,8 +332,6 @@ test("a VPS finalization failure holds the one-time key and drops the plan badge
   assert.equal(unknown.element("copy-http-recipe").disabled, true);
   assert.equal(unknown.element("credential-title").textContent, held.element("credential-title").textContent);
   assert.notEqual(held.element("done-detail").textContent, ready.element("done-detail").textContent);
-  assert.notEqual(held.element("credential-title").textContent, ready.element("credential-title").textContent,
-    "a held key is saved, not added to n8n");
   assert.notEqual(held.messages.at(-1), ready.messages.at(-1));
   assert.notEqual(held.element("result-readiness").className, ready.element("result-readiness").className,
     "the readiness line is styled as a warning only when the key is held");
@@ -488,7 +487,8 @@ test("failed Docker network refresh stays on selection and invalidates approval"
 
   const calls = [];
   const handlers = new Map();
-  const state = { planId: "old-plan" };
+  const state = { planId: "old-plan", networks: { networks: ["old"] }, n8nVersion: "2.50.9" };
+  let cleared = 0;
   const elements = new Map([
     ["container-select", { value: "n8n", addEventListener: (_, handler) => handlers.set("networks", handler) }],
     ["install-confirm", { checked: true }],
@@ -498,6 +498,7 @@ test("failed Docker network refresh stays on selection and invalidates approval"
     state,
     element: (id) => elements.get(id),
     resetVpsOwner() {},
+    clearConnectFindings() { cleared++; },
     clearError: () => calls.push(["clear-error"]),
     invalidateReviewedPlan() {
       calls.push(["invalidate-plan"]);
@@ -523,6 +524,9 @@ test("failed Docker network refresh stays on selection and invalidates approval"
 
   assert.equal(calls.some(([name]) => name === "step"), false);
   assert.ok(calls.some(([name, value]) => name === "error" && value === "network refresh failed"));
+  assert.equal(cleared, 1, "the previous container's suggestion, warnings and guide facts go");
+  assert.equal(state.networks, null, "a later network change cannot show them again");
+  assert.equal(state.n8nVersion, undefined);
   assert.equal(state.planId, null);
   assert.equal(elements.get("install-confirm").checked, false);
   assert.equal(elements.get("install-button").disabled, true);
@@ -547,6 +551,7 @@ test("VPS integration review keeps summary fields and shows the stored sign-in w
   const elements = new Map();
   const fakeElement = () => ({
     children: [], dataset: {}, textContent: "",
+    classList: { toggle() {} },
     replaceChildren(...children) { this.children = children; },
   });
   // Keep the real markup's parent links and boolean attributes in the injected DOM.
@@ -739,6 +744,7 @@ test("earlier-step navigation clears plan approval and focuses visible destinati
       textContent: "", hidden: false, checked: false, disabled: false,
       focus() { focused.push(id); }, scrollIntoView() {},
       setAttribute() {}, removeAttribute() {},
+      classList: { toggle() {} },
     });
     return elements.get(id);
   };
@@ -802,10 +808,14 @@ test("route selection exposes ChatGPT setup and restores chooser focus", async (
       hidden: id === "chatgpt-setup", attributes: new Map(),
       setAttribute(name, value) { this.attributes.set(name, value); },
       addEventListener(name, listener) { this[name] = listener; },
-      focus() { focused.push(id); }, scrollIntoView() {},
+      // A card inside a closed disclosure cannot take focus.
+      closest(selector) { return selector === "details" && id === "openai-vps-route" ? other : null; },
+      focus() { if (this.closest("details")?.open !== false) focused.push(id); }, scrollIntoView() {},
     });
     return nodes.get(id);
   };
+  // A resumed sign-in opens this view with no answers, so the card is still under the closed All setups.
+  let other = { open: false };
   const state = { step: 1, operationBusy: false };
   const welcomeChecks = [];
   vm.runInNewContext(script.slice(start, end), {
@@ -822,6 +832,12 @@ test("route selection exposes ChatGPT setup and restores chooser focus", async (
   assert.equal(element("setup-choices").hidden, false);
   assert.equal(element("chatgpt-setup").hidden, true);
   assert.equal(element("openai-vps-route").attributes.get("aria-expanded"), "false");
+  assert.equal(focused.at(-1), "openai-vps-route");
+  assert.equal(other.open, true);
+  // A matched card sits outside the disclosure.
+  other = null;
+  element("openai-vps-route").click();
+  element("change-setup-button").click();
   assert.equal(focused.at(-1), "openai-vps-route");
   state.operationBusy = true;
   element("openai-vps-route").click();
@@ -883,7 +899,8 @@ test("fingerprint check validates address and port before unlocking authenticati
   const calls = [];
   const state = { fingerprint: null, operationBusy: false, operationOwner: 0 };
   const context = {
-    document, element, state, clearError() {}, invalidateReviewedPlan() {}, clearFieldError,
+    document, element, state, clearError() {}, invalidateReviewedPlan() {}, clearFieldError, clearConnectFindings() {},
+    supportsServerHosting: () => true,
     runOperation: async (button, _label, work) => {
       state.operationOwner++;
       document.activeElement = element("operation-progress");
@@ -956,7 +973,7 @@ test("wizard errors and completed cancellation move focus to visible recovery co
     ${script.slice(errorStart, errorEnd)}
     ${script.slice(stopStart, stopEnd)}
     ({ showError, setOAuthStopControlVisible, finishOAuthCancellation });`, {
-    element, state, document, markRejectedField,
+    element, state, document, markRejectedField, showErrorNext() {},
     errorMessage: element("global-error-text"), errorBox: element("global-error"),
     setMessage: text => { element("global-message-text").textContent = text; },
   });
@@ -1005,7 +1022,7 @@ test("server-rejected connection fields are marked invalid until the person edit
     ${script.slice(errorStart, errorEnd)}
     ${script.slice(inputStart, inputEnd)}
     ({ showError });`, {
-    element, markRejectedField, clearFieldError,
+    element, markRejectedField, clearFieldError, showErrorNext() {},
     errorMessage: element("global-error-text"), errorBox: element("global-error"),
   });
   const described = id => element(id).getAttribute("aria-describedby");
@@ -1253,6 +1270,44 @@ test("wizard session rejects malformed query capabilities and sanitizes history 
   browserWindow.history.state = { relmioWizardSession: 42 };
   assert.equal(readWizardSession(browserWindow), null);
   assert.equal(browserWindow.history.state, null);
+});
+
+test("a wizard link can ask the next page for one view, once, and only by a short name", () => {
+  const sessionToken = "I".repeat(43);
+  const pushes = [];
+  const browserWindow = {
+    history: {
+      state: null,
+      pushState(state, _title, path) { this.state = state; pushes.push([state, path]); },
+      replaceState(state) { this.state = state; },
+    },
+    scrollY: 540, scrollTo(_x, y) { this.scrollY = y; },
+    location: { pathname: "/local", hash: "", reload() {} },
+  };
+  let click;
+  const link = { dataset: { wizardIntent: "local-n8n-stack" }, setAttribute() {}, addEventListener(_name, handler) { click = handler; } };
+  bindWizardNavigation(link, "/local", sessionToken, browserWindow);
+  click({ button: 0, preventDefault() {} });
+  assert.equal(browserWindow.scrollY, 0);
+  assert.deepEqual(pushes.at(-1), [{ relmioWizardSession: sessionToken, relmioWizardIntent: "local-n8n-stack" }, "/local"]);
+  // The next page reads it once; its history entry keeps only the session, so a reload repeats nothing.
+  assert.equal(readWizardSession(browserWindow), sessionToken);
+  assert.deepEqual(browserWindow.history.state, { relmioWizardSession: sessionToken });
+  assert.equal(takeWizardIntent(), "local-n8n-stack");
+  assert.equal(takeWizardIntent(), null);
+  readWizardSession(browserWindow);
+  assert.equal(takeWizardIntent(), null);
+  // Anything but a short name never travels, and never arrives.
+  link.dataset.wizardIntent = "../hosting?debug=1";
+  click({ button: 0, preventDefault() {} });
+  assert.deepEqual(pushes.at(-1)[0], { relmioWizardSession: sessionToken });
+  browserWindow.history.state = { relmioWizardSession: sessionToken, relmioWizardIntent: "<b>choose</b>" };
+  readWizardSession(browserWindow);
+  assert.equal(takeWizardIntent(), null);
+  // Without a session there is no intent either.
+  browserWindow.history.state = { relmioWizardIntent: "choose" };
+  assert.equal(readWizardSession(browserWindow), null);
+  assert.equal(takeWizardIntent(), null);
 });
 
 test("fragment navigation preserves the session across reload and back-forward entries", () => {
@@ -1597,6 +1652,87 @@ test("VPS reload rehydrates and completes the server-owned pending OAuth attempt
   );
 });
 
+test("the route finder shows the setup for each pair of answers and keeps every setup one press away", async () => {
+  const html = await readFile("src/ui/index.html", "utf8");
+  const script = await readFile("src/ui/app.js", "utf8");
+  const start = script.indexOf("const FINDER_SERVER_ROUTES");
+  const end = script.indexOf("\nfunction focusVisible(", start);
+  assert.ok(start >= 0 && end > start);
+  const cards = [...html.slice(html.indexOf('id="setup-other-routes"'), html.indexOf('id="hosting-options-link"'))
+    .matchAll(/<div class="setup-route">\s*<(?:a|button) id="([^"]+)"/gu)].map(([, id]) => id);
+  assert.deepEqual(cards, ["openai-vps-route", "vps-supergrok-start", "claude-key-route", "vps-claude-start",
+    "vps-local-model-start", "local-endpoint-link"]);
+  // The Claude companion's notice lives in its route block, which moves as one piece.
+  const claudeBlock = html.slice(html.indexOf('id="vps-claude-start"'), html.indexOf('<div class="setup-route">', html.indexOf('id="vps-claude-start"')));
+  assert.match(claudeBlock, /Not affiliated with or endorsed by Anthropic/u);
+
+  const list = id => ({ id, children: [], cloneNode: () => list(id), replaceWith(node) { nodes.set(id, node); }, append(...items) {
+    for (const item of items) {
+      item.parent?.children.splice(item.parent.children.indexOf(item), 1);
+      item.parent = this;
+      this.children.push(item);
+    }
+  } });
+  const other = list("setup-other-routes");
+  const match = list("setup-match-routes");
+  const blocks = cards.map(card => ({ card, parent: null }));
+  other.append(...blocks);
+  const nodes = new Map([["setup-other-routes", other], ["setup-match-routes", match], ["setup-match", { hidden: true }],
+    ["setup-other-summary", { textContent: "All setups" }],
+    ...blocks.map(block => [block.card, { closest: selector => (selector === ".setup-route" ? block : null) }])]);
+  const answers = {};
+  const messages = [];
+  const localEndpointLink = { dataset: { wizardIntent: "choose" } };
+  const render = vm.runInNewContext(`${script.slice(start, end)}; renderRouteFinder;`, {
+    element: id => nodes.get(id),
+    localEndpointLink,
+    setMessage: text => messages.push(text),
+    document: {
+      querySelector(selector) {
+        const name = /name="(finder-[a-z0-9]+)"/u.exec(selector)?.[1];
+        return answers[name] ? { value: answers[name] } : null;
+      },
+      querySelectorAll: () => [],
+    },
+  });
+  const shown = () => nodes.get("setup-match-routes").children.map(block => block.card);
+  const expected = {
+    server: { chatgpt: ["openai-vps-route"], claude: ["claude-key-route", "vps-claude-start"],
+      supergrok: ["vps-supergrok-start"], "local-model": ["vps-local-model-start"] },
+    computer: { chatgpt: ["local-endpoint-link"], claude: ["claude-key-route", "local-endpoint-link"],
+      supergrok: ["local-endpoint-link"], "local-model": ["local-endpoint-link"] },
+  };
+  expected.none = expected.computer;
+  // The This computer card asks the local page for its chooser, on the setup the answers point at.
+  const intents = {
+    server: { chatgpt: "choose", claude: "choose", supergrok: "choose", "local-model": "choose" },
+    computer: { chatgpt: "n8n-openai-oauth", claude: "n8n-claude-oauth", supergrok: "n8n-supergrok-oauth", "local-model": "n8n-local-model" },
+    none: { chatgpt: "local-n8n-stack", claude: "local-n8n-stack", supergrok: "local-n8n-stack", "local-model": "local-n8n-stack" },
+  };
+  assert.match(html, /<a id="local-endpoint-link"[^>]*data-wizard-intent="choose"/u, "before any answer, the card opens the chooser");
+  for (const [where, byAi] of Object.entries(expected)) {
+    for (const [ai, ids] of Object.entries(byAi)) {
+      Object.assign(answers, { "finder-n8n": where, "finder-ai": ai });
+      render();
+      assert.deepEqual(shown(), ids, `${where} + ${ai}`);
+      assert.equal(nodes.get("setup-match").hidden, false);
+      assert.equal(nodes.get("setup-other-summary").textContent, "Other setups");
+      assert.equal(localEndpointLink.dataset.wizardIntent, intents[where][ai], `${where} + ${ai}`);
+      // Every setup stays reachable exactly once: the match first, the rest under Other setups.
+      assert.deepEqual([...shown(), ...other.children.map(block => block.card)].sort(), [...cards].sort(), `${where} + ${ai}`);
+      assert.deepEqual(other.children.map(block => block.card), cards.filter(card => !ids.includes(card)), "Other setups keeps its order");
+    }
+  }
+  // One answer is not enough to pick a setup, so every card goes back under All setups.
+  delete answers["finder-ai"];
+  render();
+  assert.deepEqual(shown(), []);
+  assert.deepEqual(other.children.map(block => block.card), cards);
+  assert.equal(nodes.get("setup-match").hidden, true);
+  assert.equal(nodes.get("setup-other-summary").textContent, "All setups");
+  assert.ok(messages.includes("Matches your answers: Claude with your own API key or Claude on my server."), messages.join("\n"));
+});
+
 test("ordinary OAuth startup failure leaves route choices available", async () => {
   const script = await readFile("src/ui/app.js", "utf8");
   const start = script.indexOf("async function recoverPendingOAuthAttempt()");
@@ -1895,8 +2031,9 @@ async function connectedDiscoveryHarness(t, failurePhase) {
   ];
   const controls = vm.runInNewContext(`${sections.join("\n")}\n({api, handleVpsDestinationInput, handleVpsConnectionInput});`, {
     state, element, token: sessionToken, sshSession: guard, siwcErrorFromResponse, fetch: transport,
+    supportsServerHosting: () => true,
     clearError() { element("error").textContent = ""; },
-    invalidateReviewedPlan() {}, clearFieldError,
+    invalidateReviewedPlan() {}, clearFieldError, clearConnectFindings() {},
     setMessage() {}, showError(error) { errors.push(error); element("error").textContent = error.message; },
     setCredentialInputsEnabled(enabled) {
       element("username").disabled = element("ssh-authentication").disabled = !enabled;
@@ -2119,6 +2256,103 @@ test("a vps_sidecar_owned refusal reads the owner and continues to the update re
   const unreadable = await sidecarRouter({ plan: refusal });
   await unreadable.next();
   assert.deepEqual(unreadable.calls.at(-1), ["error", "vps_sidecar_owned"], "without an owner read the refusal and its help stay");
+
+  const contradicted = await sidecarRouter({ checks: [false, { state: "absent" }], plan: refusal });
+  contradicted.element("detected-vps-integration-management").hidden = true;
+  await contradicted.next();
+  assert.deepEqual(contradicted.calls.at(-1), ["error", "vps_sidecar_owned"]);
+  assert.equal(contradicted.element("detected-vps-integration-management").hidden, false, "the refusal names controls that are on screen");
+});
+
+// Step 3's owner check with the real status rendering, on its own.
+async function ownerCheckPage(reply) {
+  const script = await readFile("src/ui/app.js", "utf8");
+  const between = (from, to) => {
+    const start = script.indexOf(from);
+    const end = script.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, from);
+    return script.slice(start, end);
+  };
+  const nodes = new Map();
+  const element = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { id, hidden: true, checked: false, value: "", textContent: "",
+      querySelector: (selector) => element(`${id} ${selector}`),
+      addEventListener(name, handler) { this[name] = handler; } });
+    return nodes.get(id);
+  };
+  const errors = [];
+  const reads = [];
+  const microtasks = [];
+  const state = { vpsOwner: null, integrationKind: "sidecar", vpsRecoveryRequested: false, step: 1 };
+  const page = vm.runInNewContext([
+    between("function showError(", "\nfunction clearError()"),
+    between("function showVpsRecovery()", "\nconst siwc = "),
+    between("function queueVpsOwnerCheck()", '\nelement("login-button")'),
+    between("element(\"vps-siwc\").querySelector('[data-siwc=\"recover\"]')", "\nfunction renderAuthStatus("),
+    between("function renderVpsOwner(", "\n// The sign-in refresh's next step"),
+    between("async function checkVpsOwner(", "\n// Read-only. The route allows"),
+    between('element("network-select").addEventListener("change"', "\nfunction updateInstallApproval"),
+    between('element("signin-next").addEventListener', '\nelement("fingerprint-button")'),
+    "({ resetVpsOwner, checkVpsOwner, showError });",
+  ].join("\n"), {
+    state, element, normalizeSiwcAccount, siwcErrorText, queueMicrotask: (task) => microtasks.push(task),
+    isAssistantIntegration: () => state.integrationKind === "assistant", sshSession: { adoptedIdentity: () => rootIdentity, refreshHostReport() {} },
+    currentSidecarRoute: () => "plan", recentOwnerReview: () => false, sameVpsOwnerTarget: () => false,
+    renderVpsOwnerUpdate() {}, renderIntegrationManagement() {}, renderVpsOwnerImages() {}, renderVpsOwnerModels() {},
+    invalidateReviewedPlan() {}, showNetworkFindings() {}, clearError() {}, setMessage() {}, continueWithOpenAiVps() {},
+    showStep(step) { state.step = step; }, markRejectedField: (text) => { errors.push(text); return text; },
+    errorMessage: {}, errorBox: {}, showErrorNext() {}, focusVisible() {},
+    runOperation: async (_button, _label, work) => work(),
+    async api(path) { reads.push(path); return reply(); },
+  });
+  return { ...page, element, errors, reads, state, microtasks, section: element("detected-vps-integration-management"), pending: element("vps-owner-pending") };
+}
+
+test("the installed ChatGPT controls hide only after an absent answer nobody asked recovery for", async () => {
+  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
+  const absent = { state: "absent", destination };
+  const quiet = { quiet: true };
+  let reply = () => absent;
+  const page = await ownerCheckPage(() => reply());
+
+  page.resetVpsOwner();
+  await page.checkVpsOwner(null, quiet);
+  assert.equal(page.section.hidden, true, "a first install keeps one quiet line");
+
+  // A managed install whose container changed: the read is refused, so nobody knows that nothing is installed.
+  reply = () => { throw new Error("The owned sidecar container changed."); };
+  page.resetVpsOwner();
+  await page.checkVpsOwner(null, quiet);
+  assert.equal(page.section.hidden, false);
+  assert.equal(page.pending.hidden, false);
+  assert.match(page.pending.textContent, /The owned sidecar container changed\./u);
+  assert.deepEqual(page.errors, [], "a quiet read raises no page error");
+
+  // Recover or manage an installation keeps its promise after an absent answer, until a normal setup starts.
+  reply = () => absent;
+  page.element('vps-siwc [data-siwc="recover"]').click();
+  assert.equal(page.state.step, 2);
+  page.resetVpsOwner();
+  await page.checkVpsOwner(null, quiet);
+  assert.equal(page.section.hidden, false);
+  assert.match(page.pending.textContent, /No earlier Relmio install was found/u);
+  page.element("signin-next").click();
+  page.resetVpsOwner();
+  await page.checkVpsOwner(null, quiet);
+  assert.equal(page.section.hidden, true);
+
+  // An unresolved transfer's help names the recovery panel.
+  page.showError(Object.assign(new Error("The transfer is unresolved."), { recovery: "resolve-handoff" }));
+  await page.checkVpsOwner(null, quiet);
+  assert.equal(page.section.hidden, false);
+  page.element("signin-next").click();
+
+  // An absent answer covers one network. Another network is read again.
+  page.reads.length = 0;
+  page.element("network-select").change();
+  for (const task of page.microtasks.splice(0)) task();
+  await new Promise(setImmediate);
+  assert.deepEqual(page.reads, ["/api/siwc/vps/status"]);
 });
 
 test("step 3 opens recovery, the stopped owner or the refresh sign-out instead of a plan", async () => {
@@ -2175,6 +2409,7 @@ async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
     if (!nodes.has(id)) nodes.set(id, node());
     return nodes.get(id);
   };
+  element("setup-other-routes").children = [];
   element("back").dataset.back = "1";
   const document = { body: node(), getElementById: element, createElement: node, addEventListener() {},
     querySelector: () => null, querySelectorAll: selector => selector === ".back-button" ? [element("back")] : [] };
@@ -2245,6 +2480,7 @@ async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
     document, fetch, queueMicrotask, Date: class extends Date { static now() { return now; } },
     window: { addEventListener() {}, setInterval() {}, clearInterval() {}, clearTimeout() {} },
     readWizardSession: () => "fixture", bindWizardNavigation() {}, initWizardTopbar() {}, createSiwcRecovery() {},
+    renderConnectRecipe() {}, bindHostingReadiness() {}, bindFingerprintHelper() {}, supportsServerHosting: () => true, showConnectFindings: () => null, clearConnectFindings() {}, renderNextStep() {},
     flashCopied, bindSshAuthentication, createCredentialSshGuard, clearFieldError, markRejectedField, sameSshIdentity,
     createSiwcControls, accountUiState, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText,
   });

@@ -33,12 +33,12 @@ const COMPANIONS = Object.freeze({
 
 const NOTES = Object.freeze({
   n8n_version_unknown: "Relmio could not tell which n8n version this is, so both setups are shown.",
-  n8n_version_untested: "Relmio has no recorded OpenAI Chat Model workflow test for this companion and n8n version.",
+  n8n_version_untested: "Relmio has not tested this setup with your n8n version. Send a test request first.",
   tools_unknown: "Tool support is unverified. Start with a simple prompt in a Basic LLM Chain.",
   n8n_agent_reroute: "On this n8n version, AI Agent nodes older than version 3 send Chat Completions to a custom address even with Use Responses API on. The sidecar answers both.",
   text_only: "Text only. Use a Basic LLM Chain, not AI Agent tools or the n8n Assistant.",
   custom_endpoint_version: "The Custom Endpoint Chat Model needs n8n 2.50.0 or newer on 2.x, or 3.4.0 or newer.",
-  custom_endpoint_untested: "Relmio has no recorded Custom Endpoint Chat Model test for this companion and n8n version.",
+  custom_endpoint_untested: "Custom Endpoint Chat Model: not tested with this setup",
   custom_endpoint_context_headers: "The Custom Endpoint Chat Model also sends the workflow ID, workflow name and execution ID to the endpoint.",
 });
 
@@ -58,7 +58,7 @@ export function n8nLine(version) {
 
 function keyField(binding) {
   return binding.clientKey === "relmio-one-time"
-    ? { id: "apiKey", label: "API Key", value: { ref: "key" }, copy: true }
+    ? { id: "apiKey", label: "API Key", value: { ref: "key" }, copy: true, note: "Relmio key. It unlocks this companion only. It is not an OpenAI Platform API key or a provider sign-in token. Keep it in n8n's credential store, not in workflow JSON." }
     : { id: "apiKey", label: "API Key", value: binding.apiKeyPlaceholder, copy: true, note: "n8n needs a value here. The model ignores it." };
 }
 

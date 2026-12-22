@@ -1053,8 +1053,8 @@ export const GUIDE_ERRORS = {
     },
     images_reauthorize: {
       title: "Sign in for images again",
-      say: "The Codex image sign-in expired, so image requests stopped.",
-      steps: ["Choose Sign in for images again.", "Relmio never retries an old refresh token."],
+      say: "This ChatGPT connection needs a new Codex image sign-in, so image requests stopped.",
+      steps: ["If Sign out of images is offered, choose it first.", "Choose Sign in for images.", "Relmio never retries a refresh with an old token."],
     },
     images_unavailable: {
       title: "Image sign-in unavailable",

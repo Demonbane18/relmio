@@ -39,6 +39,9 @@ checks the registry separately after publication.
   limits.
   Relmio runs nothing for these routes and never sees the key. The guide also
   says why Relmio offers no Google plan sign-in.
+- Guided setup matches your AI choice to where n8n runs. Check the suggested
+  container and network, then copy the settings for your n8n version.
+  Open Help for pictures of the connection and the key shown once.
 - Five shared figures in `src/ui/figures` explain setup with pictures: how the
   pieces connect, this computer and your server, the Docker network, a key
   shown once, and a fingerprint match. Each has a wide and a narrow drawing,
@@ -48,6 +51,11 @@ checks the registry separately after publication.
 - The site's guides show images and figures. Getting started, VPS and n8n, and
   Configure n8n each gain a figure for the step they explain. On GitHub and in
   the npm package the same Markdown shows the figure as an image.
+- Claude companions now offer Sonnet 5.6 and Opus 5.6, released on
+  2026-12-21, and start with Sonnet 5.6 on a VPS. The 5.5 versions stay
+  available. The pinned Claude Code runs the new models at high effort, which
+  uses more of your plan. This was tested against a simulated API, not with a
+  real plan.
 - The home page's How it works section now lists every route in two groups,
   For n8n and For developers, adds SuperGrok for n8n, and describes the
   ChatGPT route as SIWC plan use. A connect figure shows how the pieces join,

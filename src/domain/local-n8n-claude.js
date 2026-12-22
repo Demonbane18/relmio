@@ -9,7 +9,7 @@ import { reviewClaudeCompanion } from "../claude/companion.js";
 export const LOCAL_N8N_CLAUDE_TARGET = "n8n-claude-oauth";
 const BINDING = getProviderTargetBinding(LOCAL_N8N_CLAUDE_TARGET);
 export const LOCAL_N8N_CLAUDE_ENDPOINT = privateBaseUrl(LOCAL_N8N_CLAUDE_TARGET);
-export const DEFAULT_LOCAL_CLAUDE_MODELS = Object.freeze(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
+export const DEFAULT_LOCAL_CLAUDE_MODELS = Object.freeze(["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]);
 export const CLAUDE_REVIEW_FIELDS = Object.freeze([
   "officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled",
 ]);

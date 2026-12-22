@@ -2,7 +2,7 @@
 // output of discovery's fixed commands, keep only validated names and closed
 // values, and turn those facts into findings. Nothing here runs a command, and
 // no environment value, label text or path leaves this module.
-import { CONNECT_CODES, finding } from "./connect-codes.js";
+import { CONNECT_CODES, containerAdvice, finding } from "./connect-codes.js";
 import { validateDockerName } from "./validation.js";
 
 export const PROBE_SCHEMA = 1;
@@ -226,6 +226,7 @@ function discoveryFindings({ containers, candidates, hints, platform }) {
   if (stopped?.reason === "not-running") {
     findings.push(finding("n8n_not_running", {
       text: bounded("n8n_not_running", `Docker reports ${stopped.name} as ${stopped.state}.`),
+      next: { text: containerAdvice(stopped.state) },
     }));
   } else if (stopped) {
     findings.push(finding("n8n_stopped", {

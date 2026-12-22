@@ -94,21 +94,33 @@ test("dashboard copy allowlist includes endpoint and n8n URLs but never credenti
   assert.equal(buttons().length, 0);
 });
 
-async function rotateKey(target, { installed = false, hidden = "" } = {}) {
+async function rotateKey(target, { installed = false, hidden = "", keyInRecipe = false } = {}) {
   const script = await source();
   const nodes = new Map();
   const element = (id) => {
     if (!nodes.has(id)) nodes.set(id, { id, hidden: false, textContent: "",
-      addEventListener(name, handler) { this[name] = handler; } });
+      addEventListener(name, handler) { this[name] = handler; },
+      // As in the browser: nothing inside a hidden parent or a closed disclosure has a box.
+      getClientRects() {
+        for (let node = this; node; node = node.parent) if (node.hidden || node.open === false) return [];
+        return hidden === id ? [] : [{}];
+      } });
     return nodes.get(id);
   };
   const list = element("install-result-list");
   const row = element("result-credential-row");
   const key = element("result-credential");
-  const copy = { focus() {}, getClientRects: () => hidden === "copy" ? [] : key.getClientRects() };
-  row.querySelector = () => copy;
+  const copy = Object.assign(element("copy"), { focus() {} });
+  const value = Object.assign(element("dd"), { parent: row, prepend(node) { node.parent = this; } });
+  const recipe = element("ready-n8n-recipe");
+  row.querySelector = (selector) => selector === "dd" ? value : copy;
   list.children = [element("result-endpoint-row"), element("result-sandbox-key-row"), row];
-  key.getClientRects = () => list.hidden || row.hidden || hidden === "key" ? [] : [{}];
+  row.parent = list;
+  copy.parent = value;
+  // Opening the dashboard closes every Ready disclosure, and an n8n install moves the key into its recipe.
+  list.parent = Object.assign(element("ready-install-details"), { open: installed });
+  key.parent = keyInRecipe ? recipe : value;
+  recipe.hidden = !keyInRecipe;
   key.scrollIntoView = () => {};
   const staged = { target, clientCredential: "replacement".repeat(4), rotationId: "fixture",
     credentialShownOnce: true, deploymentMode: "staged" };
@@ -117,6 +129,7 @@ async function rotateKey(target, { installed = false, hidden = "" } = {}) {
   const review = runInNewContext([
     between(script, "function resetDashboardActionReview()", "\nfunction renderInstalledSiwcOwner"),
     between(script, "function showDashboardRotationReview(", "\nfunction showDashboardProviderRuntimeGuidance"),
+    between(script, "function returnKeyToReceipt()", "\nfunction setChatTesterStatus"),
     between(script, 'element("rotate-credential-button").addEventListener', '\nelement("chat-tester-secure-form").addEventListener'),
     "showDashboardRotationReview;",
   ].join("\n"), {
@@ -128,7 +141,7 @@ async function rotateKey(target, { installed = false, hidden = "" } = {}) {
       if (path === "/api/local/client-credential/rotate") return staged;
       if (path !== "/api/local/client-credential/activate") throw new Error("Unexpected request");
       activations.push({ matchingKey: body.clientCredential === staged.clientCredential && key.textContent === body.clientCredential,
-        visible: Boolean(key.getClientRects().length && copy.getClientRects().length),
+        visible: Boolean(key.getClientRects().length && copy.getClientRects().length && key.parent === copy.parent && recipe.hidden),
         rows: list.children.filter((child) => !child.hidden).map((child) => child.id) });
       return { target, deploymentMode: "updated" };
     },
@@ -142,16 +155,18 @@ async function rotateKey(target, { installed = false, hidden = "" } = {}) {
 
 test("rotation shows only the replacement and Copy before activation from the dashboard, preserving install details after setup", async () => {
   for (const target of ["codex-chatgpt", "codex-chat", "xai-grok-build"]) {
-    const { activations, errors } = await rotateKey(target);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(activations, [{ matchingKey: true, visible: true, rows: ["result-credential-row"] }], target);
+    for (const keyInRecipe of [false, true]) {
+      const { activations, errors } = await rotateKey(target, { keyInRecipe });
+      assert.deepEqual(errors, []);
+      assert.deepEqual(activations, [{ matchingKey: true, visible: true, rows: ["result-credential-row"] }], target);
+    }
   }
   const installed = await rotateKey("codex-chat", { installed: true });
   assert.deepEqual(installed.activations, [{ matchingKey: true, visible: true, rows: ["result-endpoint-row", "result-credential-row"] }]);
 });
 
 test("rotation keeps the old key active if the replacement or Copy does not render", async () => {
-  for (const hidden of ["key", "copy"]) {
+  for (const hidden of ["result-credential", "copy"]) {
     const { activations, errors, key } = await rotateKey("codex-chat", { hidden });
     assert.deepEqual(activations, [], hidden);
     assert.match(errors[0], /(?:old|previous) key.*active/iu);
@@ -261,11 +276,12 @@ function dashboardPage(script) {
   const document = { activeElement: body, body, createElement: node, querySelector: () => node(), querySelectorAll: () => [] };
   const state = { dashboardBusy: false, dashboardGeneration: 0, dashboardFocusIdentity: null, dashboardSelectedTarget: "codex-chatgpt", dashboardSnapshot: null, dashboardStaleTimer: null, target: "xai-grok-build" };
   const page = runInNewContext(code, {
+    token: "session", INCOMPLETE_LINK: "",
     DASHBOARD_SERVICE_DEFINITIONS: view.services.map(({ target, label }) => ({ target, label })), element, state, document, api: held.api,
     window: { addEventListener() {}, clearTimeout() {}, setTimeout() { return 1; }, scrollTo(options) { scrolls.push(options); } },
     clearLocalModelPoll() {}, resetPendingSetupState() {}, preferredScrollBehavior: () => "auto", syncDashboardNavigation() {},
     normalizeDashboardSnapshot: (value) => value, showDashboardUsage() {},
-    showError(error) { failures.push(error); },
+    showError(error) { failures.push(error); }, startIntent: null,
     clearMessage() {}, showSetupStage() {}, showStep() {}, async initializeLocalWizard() {}, focusVisibleSetupHeading() {},
     assistantModeLabel: () => "Disabled", copyText: async () => {}, dashboardBoundary: () => "Verified", dashboardComponentSummary: () => "n8n", dashboardServiceDescription: () => "Verified service", dashboardStateLabel: (value) => value, dashboardStateNode: () => node("span"), dashboardStatusDot: () => node("span"), flashCopied() {}, localTime: () => node("time"), renderDashboardAction: () => null, renderDashboardCompactService: () => node("li"), renderDashboardSectionStatus: () => node("li"), renderDashboardServiceRow: () => node("li"),
   });

@@ -285,3 +285,56 @@ recipient.
 
 **Unknown.** The headers and history the installed CLI really sends, its
 telemetry traffic and the models an account gets were not observed.
+
+## Addendum: complete 0.26.0 change set
+
+Checked December 22, 2026, comparing `v0.25.2` with the 0.26.0 candidate. This
+was a source and code review, with no sign-in and no provider call. Fetched
+again: the [sign-in article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt),
+[plan use](https://help.openai.com/articles/20001542),
+[sessions](https://help.openai.com/articles/20001257),
+[the Codex plan article](https://help.openai.com/articles/11369540),
+[usage limits](https://help.openai.com/articles/20001516), the relevant parts of
+the [SIWC developer docs](https://developers.openai.com/siwc/llms-full.txt), the
+[SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[Service Terms](https://openai.com/policies/service-terms/),
+[Usage Policies](https://openai.com/policies/usage-policies/),
+[Terms of Use](https://openai.com/policies/terms-of-use/),
+[Europe Terms](https://openai.com/policies/eu-terms-of-use/),
+[Services Agreement](https://openai.com/policies/services-agreement/),
+[Privacy Policy](https://openai.com/policies/privacy-policy/),
+[Europe privacy policy](https://openai.com/policies/eu-privacy-policy/), and the
+Codex pages for [authentication](https://developers.openai.com/codex/auth.md),
+[App Server](https://developers.openai.com/codex/app-server.md),
+[images](https://developers.openai.com/codex/image-generation.md),
+[pricing](https://developers.openai.com/codex/pricing.md),
+[releases](https://developers.openai.com/codex/changelog) and
+[gateways](https://learn.chatgpt.com/docs/enterprise/roll-out-a-gateway.md). The
+API changelog and deprecation pages were only searched. The other pages in the
+[source table](#sources-and-dates) were not fetched a second time that day. No
+changed quote and no new limit was found.
+
+**Identity.** Scopes, the OAuth request, identity storage and recipients did not
+change.
+
+**Plan permission.** Plan scopes and background consent did not change. The plan
+article names Go, Plus, Pro and Business for commercial apps. That does not show
+that an account is eligible for Relmio. The n8n recipes, example workflows and
+agent skill add no OpenAI scope and no recipient. Running an example uses the
+plan, and the page says so. The sidecar sets its own upstream headers, so n8n's
+workflow ID headers do not reach OpenAI.
+
+**Capability.** No speech route was added. The image sign-in is bound to one
+ChatGPT connection. The API deprecation page plans the end of `gpt-image-2` for
+February 10, 2027. It does not say what that means for the Codex image route.
+
+**Data.** **Update n8n** copies n8n's data and its encryption key on this
+computer, including any Relmio key saved in n8n. It copies no OpenAI sign-in.
+The Help text for image sign-out promised a deletion that a failed revocation
+does not do, and one error said "expired" for a sign-in that belongs to another
+connection. Both now describe what happens.
+
+**Unknown.** Whether workflows built with a coding agent stay within the SIWC
+Terms' rule for connected applications, whether OpenAI permits this use or
+tokens stored on a server, live model access, token lifetime and charges, and
+what OpenAI keeps.

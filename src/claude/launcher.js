@@ -40,7 +40,7 @@ function hasKeys(value, required, optional = []) {
 }
 
 // 1 to 8 unique exact IDs. Fable is refused because `claude -p` can bill its usage credits without asking.
-export const MODEL_RULES = "Use 1 to 8 unique model IDs such as claude-sonnet-5-5. Fable models are refused.";
+export const MODEL_RULES = "Use 1 to 8 unique model IDs such as claude-sonnet-5-6. Fable models are refused.";
 export function validModels(models) {
   return Array.isArray(models) && models.length >= 1 && models.length <= 8 &&
     new Set(models).size === models.length &&

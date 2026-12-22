@@ -7,6 +7,17 @@ export const NO_REMOTE_WRITES = "No remote files were written.";
 export const NEXT_KINDS = Object.freeze(["auto", "warn", "owner", "route", "bundle", "input", "stop"]);
 export const FINDING_LEVELS = Object.freeze(["fail", "warn", "info"]);
 
+export function containerAdvice(state) {
+  switch (state) {
+    case "paused": return "Resume it in Docker.";
+    case "restarting": return "Wait for it to finish restarting or check its logs.";
+    case "removing": return "Wait for Docker to finish removing it.";
+    case "dead": return "Ask your administrator to recover it.";
+    case "created": return "Check its configuration before starting it.";
+    default: return "Start it the way you normally do.";
+  }
+}
+
 const entry = (level, say, next, help) => Object.freeze({ level, say, next: Object.freeze(next), help });
 
 export const CONNECT_CODES = Object.freeze({

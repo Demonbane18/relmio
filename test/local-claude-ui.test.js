@@ -60,6 +60,7 @@ function claudeCard({ reply = () => ({}) } = {}) {
   const page = { hidden: false, createElement: make, querySelector: () => ({ checked: false }), querySelectorAll: () => [] };
   const context = {
     element, formatLocalDateTime, hasExactKeys, state, document: page,
+    renderConnectRecipe() {}, setMessage() {}, showError() {},
     window: { setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }, clearTimeout() {} },
     api: async (path) => { requests.push(path); return reply(path); },
     assertDashboardKeys(value, keys) { if (!hasExactKeys(value, keys)) throw new Error("contract"); },
@@ -150,7 +151,9 @@ test("Claude approval dates are local and kept in a time element, never a raw ti
 test("the Ready step after a Claude install shows a fresh one-time key and a calm starting companion", () => {
   const { element, api } = claudeCard();
   const result = claudeInstallResult;
+  element("claude-probe-key").value = "typed-for-the-replaced-companion";
   api.renderClaudeInstallResult(result);
+  assert.equal(element("claude-probe-key").value, "", "a typed key never reaches the new companion");
   assert.equal(element("done-title").textContent, "Claude companion installed");
   assert.equal(element("claude-one-time-key").hidden, false);
   assert.equal(element("claude-client-key").textContent, result.clientCredential);
@@ -416,6 +419,7 @@ test("the Claude removal review shows only the removal section and Manage brings
     "({ run: runDashboardAction, updateClaudeChangeApproval, updateClaudeKeepLogin });",
   ].join("\n"), {
     element, formatLocalDateTime, hasExactKeys, state,
+    renderConnectRecipe() {}, setMessage() {}, showError() {},
     document: { createElement: make, querySelector: () => ({ checked: false }), querySelectorAll: () => [] },
     assertDashboardKeys(value, keys) { if (!hasExactKeys(value, keys)) throw new Error("contract"); },
     dashboardContractError: () => new Error("contract"),

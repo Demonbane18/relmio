@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { HOSTING_PROVIDERS } from "../src/domain/hosting-providers.js";
+import { HOSTING_PROVIDERS, connectReadiness } from "../src/domain/hosting-providers.js";
 import { validateUsername } from "../src/domain/validation.js";
 import { wizardApiError } from "../src/ui/session.js";
 
@@ -72,6 +72,68 @@ test("the catalog records each Linux VM's documented sign-in as guidance only", 
   const mentionsKeyLoading = id => HOSTING_PROVIDERS.find(provider => provider.id === id).sshHint.includes("ssh-add <key file>");
   for (const id of ["aws", "lightsail", "oci", "gce"]) assert.equal(mentionsKeyLoading(id), true, id);
   for (const id of ["hostinger", "contabo", "ovh"]) assert.equal(mentionsKeyLoading(id), false, id);
+});
+
+const READINESS_FLOWS = ["chatgpt", "assistant", "supergrok", "claude", "local-model"];
+const WIZARD_ROUTES = ["/", "/assistant", "/local", "/supergrok-vps", "/claude-vps", "/local-model-vps", "/hosting"];
+const readinessStates = (providerId, flow) =>
+  Object.fromEntries(connectReadiness(providerId, flow).items.map(({ id, state }) => [id, state]));
+
+test("the readiness card says what each setup needs from a host, and names the route that works when it cannot", () => {
+  // Worked examples from the providers' own documentation.
+  assert.deepEqual(readinessStates("hostinger", "chatgpt"),
+    { reach: "check", account: "ok", auth: "ok", "docker-dir": "ok", docker: "check", n8n: "check" });
+  assert.deepEqual(readinessStates("aws", "claude"),
+    { reach: "check", account: "blocker", auth: "check", "docker-dir": "todo", docker: "check", n8n: "check" });
+  assert.deepEqual(readinessStates("aws", "local-model"),
+    { reach: "check", account: "check", auth: "check", "docker-dir": "todo", docker: "check", n8n: "check" });
+  assert.deepEqual(readinessStates("generic", "supergrok"),
+    { reach: "check", account: "check", auth: "ok", "docker-dir": "todo", docker: "check", n8n: "check" });
+  assert.deepEqual(readinessStates("ovh", "assistant"),
+    { reach: "check", account: "blocker", auth: "ok", "docker-dir": "todo", docker: "check", n8n: "check" });
+  assert.deepEqual(readinessStates("scaleway", "chatgpt"),
+    { reach: "check", account: "ok", auth: "check", "docker-dir": "todo", docker: "check", n8n: "check" });
+
+  const hostinger = connectReadiness("hostinger", "chatgpt");
+  assert.equal(hostinger.tested, true);
+  assert.equal(hostinger.alternative, null);
+  assert.equal(hostinger.items.some(item => "command" in item), false, "Hostinger's template already creates /docker");
+  const generic = connectReadiness("generic", "chatgpt");
+  assert.equal(generic.tested, false);
+  assert.equal(generic.items.find(item => item.id === "docker-dir").command, "sudo install -d -o root -g root -m 0755 /docker");
+  const aws = connectReadiness("aws", "chatgpt");
+  assert.deepEqual([aws.alternative.kind, aws.alternative.href], ["route", "/local-model-vps"]);
+  assert.match(aws.alternative.text, /this computer/u, "the blocker also mentions the setup on this computer");
+  assert.match(aws.items.find(item => item.id === "account").text, /\(ubuntu, ec2-user, admin\)/u);
+
+  // Every server host for every setup: the same six items in order, a blocker
+  // only where a root-only setup meets a host whose default account is not root,
+  // and then always a working route. The card never suggests turning on root.
+  for (const provider of vmProviders) {
+    for (const flow of READINESS_FLOWS) {
+      const where = `${provider.id} ${flow}`;
+      const view = connectReadiness(provider.id, flow);
+      assert.deepEqual(view.items.map(item => item.id), ["reach", "account", "auth", "docker-dir", "docker", "n8n"], where);
+      const blocked = flow !== "local-model" && provider.rootLogin === "off-by-default";
+      assert.equal(view.items.some(item => item.state === "blocker"), blocked, where);
+      assert.equal(view.alternative !== null, blocked, where);
+      if (blocked) assert.ok(WIZARD_ROUTES.includes(view.alternative.href), where);
+      assert.ok(view.summary.trim(), where);
+      for (const item of view.items) {
+        assert.ok(["ok", "check", "todo", "blocker"].includes(item.state), where);
+        assert.doesNotMatch(item.text, /enable root|turn on root|PermitRootLogin/iu, where);
+      }
+    }
+  }
+  // Hosts without managed server SSH get no checklist, only the route that fits them.
+  for (const provider of HOSTING_PROVIDERS.filter(item => item.kind !== "managed-vm")) {
+    const view = connectReadiness(provider.id, "chatgpt");
+    assert.deepEqual(view.items, [], provider.id);
+    assert.deepEqual([view.alternative.kind, view.alternative.href],
+      provider.kind === "local" ? ["route", "/local"] : ["bundle", "/hosting"], provider.id);
+  }
+  assert.throws(() => connectReadiness("hostinger", "codex-chat"), RangeError);
+  assert.throws(() => connectReadiness("unknown-host", "chatgpt"), RangeError);
 });
 
 test("root-only components show a root sign-in note beside the Managed badge where root is not the default", async () => {

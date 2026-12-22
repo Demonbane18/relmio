@@ -226,6 +226,7 @@ async function useReleaseApproval(f, templates) {
     await fs.writeFile(join(f.root, name), contents);
   }
   marker.launchConfig = JSON.parse(CLAUDE_LAUNCH_JSON);
+  marker.models = marker.launchConfig.models;
   marker.expiresAt = marker.launchConfig.qualification.expiresAt;
   await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`, { mode: 0o600 });
   f.flags.image = "relmio-claude:2.1.317";
