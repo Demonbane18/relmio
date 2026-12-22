@@ -18,6 +18,7 @@ import {
   installSidecar, manageVpsSiwcInstallation, reviewVpsLegacyMigration, reviewVpsSiwcReplacement, reviewVpsSiwcTarget,
   reviewVpsSiwcResume, reconcileVpsSiwcHandoff, reviewVpsSiwcRuntimeUpdate, updateVpsSiwcRuntime,
 } from "../services/installer.js";
+import { imageStatusView, validImageAttempt } from "../domain/codex-images.js";
 import { usageView } from "../services/model-discovery.mjs";
 import { inspectVpsSuperGrok, reviewVpsSuperGrok, installVpsSuperGrok, changeVpsSuperGrok, getVpsGrokLoginStatus, discoverVpsGrokModels } from "../services/vps-supergrok.js";
 import { getVpsClaudeStatus, reviewVpsClaude, applyVpsClaude, getVpsClaudeAuthStatus, discoverVpsClaudeModels, vpsClaudeLoginCommand } from "../services/vps-claude.js";
@@ -903,8 +904,6 @@ function requireReviewedVpsOwnerTarget(state, containerName, networkName) {
   return prior.reviewedTarget;
 }
 
-const CODEX_IMAGES_VERIFICATION_URL = "https://auth.openai.com/codex/device";
-const CODEX_IMAGES_STATES = new Set(["off", "pending", "signed-in", "reauthorize", "unavailable"]);
 // The image sign-out that local SIWC sign-out and removal run first; "unknown" means it could not run.
 const IMAGES_REVOCATIONS = new Set(["confirmed", "unconfirmed", "not-applicable", "unknown"]);
 const VPS_MODEL_STATES = new Set(["verified", "failed", "unchecked"]);
@@ -914,9 +913,9 @@ const VPS_MODEL_STOP_REASONS = new Set(["usage_limit", "reauthorize", "probe_rej
 const VPS_ADDON_TARGET_MS = 20 * 60_000;
 
 // An add-on target stored by a status check serves only this connection until it expires.
-function requireVpsAddonTarget(state, key, message, { pending = false } = {}) {
+function requireVpsAddonTarget(state, key, message) {
   const target = state[key];
-  if (!target || target.expiresAt <= Date.now() || (pending && !target.pending) ||
+  if (!target || target.expiresAt <= Date.now() ||
       !VPS_IDENTITY_FIELDS.every((field) => target.reviewedTarget[field] === state.connectionIdentity?.[field])) {
     throw Object.assign(new Error(message), { statusCode: 409, recovery: "review-again" });
   }
@@ -933,31 +932,45 @@ function isoTime(value) {
     Number.isFinite(Date.parse(value));
 }
 
+function requireImageAction(body, polling, target, allowForget = false) {
+  const cancel = body?.action === "login-cancel";
+  const forget = allowForget && body?.action === "forget-revocation";
+  const retry = forget || body?.action === "sign-out" && target?.revocationId;
+  requireExactRequestBody(body, polling ? ["attemptId"] : cancel ? ["action", "confirmed", "attemptId"]
+    : retry ? ["action", "confirmed", "revocationId"] : ["action", "confirmed"], "Check image generation again.");
+  if (!polling && ((!forget && !["login-start", "login-cancel", "sign-out"].includes(body.action)) || body.confirmed !== true)) {
+    throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
+  }
+  if (retry && (!validImageAttempt(body.revocationId) || body.revocationId !== target?.revocationId)) {
+    throw Object.assign(new Error("Check the image sign-out again."), { statusCode: 409, recovery: "review-again" });
+  }
+  if ((polling || cancel) && (!validImageAttempt(body.attemptId) || body.attemptId !== target?.attemptId ||
+      (polling && !target.polling))) {
+    throw Object.assign(new Error("Check the pending image sign-in again."), { statusCode: 409, recovery: "review-again" });
+  }
+}
+
+// Seeing a device code does not authorize an exchange. Only the wizard that
+// started that attempt can keep polling it, including after a status recheck.
+function imageTarget(view, registrationId, containerId, previous, action, reviewedTarget) {
+  if (view.state === "unavailable") return null;
+  const attemptId = view.pending?.attemptId;
+  const polling = !!attemptId && (action === "login-start" ||
+    previous?.polling && previous.expiresAt > Date.now() && previous.attemptId === attemptId &&
+    previous.registrationId === registrationId && previous.containerId === containerId);
+  if (attemptId && !polling) view.pending.polling = false;
+  return { registrationId, containerId, reviewedTarget, attemptId, polling, revocationId: view.revocationId,
+    expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+}
+
 // Only known add-on fields reach the browser; tokens, device IDs and sidecar output never do.
 function copyCodexImagesStatus(result) {
-  const { state, account, pending } = result ?? {};
-  if (!CODEX_IMAGES_STATES.has(state) || !/^[a-f0-9]{64}$/u.test(result.containerId ?? "") ||
-      (account !== undefined && (!/^[A-Za-z0-9_-]{6}$/u.test(account?.accountIdSuffix ?? "") ||
-        (account.email !== undefined && !boundedText(account.email, 254)) ||
-        (account.planType !== undefined && !boundedText(account.planType, 32)))) ||
-      (state === "pending" && (!/^[A-Z0-9]{2,16}(?:-[A-Z0-9]{2,16}){0,3}$/u.test(pending?.userCode ?? "") ||
-        pending.verificationUrl !== CODEX_IMAGES_VERIFICATION_URL ||
-        !isoTime(pending.expiresAt)))) {
+  try {
+    if (typeof result?.containerId !== "string" || !/^[a-f0-9]{64}$/u.test(result.containerId)) throw new TypeError();
+    return imageStatusView(result, { allowUnavailable: true });
+  } catch {
     throw Object.assign(new Error("The sidecar returned an invalid image generation status."), { statusCode: 502 });
   }
-  return {
-    state,
-    ...(account === undefined ? {} : { account: {
-      ...(account.email === undefined ? {} : { email: account.email }),
-      ...(account.planType === undefined ? {} : { planType: account.planType }),
-      accountIdSuffix: account.accountIdSuffix,
-    } }),
-    ...(state === "pending" ? { pending: { userCode: pending.userCode,
-      verificationUrl: CODEX_IMAGES_VERIFICATION_URL, expiresAt: pending.expiresAt } } : {}),
-    ...(["declined", "expired"].includes(result.outcome) ? { outcome: result.outcome } : {}),
-    ...(["confirmed", "unconfirmed", "not-applicable"].includes(result.revocation)
-      ? { revocation: result.revocation } : {}),
-  };
 }
 
 function validVpsModelRow(model) {
@@ -4593,14 +4606,10 @@ async function handleApi(request, response, path, state) {
     // As on a VPS, polls skip the shared rate limit; a stored pending sign-in, the single-flight
     // flag and the code expiry bound them instead.
     if (!polling) enforceRateLimit(state, path);
-    requireExactRequestBody(body, checking ? ["registrationId"] : polling ? [] : ["action", "confirmed"],
-      "Check this installed sidecar's image generation again.");
-    if (!checking && !polling && (!["login-start", "login-cancel", "sign-out"].includes(action) ||
-        typeof body.confirmed !== "boolean" || (action !== "login-cancel" && body.confirmed !== true))) {
-      throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
-    }
-    const stored = checking ? null : state.localImagesTarget;
-    if (!checking && (!stored || stored.expiresAt <= Date.now() || (polling && !stored.pending))) {
+    const stored = state.localImagesTarget;
+    if (checking) requireExactRequestBody(body, ["registrationId"], "Check this installed sidecar's image generation again.");
+    else requireImageAction(body, polling, stored);
+    if (!checking && (!stored || stored.expiresAt <= Date.now())) {
       throw Object.assign(new Error("Check the installed sidecar's image generation again."),
         { statusCode: 409, recovery: "review-again" });
     }
@@ -4614,10 +4623,10 @@ async function handleApi(request, response, path, state) {
       const result = checking
         ? await state.services.getLocalN8nCodexImagesStatus({ registrationId })
         : await state.services.changeLocalN8nCodexImages({ registrationId, action,
-          expectedContainerId: stored.containerId, confirmed: polling ? false : body.confirmed });
+          ...(body.attemptId && { attemptId: stored.attemptId }), ...(body.revocationId && { revocationId: stored.revocationId }),
+          expectedContainerId: stored.containerId, confirmed: !polling });
       const view = copyCodexImagesStatus(result);
-      state.localImagesTarget = { registrationId, containerId: result.containerId,
-        pending: view.state === "pending", expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+      state.localImagesTarget = imageTarget(view, registrationId, result.containerId, stored, action);
       sendJson(response, 200, view);
     } finally {
       state.localInstallInFlight = false;
@@ -6292,15 +6301,13 @@ async function handleApi(request, response, path, state) {
     // ponytail: 5 s polls over a 15-minute code would exhaust the shared 10-per-15-minute limit.
     // Polls are bounded instead by a stored pending sign-in, single-flight use and the code expiry.
     if (!polling) enforceRateLimit(state, path);
-    requireExactRequestBody(body, checking ? ["containerName", "networkName", "registrationId"]
-      : polling ? [] : ["action", "confirmed"], "Check this installed account's image generation again.");
-    if (!checking && !polling && (!["login-start", "login-cancel", "sign-out"].includes(action) ||
-        typeof body.confirmed !== "boolean" || (action !== "login-cancel" && body.confirmed !== true))) {
-      throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
-    }
+    const previous = state.vpsImagesTarget;
+    if (checking) requireExactRequestBody(body, ["containerName", "networkName", "registrationId"],
+      "Check this installed account's image generation again.");
+    else requireImageAction(body, polling, previous, true);
     rejectActiveVpsMutation(state);
     const stored = checking ? null : requireVpsAddonTarget(state, "vpsImagesTarget",
-      "Check the installed account's image generation again.", { pending: polling });
+      "Check the installed account's image generation again.");
     const containerName = stored ? stored.reviewedTarget.containerName : body.containerName;
     const networkName = stored ? stored.reviewedTarget.networkName : body.networkName;
     requireDiscoveredNetwork(state, containerName, networkName);
@@ -6311,7 +6318,7 @@ async function handleApi(request, response, path, state) {
     const { connection } = connectionUse;
     let operation;
     let releaseMutation;
-    let detach = action === "sign-out" || action === "login-cancel" || polling;
+    let detach = action === "sign-out" || action === "forget-revocation" || action === "login-cancel" || polling;
     try {
       requireFullVpsScope(connection);
       if (checking || polling) {
@@ -6321,11 +6328,11 @@ async function handleApi(request, response, path, state) {
       const result = checking
         ? await state.services.getVpsCodexImagesStatus({ remote: connection, networkName, reviewedTarget, registrationId })
         : await state.services.changeVpsCodexImages({ remote: connection, networkName, reviewedTarget, registrationId,
-          action, expectedContainerId: stored.containerId, confirmed: polling ? false : body.confirmed });
+          action, ...(body.attemptId && { attemptId: stored.attemptId }), ...(body.revocationId && { revocationId: stored.revocationId }),
+          expectedContainerId: stored.containerId, confirmed: !polling });
       const view = copyCodexImagesStatus(result);
       if (polling && view.state === "pending") detach = false;
-      state.vpsImagesTarget = detach ? null : { reviewedTarget, registrationId, containerId: result.containerId,
-        pending: view.state === "pending", expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+      state.vpsImagesTarget = detach ? null : imageTarget(view, registrationId, result.containerId, previous, action, reviewedTarget);
       sendJson(response, 200, view);
     } finally {
       operation?.release();
@@ -6698,14 +6705,14 @@ async function handleApi(request, response, path, state) {
             const options = { remote: connection, networkName: body.networkName, reviewedTarget, registrationId };
             const current = await state.services.getVpsCodexImagesStatus(options);
             const status = copyCodexImagesStatus(current);
-            const images = status.state === "off"
+            const images = status.state === "off" || status.state === "pending" ||
+              (status.state === "reauthorize" && status.revocation !== "unconfirmed")
               ? await state.services.changeVpsCodexImages({ ...options, action: "login-start",
                 expectedContainerId: current.containerId, confirmed: true })
               : current;
             installView.images = copyCodexImagesStatus(images);
             if (installView.images.state === "pending") {
-              state.vpsImagesTarget = { reviewedTarget, registrationId, containerId: images.containerId,
-                pending: true, expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+              state.vpsImagesTarget = imageTarget(installView.images, registrationId, images.containerId, null, "login-start", reviewedTarget);
               keepConnectionForImages = true;
             }
           } catch {

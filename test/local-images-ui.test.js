@@ -7,6 +7,7 @@ import { accountUiState, normalizeSiwcAccount } from "../src/ui/siwc-controls.js
 import { createDeviceCodeControls } from "../src/ui/device-code.js";
 
 const VERIFICATION_URL = "https://auth.openai.com/codex/device";
+const attemptId = "c655414e-7e35-4be6-81af-6b0437de8451";
 const owner = { registrationId: "fixture_registration_1", label: "Test ChatGPT account", session: "connected",
   planEnabled: true, planPermission: "granted", ownership: "owned" };
 
@@ -39,6 +40,7 @@ async function harness(apiResult, { install = false } = {}) {
   };
   const timers = [];
   const window = {
+    confirm: () => true,
     // Like a real timer, one that has fired is no longer pending.
     setTimeout(callback, delay) {
       const timer = { delay, cleared: false, callback() { timer.cleared = true; return callback(); } };
@@ -150,7 +152,7 @@ test("a manual status check that returns after the block was reset does not show
 });
 
 test("a pending code shows as text with the fixed sign-in link, polls every 5 seconds and stops when hidden", async () => {
-  let pollResult = { state: "pending", pending: { userCode: "<img src=x onerror=alert(1)>", verificationUrl: "https://evil.example/", expiresAt: "2026-10-07T12:15:00.000Z" } };
+  let pollResult = { state: "pending", pending: { attemptId, userCode: "<img src=x onerror=alert(1)>", verificationUrl: "https://evil.example/", expiresAt: "2026-10-07T12:15:00.000Z" } };
   const ui = await harness(() => pollResult);
   ui.context.renderInstalledImages(pollResult);
   assert.deepEqual(visibleBlocks(ui.element), ["pending"]);
@@ -165,6 +167,7 @@ test("a pending code shows as text with the fixed sign-in link, polls every 5 se
   ui.due()[0].callback();
   await settle();
   assert.deepEqual(plain(ui.calls.map(({ path }) => path)), ["/api/local/n8n/siwc/images/login-status"]);
+  assert.equal(ui.calls[0].body.attemptId, attemptId);
   assert.deepEqual(visibleBlocks(ui.element), ["on"]);
   assert.equal(ui.element("installed-images-status").textContent, "Images on for <b>images@example.test</b> (plus).");
   assert.equal(ui.element("installed-images-link").href, "");
@@ -172,7 +175,7 @@ test("a pending code shows as text with the fixed sign-in link, polls every 5 se
   assert.equal(ui.element("installed-images-copy").disabled, true);
   assert.equal(ui.due().length, 0, "a finished sign-in is not polled again");
 
-  ui.context.renderInstalledImages({ state: "pending", pending: { userCode: "ABCD-1234", verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-07T12:15:00.000Z" } });
+  ui.context.renderInstalledImages({ state: "pending", pending: { attemptId, userCode: "ABCD-1234", verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-07T12:15:00.000Z" } });
   const stale = ui.due()[0];
   ui.context.renderInstalledImages(null, false);
   assert.equal(ui.element("installed-images").hidden, true);
@@ -184,6 +187,15 @@ test("a pending code shows as text with the fixed sign-in link, polls every 5 se
   ui.context.renderInstalledImages({ state: "unavailable" });
   assert.deepEqual(visibleBlocks(ui.element), []);
   assert.match(ui.element("installed-images-status").textContent, /^Update the sidecar first/u);
+});
+
+test("status alone cannot start polling or replace an image sign-in awaiting revocation", async () => {
+  const ui = await harness(() => ({ state: "off" }));
+  ui.context.renderInstalledImages({ state: "pending", pending: { attemptId, polling: false, userCode: "ABCD-1234" } });
+  assert.equal(ui.due().length, 0);
+  ui.context.renderInstalledImages({ state: "reauthorize", revocation: "unconfirmed" });
+  assert.deepEqual(visibleBlocks(ui.element), ["on"]);
+  assert.equal(ui.element("installed-images-signout").disabled, true);
 });
 
 test("image sign-out needs its approval and renders the result after the operation ends", async () => {
@@ -222,7 +234,7 @@ test("opted-in healthy install starts image sign-in and polls the pending code",
   const result = { ...siwcInstallResult(), target: "n8n-openai-oauth",
     endpoint: "http://n8n-openai-oauth:10531/v1", networkName: "n8n_default" };
   const pending = { state: "pending", pending: {
-    userCode: "ABCD-1234", verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-08T12:15:00.000Z",
+    attemptId, userCode: "ABCD-1234", verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-08T12:15:00.000Z",
   } };
   const ui = await harness((path) => path === "/api/local/install" ? result
     : path.endsWith("/status") && !path.endsWith("/login-status") ? { state: "off" }
@@ -264,15 +276,20 @@ test("the Ready image cancel control ends a pending install sign-in", async () =
     if (path === "/api/local/install") return result;
     if (path.endsWith("/images/status")) return { state: "off" };
     if (options.body.action === "login-cancel") return { state: "off", outcome: "declined" };
-    return { state: "pending", pending: { userCode: "ABCD-1234",
+    return { state: "pending", pending: { attemptId, userCode: "ABCD-1234",
       verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-08T12:15:00.000Z" } };
   }, { install: true });
   ui.element("local-install-images-confirm").checked = true;
   await ui.element("install-button").handlers.click({ currentTarget: ui.element("install-button") });
+  ui.context.window.confirm = () => false;
+  ui.element("installed-images-cancel").handlers.click({ currentTarget: ui.element("installed-images-cancel") });
+  await settle();
+  assert.equal(ui.calls.at(-1).body.action, "login-start");
+  ui.context.window.confirm = () => true;
   ui.element("installed-images-cancel").handlers.click({ currentTarget: ui.element("installed-images-cancel") });
   await settle();
   assert.deepEqual(plain(ui.calls.at(-1)), { path: "/api/local/n8n/siwc/images/action",
-    body: { action: "login-cancel", confirmed: true } });
+    body: { action: "login-cancel", confirmed: true, attemptId } });
   assert.equal(ui.due().length, 0);
   assert.equal(ui.element("installed-images-status").textContent,
     "Sidecar installed. Image generation is off. You can sign in for images later.");
@@ -305,7 +322,7 @@ test("image start failure and unverified runtime leave the installed key and rec
 test("Ready polling distinguishes failed checks, declined codes, and unknown outcomes", async () => {
   const result = { ...siwcInstallResult(), target: "n8n-openai-oauth",
     endpoint: "http://n8n-openai-oauth:10531/v1", networkName: "n8n_default" };
-  const pending = { state: "pending", pending: { userCode: "ABCD-1234",
+  const pending = { state: "pending", pending: { attemptId, userCode: "ABCD-1234",
     verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-08T12:15:00.000Z" } };
   const ui = await harness((path) => {
     if (path === "/api/local/install") return result;
@@ -342,7 +359,7 @@ test("opening the install image section does not duplicate its status check", as
   const ui = await harness((path) => {
     if (path === "/api/local/install") return result;
     if (path.endsWith("/images/status")) return new Promise((resolve) => { finishStatus = resolve; });
-    return { state: "pending", pending: { userCode: "ABCD-1234",
+    return { state: "pending", pending: { attemptId, userCode: "ABCD-1234",
       verificationUrl: VERIFICATION_URL, expiresAt: "2026-10-08T12:15:00.000Z" } };
   }, { install: true });
   ui.element("local-install-images-confirm").checked = true;

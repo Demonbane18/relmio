@@ -18,7 +18,7 @@ import {
   validateSiwcAuthBinding, validateSiwcRegistrationId,
 } from "../domain/safety.js";
 import { validateDockerName } from "../domain/validation.js";
-import { readCodexImagesCliResult } from "../domain/codex-images.js";
+import { imageActionInput, readCodexImagesCliResult } from "../domain/codex-images.js";
 import {
   runLocalProcess,
   lockDownLocalPath,
@@ -2815,7 +2815,7 @@ const CODEX_IMAGES_NOT_RUNNING = "The installed SIWC sidecar is not running for 
 // Status, sign-in start and sign-out re-attest the whole owned project; polling and cancelling a
 // pending sign-in check only that the container from the status check still runs.
 async function runLocalCodexImages(
-  { registrationId, action, expectedContainerId },
+  { registrationId, action, expectedContainerId, input },
   {
     fileSystem = defaultFileSystem, env = process.env,
     homeDirectory = homedir(), runProcess = runLocalProcess,
@@ -2854,9 +2854,9 @@ async function runLocalCodexImages(
       const result = await runProcess({
         file: "docker",
         args: createComposeArgs(marker.projectName, [
-          "exec", "-T", SERVICE_NAME, "node", "/app/services/codex-images.mjs", action,
+          "exec", "-T", SERVICE_NAME, "node", "/app/services/codex-images.mjs", "v2", action,
         ]),
-        cwd: installRoot, dockerHost: marker.dockerHost,
+        cwd: installRoot, dockerHost: marker.dockerHost, input,
       });
       return {
         ...readCodexImagesCliResult(result, { allowUnavailable: action === "status" }),
@@ -2872,14 +2872,12 @@ export function getLocalN8nCodexImagesStatus({ registrationId }, deps = {}) {
 }
 
 export async function changeLocalN8nCodexImages(
-  { registrationId, action, expectedContainerId, confirmed }, deps = {},
+  { registrationId, action, expectedContainerId, confirmed, attemptId, revocationId }, deps = {},
 ) {
   if (!CODEX_IMAGES_ACTIONS.has(action)) throw new TypeError("The image sign-in action is invalid.");
-  if ((action === "login-start" || action === "sign-out") && confirmed !== true) {
-    throw new Error("Confirm the Codex image sign-in change for this computer.");
-  }
+  const input = imageActionInput({ action, attemptId, revocationId, confirmed });
   validateDockerObjectId(expectedContainerId, "reviewed sidecar container");
-  return runLocalCodexImages({ registrationId, action, expectedContainerId }, deps);
+  return runLocalCodexImages({ registrationId, action, expectedContainerId, input }, deps);
 }
 
 export async function removeLocalN8nSidecar(

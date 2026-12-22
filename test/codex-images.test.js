@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import * as fs from 'node:fs/promises';
 import { chmod, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import {
 
 const T0 = Date.parse('2026-10-06T12:00:00.000Z');
 const AUTH = 'https://api.openai.com/auth';
+const registrationId = 'registration_images';
 const ACCOUNT = 'acct-1234567890abcdef';
 const iso = ms => new Date(ms).toISOString();
 const jwt = payload => `eyJhbGciOiJub25lIn0.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.private-signature`;
@@ -48,7 +50,7 @@ const storeDir = storageRoot => join(storageRoot, 'codex-images');
 async function seedSession(storageRoot, overrides = {}) {
   await mkdir(storeDir(storageRoot), { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
   const session = {
-    schemaVersion: 1, clientId: CODEX_IMAGES_CLIENT_ID, accountId: ACCOUNT, email: 'user@example.com', planType: 'plus',
+    schemaVersion: 2, registrationId, clientId: CODEX_IMAGES_CLIENT_ID, accountId: ACCOUNT, email: 'user@example.com', planType: 'plus',
     accessToken: ACCESS, refreshToken: 'private-refresh-1', accessExpiresAt: iso(T0 + 3_600_000),
     obtainedAt: iso(T0 - 60_000), refreshState: 'ok', updatedAt: iso(T0 - 60_000), ...overrides,
   };
@@ -70,18 +72,19 @@ test('device sign-in saves one images session and returns no secrets', { skip: c
     '/api/accounts/deviceauth/token': grant,
     '/oauth/token': tokens(),
   });
-  const started = await startCodexImagesLogin({ storageRoot }, deps);
-  assert.deepEqual(started, { state: 'pending', pending: {
+  const started = await startCodexImagesLogin({ storageRoot, registrationId }, deps);
+  const { attemptId } = started.pending;
+  assert.deepEqual(started, { state: 'pending', pending: { attemptId,
     userCode: 'ABCD-1234', verificationUrl: CODEX_IMAGES_VERIFICATION_URL, expiresAt: iso(T0 + 15 * 60_000) } });
   assert.deepEqual(calls[0], { path: '/api/accounts/deviceauth/usercode', body: { client_id: CODEX_IMAGES_CLIENT_ID }, form: false });
 
   clock.t = T0 + 6_999;
-  assert.equal((await pollCodexImagesLogin({ storageRoot }, deps)).state, 'pending');
+  assert.equal((await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps)).state, 'pending');
   assert.equal(calls.length, 1, 'an early poll must not reach OpenAI');
 
   clock.t = T0 + 7_000;
-  const signedIn = await pollCodexImagesLogin({ storageRoot }, deps);
-  assert.deepEqual(signedIn, { state: 'signed-in', account: { email: 'user@example.com', planType: 'plus', accountIdSuffix: 'abcdef' } });
+  const signedIn = await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps);
+  assert.deepEqual(signedIn, { state: 'signed-in', account: { email: 'user@example.com', planType: 'plus' } });
   assert.deepEqual(calls.slice(1), [
     { path: '/api/accounts/deviceauth/token', body: { device_auth_id: 'private-device-auth-id', user_code: 'ABCD-1234' }, form: false },
     { path: '/oauth/token', form: true, body: {
@@ -96,47 +99,48 @@ test('device sign-in saves one images session and returns no secrets', { skip: c
   const session = await readSession(storageRoot);
   assert.equal(JSON.stringify(session).includes(ID_TOKEN), false);
   assert.equal(session.accountId, ACCOUNT);
+  assert.equal(session.registrationId, registrationId);
   assert.equal(session.refreshToken, 'private-refresh-1');
   assert.equal(session.accessExpiresAt, iso(T0 + 3_600_000));
   assert.equal(session.refreshState, 'ok');
 
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), signedIn);
-  assert.deepEqual(await getCodexImagesLease({ storageRoot }, deps), { accessToken: ACCESS, accountId: ACCOUNT, fedramp: false });
-  await rejectsWith(startCodexImagesLogin({ storageRoot }, deps), 'images_signed_in');
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), signedIn);
+  assert.deepEqual(await getCodexImagesLease({ storageRoot, registrationId }, deps), { accessToken: ACCESS, accountId: ACCOUNT, fedramp: false });
+  await rejectsWith(startCodexImagesLogin({ storageRoot, registrationId }, deps), 'images_signed_in');
   assert.equal(calls.length, 3);
 });
 
 test('polling honours the 5 s floor and keeps the pending sign-in until it succeeds', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
   const { clock, calls, handlers, deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode({ interval: '2' }) });
-  await startCodexImagesLogin({ storageRoot }, deps);
+  const { attemptId } = (await startCodexImagesLogin({ storageRoot, registrationId }, deps)).pending;
   clock.t = T0 + 4_999;
-  await pollCodexImagesLogin({ storageRoot }, deps);
+  await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps);
   assert.equal(calls.length, 1);
 
   for (const [offset, status] of [[5_000, 403], [10_000, 404]]) {
     clock.t = T0 + offset;
     handlers['/api/accounts/deviceauth/token'] = json({}, status);
-    assert.equal((await pollCodexImagesLogin({ storageRoot }, deps)).state, 'pending');
-    assert.equal((await pollCodexImagesLogin({ storageRoot }, deps)).state, 'pending');
+    assert.equal((await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps)).state, 'pending');
+    assert.equal((await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps)).state, 'pending');
   }
   assert.equal(calls.length, 3, 'a repeated poll inside the interval must not reach OpenAI');
 
   clock.t = T0 + 15_000;
   handlers['/api/accounts/deviceauth/token'] = json({ error: 'server_error' }, 500);
-  await rejectsWith(pollCodexImagesLogin({ storageRoot }, deps), 'images_login_failed');
-  assert.equal((await codexImagesStatus({ storageRoot }, deps)).state, 'pending');
+  await rejectsWith(pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps), 'images_login_failed');
+  assert.equal((await codexImagesStatus({ storageRoot, registrationId }, deps)).state, 'pending');
 
   clock.t = T0 + 20_000;
   handlers['/api/accounts/deviceauth/token'] = grant;
   handlers['/oauth/token'] = json({ error: 'invalid_grant' }, 400);
-  await rejectsWith(pollCodexImagesLogin({ storageRoot }, deps), 'images_login_failed');
-  assert.equal((await codexImagesStatus({ storageRoot }, deps)).state, 'pending', 'exchange failure keeps the pending sign-in');
+  await rejectsWith(pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps), 'images_login_failed');
+  assert.equal((await codexImagesStatus({ storageRoot, registrationId }, deps)).state, 'pending', 'exchange failure keeps the pending sign-in');
 
   clock.t = T0 + 25_000;
   handlers['/oauth/token'] = tokens({ id_token: jwt({}) });
-  const result = await pollCodexImagesLogin({ storageRoot }, deps);
-  assert.deepEqual(result, { state: 'signed-in', account: { accountIdSuffix: 'zyxwvu' } });
+  const result = await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps);
+  assert.deepEqual(result, { state: 'signed-in', account: {} });
   assert.equal((await readSession(storageRoot)).accountId, 'acct-from-access-zyxwvu');
 });
 
@@ -146,48 +150,116 @@ test('declined and expired sign-ins end in off and clear the pending code', { sk
     '/api/accounts/deviceauth/usercode': deviceCode(),
     '/api/accounts/deviceauth/token': json({ error: 'authorization_declined', error_description: 'Denied' }, 401),
   });
-  await startCodexImagesLogin({ storageRoot }, deps);
+  let { attemptId } = (await startCodexImagesLogin({ storageRoot, registrationId }, deps)).pending;
   clock.t = T0 + 5_000;
-  assert.deepEqual(await pollCodexImagesLogin({ storageRoot }, deps), { state: 'off', outcome: 'declined' });
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), { state: 'off' });
+  assert.deepEqual(await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps), { state: 'off', outcome: 'declined' });
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
 
   clock.t = T0;
-  await startCodexImagesLogin({ storageRoot }, deps);
+  attemptId = (await startCodexImagesLogin({ storageRoot, registrationId }, deps)).pending.attemptId;
   handlers['/api/accounts/deviceauth/token'] = json({ error: 'unauthorized' }, 401);
   clock.t = T0 + 5_000;
-  await rejectsWith(pollCodexImagesLogin({ storageRoot }, deps), 'images_login_failed');
+  await rejectsWith(pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps), 'images_login_failed');
   const polls = calls.length;
   clock.t = T0 + 15 * 60_000;
-  assert.deepEqual(await pollCodexImagesLogin({ storageRoot }, deps), { state: 'off', outcome: 'expired' });
+  assert.deepEqual(await pollCodexImagesLogin({ storageRoot, registrationId, attemptId }, deps), { state: 'off', outcome: 'expired' });
   assert.equal(calls.length, polls, 'an expired sign-in is not polled');
 
   clock.t = T0;
-  await startCodexImagesLogin({ storageRoot }, deps);
+  await startCodexImagesLogin({ storageRoot, registrationId }, deps);
   clock.t = T0 + 15 * 60_000;
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), { state: 'off' });
-  assert.deepEqual(await readdir(storeDir(storageRoot)), []);
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
+  assert.deepEqual(await readdir(storeDir(storageRoot)), ['pending.json']);
 });
 
-test('starting again replaces the pending sign-in and cancel clears it', { skip: containerStoreSkip }, async t => {
-  const storageRoot = await root(t);
-  const { handlers, deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
-  await startCodexImagesLogin({ storageRoot }, deps);
-  handlers['/api/accounts/deviceauth/usercode'] = deviceCode({ user_code: 'WXYZ-9876' });
-  assert.equal((await startCodexImagesLogin({ storageRoot }, deps)).pending.userCode, 'WXYZ-9876');
-  assert.equal((await codexImagesStatus({ storageRoot }, deps)).pending.userCode, 'WXYZ-9876');
-  assert.deepEqual(await cancelCodexImagesLogin({ storageRoot }, deps), { state: 'off' });
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), { state: 'off' });
+test('only the exact approved image attempt can poll or cancel, even when a new code looks identical', { skip: containerStoreSkip }, async t => {
+  const owner = { storageRoot: await root(t), registrationId };
+  const { calls, clock, deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
+  const first = await startCodexImagesLogin(owner, deps);
+  const second = await startCodexImagesLogin(owner, deps);
+  const current = { ...owner, attemptId: second.pending.attemptId, confirmed: true };
+  await assert.rejects(cancelCodexImagesLogin({ ...current, confirmed: false }, deps));
+  assert.notEqual(first.pending.attemptId, current.attemptId);
+  clock.t += 5000;
+  for (const stale of [{ ...current, attemptId: first.pending.attemptId }, { ...current, registrationId: 'other_connection' }]) {
+    await assert.rejects(cancelCodexImagesLogin(stale, deps));
+    await assert.rejects(pollCodexImagesLogin(stale, deps));
+  }
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await codexImagesStatus({ ...owner, registrationId: 'other_connection' }, deps), { state: 'off' });
+  assert.deepEqual(await codexImagesStatus(owner, deps), second);
+  assert.deepEqual(await cancelCodexImagesLogin(current, deps), { state: 'off' });
+  await assert.rejects(cancelCodexImagesLogin(current, deps));
+  assert.deepEqual(await codexImagesStatus(owner, deps), { state: 'off' });
 });
 
 test('a 404 on the device code request means device code sign-in is off; other start failures stay generic', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
   const { handlers, deps } = harness({ '/api/accounts/deviceauth/usercode': json({ error: 'not_found' }, 404) });
-  await rejectsWith(startCodexImagesLogin({ storageRoot }, deps), 'images_device_login_disabled');
+  await rejectsWith(startCodexImagesLogin({ storageRoot, registrationId }, deps), 'images_device_login_disabled');
   for (const failure of [json({}, 500), json({}, 403), () => { throw new Error('offline'); }, json({ device_auth_id: 'private-device-auth-id' })]) {
     handlers['/api/accounts/deviceauth/usercode'] = failure;
-    await rejectsWith(startCodexImagesLogin({ storageRoot }, deps), 'images_login_failed');
+    await rejectsWith(startCodexImagesLogin({ storageRoot, registrationId }, deps), 'images_login_failed');
   }
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), { state: 'off' });
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
+});
+
+test('another registration never sees or spends an image session, even after rotation', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const current = { storageRoot, registrationId };
+  const other = { storageRoot, registrationId: 'registration_other' };
+  const { clock, calls, deps } = harness({ '/oauth/token': tokens({ access_token: 'rotated', expires_in: 3600 }) });
+  await seedSession(storageRoot);
+  assert.equal((await codexImagesStatus(current, deps)).state, 'signed-in');
+  assert.equal((await codexImagesStatus(other, deps)).state, 'reauthorize');
+  assert.equal((await codexImagesStatus(other, deps)).account, undefined);
+  await rejectsWith(getCodexImagesLease(other, deps), 'images_reauthorize');
+  clock.t += 3_600_000;
+  await rejectsWith(getCodexImagesLease(other, deps), 'images_reauthorize');
+  assert.equal(calls.length, 0);
+  assert.equal((await getCodexImagesLease(current, deps)).accessToken, 'rotated');
+  await rejectsWith(getCodexImagesLease(other, deps), 'images_reauthorize');
+  assert.equal(calls.length, 1);
+});
+
+test('a sole active registration keeps an older image session and binds it on first use, not status', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const scope = { storageRoot, registrationId };
+  const { deps } = harness();
+  await seedSession(storageRoot, { schemaVersion: 1, registrationId: undefined });
+  await seedRegistration(storageRoot, registrationId);
+  assert.equal((await codexImagesStatus(scope, deps)).state, 'signed-in');
+  assert.equal((await readSession(storageRoot)).registrationId, undefined);
+  await getCodexImagesLease(scope, deps);
+  assert.equal((await readSession(storageRoot)).registrationId, registrationId);
+});
+
+async function seedRegistration(storageRoot, id, overrides = {}) {
+  const directory = join(storageRoot, 'registrations');
+  await mkdir(directory, { mode: 0o700, recursive: true });
+  await writeFile(join(directory, `${id}.json`), JSON.stringify({
+    schemaVersion: 1, registrationId: id, handoff: { state: 'owned' }, planEnabled: true,
+    identity: { issuer: 'https://auth.openai.com', subject: 'test-subject', email: 'user@example.com' },
+    session: { accessToken: 'test-text' }, ...overrides,
+  }), { mode: 0o600 });
+}
+
+test('unbound images require sign-in after a switch even with matching email, or if ownership is unclear', { skip: containerStoreSkip }, async t => {
+  for (const scenario of ['switch', 'missing', 'inactive', 'invalid identity', 'different email']) {
+    const storageRoot = await root(t);
+    const scope = { storageRoot, registrationId };
+    const { calls, deps } = harness();
+    await seedSession(storageRoot, { schemaVersion: 1, registrationId: undefined, accessExpiresAt: iso(T0) });
+    if (scenario === 'switch') await seedRegistration(storageRoot, 'signed_out', { session: {}, planEnabled: false });
+    if (scenario !== 'missing') await seedRegistration(storageRoot, registrationId,
+      scenario === 'inactive' ? { session: {} } : scenario === 'invalid identity' ? { identity: null }
+        : scenario === 'different email' ? { identity: { issuer: 'https://auth.openai.com', subject: 'test-subject', email: 'other@example.com' } } : {});
+    const view = await codexImagesStatus(scope, deps);
+    assert.equal(view.state, 'reauthorize', scenario);
+    assert.equal(view.account, undefined);
+    await rejectsWith(getCodexImagesLease(scope, deps), 'images_reauthorize');
+    assert.equal(calls.length, 0);
+  }
 });
 
 test('refresh persists in-flight first, then stores the rotated pair', { skip: containerStoreSkip }, async t => {
@@ -201,11 +273,11 @@ test('refresh persists in-flight first, then stores the rotated pair', { skip: c
       return Response.json({ access_token: rotated, refresh_token: 'private-refresh-2' });
     },
   });
-  assert.equal((await getCodexImagesLease({ storageRoot }, deps)).accessToken, ACCESS);
+  assert.equal((await getCodexImagesLease({ storageRoot, registrationId }, deps)).accessToken, ACCESS);
   assert.equal(calls.length, 0, 'no refresh while more than 5 minutes remain');
 
   clock.t = T0 + 1_000;
-  assert.deepEqual(await getCodexImagesLease({ storageRoot }, deps),
+  assert.deepEqual(await getCodexImagesLease({ storageRoot, registrationId }, deps),
     { accessToken: rotated, accountId: ACCOUNT, residency: 'eu', fedramp: true });
   assert.deepEqual(calls, [{ path: '/oauth/token', form: false,
     body: { client_id: CODEX_IMAGES_CLIENT_ID, grant_type: 'refresh_token', refresh_token: 'private-refresh-1' } }]);
@@ -214,12 +286,12 @@ test('refresh persists in-flight first, then stores the rotated pair', { skip: c
   assert.equal(session.refreshState, 'ok');
   assert.equal(session.email, 'user@example.com');
   assert.equal(session.planType, 'plus');
-  await getCodexImagesLease({ storageRoot }, deps);
+  await getCodexImagesLease({ storageRoot, registrationId }, deps);
   assert.equal(calls.length, 1);
 
   clock.t = T0 + 7_200_000;
   handlers['/oauth/token'] = json({ access_token: jwt({ exp: (T0 + 9_000_000) / 1000 }) });
-  await getCodexImagesLease({ storageRoot }, deps);
+  await getCodexImagesLease({ storageRoot, registrationId }, deps);
   assert.equal(calls[1].body.refresh_token, 'private-refresh-2');
   session = await readSession(storageRoot);
   assert.equal(session.refreshToken, 'private-refresh-2', 'a response without a refresh token keeps the current one');
@@ -236,7 +308,7 @@ test('lease sends residency only from a valid claim', { skip: containerStoreSkip
     const storageRoot = await root(t);
     const accessToken = jwt({ exp: (T0 + 3_600_000) / 1000, [AUTH]: claims });
     await seedSession(storageRoot, { accessToken });
-    const lease = await getCodexImagesLease({ storageRoot }, harness().deps);
+    const lease = await getCodexImagesLease({ storageRoot, registrationId }, harness().deps);
     assert.equal(lease.residency, residency);
     assert.equal(lease.fedramp, false);
   }
@@ -256,13 +328,13 @@ test('refresh answers that need a new sign-in mark reauthorize and never retry t
     const storageRoot = await root(t);
     await seedSession(storageRoot, { accessExpiresAt: iso(T0 + 60_000) });
     const { calls, deps } = harness({ '/oauth/token': json(body, status) });
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_reauthorize');
+    await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_reauthorize');
     const session = await readSession(storageRoot);
     assert.equal(session.refreshState, 'reauthorize', JSON.stringify(body));
     assert.equal(session.refreshToken, 'private-refresh-1');
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_reauthorize');
+    await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_reauthorize');
     assert.equal(calls.length, 1);
-    assert.equal((await codexImagesStatus({ storageRoot }, deps)).state, 'reauthorize');
+    assert.equal((await codexImagesStatus({ storageRoot, registrationId }, deps)).state, 'reauthorize');
   }
 });
 
@@ -277,10 +349,10 @@ test('a transport error or unreadable answer after sending never replays the ref
     const storageRoot = await root(t);
     await seedSession(storageRoot, { accessExpiresAt: iso(T0 + 60_000) });
     const { calls, deps } = harness({ '/oauth/token': handler });
-    await assert.rejects(getCodexImagesLease({ storageRoot }, deps), error =>
+    await assert.rejects(getCodexImagesLease({ storageRoot, registrationId }, deps), error =>
       error.code === 'images_reauthorize' && !SECRETS.some(secret => error.message.includes(secret)));
     assert.equal((await readSession(storageRoot)).refreshState, 'reauthorize');
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_reauthorize');
+    await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_reauthorize');
     assert.equal(calls.length, 1);
   }
 });
@@ -290,11 +362,11 @@ test('other refresh errors restore the session so a later lease can retry', { sk
     const storageRoot = await root(t);
     await seedSession(storageRoot, { accessExpiresAt: iso(T0 + 60_000) });
     const { calls, deps } = harness({ '/oauth/token': json(body, status) });
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_unavailable');
+    await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_unavailable');
     const session = await readSession(storageRoot);
     assert.equal(session.refreshState, 'ok');
     assert.equal(session.refreshToken, 'private-refresh-1');
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_unavailable');
+    await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_unavailable');
     assert.equal(calls.length, 2);
   }
 });
@@ -303,16 +375,35 @@ test('a session left in-flight by a crash requires a new sign-in', { skip: conta
   const storageRoot = await root(t);
   await seedSession(storageRoot, { refreshState: 'in-flight' });
   const { calls, deps } = harness();
-  await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_reauthorize');
+  await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_reauthorize');
   assert.equal(calls.length, 0);
   assert.equal((await readSession(storageRoot)).refreshState, 'reauthorize');
 
   const other = await root(t);
   await seedSession(other, { refreshState: 'in-flight' });
-  assert.equal((await codexImagesStatus({ storageRoot: other }, deps)).state, 'reauthorize');
-  await rejectsWith(getCodexImagesLease({ storageRoot: other }, deps), 'images_reauthorize');
+  assert.equal((await codexImagesStatus({ storageRoot: other, registrationId }, deps)).state, 'reauthorize');
+  await rejectsWith(getCodexImagesLease({ storageRoot: other, registrationId }, deps), 'images_reauthorize');
 });
 
+test('status observes an interrupted refresh and expired code without writing even a lock', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const { deps, clock } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
+  await startCodexImagesLogin({ storageRoot, registrationId }, deps);
+  await seedSession(storageRoot, { refreshState: 'in-flight' });
+  clock.t += 15 * 60_000;
+  const writes = [];
+  const fileSystem = { ...fs, async open(path, flags, ...args) {
+    if (typeof flags === 'string' && flags !== 'r') writes.push('open');
+    return fs.open(path, flags, ...args);
+  }, async rm(...args) {
+    writes.push('remove');
+    return fs.rm(...args);
+  } };
+  assert.equal((await codexImagesStatus({ storageRoot, registrationId }, { ...deps, fileSystem })).state, 'reauthorize');
+  assert.deepEqual(writes, []);
+  assert.equal((await readSession(storageRoot)).refreshState, 'in-flight');
+  assert.ok((await stat(join(storeDir(storageRoot), 'pending.json'))).isFile());
+});
 test('the lock excludes other work and is replaced only when stale', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
   await mkdir(storeDir(storageRoot), { mode: 0o700 });
@@ -320,16 +411,19 @@ test('the lock excludes other work and is replaced only when stale', { skip: con
   const held = JSON.stringify({ pid: 1, createdAt: iso(T0 - 119_000) });
   await writeFile(lock, held, { mode: 0o600 });
   const { deps } = harness();
-  await rejectsWith(codexImagesStatus({ storageRoot }, deps), 'images_unavailable');
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
+  await rejectsWith(signOutCodexImages({ storageRoot, registrationId }, deps), 'images_unavailable');
   assert.equal(await readFile(lock, 'utf8'), held, 'a live lock is left alone');
 
   let waits = 0;
   const released = { ...deps, sleep: async () => { waits++; await rm(lock); } };
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, released), { state: 'off' });
+  assert.equal((await signOutCodexImages({ storageRoot }, released)).state, 'off');
   assert.equal(waits, 1);
 
   await writeFile(lock, JSON.stringify({ pid: 1, createdAt: iso(T0 - 120_001) }), { mode: 0o600 });
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), { state: 'off' });
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
+  assert.ok((await stat(lock)).isFile());
+  assert.equal((await signOutCodexImages({ storageRoot, registrationId }, deps)).state, 'off');
   await assert.rejects(stat(lock), { code: 'ENOENT' });
 });
 
@@ -346,10 +440,10 @@ test('concurrent leases refresh the token once', { skip: containerStoreSkip }, a
     return Response.json({ access_token: rotated, refresh_token: 'private-refresh-2' });
   } });
   const realWait = { ...deps, sleep: () => new Promise(done => setTimeout(done, 2)) };
-  const first = getCodexImagesLease({ storageRoot }, realWait);
+  const first = getCodexImagesLease({ storageRoot, registrationId }, realWait);
   // A first lease that fails before its refresh fails the test here; polling for the refresh would never end.
   await Promise.race([refreshSent, first]);
-  const second = getCodexImagesLease({ storageRoot }, realWait);
+  const second = getCodexImagesLease({ storageRoot, registrationId }, realWait);
   await new Promise(done => setTimeout(done, 20));
   answer();
   assert.deepEqual((await Promise.all([first, second])).map(lease => lease.accessToken), [rotated, rotated]);
@@ -385,14 +479,14 @@ test('storage refuses symlinks, hard links and loose permissions', { skip: conta
     const storageRoot = await root(t);
     const outside = join(await root(t), 'outside');
     await arrange(storageRoot, outside);
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_unavailable', name);
-    await rejectsWith(codexImagesStatus({ storageRoot }, deps), 'images_unavailable', name);
+    await rejectsWith(getCodexImagesLease({ storageRoot, registrationId }, deps), 'images_unavailable', name);
+    await rejectsWith(codexImagesStatus({ storageRoot, registrationId }, deps), 'images_unavailable', name);
   }
 
   const storageRoot = await root(t);
   const outside = join(await root(t), 'outside');
   await cases['symlinked session'](storageRoot, outside);
-  assert.deepEqual(await signOutCodexImages({ storageRoot }, deps), { state: 'off', revocation: 'unconfirmed' });
+  assert.deepEqual(await signOutCodexImages({ storageRoot, registrationId }, deps), { state: 'off', revocation: 'unconfirmed' });
   assert.equal((await readFile(outside, 'utf8')).includes('private-refresh-1'), true, 'sign-out never follows the link');
   assert.deepEqual(await readdir(storeDir(storageRoot)), []);
 });
@@ -401,10 +495,11 @@ test('storage refuses a relative root', async () => {
   await rejectsWith(codexImagesStatus({ storageRoot: 'relative/root' }, harness().deps), 'images_unavailable');
 });
 
-test('sign-out clears local state even when revocation fails', { skip: containerStoreSkip }, async t => {
+test('sign-out leaves no usable session and keeps only the retry credential after a failed revoke', { skip: containerStoreSkip }, async t => {
   const cases = [
     [{}, () => { throw new Error('offline'); }, 'unconfirmed'],
     [{}, json({}, 500), 'unconfirmed'],
+    [{}, json({}, 202), 'unconfirmed'],
     [{}, json({}), 'confirmed'],
     [{ refreshState: 'reauthorize' }, json({}), 'unconfirmed'],
   ];
@@ -412,17 +507,70 @@ test('sign-out clears local state even when revocation fails', { skip: container
     const storageRoot = await root(t);
     await seedSession(storageRoot, overrides);
     const { calls, deps } = harness({ '/oauth/revoke': revoke });
-    assert.deepEqual(await signOutCodexImages({ storageRoot }, deps), { state: 'off', revocation });
+    const result = await signOutCodexImages({ storageRoot, registrationId }, deps);
+    assert.equal(result.state, 'off');
+    assert.equal(result.revocation, revocation);
     assert.deepEqual(calls[0].body, { token: 'private-refresh-1', token_type_hint: 'refresh_token', client_id: CODEX_IMAGES_CLIENT_ID });
+    const current = { storageRoot, registrationId };
+    if (revocation === 'unconfirmed' && !overrides.refreshState) {
+      const record = await readSession(storageRoot);
+      assert.equal(record.accessToken, undefined);
+      assert.equal(record.accountId, undefined);
+      const status = await codexImagesStatus(current, deps);
+      assert.equal(status.revocation, 'unconfirmed');
+      assert.equal(status.revocationId, result.revocationId);
+      await rejectsWith(getCodexImagesLease(current, deps), 'images_reauthorize');
+      await rejectsWith(startCodexImagesLogin(current, deps), 'images_revocation_pending');
+      assert.equal(calls.length, 1);
+      assert.equal((await signOutCodexImages(current, { ...deps, fetchImpl: json({}) })).revocation, 'confirmed');
+    }
     assert.deepEqual(await readdir(storeDir(storageRoot)), []);
-    await rejectsWith(getCodexImagesLease({ storageRoot }, deps), 'images_off');
+    await rejectsWith(getCodexImagesLease(current, deps), 'images_off');
   }
   const storageRoot = await root(t);
   const { calls, deps } = harness({ '/api/accounts/deviceauth/usercode': deviceCode() });
-  await startCodexImagesLogin({ storageRoot }, deps);
-  assert.deepEqual(await signOutCodexImages({ storageRoot }, deps), { state: 'off', revocation: 'not-applicable' });
+  await startCodexImagesLogin({ storageRoot, registrationId }, deps);
+  assert.deepEqual(await signOutCodexImages({ storageRoot, registrationId }, deps), { state: 'off', revocation: 'not-applicable' });
   assert.equal(calls.length, 1);
-  assert.deepEqual(await codexImagesStatus({ storageRoot }, deps), { state: 'off' });
+  assert.deepEqual(await codexImagesStatus({ storageRoot, registrationId }, deps), { state: 'off' });
+});
+
+test('a failed revoke after an interrupted rotation remains unconfirmed even after a successful retry', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const scope = { storageRoot, registrationId };
+  const { deps, handlers } = harness({ '/oauth/revoke': json({}, 503) });
+  await seedSession(storageRoot, { refreshState: 'in-flight' });
+  const { revocationId } = await signOutCodexImages(scope, deps);
+  handlers['/oauth/revoke'] = json({});
+  const result = await signOutCodexImages({ ...scope, revocationId }, deps);
+  assert.equal(result.revocation, 'unconfirmed');
+  assert.deepEqual(await codexImagesStatus(scope, deps), { state: 'off' });
+});
+
+test('only the reviewed retry credential can be deleted without another revocation request', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  const { deps, calls } = harness({ '/oauth/revoke': json({}, 500) });
+  const scope = { storageRoot, registrationId };
+  const forget = async (revocationId, confirmed) => {
+    let text = '';
+    const code = await runCodexImagesCli({ command: 'forget-revocation', ...scope, deps,
+      input: [JSON.stringify({ revocationId, confirmed })], output: { write: chunk => { text += chunk; } } });
+    for (const secret of [...SECRETS, ACCOUNT, storageRoot]) assert.ok(!text.includes(secret));
+    return { code, result: JSON.parse(text) };
+  };
+  await seedSession(storageRoot);
+  await signOutCodexImages(scope, deps);
+  const view = await codexImagesStatus(scope, deps);
+  assert.ok(view.revocationId);
+  assert.equal((await forget(view.revocationId, false)).code, 1);
+  assert.equal((await forget('bca71292-ef76-4098-8524-76955ef274c7', true)).code, 1);
+  assert.deepEqual(await codexImagesStatus(scope, deps), view);
+  assert.deepEqual(await forget(view.revocationId, true), { code: 0, result: { state: 'off', revocation: 'unconfirmed' } });
+  assert.deepEqual(await codexImagesStatus(scope, deps), { state: 'off' });
+  assert.equal(calls.length, 1);
+  await seedSession(storageRoot);
+  assert.equal((await forget(view.revocationId, true)).code, 1);
+  assert.equal((await codexImagesStatus(scope, deps)).state, 'signed-in');
 });
 
 test('sign-out also removes leftover temp records but never follows links or touches other names', { skip: containerStoreSkip }, async t => {
@@ -438,7 +586,7 @@ test('sign-out also removes leftover temp records but never follows links or tou
   await symlink(join(outside, 'target'), temp('session.json.2d8d5e4a-6c0b-4e77-9c4a-3b2b8b9cadbe.tmp'));
   await mkdir(temp('pending.json.3e9e6f5b-7d1c-4f88-8d5b-4c3c9cadbecf.tmp'));
   const { deps } = harness({ '/oauth/revoke': json({}) });
-  assert.deepEqual(await signOutCodexImages({ storageRoot }, deps), { state: 'off', revocation: 'confirmed' });
+  assert.deepEqual(await signOutCodexImages({ storageRoot, registrationId }, deps), { state: 'off', revocation: 'confirmed' });
   assert.deepEqual((await readdir(store)).sort(), ['notes.json.tmp', 'pending.json.3e9e6f5b-7d1c-4f88-8d5b-4c3c9cadbecf.tmp',
     'session.json.2d8d5e4a-6c0b-4e77-9c4a-3b2b8b9cadbe.tmp']);
   assert.equal(await readFile(join(outside, 'target'), 'utf8'), 'outside');
@@ -450,8 +598,8 @@ test('without a store every call except sign-in is off and creates nothing', asy
   for (const missing of [storageRoot, join(storageRoot, 'absent')]) {
     await rejectsWith(getCodexImagesLease({ storageRoot: missing }, deps), 'images_off');
     assert.deepEqual(await codexImagesStatus({ storageRoot: missing }, deps), { state: 'off' });
-    assert.deepEqual(await pollCodexImagesLogin({ storageRoot: missing }, deps), { state: 'off' });
-    assert.deepEqual(await cancelCodexImagesLogin({ storageRoot: missing }, deps), { state: 'off' });
+    await rejectsWith(pollCodexImagesLogin({ storageRoot: missing }, deps), 'images_attempt_changed');
+    await rejectsWith(cancelCodexImagesLogin({ storageRoot: missing }, deps), 'images_attempt_changed');
     assert.deepEqual(await signOutCodexImages({ storageRoot: missing }, deps), { state: 'off', revocation: 'not-applicable' });
   }
   assert.deepEqual(await readdir(storageRoot), []);
@@ -465,7 +613,7 @@ test('the CLI answers off without a store and refuses an unknown command, one JS
     ['refresh', 1, { error: 'invalid_command', message: 'Unknown Codex images command.' }],
   ]) {
     const output = { text: '', write(chunk) { this.text += chunk; } };
-    assert.equal(await runCodexImagesCli({ command, storageRoot, output, deps: harness().deps }), exitCode);
+    assert.equal(await runCodexImagesCli({ command, storageRoot, registrationId, output, deps: harness().deps }), exitCode);
     assert.equal(output.text, `${JSON.stringify(result)}\n`);
   }
 });
@@ -478,30 +626,33 @@ test('the CLI prints one JSON line per command and never a secret', { skip: cont
     '/oauth/token': () => { throw new Error('connect failed for private-auth-code private-code-verifier'); },
     '/oauth/revoke': () => { throw new Error('revoke failed for private-refresh-1'); },
   });
-  const run = async command => {
+  const run = async (command, selection) => {
     const output = { text: '', write(chunk) { this.text += chunk; } };
-    const exitCode = await runCodexImagesCli({ command, storageRoot, output, deps });
+    const exitCode = await runCodexImagesCli({ command, storageRoot, registrationId, output, deps,
+      input: [JSON.stringify(selection ?? {})] });
     assert.match(output.text, /^[^\n]+\n$/u);
-    for (const secret of SECRETS) assert.equal(output.text.includes(secret), false, `${command} printed a secret`);
+    for (const secret of [...SECRETS, ACCOUNT, storageRoot, registrationId])
+      assert.equal(output.text.includes(secret), false, `${command} printed a secret`);
     return { exitCode, result: JSON.parse(output.text) };
   };
-  assert.equal((await run('login-start')).result.state, 'pending');
+  const { attemptId } = (await run('login-start')).result.pending;
+  assert.equal((await run('login-cancel', { attemptId, confirmed: false })).exitCode, 1);
   clock.t = T0 + 5_000;
-  const failed = await run('login-poll');
+  const failed = await run('login-poll', { attemptId });
   assert.equal(failed.exitCode, 1);
   assert.equal(failed.result.error, 'images_login_failed');
   assert.equal(typeof failed.result.message, 'string');
   clock.t = T0 + 10_000;
   handlers['/oauth/token'] = tokens();
-  assert.deepEqual(await run('login-poll'), { exitCode: 0, result: { state: 'signed-in',
-    account: { email: 'user@example.com', planType: 'plus', accountIdSuffix: 'abcdef' } } });
+  assert.deepEqual(await run('login-poll', { attemptId }), { exitCode: 0, result: { state: 'signed-in',
+    account: { email: 'user@example.com', planType: 'plus' } } });
   assert.equal((await run('login-start')).exitCode, 1);
-  assert.deepEqual(await run('sign-out'), { exitCode: 0, result: { state: 'off', revocation: 'unconfirmed' } });
-  assert.deepEqual(await run('login-cancel'), { exitCode: 0, result: { state: 'off' } });
+  const { revocationId } = (await run('sign-out')).result;
+  assert.deepEqual(await run('status'), { exitCode: 0, result: { state: 'reauthorize', revocation: 'unconfirmed', revocationId } });
 
   const script = fileURLToPath(new URL('../src/services/codex-images.mjs', import.meta.url));
-  const { stdout } = await promisify(execFile)(process.execPath, [script, 'status'], { env: { N8N_OPENAI_OAUTH_HOME: storageRoot } });
-  assert.deepEqual(JSON.parse(stdout), { state: 'off' });
-  await assert.rejects(promisify(execFile)(process.execPath, [script, 'status'], { env: { N8N_OPENAI_OAUTH_HOME: 'relative' } }),
+  const { stdout } = await promisify(execFile)(process.execPath, [script, 'v2', 'status'], { env: { N8N_OPENAI_OAUTH_HOME: storageRoot } });
+  assert.deepEqual(JSON.parse(stdout), { state: 'reauthorize', revocation: 'unconfirmed', revocationId });
+  await assert.rejects(promisify(execFile)(process.execPath, [script, 'v2', 'status'], { env: { N8N_OPENAI_OAUTH_HOME: 'relative' } }),
     error => error.code === 1 && JSON.parse(error.stdout).error === 'images_unavailable');
 });

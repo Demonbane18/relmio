@@ -354,10 +354,11 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
   const timers = [];
   let onPagehide;
   let pollFails = false;
+  let consent = false;
   const page = fakePage();
   const context = {
     state, element, token: "fixture", sshSession: { adoptedIdentity: () => rootIdentity },
-    window: { setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; },
+    window: { confirm: () => consent, setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; },
       clearTimeout() {}, addEventListener(event, handler) { if (event === "pagehide") onPagehide = handler; } },
     fetch: async (path, options) => { calls.push(["fetch", path, options]); return { ok: true }; },
     api: async (path, options) => {
@@ -379,7 +380,10 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
     context, { filename: "vps-ready-images.vm.js", timeout: 1_000 });
   element("result-key").textContent = "one-time-client-key";
   const pending = { state: "pending", pending: { userCode: "ABCD-1234",
+    attemptId: "bca71292-ef76-4098-8524-76955ef274c7",
     verificationUrl: "https://auth.openai.com/codex/device", expiresAt: "2026-10-08T12:15:00.000Z" } };
+  images.renderVpsInstallImages({ images: { state: "pending", pending: { ...pending.pending, polling: false } } });
+  assert.equal(timers.length, 0);
   images.renderVpsInstallImages({ images: pending });
   assert.equal(element("result-images").hidden, false);
   assert.equal(element("result-images-pending").hidden, false);
@@ -398,6 +402,7 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
   page.show();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(statusReads(), 1, "one tick per return to the tab");
+  assert.equal(calls.find(([path]) => path === "/api/siwc/vps/images/login-status")[1].body.attemptId, pending.pending.attemptId);
   assert.equal(element("result-images-pending").hidden, true);
   assert.match(element("result-images-status").textContent, /Codex image sign-in complete for images@example\.test \(plus\).*gpt-image-2.*not been tested/u);
   assert.equal(element("result-key").textContent, "one-time-client-key");
@@ -406,7 +411,12 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
 
   images.renderVpsInstallImages({ images: pending });
   await images.changeVpsOwnerImages("login-cancel", element("result-images-cancel"));
-  assert.equal(calls.find(([path]) => path === "/api/siwc/vps/images/action")[1].body.confirmed, false);
+  assert.ok(!calls.some(([path]) => path === "/api/siwc/vps/images/action"));
+  consent = true;
+  await images.changeVpsOwnerImages("login-cancel", element("result-images-cancel"));
+  const cancel = calls.find(([path]) => path === "/api/siwc/vps/images/action")[1].body;
+  assert.equal(cancel.confirmed, true);
+  assert.equal(cancel.attemptId, pending.pending.attemptId);
   assert.match(element("result-images-status").textContent, /Sidecar installed\. Image generation is off/u);
   assert.equal(element("result-images-pending").hidden, true);
   assert.equal(element("result-key").textContent, "one-time-client-key");
@@ -429,6 +439,17 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
   onPagehide();
   assert.ok(calls.some(([name, path, options]) => name === "fetch" && path === "/api/disconnect" &&
     options.keepalive === true && options.headers["X-Setup-Token"] === "fixture"));
+  state.vpsOwner = {};
+  const revocationId = "ba374bfe-d045-4747-976b-e8142175c0b4";
+  context.renderVpsOwnerImages({ state: "reauthorize", revocation: "unconfirmed", revocationId });
+  assert.equal(element("vps-owner-images-off").hidden, true);
+  assert.equal(element("vps-owner-images-forget-row").hidden, false);
+  const forget = () => images.changeVpsOwnerImages("forget-revocation", element("vps-owner-images-forget"), "vps-owner-images-forget-confirm");
+  await forget();
+  assert.ok(!calls.some(([, options]) => options?.body?.action === "forget-revocation"));
+  element("vps-owner-images-forget-confirm").checked = true;
+  await forget();
+  assert.equal(calls.find(([, options]) => options?.body?.action === "forget-revocation")[1].body.revocationId, revocationId);
 });
 
 test("SIWC request recovery is allowlisted and never returns a provider redirect or credential", () => {
