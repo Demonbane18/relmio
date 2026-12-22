@@ -245,8 +245,10 @@ export function SignalPlotter({ className }: { className?: string }) {
             </div>
             <p className={classNames(styles.claudeNotice, "rm-small", "rm-muted")}>
               Claude is experimental. Not affiliated with or endorsed by Anthropic.
-              For your own personal use only. Permission for this use remains unresolved.{" "}
-              {activeRoute.id !== "claude" && <Link className="rm-link" href="/docs/claude-subscription">Read the Claude guide</Link>}
+              For your own personal use only. Permission for this use remains unresolved.
+              Since November 12, 2026, Anthropic&apos;s Usage Policy has prohibited providing access to Claude
+              through unauthorized means, including services that route requests through consumer subscriptions.{" "}
+              <Link className="rm-link" href="/docs/claude-subscription#policy-risk">Read about the policy risk</Link>
             </p>
           </div>
         </div>

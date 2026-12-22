@@ -94,6 +94,71 @@ test("dashboard copy allowlist includes endpoint and n8n URLs but never credenti
   assert.equal(buttons().length, 0);
 });
 
+async function rotateKey(target, { installed = false, hidden = "" } = {}) {
+  const script = await source();
+  const nodes = new Map();
+  const element = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { id, hidden: false, textContent: "",
+      addEventListener(name, handler) { this[name] = handler; } });
+    return nodes.get(id);
+  };
+  const list = element("install-result-list");
+  const row = element("result-credential-row");
+  const key = element("result-credential");
+  const copy = { focus() {}, getClientRects: () => hidden === "copy" ? [] : key.getClientRects() };
+  row.querySelector = () => copy;
+  list.children = [element("result-endpoint-row"), element("result-sandbox-key-row"), row];
+  key.getClientRects = () => list.hidden || row.hidden || hidden === "key" ? [] : [{}];
+  key.scrollIntoView = () => {};
+  const staged = { target, clientCredential: "replacement".repeat(4), rotationId: "fixture",
+    credentialShownOnce: true, deploymentMode: "staged" };
+  const errors = [];
+  const activations = [];
+  const review = runInNewContext([
+    between(script, "function resetDashboardActionReview()", "\nfunction renderInstalledSiwcOwner"),
+    between(script, "function showDashboardRotationReview(", "\nfunction showDashboardProviderRuntimeGuidance"),
+    between(script, 'element("rotate-credential-button").addEventListener', '\nelement("chat-tester-secure-form").addEventListener'),
+    "showDashboardRotationReview;",
+  ].join("\n"), {
+    element, state: { installedTarget: target }, window: { requestAnimationFrame: (callback) => callback() },
+    invalidatePlan() {}, invalidateLocalModelReview() {}, setClaudeOneTimeKey() {}, renderInstalledImages() {},
+    setMessage() {}, clearMessage() {}, showStep() {}, clearError() {}, setBusy() {}, forgetChatTester() {},
+    isCodexChat: (value) => value === "codex-chat", showError: (error) => errors.push(error.message),
+    async api(path, { body }) {
+      if (path === "/api/local/client-credential/rotate") return staged;
+      if (path !== "/api/local/client-credential/activate") throw new Error("Unexpected request");
+      activations.push({ matchingKey: body.clientCredential === staged.clientCredential && key.textContent === body.clientCredential,
+        visible: Boolean(key.getClientRects().length && copy.getClientRects().length),
+        rows: list.children.filter((child) => !child.hidden).map((child) => child.id) });
+      return { target, deploymentMode: "updated" };
+    },
+  });
+  if (installed) element("result-sandbox-key-row").hidden = true;
+  else review({ target, label: target });
+  const button = element("rotate-credential-button");
+  await button.click({ currentTarget: button });
+  return { activations, errors, key };
+}
+
+test("rotation shows only the replacement and Copy before activation from the dashboard, preserving install details after setup", async () => {
+  for (const target of ["codex-chatgpt", "codex-chat", "xai-grok-build"]) {
+    const { activations, errors } = await rotateKey(target);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(activations, [{ matchingKey: true, visible: true, rows: ["result-credential-row"] }], target);
+  }
+  const installed = await rotateKey("codex-chat", { installed: true });
+  assert.deepEqual(installed.activations, [{ matchingKey: true, visible: true, rows: ["result-endpoint-row", "result-credential-row"] }]);
+});
+
+test("rotation keeps the old key active if the replacement or Copy does not render", async () => {
+  for (const hidden of ["key", "copy"]) {
+    const { activations, errors, key } = await rotateKey("codex-chat", { hidden });
+    assert.deepEqual(activations, [], hidden);
+    assert.match(errors[0], /(?:old|previous) key.*active/iu);
+    assert.equal(key.textContent, "");
+  }
+});
+
 // The real setup reset and dashboard entry up to the inventory read, which is a stub.
 function dashboardEntry(script) {
   const code = [

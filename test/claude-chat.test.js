@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { request, ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { test as nodeTest } from "node:test";
 
@@ -265,6 +266,11 @@ test("stderr and native metadata never enter JSON, SSE, diagnostic logs or argv"
 
 test("launch prevents command expansion, inherited credentials and caller-controlled runtime", async (t) => {
   const { gateway, runtime, launches } = await setup(t);
+  t.mock.property(process, "env", {
+    ANTHROPIC_CONFIG_DIR: "/unrelated", ANTHROPIC_PROFILE: "other", ANTHROPIC_FEDERATION_RULE_ID: "other",
+    ANTHROPIC_ORGANIZATION_ID: "other", ANTHROPIC_IDENTITY_TOKEN_FILE: "/unrelated", ANTHROPIC_IDENTITY_TOKEN: "synthetic",
+    ANTHROPIC_SERVICE_ACCOUNT_ID: "other", ANTHROPIC_WORKSPACE_ID: "other", CLAUDE_CODE_USE_VERTEX: "1",
+  });
   const input = "/usage @/private/file $(touch /not-real); `whoami`\nsecond line";
   const first = await chatRequest(gateway.origin, { body: JSON.stringify({ input, model }) });
   assert.equal(first.status, 200);
@@ -278,8 +284,9 @@ test("launch prevents command expansion, inherited credentials and caller-contro
     assert.deepEqual(launch.options.stdio, ["pipe", "pipe", "pipe"]);
     assert.equal(launch.options.env.HOME, runtime.home);
     assert.equal(launch.options.env.CLAUDE_CONFIG_DIR, runtime.configDir);
+    assert.equal(launch.options.env.ANTHROPIC_CONFIG_DIR, join(runtime.configDir, "..", "anthropic"));
     for (const key of Object.keys(launch.options.env)) {
-      assert.ok(["HOME", "USER", "LOGNAME", "CLAUDE_CONFIG_DIR", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "CLAUDE_CODE_DISABLE_FAST_MODE", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL", "CLAUDE_CODE_AUTO_CONNECT_IDE", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "DISABLE_AUTOUPDATER"].includes(key), `unexpected inherited environment ${key}`);
+      assert.ok(["HOME", "USER", "LOGNAME", "CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "CLAUDE_CODE_DISABLE_FAST_MODE", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL", "CLAUDE_CODE_AUTO_CONNECT_IDE", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "DISABLE_AUTOUPDATER"].includes(key), `unexpected inherited environment ${key}`);
     }
     for (const flag of ["--safe-mode", "--disable-slash-commands", "--strict-mcp-config", "--no-session-persistence"]) assert.ok(launch.args.includes(flag));
     for (const [flag, expected] of [["--tools", ""], ["--disallowedTools", "*"], ["--mcp-config", '{"mcpServers":{}}'], ["--max-turns", "1"], ["--model", model]]) {

@@ -781,7 +781,7 @@ export const GUIDE_ERRORS = {
       say: "A usage limit was reached, or OpenAI could not check the usage or the account just then. The limit can be your plan's or this app's limit in ChatGPT. Untested models are tried again later.",
       steps: [
         "Wait, or open Manage usage in ChatGPT.",
-        "Model checks resume on their own, after 60 minutes at the earliest.",
+        "Background model checks pause for an hour. Turning them on again or restarting the sidecar can start them sooner.",
       ],
       targets: { vps: "#vps-owner-models-status" },
     },

@@ -84,6 +84,9 @@ function createRunner({
   let installId = null;
   let includeSearxng = false;
   let searxngRunning = false;
+  let n8nId = N8N_ID, n8nName = "local-n8n", networkId = NETWORK_ID;
+  let claimedAlias;
+  let sandboxAlias;
   const containerIds = {
     certs: "1".repeat(64),
     api: "2".repeat(64),
@@ -110,35 +113,47 @@ function createRunner({
     }
     if (args[0] === "ps" && args.includes("status=running")) {
       return dockerResult(`${JSON.stringify({
-        ID: N8N_ID.slice(0, 12),
+        ID: n8nId.slice(0, 12),
         Image: "docker.n8n.io/n8nio/n8n:2.36.8",
       })}\n`);
     }
-    if (joined.includes(`container inspect --format {{json .}} ${N8N_ID.slice(0, 12)}`) ||
-        joined.includes(`container inspect --format {{json .}} ${N8N_ID}`)) {
+    if (joined.includes(`container inspect --format {{json .}} ${n8nId.slice(0, 12)}`)) {
       return dockerResult(`${JSON.stringify({
-        Id: N8N_ID,
-        Name: "/local-n8n",
+        Id: n8nId,
+        Name: `/${n8nName}`,
         Config: { Image: "docker.n8n.io/n8nio/n8n:2.36.8" },
         State: { Running: true },
         NetworkSettings: {
-          Networks: { "local-assistant-shared": {} },
+          Networks: { "local-assistant-shared": { NetworkID: NETWORK_ID, Aliases: claimedAlias ? [claimedAlias] : [n8nName] } },
         },
       })}\n`);
     }
+    const apiName = `relmio-ai-${installId?.slice(0, 16)}-api`;
+    if (args[0] === "container" && args[1] === "inspect" && args.at(-1) === containerIds.api) {
+      return dockerResult(JSON.stringify({
+        Id: containerIds.api, Name: `/${apiName}`,
+        Config: { Labels: {
+          "com.docker.compose.project": projectName,
+          "io.relmio.ai-assistant.managed": "true",
+          "io.relmio.ai-assistant.install-id": installId,
+        } },
+        NetworkSettings: { Networks: { "local-assistant-shared": { NetworkID: NETWORK_ID, Aliases: [sandboxAlias] } } },
+      }));
+    }
     if (joined.includes("network inspect --format {{json .}} local-assistant-shared")) {
       return dockerResult(`${JSON.stringify({
-        Id: NETWORK_ID,
+        Id: networkId,
         Name: "local-assistant-shared",
         Driver: "bridge",
         Scope: "local",
         Internal: internalNetwork,
         Labels: {},
         Containers: {
-          [N8N_ID]: {
-            Name: "local-n8n",
+          ...(installed ? { [containerIds.api]: { Name: apiName } } : {}),
+          [n8nId]: {
+            Name: n8nName,
             Aliases: [
-              "local-n8n",
+              n8nName,
               ...(reservedAlias === null ? [] : [reservedAlias]),
             ],
           },
@@ -160,6 +175,7 @@ function createRunner({
         const compose = await readFile(join(spec.cwd, "docker-compose.yml"), "utf8");
         installId = compose.match(/io\.relmio\.ai-assistant\.install-id: "([a-f0-9]{32})"/u)?.[1] ?? null;
         includeSearxng = /^\s{2}relmio-searxng:/mu.test(compose);
+        sandboxAlias = compose.match(/relmio-ai-sandbox-[a-f0-9]{32}/u)?.[0];
         return dockerResult();
       }
       if (joined.includes("up -d --wait")) {
@@ -279,6 +295,9 @@ function createRunner({
     return dockerResult();
   };
   runner.calls = calls;
+  runner.recreateN8n = () => { n8nId = "9".repeat(64); n8nName = "new-n8n"; };
+  runner.changeNetwork = () => { networkId = "7".repeat(64); };
+  runner.claimAlias = alias => { claimedAlias = alias; };
   runner.setForeignOwnership = (value) => {
     foreignOwnership = value;
   };
@@ -1167,6 +1186,8 @@ test("local Assistant SearXNG enablement rejects no-op, disable, and changed rev
     }, dependencies),
     /changed after review|fresh/iu,
   );
+  runner.recreateN8n();
+  await assert.rejects(() => editLocalN8nAssistantSearxng({ review, confirmed: true }, dependencies));
   assert.equal(runner.calls.slice(callCount).some((call) => call.args.includes("up")), false);
 });
 
@@ -1254,6 +1275,35 @@ test("local Assistant preserves evidence when SearXNG rollback cannot be confirm
   assert.equal((await stat(join(installRoot, "searxng-settings.yml"))).isFile(), true);
   assert.equal(runner.calls.some((call) => call.args.includes("down")), false);
 });
+
+async function installedAssistant(t) {
+  const runProcess = createRunner({ publicationRecords: [
+    { Service: "relmio-sandbox-api", State: "running", Health: "healthy", Publishers: [] },
+    { Service: "relmio-sandbox-runner-1", State: "running", Health: "", Publishers: [] },
+    { Service: "relmio-searxng", State: "running", Health: "", Publishers: [] },
+  ] });
+  const dependencies = { homeDirectory: await createTestHome(t), env: {}, platform: "linux", runProcess };
+  const result = await installLocalN8nAssistant({ plan: createPlan({ includeSearxng: true }), confirmed: true }, dependencies);
+  return { runProcess, dependencies, alias: new URL(result.searxngUrl).hostname };
+}
+
+test("local Assistant stays manageable after Compose recreates n8n", async t => {
+  const { runProcess, dependencies } = await installedAssistant(t);
+  runProcess.recreateN8n();
+  assert.equal((await getLocalN8nAssistantStatus(dependencies)).state, "healthy");
+  assert.equal((await removeLocalN8nAssistant({ confirmed: true }, dependencies)).removed, true);
+});
+
+for (const fault of ["changeNetwork", "claimAlias"]) {
+  test(`local Assistant reports partial and keeps owned removal: ${fault}`, async t => {
+    const { runProcess, dependencies, alias } = await installedAssistant(t);
+    runProcess[fault](alias);
+    const status = await getLocalN8nAssistantStatus(dependencies);
+    assert.equal(status.state, "partial");
+    assert.equal(status.snapshot.canRemove, true);
+    assert.equal((await removeLocalN8nAssistant({ confirmed: true }, dependencies)).removed, true);
+  });
+}
 
 test("local Assistant removal deletes only the owned companion project", async (t) => {
   const homeDirectory = await createTestHome(t);

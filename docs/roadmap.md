@@ -22,12 +22,15 @@ separate purposes and protections.
 
 ## Official SuperGrok OAuth for local apps
 
-The experimental SuperGrok adapter uses the pinned official Grok CLI for fresh
-OAuth/device sign-in and sign-out in its own private volume. The direct HTTP
-handler reads only that runtime's marked session to call xAI's documented CLI
-chat proxy. It does not inspect another app's credentials, import tokens,
-replay browser cookies, or accept an xAI API key. The CLI remains the sole
-credential writer; the HTTP handler never consumes refresh tokens.
+The experimental SuperGrok adapter uses the pinned official Grok CLI (1.0.13)
+for device sign-in and sign-out in its own private volume. For each request,
+the HTTP handler reads the access token the CLI saved there and sends it to
+`cli-chat-proxy.grok.com`, the proxy the Grok CLI uses for inference. SpaceXSI
+shows this call for `grok login` credentials in its open-source Grok Build
+README. Its product documentation and terms do not cover third-party apps
+making it. Relmio does not inspect another app's credentials, import tokens,
+replay browser cookies, accept an xAI API key or refresh tokens. The CLI is the
+only process that writes credentials.
 
 Local apps use `/v1/chat/completions` with a freshly discovered model and a
 separate Relmio client bearer. `grok-build` remains a legacy routing alias. n8n

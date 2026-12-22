@@ -649,6 +649,47 @@ test("local dashboard rejects malformed snapshots instead of reflecting unknown 
   );
 });
 
+test("local dashboard keeps maintenance for an owned runtime that needs a security rebuild, and only known reasons", async () => {
+  const absent = async () => ({ managed: false, state: "absent" });
+  const dashboard = securityRebuild => getLocalDashboardStatus({
+    getDockerStatus: async () => ({ dockerAvailable: false }),
+    inspectLocalEndpoint: async ({ target }) => target === "xai-grok-build" ? {
+      target, managed: true, state: "healthy",
+      snapshot: { target, endpoint: "http://127.0.0.1:14502/", auth: { configured: true, disclosure: "rotate-only" },
+        migrationRequired: false, canRotateCredential: true, securityRebuild },
+    } : { target, managed: false, state: "absent" },
+    inspectLocalN8nSuperGrok: async () => ({
+      target: "n8n-supergrok-oauth", managed: true, state: "healthy",
+      snapshot: { target: "n8n-supergrok-oauth", endpoint: "http://n8n-supergrok:14502/v1",
+        auth: { configured: true, disclosure: "one-time" }, canRemove: true, securityRebuild },
+    }),
+    inspectLocalN8nSidecar: async () => ({
+      target: "n8n-openai-oauth", managed: true, state: "stopped",
+      snapshot: { target: "n8n-openai-oauth", endpoint: "http://n8n-openai-oauth:10531/v1",
+        auth: { configured: false, disclosure: "server-managed" }, registrationId: "registration_freshness",
+        migrationRequired: false, canRefreshCredential: false, canRemove: true, securityRebuild },
+    }),
+    inspectLocalN8nStack: absent, inspectLocalN8nAssistant: absent,
+    inspectLocalN8nClaude: absent, inspectLocalN8nModel: absent,
+  });
+  const services = result => Object.fromEntries(result.services
+    .filter(({ target }) => ["xai-grok-build", "n8n-supergrok-oauth", "n8n-openai-oauth"].includes(target))
+    .map(service => [service.target, service]));
+
+  const owned = services(await dashboard(["node-base"]));
+  assert.deepEqual(owned["xai-grok-build"].snapshot.securityRebuild, ["node-base"]);
+  assert.deepEqual(owned["xai-grok-build"].actions, ["sign-in-grok-build", "sign-out-grok-build", "rotate-local-capability"]);
+  assert.deepEqual(owned["n8n-supergrok-oauth"].snapshot.securityRebuild, ["node-base"]);
+  assert.deepEqual(owned["n8n-openai-oauth"].snapshot.securityRebuild, ["node-base"]);
+  assert.deepEqual(owned["n8n-supergrok-oauth"].actions, ["sign-in-grok-build", "sign-out-grok-build", "remove-owned-supergrok"]);
+  for (const reasons of [["node-base", "node-base"], ["unpatched"], [], "node-base"]) {
+    const refused = services(await dashboard(reasons));
+    assert.equal(refused["xai-grok-build"].state, "unavailable", JSON.stringify(reasons));
+    assert.equal(refused["n8n-supergrok-oauth"].state, "unavailable", JSON.stringify(reasons));
+    assert.equal(refused["n8n-openai-oauth"].state, "unavailable", JSON.stringify(reasons));
+  }
+});
+
 test("native Codex health cannot make a legacy credential eligible for SIWC", async (t) => {
   const homeDirectory = await createManagedRoot(t, "codex-chat");
   const runProcess = createEndpointInventoryRunner({
@@ -707,6 +748,7 @@ test("legacy OAuth inventory stays migration-only regardless of its old runtime 
 test("legacy OAuth status re-attests destination identity without treating old health as SIWC readiness", async (t) => {
   const { homeDirectory, marker } = await createManagedSidecarRoot(t);
   for (const options of [
+    { n8nNameDrift: true },
     { health: "starting" },
     { health: "unhealthy" },
     { state: "restarting", health: "starting" },
@@ -720,7 +762,6 @@ test("legacy OAuth status re-attests destination identity without treating old h
     assertReadOnlyDockerCalls(runProcess.calls);
   }
   for (const options of [
-    { n8nNameDrift: true },
     { networkDrift: true },
     { aliasDrift: true },
   ]) {
@@ -737,6 +778,7 @@ test("Assistant inventory validates its private environment and owned resources 
   const { homeDirectory, installation, plan } = await createManagedAssistantRoot(t);
   for (const [options, expected] of [
     [{}, "healthy"],
+    [{ n8nNameDrift: true }, "healthy"],
     [{ state: "exited" }, "stopped"],
     [{ missing: true }, "partial"],
     [{ foreign: true }, "unavailable"],
@@ -770,7 +812,7 @@ test("Assistant inventory validates its private environment and owned resources 
   }
 });
 
-test("Assistant status re-attests its reviewed n8n target and generated healthchecks", async (t) => {
+test("Assistant status re-attests its Docker network and generated healthchecks", async (t) => {
   const { homeDirectory, installation, plan } = await createManagedAssistantRoot(t);
   for (const options of [
     { health: "starting" },
@@ -784,14 +826,11 @@ test("Assistant status re-attests its reviewed n8n target and generated healthch
     assert.equal(result.snapshot, undefined);
     assertReadOnlyDockerCalls(runProcess.calls);
   }
-  for (const options of [{ n8nNameDrift: true }, { networkDrift: true }]) {
-    const runProcess = createAssistantInventoryRunner(installation, { plan, ...options });
-    assert.deepEqual(
-      await getLocalN8nAssistantStatus({ homeDirectory, env: {}, runProcess }),
-      { target: "local-n8n-assistant", managed: false, state: "unavailable" },
-    );
-    assertReadOnlyDockerCalls(runProcess.calls);
-  }
+  const runProcess = createAssistantInventoryRunner(installation, { plan, networkDrift: true });
+  const result = await getLocalN8nAssistantStatus({ homeDirectory, env: {}, runProcess });
+  assert.equal(result.state, "partial");
+  assert.equal(result.snapshot.canRemove, true);
+  assertReadOnlyDockerCalls(runProcess.calls);
 });
 
 test("standalone n8n inventories do not query Docker when their managed paths are absent", async (t) => {

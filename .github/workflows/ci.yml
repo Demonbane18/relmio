@@ -34,10 +34,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Classify changed paths into release areas
@@ -57,10 +57,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8
@@ -96,10 +96,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8
@@ -138,10 +138,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8
@@ -159,27 +159,15 @@ jobs:
       - name: Type-check the hosted web app
         run: npm run typecheck
 
-      - name: Build the native Vercel application
+      - name: Build the Vercel fallback
         run: npm run build:vercel
 
-      - name: Build and test the rollback hosting application
+      - name: Build and test the Cloudflare Worker
         run: npm test
 
-      - name: Audit hosted web production dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Report the full hosted web audit without blocking
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          {
-            echo "## Hosted web audit including development tools (not blocking)"
-            echo
-            echo '```text'
-            npm audit || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      # The production Worker bundles code from devDependencies, including plugin-rsc.
+      - name: Audit all hosted web dependencies
+        run: npm audit --audit-level=high
 
   windows-bootstrap:
     name: Native Windows installer and browser wizard
@@ -194,10 +182,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8
@@ -261,10 +249,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8
@@ -295,10 +283,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8
@@ -332,10 +320,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Install and verify npm 10.9.8

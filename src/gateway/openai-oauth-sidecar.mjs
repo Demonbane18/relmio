@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -21,6 +22,13 @@ const MAX_CACHED_BYTES = 32 * 1024 * 1024;
 const CACHED_ITEM_TTL_MS = 6 * 60 * 60 * 1000;
 const unsupportedFields = new Set(["conversation", "max_tool_calls", "metadata", "moderation", "multi_agent", "prompt", "prompt_cache_retention", "safety_identifier", "temperature", "top_logprobs", "top_p", "truncation", "user", "previous_response_id"]);
 const unsupportedTools = new Set(["image_generation", "file_search", "code_interpreter", "computer", "computer_use", "mcp", "tool_search", "programmatic_tool_calling"]);
+const unsupportedInputTypes = new Set([...unsupportedTools,
+  "audio", "input_audio", "video", "input_video", "input_video_reference", "video_read", "video_metadata",
+  "video_read_call", "video_read_call_output", "video_metadata_call", "video_metadata_call_output",
+  "image_generation_call", "file_search_call", "code_interpreter_call", "computer_use_preview", "computer_call",
+  "computer_call_output", "computer_screenshot", "mcp_call", "mcp_list_tools", "mcp_approval_request",
+  "mcp_approval_response", "tool_search_call", "tool_search_output", "program", "program_output",
+]);
 const allowedFields = new Set(["model", "input", "instructions", "store", "stream", "background", "tools", "tool_choice", "parallel_tool_calls", "reasoning", "text", "include"]);
 const REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const IMAGES_BASE_URL = "https://chatgpt.com/backend-api/codex";
@@ -67,14 +75,16 @@ function safeError(body, status, requestId, secrets) {
     upstream: { status, body: detail !== undefined ? { detail } : { error }, ...(safeId && { requestId: safeId }) },
   };
 }
-function failureStatus(value) {
-  const code = value?.response?.error?.code ?? value?.error?.code;
-  if (code === "subscription_sharing_usage_limit_exceeded") return 429;
-  if (code === "subscription_sharing_usage_unavailable" || code === "subscription_sharing_user_unavailable") return 503;
-  if (code === "subscription_sharing_unsupported_capability") return 400;
-  if (code === "subscription_sharing_invalid_user") return 401;
-  return 502;
-}
+// A stream carries no HTTP status, so use the one OpenAI documents for each code:
+// https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery.md
+const FAILURE_STATUS = new Map([
+  ["subscription_sharing_usage_limit_exceeded", 429],
+  ["subscription_sharing_usage_unavailable", 503], ["subscription_sharing_user_unavailable", 503],
+  ["subscription_sharing_unsupported_capability", 400], ["subscription_sharing_invalid_user", 401],
+  ["subscription_sharing_user_not_eligible", 403], ["subscription_sharing_route_not_supported", 403],
+  ["chatpass_v2_scope_not_authorized", 403], ["chatpass_v2_invalid_authorization_context", 403],
+]);
+const failureStatus = (value) => FAILURE_STATUS.get(value?.response?.error?.code ?? value?.error?.code) ?? 502;
 function failure(message, param, status = 400, code = "unsupported_siwc_feature", recovery = status >= 500 ? "retry-later" : "fix-request") {
   return Response.json({ error: { message, type: "invalid_request_error", code, param }, status, recovery }, { status, headers: { "cache-control": "no-store" } });
 }
@@ -140,11 +150,41 @@ function supportedTool(tool, nested = false) {
     && Array.isArray(tool.tools) && tool.tools.length > 0 && tool.tools.length <= MAX_TOOLS
     && tool.tools.every((member) => supportedTool(member, true))
     && new Set(tool.tools.map((member) => member.name)).size === tool.tools.length;
-  return ["web_search", "web_search_preview", "web_search_preview_2025_03_11"].includes(tool.type);
+  return ["web_search", "web_search_preview", "web_search_preview_2025_03_11"].includes(tool.type) && !hasUnsupportedInput(tool);
 }
 function additionalTool(tool) {
   return tool?.type === "function" && (tool.parameters === undefined || tool.strict === undefined)
     ? { ...tool, parameters: tool.parameters ?? null, strict: tool.strict ?? null } : tool;
+}
+// SIWC accepts `instructions` or developer messages and rejects explicit system-role message items; OpenAI
+// documents both roles as developer-provided instructions. LangChain sends "system" to model ids it does not know.
+const asDeveloper = (item) => item.role === "system" ? { ...item, role: "developer" } : item;
+function validSystemMessage(item) {
+  const { type, content } = item;
+  return (type === undefined || type === "message") && Object.keys(item).every((key) => ["type", "role", "content"].includes(key)) &&
+    (typeof content === "string" || Array.isArray(content) && content.length > 0 &&
+      content.every((part) => isObject(part) && part.type === "input_text" && typeof part.text === "string" && Object.keys(part).length === 2));
+}
+// The JSON Schemas a configuration update can carry. Their examples may use any word as "type".
+function configurationSchemas({ type, tools, text }) {
+  if (type !== "configuration_update") return [];
+  const definitions = [tools?.add, tools?.replace].filter(Array.isArray).flat().map((entry) => entry?.definition);
+  return [...definitions.map((tool) => tool?.type === "function" && tool.parameters),
+    text?.format?.type === "json_schema" && text.format.schema].filter(isObject);
+}
+// Media and hosted tools can also occur in message parts, tool results and configuration updates.
+function hasUnsupportedInput(item) {
+  const schemas = configurationSchemas(item);
+  const pending = [item];
+  while (pending.length) {
+    const value = pending.pop();
+    if (unsupportedInputTypes.has(value.type)) return true;
+    for (const key in value) {
+      const child = value[key];
+      if (child !== null && typeof child === "object" && !schemas.includes(child)) pending.push(child);
+    }
+  }
+  return false;
 }
 function checkInput(input) {
   if (!Array.isArray(input) || input.length === 0 || input.length > 256) return "input";
@@ -154,8 +194,8 @@ function checkInput(input) {
   const results = new Set();
   for (const item of input) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return "input";
-    if (item.role === "system" || item.type === "message" && item.role === "system") return "input";
-    if (JSON.stringify(item).match(/"type":"(?:input_audio|audio|input_video|video|image_generation_call|file_search_call|code_interpreter_call|computer_call|mcp_call|tool_search)"/u)) return "input";
+    // Tool definitions are checked key by key below. A function's JSON Schema may use any word as "type".
+    if (item.role === "system" || item.type !== "additional_tools" && hasUnsupportedInput(item)) return "input";
     if (item.type === "additional_tools") {
       if (item.role !== "developer" || !Array.isArray(item.tools) || !item.tools.length || item.tools.length > MAX_TOOLS ||
           !item.tools.every((tool) => supportedTool(tool, true) || supportedTool(tool)) ||
@@ -266,12 +306,14 @@ function learn(discovery, model, outcome) {
 function tally(discovery, entry) {
   try { Promise.resolve(discovery.recordActivity?.(entry)).catch(() => {}); } catch { /* Same as a rejected count. */ }
 }
+const terminalOutcomes = new Map([
+  ["response.completed", "completed"], ["response.incomplete", "incomplete"], ["response.failed", "failed"], ["error", "failed"],
+]);
 async function* sseEvents(stream, reader = stream.getReader()) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending = "";
   let data = [];
   let dataSize = 0;
-  let eventName;
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -286,15 +328,20 @@ async function* sseEvents(stream, reader = stream.getReader()) {
           if (data.length) {
             const raw = data.join("\n");
             if (raw.length > MAX_EVENT) throw new Error("stream_too_large");
-            if (raw !== "[DONE]") yield { type: eventName, value: JSON.parse(raw) };
+            if (raw !== "[DONE]") {
+              const value = JSON.parse(raw);
+              // Keep the Responses event type, but give diagnostics and accounting the same error as response.failed.
+              if (value?.type === "error") value.error ??= { code: value.code, message: value.message, param: value.param };
+              yield { value, outcome: terminalOutcomes.get(value?.type) };
+            }
           }
-          data = []; dataSize = 0; eventName = undefined;
+          data = []; dataSize = 0;
         } else if (line.startsWith("data:")) {
           const part = line.slice(5).trimStart();
           dataSize += part.length + 1;
           if (dataSize > MAX_EVENT) throw new Error("stream_too_large");
           data.push(part);
-        } else if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        }
       }
     }
     if (pending || data.length) throw new Error("stream_interrupted");
@@ -346,7 +393,7 @@ function resolvedOutput(response, state) {
   return { response: completed, byIndex };
 }
 const validItemId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(value);
-// With store:false nothing is kept upstream, so only reasoning with encrypted content and plain assistant text can be replayed.
+// With store:false OpenAI has no stored response to refer to, so only reasoning with encrypted content and plain assistant text can be replayed.
 function cacheableItem(item) {
   if (!isObject(item) || !validItemId(item.id)) return null;
   if (item.type === "reasoning") return typeof item.encrypted_content === "string" && item.encrypted_content && Array.isArray(item.summary)
@@ -389,12 +436,17 @@ function createItemCache(now) {
     },
   };
 }
-function expandReferences(input, itemCache) {
-  if (!Array.isArray(input) || !input.some((item) => item?.type === "item_reference")) return input;
+function normalizeResponsesInput(input, itemCache) {
+  if (!Array.isArray(input) || !input.some((item) => item?.role === "system" || item?.type === "item_reference")) return input;
   const expanded = [];
   let bytes = 0;
   const seen = new Set();
   for (const item of input) {
+    if (item?.role === "system") {
+      if (!validSystemMessage(item)) return failure("System messages must contain only text.", "input");
+      expanded.push(asDeveloper(item));
+      continue;
+    }
     if (item?.type !== "item_reference") { expanded.push(item); continue; }
     if (!validItemId(item.id)) return failure("An input item reference needs a valid item id.", "input");
     // AI SDK references a multi-part message once per part; the item itself goes upstream once.
@@ -411,6 +463,10 @@ function expandReferences(input, itemCache) {
 const finalChatPhase = (item) => item.phase === undefined || item.phase === null || item.phase === "final_answer";
 const validChatPhase = (item) => finalChatPhase(item) || item.phase === "commentary";
 
+// openai-node needs a nested error; the AI SDK reads the top-level Responses fields.
+function responseErrorEvent(sequence_number, { code = null, message, param = null }) {
+  return { type: "error", sequence_number, code, message, param, error: { code, message, ...(param && { param }) } };
+}
 // onEnd(outcome, event) reports each terminal point as it is reached; the caller keeps the first.
 function streamResponse(upstream, chat, secrets, onCompleted, onEnd = () => {}) {
   const encoder = new TextEncoder();
@@ -439,7 +495,7 @@ function streamResponse(upstream, chat, secrets, onCompleted, onEnd = () => {}) 
       // Responses clients need Responses error events; Chat clients keep the chat error body.
       const streamError = (code, message, status) => send("error", chat
         ? safeError({ error: { code, message } }, status, upstream.headers.get("x-request-id"), secrets)
-        : { type: "error", sequence_number: sequence, code, message, param: null, error: { code, message } });
+        : responseErrorEvent(sequence, { code, message }));
       const chatChunk = (delta, finishReason = null) => {
         send("message", { id, object: "chat.completion.chunk", model,
           choices: [{ index: 0, delta: { ...(!roleSent && { role: "assistant" }), ...delta }, finish_reason: finishReason }] });
@@ -487,7 +543,7 @@ function streamResponse(upstream, chat, secrets, onCompleted, onEnd = () => {}) 
             finish();
             return;
           }
-          const value = next.value.value;
+          const { value, outcome } = next.value;
           if (typeof value?.type !== "string") throw new Error("invalid_event");
           const sequenceNumber = Number.isSafeInteger(value.sequence_number) ? value.sequence_number : sequence;
           sequence = sequenceNumber + 1;
@@ -572,16 +628,17 @@ function streamResponse(upstream, chat, secrets, onCompleted, onEnd = () => {}) 
             if (++skipped > 1000) throw new Error("too_many_events");
             continue;
           }
-          if (["response.completed", "response.failed", "response.incomplete"].includes(value.type)) {
-            if (value.type === "response.completed" && value.response?.status && value.response.status !== "completed") throw new Error("invalid_terminal");
-            onEnd(value.type.slice("response.".length), value);
-            if (value.type === "response.completed") {
+          if (outcome) {
+            if (outcome === "completed" && value.response?.status && value.response.status !== "completed") throw new Error("invalid_terminal");
+            onEnd(outcome, value);
+            if (outcome === "completed") {
               let items;
               if (!chat && output) { try { items = resolvedOutput(value.response, output).response.output; } catch { /* Passed through uncached. */ } }
               onCompleted(items);
             }
+            const failure = outcome === "completed" ? null : terminalFailure(value, eventRequestId(value, upstream), secrets);
             if (chat) {
-              if (value.type === "response.completed") {
+              if (!failure) {
                 const resolved = resolvedOutput(value.response, output);
                 const converted = chatOutput(resolved.response.output);
                 if (!converted) throw new Error("unsupported_output");
@@ -611,19 +668,19 @@ function streamResponse(upstream, chat, secrets, onCompleted, onEnd = () => {}) 
                 if (chat.streamOptions?.include_usage) send("message", { id, object: "chat.completion.chunk", model,
                   choices: [], usage: chatUsage(value.response.usage) ?? null });
                 controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-              } else send("error", terminalFailure(value, eventRequestId(value, upstream), secrets));
-            } else if (value.type === "response.completed") send(value.type, value);
+              } else send("error", failure);
+            } else if (!failure) send(value.type, value);
+            else if (value.type === "error") send(value.type, { ...failure, ...responseErrorEvent(sequenceNumber, failure.error) });
             else {
-              const safe = terminalFailure(value, eventRequestId(value, upstream), secrets);
               const reason = safeText(value.response?.incomplete_details?.reason, secrets);
               // AI SDK reads usage without a reason on an incomplete frame as a clean stop, so usage needs the reason there.
               const usage = value.type === "response.incomplete" && !reason ? undefined : usageCounts(value.response?.usage);
               send(value.type, { type: value.type, sequence_number: sequenceNumber,
                 // openai-node, and so LangChain, raises only on a top-level error; AI SDK reads response.error.
-                ...(value.type === "response.failed" && { error: { code: safe.error.code, message: safe.error.message } }),
-                response: { error: safe.error, status: value.type === "response.incomplete" ? "incomplete" : "failed",
+                ...(value.type === "response.failed" && { error: { code: failure.error.code, message: failure.error.message } }),
+                response: { error: failure.error, status: outcome,
                   ...(reason && { incomplete_details: { reason } }), ...(usage && { usage }) },
-                status: safe.status, requestId: safe.requestId, recovery: safe.recovery, ...(safe.upstream && { upstream: safe.upstream }) });
+                status: failure.status, requestId: failure.requestId, recovery: failure.recovery, ...(failure.upstream && { upstream: failure.upstream }) });
             }
             finish();
             return;
@@ -704,16 +761,16 @@ async function aggregate(upstream, chat, model, secrets, onCompleted, onEnd = ()
   let completed;
   const output = outputState();
   try {
-    for await (const { value } of sseEvents(upstream.body)) {
+    for await (const { value, outcome } of sseEvents(upstream.body)) {
       if (completed || typeof value?.type !== "string") throw new Error("invalid_event");
       trackOutputItem(output, value);
-      if (value.type === "response.completed") {
+      if (outcome === "completed") {
         // Counted when OpenAI reports completion, as in streaming, even if the output cannot be passed on.
         if (!value.response?.status || value.response.status === "completed") onEnd("completed", value);
         completed = resolvedOutput(value.response, output).response; break;
       }
-      if (value.type === "response.failed" || value.type === "response.incomplete") {
-        onEnd(value.type.slice("response.".length), value);
+      if (outcome) {
+        onEnd(outcome, value);
         const result = terminalFailure(value, eventRequestId(value, upstream), secrets);
         return Response.json(result, { status: result.status });
       }
@@ -791,14 +848,14 @@ function translateChat(body) {
           typeof message.content !== "string") return { error: "messages" };
       completedCalls.add(message.tool_call_id);
       input.push({ type: `${seenCalls.get(message.tool_call_id)}_output`, call_id: message.tool_call_id, output: message.content });
-    } else if (["user", "assistant", "developer"].includes(message.role)) {
+    } else if (["user", "assistant", "developer", "system"].includes(message.role)) {
       if (Object.keys(message).some((key) => !["role", "content", "tool_calls"].includes(key)) ||
           message.role !== "assistant" && message.tool_calls !== undefined ||
           // n8n's AI Agent (LangChain) replays a tool-call turn with `content: []`; treat it like no content.
           !(typeof message.content === "string" || message.role === "assistant" &&
             (message.content === null || message.content === undefined ||
               Array.isArray(message.content) && message.content.length === 0) && Array.isArray(message.tool_calls))) return { error: "messages" };
-      if (typeof message.content === "string" && (message.content !== "" || !message.tool_calls?.length)) input.push({ role: message.role, content: message.content });
+      if (typeof message.content === "string" && (message.content !== "" || !message.tool_calls?.length)) input.push(asDeveloper({ role: message.role, content: message.content }));
       if (message.tool_calls !== undefined) {
         if (!Array.isArray(message.tool_calls) || !message.tool_calls.length || message.tool_calls.length > MAX_TOOL_CALLS) return { error: "messages" };
         for (const call of message.tool_calls) {
@@ -1019,7 +1076,7 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
       if (isObject(body)) {
         // n8n's model check sends max_output_tokens; SIWC rejects it, so the cap cannot be honored either way.
         const { max_output_tokens: _cap, ...rest } = body;
-        const input = expandReferences(rest.input, itemCache);
+        const input = normalizeResponsesInput(rest.input, itemCache);
         if (input instanceof Response) return input;
         body = { ...rest, input };
       }
@@ -1150,7 +1207,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const handler = createSidecarHandler(config());
     const server = createSidecarServer(handler);
-    server.listen(10531, "0.0.0.0");
+    await once(server.listen(10531, "0.0.0.0"), "listening");
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void server.quiesce(); handler.close(); });
   } catch { process.stderr.write("Relmio sidecar could not start.\n"); process.exitCode = 1; }
 }

@@ -1487,6 +1487,7 @@ test("local dashboard returns only the fixed sanitized inventory contract", asyn
               auth: { configured: false, disclosure: "server-managed" },
               registrationId: siwcAccount.registrationId, migrationRequired: false,
               canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive", archivePath: canary,
+              securityRebuild: ["node-base", "codex-ws"],
             },
           },
           absent("local-n8n-assistant", "AI Assistant tools", "n8n-assistant"),
@@ -1587,6 +1588,7 @@ test("local dashboard returns only the fixed sanitized inventory contract", asyn
           auth: { configured: false, disclosure: "server-managed" },
           registrationId: siwcAccount.registrationId, migrationRequired: false,
           canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive",
+          securityRebuild: ["node-base", "codex-ws"],
         },
       },
       absent("local-n8n-assistant", "AI Assistant tools", "n8n-assistant"),
@@ -4090,6 +4092,125 @@ test("a local plan is consumed before a failed install and errors redact secrets
   });
   assert.equal(replay.status, 400);
   assert.equal(installCalls, 1);
+});
+
+async function installedOwnerWizard(t, target, { outdated = false } = {}) {
+  const sidecar = target === "n8n-openai-oauth";
+  const installed = { ...siwcAccount, registrationId: "installed_owner", ownerRuntimeId: "a".repeat(32) };
+  const binding = { registrationId: installed.registrationId, ownerHostId: installed.ownerHostId,
+    installId: installed.ownerRuntimeId, running: false };
+  let account = installed;
+  const status = () => ({ managed: true, state: account.planEnabled ? "healthy" : "stopped",
+    snapshot: { registrationId: installed.registrationId, migrationRequired: false,
+      auth: account.planEnabled ? { account } : {} } });
+  const manage = ({ action }) => {
+    if (outdated && action === "enable-plan") {
+      throw Object.assign(new Error("Replace it with this version."), { code: "local_security_rebuild_required" });
+    }
+    account = { ...account, generation: `${action}_generation`, planEnabled: action === "enable-plan",
+      session: action === "sign-out" ? "signed-out" : "connected" };
+    return { account, revocation: "not-applicable", runtimeStopped: !account.planEnabled };
+  };
+  const wizard = await startLocalWizard(t, {
+    getManagedLocalEndpointStatus: status, getLocalN8nSidecarStatus: status,
+    manageLocalSiwcInstallation: manage, manageLocalN8nSiwcInstallation: manage,
+    reviewLocalCodexSiwcReplacement: () => binding, reviewLocalN8nSiwcReplacement: () => binding,
+    async discoverLocalN8nSidecarTargets() {
+      return { dockerAvailable: true, dockerHost: "unix:///var/run/docker.sock", containers: [{
+        containerId: "c".repeat(64), containerName: "n8n",
+        networks: [{ dockerNetworkId: "d".repeat(64), networkName: "proxy" }],
+      }] };
+    },
+    async startOAuthLogin() {
+      return { launchMode: "system-browser", completion: Promise.resolve(siwcAccount), cancel() {} };
+    },
+    async acknowledgePlanUse() { return siwcAccount; },
+    async setPlanEnabled() { return siwcAccount; },
+  });
+  return {
+    wizard, binding,
+    change: (action, expectedGeneration = account.generation) =>
+      postJson(wizard, sidecar ? "/api/local/n8n/siwc/manage" : "/api/local/siwc/manage", {
+        registrationId: installed.registrationId, expectedGeneration, action, confirmed: true,
+        ...(!sidecar ? { target } : action === "enable-plan" ? { backgroundConsent: true } : {}),
+      }),
+    plan: (requested = target) => postJson(wizard, "/api/local/plan", requested === "n8n-openai-oauth"
+      ? { target: requested, n8nContainerId: "c".repeat(64), dockerNetworkId: "d".repeat(64) }
+      : { target: requested, port: requested === "codex-chat" ? 14501 : 14500 }),
+  };
+}
+
+test("a signed-out local owner survives a full ChatGPT sign-in, selection and plan notice for replacement", async t => {
+  for (const target of ["codex-chatgpt", "codex-chat", "n8n-openai-oauth"]) {
+    await t.test(target, async subtest => {
+      const { wizard, change, plan } = await installedOwnerWizard(subtest, target);
+      assert.equal((await change("sign-out")).status, 200);
+      const later = Date.now() + 10 * 60_000;
+      subtest.mock.method(Date, "now", () => later);
+      assert.equal((await postJson(wizard, "/api/oauth/login", { purpose: "sign-in" })).status, 200);
+      assert.equal((await (await api(wizard, "/api/oauth/status")).json()).status, "success");
+      const selected = { registrationId: siwcAccount.registrationId };
+      assert.equal((await postJson(wizard, "/api/siwc/select", selected)).status, 200);
+      const grant = { ...selected, expectedGeneration: siwcAccount.generation };
+      assert.equal((await postJson(wizard, "/api/siwc/plan", { ...grant, enabled: true })).status, 200);
+      assert.equal((await postJson(wizard, "/api/siwc/ack", grant)).status, 200);
+      const response = await plan();
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.plan.requiresReplacementConsent, true);
+      assert.equal(result.plan.account.registrationId, siwcAccount.registrationId);
+    });
+  }
+});
+
+test("replacement rejects a different target, changed or restarted owner and expired sign-out", async t => {
+  const { change, plan, binding } = await installedOwnerWizard(t, "codex-chat");
+  assert.equal((await change("sign-out")).status, 200);
+  assert.equal((await plan("codex-chatgpt")).status, 409);
+  for (const field of ["registrationId", "ownerHostId", "installId", "running"]) {
+    const original = binding[field];
+    binding[field] = field === "running" ? true : "other_owner";
+    assert.equal((await plan()).status, 409, field);
+    binding[field] = original;
+  }
+  const later = Date.now() + 16 * 60_000;
+  t.mock.method(Date, "now", () => later);
+  assert.equal((await plan()).status, 409);
+});
+
+test("a confirmed local pause permits immediate resume or sign-out, never replacement or a stale action", async t => {
+  for (const target of ["codex-chat", "n8n-openai-oauth"]) {
+    await t.test(target, async subtest => {
+      const { change, plan } = await installedOwnerWizard(subtest, target);
+      assert.equal((await change("disable-plan")).status, 200);
+      assert.equal((await plan()).status, 409);
+      assert.equal((await change("enable-plan", siwcAccount.generation)).status, 409);
+      assert.equal((await change("enable-plan")).status, 200);
+      assert.equal((await change("disable-plan")).status, 200);
+      assert.equal((await change("sign-out")).status, 200);
+      assert.equal((await plan()).status, 200);
+    });
+  }
+});
+
+test("a paused owner on an outdated runtime can still sign out after resume is refused", async t => {
+  for (const target of ["codex-chat", "n8n-openai-oauth"]) {
+    await t.test(target, async subtest => {
+      const { change, plan } = await installedOwnerWizard(subtest, target, { outdated: true });
+      assert.equal((await change("disable-plan")).status, 200);
+      assert.notEqual((await change("enable-plan")).status, 200);
+      assert.equal((await change("sign-out")).status, 200);
+      assert.equal((await plan()).status, 200);
+    });
+  }
+});
+
+test("a pause still needs a new inspection after five minutes", async t => {
+  const { change } = await installedOwnerWizard(t, "codex-chatgpt");
+  assert.equal((await change("disable-plan")).status, 200);
+  const later = Date.now() + 5 * 60_000;
+  t.mock.method(Date, "now", () => later);
+  assert.equal((await change("enable-plan")).status, 409);
 });
 
 test("SIWC first-use acknowledgment gates installation and account switching invalidates review", async (t) => {
