@@ -684,13 +684,9 @@ test("power loss around every publication and Docker effect never starts the wro
     const result = state.pending ? await recover({ ...f.deps, confirmed: true }) : state;
     assert.deepEqual(f.violations, []);
     assert.ok(f.volumes.has(original));
-    if (result.outcome === "recovery-required") {
-      assert.ok((await status(f.deps)).pending);
-      await assert.rejects(() => removeLocalN8nStack({ ...f.deps, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION }));
-    } else {
-      assert.equal(f.current.State.Running, true);
-      assert.equal(f.current.Mounts[0].Name, result.outcome === "updated" ? f.working : original);
-      assert.equal(f.current.Config.Image, result.outcome === "updated" ? target : f.source);
-    }
+    assert.equal(result.pending, false, `fault ${fault}, after=${after}`);
+    assert.equal(f.current.State.Running, true);
+    assert.equal(f.current.Mounts[0].Name, result.outcome === "updated" ? f.working : original);
+    assert.equal(f.current.Config.Image, result.outcome === "updated" ? target : f.source);
   }
 });

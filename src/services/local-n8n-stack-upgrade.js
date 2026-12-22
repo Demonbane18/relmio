@@ -494,10 +494,15 @@ async function reconcile(base) {
     requireEvidence(validDigest(id));
     const current = await inspect(ctx, "container", name);
     if (current.Image !== j.source.image) {
-      requireEvidence(next && id === j.candidateId);
+      requireEvidence(next && (id === j.candidateId || (!j.candidateId && j.step === "create-candidate")));
       await verifyOriginal(ctx, j);
       await assertExclusive(ctx, stackDataVolume(ctx.marker));
       const c = await attestContainer(ctx, next.spec, next, id);
+      if (!j.candidateId) {
+        requireEvidence(c.State.Status === "created" && !c.State.Running);
+        j.candidateId = id;
+        await persist(ctx, j, "create-candidate");
+      }
       if (c.State.Running) {
         await persist(ctx, j, "stop-candidate");
         await docker(ctx, ["stop", "--time", "180", id], undefined, 210000);
@@ -507,7 +512,13 @@ async function reconcile(base) {
       await persist(ctx, j, "remove-candidate");
       await docker(ctx, ["rm", id]);
       sourceId = null;
-    } else requireEvidence(id === j.source.id || id === j.restoredId);
+    } else if (id !== j.source.id && id !== j.restoredId) {
+      requireEvidence(!j.restoredId && j.step === "restore-source");
+      const c = await attestContainer(ctx, j.source.spec, j.source, id);
+      requireEvidence(c.State.Status === "created" && !c.State.Running);
+      j.restoredId = id;
+      await persist(ctx, j, "restored-container");
+    }
   }
   if (compose !== previous) {
     await persist(ctx, j, "restore-compose");
