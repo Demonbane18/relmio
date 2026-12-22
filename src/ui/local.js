@@ -81,6 +81,7 @@ const state = {
   dashboardSelectedTarget: null,
   dashboardBusy: false,
   dashboardGeneration: 0,
+  stackUpdate: null,
   dashboardStaleTimer: null,
   dashboardFocusIdentity: null,
   dashboardUsage: null,
@@ -112,6 +113,7 @@ const DASHBOARD_ACTIONS = Object.freeze([
   "setup", "resume", "remove", "sign-out-chatgpt", "disable-chatgpt-plan", "inspect-stopped-chatgpt",
   "sign-in-grok-build", "sign-out-grok-build", "remove-owned-supergrok",
   "rotate-local-capability", "retry-model",
+  "upgrade", "upgrade-status", "recover-upgrade",
   "manage-claude",
 ]);
 const DASHBOARD_SERVICE_DEFINITIONS = Object.freeze([
@@ -1138,6 +1140,7 @@ function expectedDashboardActions(definition, serviceState, snapshot, provider) 
   if (serviceState === "unavailable") return [];
   if (snapshot === null) return [];
   const actions = [];
+  if (definition.kind === "n8n-stack" && serviceState === "healthy" && snapshot.n8nUpdateAvailable) actions.push("upgrade");
   if (serviceState === "legacy") return snapshot.migrationRequired === true ? ["setup"] : [];
   if (serviceState === "partial" && snapshot.migrationState) return [];
   if (serviceState === "stopped" && snapshot.registrationId &&
@@ -1207,6 +1210,7 @@ function normalizeDashboardService(service, definition, provider) {
     "snapshot",
     "actions",
     ...(service.state === "staged" ? ["staging"] : []),
+    ...(service.update !== undefined ? ["update"] : []),
   ]);
   if (
     service.target !== definition.target ||
@@ -1244,6 +1248,13 @@ function normalizeDashboardService(service, definition, provider) {
     snapshot,
     provider,
   );
+  if (service.update !== undefined) {
+    if (definition.kind !== "n8n-stack") throw dashboardContractError();
+    if (service.update === "history") expectedActions.push("upgrade-status");
+    else if (service.state === "partial" && !snapshot && ["running", "recovery-required"].includes(service.update)) {
+      expectedActions.push(service.update === "running" ? "upgrade-status" : "recover-upgrade");
+    } else throw dashboardContractError();
+  }
   if (
     expectedActions.length !== service.actions.length ||
     expectedActions.some((action, index) => action !== service.actions[index])
@@ -1258,6 +1269,7 @@ function normalizeDashboardService(service, definition, provider) {
     state: service.state,
     snapshot,
     ...(service.state === "staged" ? { staging: service.staging } : {}),
+    ...(service.update ? { update: service.update } : {}),
     actions: [...service.actions],
   };
 }
@@ -1347,6 +1359,7 @@ function dashboardStateLabel(serviceState) {
 // for about a minute after every install, renewal or Docker restart. An owned runtime that
 // an earlier release built without later security fixes is never shown as healthy either.
 function dashboardServiceStatus(service) {
+  if (service.update === "running") return { tone: "starting", label: "Updating n8n" };
   if (service.snapshot?.runtimeWarning) return { tone: "partial", label: "Security update needed" };
   if (service.snapshot?.securityRebuild) return { tone: "partial", label: "Replace with this version" };
   const claude = service.kind === "n8n-claude" ? service.snapshot : null;
@@ -1369,6 +1382,8 @@ function dashboardBoundary(service) {
 }
 
 function dashboardServiceDescription(service) {
+  if (service.update === "running") return "An n8n update is in progress.";
+  if (service.update === "recovery-required") return "The last n8n update was interrupted. Start Docker, then recover the update.";
   if (service.state === "absent") return "Choose a connection to install.";
   if (service.state === "unavailable") {
     return "Ownership could not be verified. No maintenance actions are available.";
@@ -1386,7 +1401,7 @@ function dashboardServiceDescription(service) {
     return `Misses ${reasons} security fixes. ${SECURITY_REBUILD_STEPS[service.target]}`;
   }
   const update = service.kind === "n8n-stack" && service.snapshot?.n8nUpdateAvailable
-    ? " Back up and replace this older n8n stack to get security fixes." : "";
+    ? " Update this older n8n stack for security fixes." : "";
   if (service.state === "stopped") return `Owned service is present but stopped.${update}`;
   if (service.state === "partial") {
     if (service.snapshot === null) {
@@ -1757,6 +1772,182 @@ function showDashboardRemovalReview(service) {
   setMessage("No removal has started. Review the separate confirmation first.");
 }
 
+const STACK_UPDATE_PHASES = {
+  checking: "Checking your n8n stack",
+  downloading: "Downloading the new n8n version",
+  stopping: "Stopping n8n",
+  "backing-up": "Copying your n8n data",
+  verifying: "Verifying the backup and encryption key",
+  updating: "Updating n8n on the copy",
+  starting: "Starting n8n and checking the new version",
+};
+
+function stackBytes(bytes) {
+  if (bytes === null) return "Size unknown";
+  if (!Number.isSafeInteger(bytes) || bytes < 0) throw dashboardContractError();
+  const unit = Math.min(4, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
+  return `${Number((bytes / 1024 ** unit).toFixed(1))} ${["B", "KiB", "MiB", "GiB", "TiB"][unit]}`;
+}
+
+function stackBackupLabel(item) {
+  const [unit, duration] = item.ageMs >= 86400000 ? ["day", 86400000] :
+    item.ageMs >= 3600000 ? ["hour", 3600000] : ["minute", 60000];
+  const amount = Math.floor(item.ageMs / duration);
+  const age = amount ? `${amount} ${unit}${amount === 1 ? "" : "s"} ago` : "just now";
+  return `${item.failed ? "Failed update" : "n8n"} ${item.version} · ${stackBytes(item.bytes)} · ${age}`;
+}
+
+function updateScreen(title, status, action = null) {
+  const view = state.stackUpdate;
+  view.action = action;
+  const heading = element("stack-update-title");
+  const submit = element("stack-update-submit");
+  const confirmation = action === "apply" || action === "delete-backup";
+  element("stack-update-confirm").checked = false;
+  element("stack-update-approval").hidden = !confirmation;
+  element("stack-update-approval-label").textContent = action === "apply"
+    ? "I approve backing up and updating this n8n stack."
+    : "I understand this permanently deletes the selected copy and its saved encryption key.";
+  element("stack-update-review").hidden = action !== "apply";
+  element("stack-update-progress").hidden = action !== "progress";
+  element("stack-backup").hidden = action !== "delete-backup";
+  element("stack-backup-picker").hidden = true;
+  element("stack-backup-delete").hidden = action === "delete-backup";
+  submit.hidden = !confirmation && action !== "recover";
+  submit.disabled = action !== "recover";
+  submit.className = `rm-button rm-push rm-button--${action === "delete-backup" ? "danger" : "primary"}`;
+  submit.textContent = action === "recover" ? "Recover update" : action === "apply" ? "Update n8n" : "Delete backup";
+  element("stack-update-status").textContent = status;
+  if (view.heading !== title) {
+    view.heading = title;
+    heading.textContent = title;
+    heading.focus();
+  }
+}
+
+function selectStackBackup() {
+  const view = state.stackUpdate;
+  const item = view.backups[Number(element("stack-backup-select").value)];
+  view.operationId = item.operationId;
+  element("stack-backup-title").textContent = item.failed ? "Failed update copy" : "Kept backup";
+  element("stack-backup-detail").textContent = stackBackupLabel(item);
+  element("stack-backup-location").textContent = item.location;
+  element("stack-backup-volume").textContent = item.volume;
+}
+
+function showStackResult(result) {
+  const view = state.stackUpdate;
+  if (result.outcome === "recovery-required") {
+    updateScreen("Recovery needed", "Start Docker, then recover this update. Keep both copies of your data.", "recover");
+    globalThis.relmioGuide?.error?.({ code: "RECOVERY_REQUIRED" });
+    return;
+  }
+  if (result.pending === true) {
+    if (!Object.hasOwn(STACK_UPDATE_PHASES, result.phase)) throw dashboardContractError();
+    updateScreen("Updating n8n", `${STACK_UPDATE_PHASES[result.phase]}. You can close this tab. Leave Relmio and Docker running.`, "progress");
+    view.timer = window.setTimeout(() => requestStackUpdate(view, "status"), 2000);
+    return;
+  }
+  state.installedStack = null;
+  state.stackAddonPrefill = null;
+  state.n8nDiscoveryLoaded = false;
+  state.n8nContainers = [];
+  const updated = result.outcome === "updated";
+  const restored = result.outcome === "restored";
+  const title = updated ? "n8n updated" : restored ? "Previous version restored" : "n8n update status";
+  const message = updated ? `n8n ${result.toVersion} is ready. Check your workflows before relying on them.`
+    : restored ? `The update did not finish. n8n ${result.fromVersion} is running on your previous data.`
+    : result.error || "There is no pending update.";
+  updateScreen(title, result.code === "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE" ? `${message} ${result.error}` : message);
+  if (result.code) globalThis.relmioGuide?.error?.({ code: result.code });
+  if (!result.backups?.length) return;
+  view.backups = result.backups;
+  const select = element("stack-backup-select");
+  select.replaceChildren(...view.backups.map((item, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = `${index + 1}. ${stackBackupLabel(item)}`;
+    return option;
+  }));
+  select.value = "0";
+  selectStackBackup();
+  element("stack-backup-picker").hidden = view.backups.length === 1;
+  element("stack-backup").hidden = false;
+}
+
+const STACK_UPDATE_API = "/api/local/n8n/stack/upgrade/";
+
+async function requestStackUpdate(view, action, body) {
+  if (view !== state.stackUpdate) return;
+  try {
+    const result = await api(STACK_UPDATE_API + action, body ? { method: "POST", body } : {});
+    if (view !== state.stackUpdate) return;
+    if (action === "plan") {
+      if (!/^[0-9a-f-]{36}$/u.test(result.reviewId) || !["none", "ngrok"].includes(result.publicAccess) ||
+          ![result.fromVersion, result.toVersion].every(v => /^\d+\.\d+\.\d+$/u.test(v))) throw dashboardContractError();
+      view.reviewId = result.reviewId;
+      element("stack-update-version").textContent = `${result.fromVersion} to ${result.toVersion}`;
+      element("stack-update-space").textContent = `${stackBytes(result.bytes)} of data · ${stackBytes(result.freeBytes)} free`;
+      element("stack-update-public").hidden = result.publicAccess !== "ngrok";
+      updateScreen("Update n8n", "n8n will be offline for a few minutes. Running workflows will be interrupted. Schedules continue afterwards.", "apply");
+    } else if (action === "delete-backup") {
+      if (result.deleted !== true || result.operationId !== view.operationId) throw dashboardContractError();
+      await requestStackUpdate(view, "status");
+      if (view === state.stackUpdate && view.action === null) {
+        element("stack-update-status").textContent = "Backup deleted. Your running data was not changed.";
+      }
+    } else showStackResult(result);
+  } catch (error) {
+    if (view !== state.stackUpdate) return;
+    if (["UPGRADE_PENDING", "BUSY"].includes(error.code) && action !== "status") return requestStackUpdate(view, "status");
+    updateScreen("Check the n8n update", error.message);
+    globalThis.relmioGuide?.error?.(error);
+  }
+}
+
+async function showStackUpdate(action) {
+  clearDashboardStaleTimer();
+  const view = {};
+  state.stackUpdate = view;
+  window.history.replaceState(window.history.state, "", "#dashboard-n8n-update");
+  element("local-dashboard").hidden = true;
+  element("stack-update").hidden = false;
+  updateScreen("Checking n8n", "Reading the local stack and its backups.", "progress");
+  if (action === "upgrade") return requestStackUpdate(view, "plan", {});
+  return requestStackUpdate(view, "status");
+}
+
+element("stack-backup-select").addEventListener("change", selectStackBackup);
+element("stack-backup-delete").addEventListener("click", () => {
+  updateScreen("Delete backup?", "This removes the selected Docker volume, saved key and settings. You cannot undo it.", "delete-backup");
+});
+element("stack-update-confirm").addEventListener("change", () => {
+  element("stack-update-submit").disabled = !element("stack-update-confirm").checked;
+});
+element("stack-update-submit").addEventListener("click", async () => {
+  const view = state.stackUpdate;
+  const action = view?.action;
+  if (!["apply", "delete-backup", "recover"].includes(action) ||
+      (action !== "recover" && !element("stack-update-confirm").checked)) return;
+  const body = { confirmed: true };
+  if (action === "apply") body.reviewId = view.reviewId;
+  if (action === "delete-backup") body.operationId = view.operationId;
+  updateScreen(action === "delete-backup" ? "Deleting backup" : action === "recover" ? "Recovering n8n" : "Updating n8n",
+    "Checking the local stack. Leave Relmio and Docker running.", "progress");
+  await requestStackUpdate(view, action, body);
+});
+element("stack-update-back").addEventListener("click", async () => {
+  window.clearTimeout(state.stackUpdate?.timer);
+  state.stackUpdate = null;
+  globalThis.relmioGuide?.clearError?.();
+  element("stack-update").hidden = true;
+  element("local-dashboard").hidden = false;
+  window.history.replaceState(window.history.state, "", "#dashboard-connections");
+  state.dashboardSelectedTarget = "local-n8n-stack";
+  syncDashboardNavigation("#dashboard-connections");
+  await enterDashboardView().catch(renderDashboardFailure);
+});
+
 async function runDashboardAction(service, action) {
   if (state.dashboardBusy || !service.actions.includes(action)) return;
   if (
@@ -1773,6 +1964,7 @@ async function runDashboardAction(service, action) {
     error.focus();
     return;
   }
+  if (["upgrade", "upgrade-status", "recover-upgrade"].includes(action)) return showStackUpdate(action);
   const wizardTarget = dashboardToWizardTarget(service.target);
   if (action === "setup") {
     await enterSetupView(wizardTarget);
@@ -1827,6 +2019,9 @@ function renderDashboardAction(service, action, { compact = false, disabled = fa
   const labels = {
     setup: "Set up",
     resume: "Resume",
+    upgrade: "Update n8n",
+    "upgrade-status": service.update === "running" ? "View progress" : "Update and backups",
+    "recover-upgrade": "Recover update",
     remove: compact ? "Remove" : "Review removal",
     "remove-owned-supergrok": compact ? "Remove" : "Review removal",
     "sign-out-chatgpt": "Manage ChatGPT sign-out",
@@ -1853,6 +2048,9 @@ function renderDashboardAction(service, action, { compact = false, disabled = fa
     const accessibleLabels = {
       setup: `Set up ${service.label}`,
       resume: `Resume ${service.label}`,
+      upgrade: "Update n8n",
+      "upgrade-status": labels[action],
+      "recover-upgrade": "Recover update",
       remove: `Remove ${service.label}`,
       "remove-owned-supergrok": `Remove ${service.label}`,
       "sign-out-chatgpt": `Manage ChatGPT sign-out for ${service.label}`,
@@ -2142,6 +2340,11 @@ function renderDashboardCompactService(service) {
   copy.append(title, detail);
   const open = createDashboardOpenN8nLink(service);
   if (open) copy.append(open);
+  for (const action of service.actions ?? []) {
+    if (!["upgrade", "upgrade-status", "recover-upgrade"].includes(action)) continue;
+    const button = renderDashboardAction(service, action, { compact: true, disabled: state.dashboardSnapshotStale });
+    if (button) copy.append(button);
+  }
   item.append(copy, dashboardStateNode(status.tone, "dashboard-state-token", status.label));
   return item;
 }
@@ -2321,8 +2524,7 @@ function renderDashboardSnapshot(snapshot, { stale = isDashboardSnapshotStale(sn
   });
 
   const n8nServices = snapshot.services.filter(
-    ({ kind, state: serviceState }) =>
-      kind !== "endpoint" && serviceState !== "absent",
+    ({ kind, state: serviceState, update }) => kind !== "endpoint" && (serviceState !== "absent" || update),
   );
   element("dashboard-n8n-services").replaceChildren(
     ...(n8nServices.length > 0
@@ -2445,6 +2647,11 @@ async function loadLocalDashboard() {
     const snapshot = normalizeDashboardSnapshot(await api("/api/local/dashboard"));
     if (generation !== state.dashboardGeneration) return;
     renderDashboardSnapshot(snapshot);
+    const stack = snapshot.services.find(service => service.kind === "n8n-stack");
+    if (!snapshot.previewMode && (window.location?.hash === "#dashboard-n8n-update" ||
+        (generation === 1 && ["running", "recovery-required"].includes(stack?.update)))) {
+      await showStackUpdate("upgrade-status");
+    }
   } catch {
     if (generation !== state.dashboardGeneration) return;
     renderDashboardFailure();
@@ -6318,8 +6525,9 @@ element("remove-n8n-stack-button").addEventListener("click", async (event) => {
     element("client-warning").hidden = true;
     element("done-title").textContent =
       "Relmio-managed local n8n stack was removed";
-    element("done-detail").textContent =
-      "Relmio removed only its owned stack. Existing n8n deployments were not changed.";
+    element("done-detail").textContent = result.backups?.length
+      ? "The stack was removed. Find kept copies in Connections under Local n8n stack, Update and backups. Keys stay in ~/.relmio/local/n8n-backups/."
+      : "Relmio removed only its owned stack. Existing n8n deployments were not changed.";
     element("remove-n8n-stack-status").textContent =
       "Owned stack removed. Existing n8n deployments were not changed.";
     setMessage("Owned local n8n stack removed; existing n8n deployments remain untouched.");

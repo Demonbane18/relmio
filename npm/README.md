@@ -608,6 +608,12 @@ when enabled, it exposes only the new n8n route behind Basic Auth. Code
 Sandbox and SearXNG stay off the host network. See the
 [full new n8n guide](https://relmio.jpfusin.tech/docs/local-n8n-stack).
 
+For an older one-click stack, choose **Connections** > **Local n8n stack** >
+**Update n8n**. After confirmation, n8n goes offline for a few minutes and
+running workflows are interrupted. Relmio updates a verified copy and keeps
+the previous data and encryption key on this computer. Other n8n installations
+are not changed.
+
 ### I want to use SuperGrok
 
 Relmio's experimental adapter for your Grok account (called **SuperGrok** in

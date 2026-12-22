@@ -100,6 +100,34 @@
   gap: var(--rm-space-3);
 }
 
+.stack-update {
+  width: min(100%, 48rem);
+  margin: var(--rm-space-3) auto;
+  overflow-wrap: anywhere;
+}
+
+.stack-update-review,
+.stack-backup {
+  display: grid;
+  gap: var(--rm-space-3);
+  min-width: 0;
+}
+
+.stack-backup .rm-button {
+  justify-self: start;
+}
+
+.stack-backup .rm-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 64rem) and (min-height: 37.5rem) {
+  .rm-app--fit .stack-update {
+    max-height: calc(100% - 2 * var(--rm-space-3));
+  }
+}
+
 .dashboard-error:not([hidden]) {
   display: block;
 }

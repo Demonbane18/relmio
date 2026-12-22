@@ -7,6 +7,13 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Added
+
+- **Update n8n** upgrades a verified local one-click stack after you confirm
+  a few minutes of downtime. Relmio uses a checked copy of your data, keeps
+  the original and its encryption key, and offers recovery after interruption.
+  You can review and delete backups separately, even after removing the stack.
+
 ## [0.25.2] - 2026-12-22
 
 Relmio 0.25.2 contains fixes only. It moves to patched releases of Node.js,

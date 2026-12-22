@@ -148,7 +148,7 @@ Relmio's dashboard always has these nine rows, even when nothing is installed.
 | **Codex App Server (ChatGPT plan)** | Loopback WebSocket URL | **Set up** when absent; **Sign in**, **Manage account**, or local capability rotation when offered |
 | **Codex Chat Adapter** | Loopback HTTP `/chat` URL | **Set up** when absent; **Manage account** or local capability rotation when offered |
 | **SuperGrok** | Loopback SuperGrok Chat Completions URL | **Set up** when absent; sign-in/sign-out guidance and local capability rotation when offered |
-| **n8n + ngrok** | Local n8n URL and, when enabled, the authenticated public URL | **Set up** when absent; **Resume** or **Review removal** only after exact ownership attestation |
+| **Local n8n stack** | Local n8n URL and, when enabled, the authenticated public URL | **Set up** when absent. **Resume**, **Update n8n** or **Review removal** after ownership checks. **Update and backups** lists saved copies. |
 | **AI Assistant tools** | Private Code Sandbox and optional SearXNG | **Set up**, manage optional search, or **Review removal** after ownership attestation |
 | **ChatGPT plan sidecar** | Private `http://n8n-openai-oauth:10531/v1` | **Set up**, **Manage account**, or **Review removal** after current ownership attestation |
 | **SuperGrok for n8n** | Private `http://n8n-supergrok:14502/v1` | **Set up**, official sign-in/sign-out guidance, or **Review removal** only when offered |
@@ -165,6 +165,20 @@ bearer or provider sign-in is involved; the API-key value n8n requires is ignore
 Inventory copy buttons accept only verified URLs for the selected service. The OAuth
 bridge works only inside its selected Docker network. Grok Build's healthy
 container state does not prove that OAuth or live inference is ready.
+
+## Update a one-click n8n stack
+
+In **Connections**, select **Local n8n stack** and choose **Update n8n**.
+Review storage and versions before confirming. n8n goes offline for a few
+minutes. Running workflows are interrupted and schedules continue afterwards.
+Public links stay public. Leave Docker and Relmio running. The dashboard
+shows the current step when you reopen it.
+
+If the last update was interrupted, start Docker and choose **Recover update**.
+Other stack actions stay unavailable until recovery finishes. **Update and
+backups** shows the age, size and location of each copy. Removing the stack
+leaves these copies in place. **Delete backup** requires separate confirmation.
+See [Upgrade an older stack](local-n8n-stack.md#upgrade-an-older-stack).
 
 ## Use the state and action matrix
 
@@ -310,8 +324,8 @@ restart, rebuild, recreate, or change the network membership of n8n.
 
 Bridge runtime updates, credential refreshes, and companion removal target only
 the separately owned Relmio project after another review and confirmation. The
-**n8n + ngrok** row is a different option: that whole disposable stack is
-Relmio-owned and has its own resume and removal checks.
+**Local n8n stack** row is a different option: that stack is Relmio-owned
+and has its own resume, update and removal checks.
 
 On native Windows, inventory verifies the existing owner-only ACLs without
 repairing them. Before a managed action changes Docker state, Relmio checks the

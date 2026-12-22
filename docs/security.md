@@ -329,7 +329,7 @@ conversational contract for a trusted local backend.
 - The local n8n sidecar joins only the reviewed network and publishes no host
   port or reverse-proxy route. Relmio re-attests the selected n8n container,
   network, and Docker host before installation. The owned-stack credential
-  import is the explicit exception to leaving n8n unchanged. Sidecar
+  import is a separate permission to write the add-on credential. Sidecar
   installation does not edit n8n's Compose file or image, or restart it.
 - Existing legacy bridge installations are not silently adopted or replaced.
   They require a fresh SIWC sign-in and separately reviewed migration.
@@ -362,6 +362,19 @@ conversational contract for a trusted local backend.
   On Linux, Docker Engine versions before 28.0 let machines on the same local
   network segment reach ports published on `127.0.0.1`. Relmio warns at review;
   update Docker Engine to 28.0 or later.
+- **Update n8n** is the only upgrade that may stop n8n. It requires explicit
+  confirmation for a verified local one-click stack. Relmio stops only its
+  n8n container to copy the data, checks the copy and matching key, then
+  replaces only that container with a pinned image on the copy. Recovery
+  stays tied to the confirmed operation. This permission never applies to
+  discovered n8n installations, a VPS, add-ons or rebuilding an image.
+- The original Docker volume contains the database, encrypted credentials,
+  workflows and binary data. Relmio saves the matching key and previous
+  configuration in the private `~/.relmio/local/n8n-backups/<operationId>/`
+  folder. **Anyone with both can decrypt credentials.** Protect Docker access
+  and local files. Removing the stack keeps these copies. Each deletion
+  requires separate confirmation and checks that the volume is neither in use
+  nor needed for recovery. [Manage backups](local-n8n-stack.md#find-or-delete-a-backup).
 - SIWC registration records stay in protected runtime storage. Compose includes
   registration/runtime IDs, storage location, and a local bearer verifier, not
   provider tokens. The local bearer is shown once and may also be imported into

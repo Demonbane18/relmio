@@ -61,6 +61,139 @@ test("dashboard preserves only a positive n8n update flag without changing resum
   assert.equal((await dashboardStack()).snapshot.n8nUpdateAvailable, undefined);
 });
 
+const upgradePath = "/api/local/n8n/stack/upgrade/";
+const review = Object.freeze({ fromVersion: "2.42.5", toVersion: "2.50.17", bytes: 200, freeBytes: 5000000000,
+  publicAccess: "ngrok", unsafe: "secret-value" });
+const operationId = "d".repeat(32);
+const backup = { operationId, location: `~/.relmio/local/n8n-backups/${operationId}`, volume: `${projectName}_n8n-data`,
+  version: "2.42.5", bytes: 200, ageMs: 5000, key: "secret-value" };
+
+test("upgrade requires a current review, runs independently of the tab and sanitizes every result", async t => {
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let applied;
+  let status = { pending: false, backups: [] };
+  const wizard = await startWizard(t, {
+    reviewLocalN8nStackUpgrade: async () => review,
+    getLocalN8nStackUpgradeStatus: async () => status,
+    upgradeLocalN8nStack: async args => {
+      applied = args;
+      args.onProgress({ phase: "backing-up", operationId, privateKey: "secret-value" });
+      started.resolve();
+      await gate.promise;
+      status = { pending: false, outcome: "updated", operationId, phase: "starting", backups: [backup], privateKey: "secret-value" };
+      return status;
+    },
+  });
+  t.after(gate.resolve);
+  const action = (name, body) => request(wizard, upgradePath + name, body);
+  assert.equal((await action("plan", { path: "/tmp" })).status, 400);
+  const stale = await action("plan", {});
+  assert.equal(stale.status, 200);
+  assert.doesNotMatch(JSON.stringify(stale.body), /secret-value/u);
+  assert.equal(stale.body.fromVersion, review.fromVersion);
+  await request(wizard, "/api/local/discard", {});
+  assert.equal((await action("apply", { reviewId: stale.body.reviewId, confirmed: true })).status, 409);
+  const { reviewId } = (await action("plan", {})).body;
+  assert.equal((await action("apply", { reviewId, confirmed: false })).status, 400);
+  assert.equal((await action("apply", { reviewId, confirmed: true, image: "fake" })).status, 400);
+  assert.equal((await action("apply", { reviewId, confirmed: true })).status, 202);
+  await started.promise;
+  assert.equal(applied.review, review);
+  assert.equal(applied.confirmed, true);
+  assert.equal((await action("apply", { reviewId, confirmed: true })).status, 409);
+  assert.equal((await request(wizard, "/api/local/n8n/stack/remove", { confirmed: true })).status, 409);
+  assert.equal((await request(wizard, "/api/local/discard", {})).status, 200);
+  const running = await action("status");
+  assert.equal(running.body.phase, "backing-up");
+  assert.doesNotMatch(JSON.stringify(running.body), /secret-value/u);
+  gate.resolve();
+  const done = await action("status");
+  assert.equal(done.body.outcome, "updated");
+  assert.equal(done.body.backups[0].operationId, operationId);
+  assert.doesNotMatch(JSON.stringify(done.body), /secret-value/u);
+  assert.equal((await action("apply", { reviewId, confirmed: true })).status, 409);
+});
+
+test("lock release warnings preserve the completed result and failed copies are labeled separately", async t => {
+  const failedCopy = { ...backup, failed: true, bytes: null, volume: `relmio-n8n-data-${"a".repeat(32)}-${operationId}` };
+  const result = { pending: false, outcome: "restored", operationId, backups: [failedCopy] };
+  const wizard = await startWizard(t, {
+    reviewLocalN8nStackUpgrade: async () => review,
+    upgradeLocalN8nStack: async () => ({ ...result, code: "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE" }),
+    getLocalN8nStackUpgradeStatus: async () => result,
+  });
+  const { reviewId } = (await request(wizard, upgradePath + "plan", {})).body;
+  assert.equal((await request(wizard, upgradePath + "apply", { reviewId, confirmed: true })).status, 202);
+  const status = await request(wizard, upgradePath + "status");
+  assert.equal(status.body.outcome, "restored");
+  assert.equal(status.body.code, "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE");
+  assert.equal(status.body.backups[0].failed, true);
+  assert.doesNotMatch(JSON.stringify(status.body), /secret-value/u);
+});
+
+test("preview rejects every upgrade operation before a live service can run", async t => {
+  const wizard = await startIsolatedWizard({ sessionToken, previewMode: true });
+  t.after(() => wizard.close());
+  for (const name of ["plan", "apply", "recover", "delete-backup", "status"]) {
+    const result = await request(wizard, upgradePath + name, name === "status" ? undefined : {});
+    assert.equal(result.status, 403);
+  }
+});
+
+test("upgrade routes require session, origin, exact confirmations and redact unexpected service failures", async t => {
+  const calls = [];
+  const wizard = await startWizard(t, {
+    reviewLocalN8nStackUpgrade: async () => { throw Object.assign(new Error("secret-value"), { code: "INSUFFICIENT_SPACE" }); },
+    getLocalN8nStackUpgradeStatus: async () => ({ pending: true, outcome: "recovery-required", backups: [] }),
+    recoverLocalN8nStackUpgrade: async input => { calls.push(input); return { pending: false, outcome: "restored", backups: [] }; },
+    deleteLocalN8nStackBackup: async input => { calls.push(input); return { operationId, deleted: true, unsafe: "secret-value" }; },
+  });
+  const action = (name, body) => request(wizard, upgradePath + name, body);
+  assert.equal((await fetch(wizard.origin + upgradePath + "status")).status, 401);
+  const cross = await fetch(wizard.origin + upgradePath + "recover", { method: "POST",
+    headers: { "X-Setup-Token": sessionToken, Origin: "https://untrusted.test" } });
+  assert.equal(cross.status, 403);
+  const denied = await action("plan", {});
+  assert.equal(denied.body.code, "INSUFFICIENT_SPACE");
+  assert.doesNotMatch(JSON.stringify(denied.body), /secret-value/u);
+  for (const invalid of [{}, { confirmed: false }, { confirmed: true, path: "bad" }]) {
+    assert.equal((await action("recover", invalid)).status, 400);
+    assert.equal((await action("delete-backup", invalid)).status, 400);
+  }
+  assert.equal((await action("delete-backup", { operationId: "../other", confirmed: true })).status, 400);
+  assert.deepEqual(calls, []);
+  assert.equal((await action("recover", { confirmed: true })).body.outcome, "restored");
+  assert.deepEqual((await action("delete-backup", { operationId, confirmed: true })).body, { operationId, deleted: true });
+  assert.deepEqual(calls, [{ confirmed: true }, { operationId, confirmed: true }]);
+});
+
+test("dashboard gives only recovery for interrupted updates and only offers updates to healthy stacks", async t => {
+  const absent = async () => ({ managed: false, state: "absent" });
+  let upgrade = { pending: false, backups: [] };
+  const snapshot = { target: "local-n8n-stack", publicAccess: "none", localUrl: "http://localhost:5679",
+    ngrokPublicUrl: null, n8nContainerName: containerName, networkName, assistantMode: "disabled",
+    endpoints: { n8nLocal: "http://localhost:5679", ngrokPublic: null },
+    components: { n8n: true, ngrok: false, codeSandbox: false, searxng: false },
+    canResume: false, canRemove: true, n8nUpdateAvailable: true };
+  const wizard = await startWizard(t, {
+    getLocalN8nStackUpgradeStatus: async () => upgrade,
+    getLocalN8nStackStatus: async () => ({ managed: true, state: "healthy", snapshot }),
+    getLocalDashboardStatus: inspectors => getLocalDashboardStatus({
+      ...inspectors, getDockerStatus: async () => ({ dockerAvailable: true, dockerVersion: "28.0", composeVersion: "2.27" }),
+      inspectLocalEndpoint: absent, inspectLocalN8nSidecar: absent, inspectLocalN8nAssistant: absent, inspectLocalN8nSuperGrok: absent,
+      inspectLocalN8nClaude: absent, inspectLocalN8nModel: async () => ({ status: "absent" }),
+    }),
+  });
+  const stack = async () => (await request(wizard, "/api/local/dashboard")).body.services.find(item => item.target === snapshot.target);
+  assert.deepEqual((await stack()).actions, ["upgrade", "remove"]);
+  upgrade = { pending: true, phase: "starting", backups: [] };
+  assert.deepEqual((await stack()).actions, ["upgrade-status"]);
+  upgrade.outcome = "recovery-required";
+  assert.deepEqual((await stack()).actions, ["recover-upgrade"]);
+  assert.equal((await stack()).snapshot, null);
+});
+
 test("private stack plan rejects ngrok fields and installs without public confirmation", async t => {
   let installed;
   const wizard = await startWizard(t, {

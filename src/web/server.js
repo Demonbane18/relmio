@@ -82,7 +82,7 @@ import { createHostingDeploymentPlan, getHostingDeploymentProfiles } from "../do
 import {
   LOCAL_N8N_STACK_PUBLIC_CONFIRMATION,
   LOCAL_N8N_STACK_REMOVE_CONFIRMATION,
-  LOCAL_N8N_STACK_TARGET,
+  LOCAL_N8N_STACK_TARGET, LOCAL_N8N_VERSION, LOCAL_N8N_PINS, validStackOperationId,
   createLocalN8nStackPlan,
 } from "../domain/local-n8n-stack.js";
 import {
@@ -142,6 +142,10 @@ import {
   removeLocalN8nStack,
   resumeLocalN8nStack,
 } from "../services/local-n8n-stack-installer.js";
+import {
+  reviewLocalN8nStackUpgrade, upgradeLocalN8nStack, recoverLocalN8nStackUpgrade,
+  getLocalN8nStackUpgradeStatus, deleteLocalN8nStackBackup,
+} from "../services/local-n8n-stack-upgrade.js";
 import { validateLocalN8nStackSecrets } from "../templates/local-n8n-stack/index.js";
 import { importLocalStackN8nCredential } from "../services/local-n8n-stack-credentials.js";
 import { createLocalChatTestService } from "../services/local-chat-test.js";
@@ -211,6 +215,8 @@ const defaultServices = {
   getLocalDockerStatus,
   getLocalDashboardStatus,
   getLocalN8nStackStatus,
+  reviewLocalN8nStackUpgrade, upgradeLocalN8nStack, recoverLocalN8nStackUpgrade,
+  getLocalN8nStackUpgradeStatus, deleteLocalN8nStackBackup,
   getManagedLocalN8nStackTarget,
   importLocalStackN8nCredential,
   getLocalN8nSuperGrokStatus,
@@ -786,11 +792,11 @@ function requireSameOrigin(request, state) {
   }
 }
 
-function enforceRateLimit(state, key) {
+function enforceRateLimit(state, key, max = RATE_LIMIT_MAX) {
   const now = Date.now();
   const previous = state.rateLimits.get(key) ?? [];
   const recent = previous.filter((time) => now - time < RATE_LIMIT_WINDOW_MS);
-  if (recent.length >= RATE_LIMIT_MAX) {
+  if (recent.length >= max) {
     throw Object.assign(
       new Error("Too many attempts. Wait a few minutes and try again."),
       { statusCode: 429 },
@@ -1946,7 +1952,7 @@ const LOCAL_DASHBOARD_SERVICE_DEFINITIONS = Object.freeze({
   "local-n8n-stack": Object.freeze({
     label: "Local n8n stack",
     kind: "n8n-stack",
-    actions: new Set(["setup", "resume", "remove"]),
+    actions: new Set(["setup", "resume", "upgrade", "upgrade-status", "recover-upgrade", "remove"]),
   }),
   "n8n-openai-oauth": Object.freeze({
     label: "ChatGPT plan sidecar",
@@ -2248,6 +2254,7 @@ function expectedDashboardActions({ definition, state, snapshot }) {
   if (state === "absent" || state === "staged") return ["setup"];
   if (state === "unavailable" || snapshot === null) return [];
   const actions = [];
+  if (definition.kind === "n8n-stack" && state === "healthy" && snapshot.n8nUpdateAvailable) actions.push("upgrade");
   if (state === "legacy") return snapshot.migrationRequired === true ? ["setup"] : [];
   if (state === "partial" && snapshot.migrationState) return [];
   if (state === "stopped" && snapshot.registrationId &&
@@ -2389,6 +2396,13 @@ function createSafeLocalDashboardStatus(status, previewMode, previewFixture) {
       snapshot,
       provider: providersByTarget.get(target),
     });
+    if (service.update !== undefined) {
+      if (definition.kind !== "n8n-stack") throw new TypeError("Invalid update target.");
+      if (service.update === "history") actions.push("upgrade-status");
+      else if (allowsUnattestedPartial && ["running", "recovery-required"].includes(service.update)) {
+        actions.push(service.update === "running" ? "upgrade-status" : "recover-upgrade");
+      } else throw new TypeError("Invalid update status.");
+    }
     if (
       actions.some((action) => !definition.actions.has(action)) ||
       service.actions.length !== actions.length ||
@@ -2403,6 +2417,7 @@ function createSafeLocalDashboardStatus(status, previewMode, previewFixture) {
       managed: service.managed,
       state: service.state,
       ...(service.state === "staged" ? { staging: copySiwcStaging(service.staging) } : {}),
+      ...(service.update ? { update: service.update } : {}),
       snapshot,
       actions,
     });
@@ -3019,6 +3034,7 @@ function createSafeLocalN8nStackRemovalResult(result) {
     target: LOCAL_N8N_STACK_TARGET,
     removed: true,
     deploymentMode: result.deploymentMode,
+    ...(result.backups ? { backups: safeStackBackups(result.backups) } : {}),
   };
 }
 
@@ -3729,6 +3745,144 @@ async function requireReadyLocalChatTester(state) {
     { statusCode: 409, recovery: "review-again" });
 }
 
+const STACK_UPGRADE_PATH = "/api/local/n8n/stack/upgrade/";
+const STACK_PHASES = new Set(["checking", "downloading", "stopping", "backing-up", "verifying", "updating", "starting"]);
+const STACK_UPGRADE_ERRORS = {
+  CONFIRMATION_REQUIRED: [400, "Check the confirmation box before continuing."],
+  REVIEW_REQUIRED: [409, "This review expired or the stack changed. Review the update again."],
+  UNSUPPORTED_STACK: [409, "Only supported older one-click n8n stacks can be updated. Check the local n8n guide."],
+  ATTESTATION_FAILED: [409, "Relmio could not verify this stack. Check Docker and the original stack files."],
+  INSUFFICIENT_SPACE: [409, "Free up Docker storage for two copies of the data plus 1 GiB, then review again."],
+  BUSY: [409, "Another local change is running. Check its status before trying again."],
+  UPGRADE_PENDING: [409, "An n8n update is unfinished. Open its status to continue."],
+  UPGRADE_FAILED: [502, "The n8n update failed. Check Docker and refresh the dashboard."],
+  RECOVERY_REQUIRED: [409, "Start Docker, then choose Recover update. Keep both copies of the data."],
+  BACKUP_REFUSED: [409, "Relmio could not verify an unused backup. Keep it and check whether a container still uses it."],
+  LOCAL_N8N_LIFECYCLE_LOCK_RELEASE: [409, "Restart Relmio before making another change to this stack."],
+};
+
+function stackUpgradeError(code) {
+  if (typeof code !== "string" || !Object.hasOwn(STACK_UPGRADE_ERRORS, code)) code = "UPGRADE_FAILED";
+  const [statusCode, message] = STACK_UPGRADE_ERRORS[code];
+  return Object.assign(new Error(message), { code, statusCode });
+}
+
+function safeStackBackups(items) {
+  if (!Array.isArray(items)) throw stackUpgradeError();
+  return items.map(({ operationId, version, location, volume, bytes, ageMs, failed }) => {
+    if (!validStackOperationId(operationId) || typeof version !== "string" || !Object.hasOwn(LOCAL_N8N_PINS, version) ||
+        location !== `~/.relmio/local/n8n-backups/${operationId}` || typeof volume !== "string" ||
+        !/^(?:relmio-local-n8n-[a-f0-9]{32}_n8n-data|relmio-n8n-data-[a-f0-9]{32}-[a-f0-9]{32})$/u.test(volume) ||
+        (!(failed === true && bytes === null) && (!Number.isSafeInteger(bytes) || bytes <= 0)) ||
+        !Number.isSafeInteger(ageMs) || ageMs < 0) throw stackUpgradeError();
+    return { operationId, version, location, volume, bytes, ageMs, ...(failed === true ? { failed } : {}) };
+  });
+}
+
+function safeStackUpgradeStatus(value) {
+  const { pending, phase, outcome, operationId, fromVersion, toVersion, code, backups = [] } = value;
+  if (typeof pending !== "boolean" || (phase !== undefined && !STACK_PHASES.has(phase)) ||
+      (operationId !== undefined && !validStackOperationId(operationId)) ||
+      (fromVersion !== undefined && (typeof fromVersion !== "string" || !Object.hasOwn(LOCAL_N8N_PINS, fromVersion))) ||
+      (toVersion !== undefined && toVersion !== LOCAL_N8N_VERSION) ||
+      (pending ? ![undefined, "recovery-required"].includes(outcome) : ![undefined, "updated", "restored"].includes(outcome))) {
+    throw stackUpgradeError();
+  }
+  const error = code && stackUpgradeError(code);
+  return { pending, phase, outcome, operationId, fromVersion, toVersion, backups: safeStackBackups(backups),
+    ...(error ? { code: error.code, error: error.message } : {}) };
+}
+
+async function stackUpgradeStatus(state) {
+  if (state.stackUpgradeProgress) return state.stackUpgradeProgress;
+  try {
+    const durable = safeStackUpgradeStatus(await state.services.getLocalN8nStackUpgradeStatus());
+    if (durable.pending || !state.stackUpgradeFailure) return durable;
+    const failure = state.stackUpgradeFailure;
+    if (failure.operationId && failure.operationId !== durable.operationId) return durable;
+    return { ...failure, backups: durable.backups };
+  } catch (error) { throw stackUpgradeError(error?.code); }
+}
+
+function assertUpgradeIdle(state) {
+  if (state.closing || state.localInstallInFlight || state.localCredentialRotationInFlight ||
+      getPendingLocalCredentialRotation(state) || localOAuthChangeInFlight(state)) throw stackUpgradeError("BUSY");
+}
+
+async function handleStackUpgrade(state, response, path, body) {
+  requireLiveLocalAction(state, "Local n8n updates");
+  enforceRateLimit(state, path);
+  const action = path.slice(STACK_UPGRADE_PATH.length);
+  const fields = { plan: [], apply: ["confirmed", "reviewId"], recover: ["confirmed"], "delete-backup": ["confirmed", "operationId"] };
+  if (!Object.hasOwn(fields, action)) throw Object.assign(new Error("Unknown n8n update action."), { statusCode: 404 });
+  requireExactRequestBody(body, fields[action], "Invalid n8n update request.");
+  if (action !== "plan" && body.confirmed !== true) throw stackUpgradeError("CONFIRMATION_REQUIRED");
+  if (action === "delete-backup" && !validStackOperationId(body.operationId)) throw new Error("Invalid backup identifier.");
+  assertUpgradeIdle(state);
+  const generation = state.localDashboardGeneration;
+  if (action === "plan") {
+    state.stackUpgradeReview = null;
+    let review;
+    try { review = await state.services.reviewLocalN8nStackUpgrade(); }
+    catch (error) { throw stackUpgradeError(error?.code); }
+    requireCurrentLocalDashboardGeneration(state, generation);
+    assertUpgradeIdle(state);
+    const { fromVersion, toVersion, bytes, freeBytes, publicAccess } = review ?? {};
+    if (typeof fromVersion !== "string" || !Object.hasOwn(LOCAL_N8N_PINS, fromVersion) ||
+        toVersion !== LOCAL_N8N_VERSION || fromVersion === toVersion || !["none", "ngrok"].includes(publicAccess) ||
+        !Number.isSafeInteger(bytes) || bytes <= 0 || !Number.isSafeInteger(freeBytes) || freeBytes < 0) throw stackUpgradeError();
+    const reviewId = randomUUID();
+    state.stackUpgradeReview = { review, reviewId, generation, expiresAt: Date.now() + 300000 };
+    sendJson(response, 200, { reviewId, fromVersion, toVersion, bytes, freeBytes, publicAccess });
+    return;
+  }
+  const plan = state.stackUpgradeReview;
+  if (action === "apply" && (!plan || !tokenMatches(body.reviewId, plan.reviewId) ||
+      plan.generation !== generation || Date.now() >= plan.expiresAt)) throw stackUpgradeError("REVIEW_REQUIRED");
+  state.stackUpgradeReview = null;
+  state.stackUpgradeFailure = null;
+  state.localDashboardGeneration++;
+  state.localInstallInFlight = true;
+  state.localPlan = null;
+  state.localInstalledTarget = null;
+  state.localAssistantSearxngReview = null;
+  state.localModelActionReview = null;
+  if (action === "apply") {
+    const onProgress = ({ phase, operationId }) => {
+      state.stackUpgradeProgress = safeStackUpgradeStatus({ pending: true, phase, operationId,
+        fromVersion: plan.review.fromVersion, toVersion: plan.review.toVersion });
+    };
+    onProgress({ phase: "checking" });
+    // The server owns this operation. A closed HTTP connection must not cancel it.
+    Promise.resolve().then(() => state.services.upgradeLocalN8nStack({ review: plan.review, confirmed: true, onProgress }))
+      .then(result => {
+        const status = safeStackUpgradeStatus(result);
+        if (status.code) state.stackUpgradeFailure = status;
+      })
+      .catch(error => {
+        const failure = stackUpgradeError(error?.code);
+        state.stackUpgradeFailure = { pending: false, code: failure.code, error: failure.message, backups: [] };
+      }).finally(() => {
+        state.stackUpgradeProgress = null;
+        state.localInstallInFlight = false;
+      });
+    sendJson(response, 202, state.stackUpgradeProgress);
+    return;
+  }
+  try {
+    if (action === "recover") {
+      const result = await state.services.recoverLocalN8nStackUpgrade({ confirmed: true });
+      sendJson(response, 200, safeStackUpgradeStatus(result));
+    } else {
+      const { operationId } = body;
+      const result = await state.services.deleteLocalN8nStackBackup({ operationId, confirmed: true });
+      if (result?.deleted !== true || result.operationId !== operationId) throw stackUpgradeError("BACKUP_REFUSED");
+      sendJson(response, 200, { operationId, deleted: true });
+    }
+  } catch (error) { throw stackUpgradeError(error?.code); }
+  finally { state.localInstallInFlight = false; }
+}
+
 async function handleApi(request, response, path, state) {
   requireApiToken(request, state);
   requireSameOrigin(request, state);
@@ -3849,12 +4003,23 @@ async function handleApi(request, response, path, state) {
     return;
   }
 
+  if (request.method === "GET" && path === `${STACK_UPGRADE_PATH}status`) {
+    requireLiveLocalAction(state, "Local n8n update status");
+    enforceRateLimit(state, path, 1200);
+    const generation = state.localDashboardGeneration;
+    const status = await stackUpgradeStatus(state);
+    requireCurrentLocalDashboardGeneration(state, generation);
+    sendJson(response, 200, status);
+    return;
+  }
+
   if (request.method === "GET" && path === "/api/local/dashboard") {
     const localDashboardGeneration = state.localDashboardGeneration;
     const status = state.previewMode
       ? null
       : await state.services.getLocalDashboardStatus({
           inspectLocalN8nStack: state.services.getLocalN8nStackStatus,
+          inspectStackUpgrade: () => stackUpgradeStatus(state),
           inspectLocalN8nSuperGrok: state.services.getLocalN8nSuperGrokStatus,
           inspectLocalN8nClaude: state.services.getLocalN8nClaudeStatus,
           inspectLocalN8nModel: state.services.getLocalN8nModelStatus,
@@ -4469,6 +4634,12 @@ async function handleApi(request, response, path, state) {
     return;
   }
   if (path === "/api/local/discard") {
+    // Reloading or opening another tab while the server updates n8n is read-only.
+    if (state.stackUpgradeProgress) {
+      sendJson(response, 200, { discarded: true });
+      return;
+    }
+    state.stackUpgradeReview = null;
     if (
       state.localInstallInFlight ||
       state.localCredentialRotationInFlight
@@ -5508,6 +5679,10 @@ async function handleApi(request, response, path, state) {
       state.localInstallInFlight = false;
     }
     return;
+  }
+
+  if (path.startsWith(STACK_UPGRADE_PATH)) {
+    return handleStackUpgrade(state, response, path, body);
   }
 
   if (path === "/api/local/n8n/stack/resume") {
@@ -7112,6 +7287,9 @@ export async function startWizardServer({
     localModelVpsPlan: null,
     localModelVpsPlanGeneration: 0,
     localModelActionReview: null,
+    stackUpgradeReview: null,
+    stackUpgradeProgress: null,
+    stackUpgradeFailure: null,
     vpsMutationInFlight: false,
     vpsMutationLock: null,
     vpsMutationCompletion: null,
