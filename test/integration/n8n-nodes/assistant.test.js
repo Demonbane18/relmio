@@ -1,7 +1,7 @@
 // n8n's AI Assistant reaches the sidecar through the AI SDK, not through a node, so it runs here without Docker.
 // The first test copies n8n 2.40.7 (ai 7.0.74, @ai-sdk/openai 4.0.20): instance-ai-verification.service.ts:139-144
 // (model check) and stream-sink.ts:238-261 (chat turn, with the thinking options from apply-agent-thinking.ts:44-47).
-// The others copy n8n 2.50.9 and 3.5.6 (ai 7.0.150, @ai-sdk/openai 4.0.104, @ai-sdk/openai-compatible 3.0.77; the same
+// The next two copy n8n 2.50.9 and 3.5.6 (ai 7.0.150, @ai-sdk/openai 4.0.104, @ai-sdk/openai-compatible 3.0.77; the same
 // files at both tags): the same model check, and the chat turn at stream-sink.ts:329-343.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,6 +9,9 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { generateText, jsonSchema, stepCountIs, streamText, tool } from "ai";
 import * as ai7150 from "ai-7.0.150";
+import * as ai7185 from "ai-7.0.185";
+import { createOpenAI as createOpenAI4126 } from "ai-sdk-openai-4.0.126";
+import { createOpenAICompatible as createCompatible3097 } from "ai-sdk-openai-compatible-3.0.97";
 import { createOpenAI as createOpenAI4104 } from "ai-sdk-openai-4.0.104";
 import { ANSWER, CATALOG_MODEL, createMockUpstream, MODEL, startSidecar, TEST_KEY, TOOL_RESULT, upstreamProblems } from "./harness.mjs";
 
@@ -23,7 +26,7 @@ async function withSidecar(t) {
   const upstream = createMockUpstream();
   const sidecar = await startSidecar({ fetchImpl: upstream.fetchImpl });
   t.after(() => sidecar.close());
-  return { upstream, baseURL: `http://127.0.0.1:${sidecar.port}/v1` };
+  return { upstream, paths: sidecar.paths, baseURL: `http://127.0.0.1:${sidecar.port}/v1` };
 }
 
 test("the n8n AI Assistant model check and a two-step tool turn work through the sidecar", async (t) => {
@@ -87,3 +90,50 @@ test("the n8n 2.50.9 and 3.5.6 Assistant's openai/ model on a custom URL keeps w
   assert.deepEqual(upstreamProblems(upstream.requests, { model: CATALOG_MODEL, tool: "calculator" }), []);
   assert.deepEqual(upstream.requests[0].body.input[1], { role: "developer", content: INSTRUCTIONS });
 });
+
+// n8n 3.6.8: instance-ai-verification.service.ts and runtime/model/model-factory.ts. Simulate
+// Automatic's missing-route fallback and reuse the selected adapter for the streamed tool turn.
+for (const chatOnly of [false, true]) {
+  const route = chatOnly ? "/v1/chat/completions" : "/v1/responses";
+  test(`n8n 3.6.8 Assistant verifies a custom URL and calls a tool over ${route}${chatOnly ? " after a Responses 404" : ""}`, async t => {
+    const { upstream, paths, baseURL } = await withSidecar(t);
+    const attempts = [];
+    const options = {
+      baseURL, apiKey: TEST_KEY,
+      fetch(url, init) {
+        const path = new URL(url).pathname;
+        const body = JSON.parse(init.body);
+        attempts.push(path);
+        assert.equal(body.max_tokens ?? body.max_output_tokens ?? body.max_completion_tokens, undefined);
+        if (path === "/v1/responses") {
+          assert.equal(body.store, false);
+          assert.ok(!body.input.some(item => item.type === "item_reference"));
+          if (chatOnly) return new Response("Not Found", { status: 404 });
+        }
+        return fetch(url, init);
+      },
+    };
+    let model = createOpenAI4126(options)(CATALOG_MODEL);
+    let openai = { store: false };
+    const verify = () => ai7185.generateText({
+      model, prompt: "Reply with OK.", abortSignal: AbortSignal.timeout(30_000), providerOptions: { openai },
+    });
+    const check = await verify().catch(error => {
+      if (error.statusCode !== 404 || !chatOnly) throw error;
+      model = createCompatible3097({ ...options, name: "openai", includeUsage: true, supportsStructuredOutputs: true })(CATALOG_MODEL);
+      openai = {};
+      return verify();
+    });
+    assert.equal(check.text, ANSWER);
+    const turn = ai7185.streamText({
+      model, instructions: INSTRUCTIONS, messages: [{ role: "user", content: "What is 6 times 7?" }],
+      allowSystemInMessages: true, include: { rawChunks: true }, tools: { calculator: calculatorTool(ai7185) },
+      providerOptions: { openai: { ...openai, reasoningEffort: "medium", ...(!chatOnly && { forceReasoning: true }) } },
+      stopWhen: ai7185.stepCountIs(2),
+    });
+    assert.equal(await turn.text, ANSWER);
+    assert.deepEqual(attempts, [...(chatOnly ? ["/v1/responses"] : []), route, route, route]);
+    assert.deepEqual(paths, [route, route, route]);
+    assert.deepEqual(upstreamProblems(upstream.requests.slice(1), { model: CATALOG_MODEL, tool: "calculator", systemMessage: INSTRUCTIONS }), []);
+  });
+}

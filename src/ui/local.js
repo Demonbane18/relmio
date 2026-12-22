@@ -890,7 +890,7 @@ function normalizeInstalledSiwc(snapshot, interruptedReplacement = false) {
 
 // An owned runtime that an earlier Relmio built without later security fixes, and how to replace it.
 // docs/maintenance.md has the full steps. More than about 105 characters scroll the panel at 1024 x 768.
-const SECURITY_REBUILD_TEXT = Object.freeze({ "node-base": "Node.js", "codex-ws": "ws" });
+const SECURITY_REBUILD_TEXT = Object.freeze({ "node-base": "Node.js", "codex-ws": "ws", "claude-code": "Claude Code" });
 const CODEX_REPLACEMENT_STEPS = "Sign out and revoke, then replace it with a fresh account.";
 const SECURITY_REBUILD_STEPS = Object.freeze({
   "codex-chatgpt": CODEX_REPLACEMENT_STEPS,
@@ -898,6 +898,7 @@ const SECURITY_REBUILD_STEPS = Object.freeze({
   "n8n-openai-oauth": CODEX_REPLACEMENT_STEPS,
   "xai-grok-build": "Set it up again. The Grok sign-in stays; clients need the new key.",
   "n8n-supergrok-oauth": "Remove it, set it up again, sign in to Grok and give n8n the new key.",
+  "n8n-claude-oauth": "Remove it, reinstall it and give n8n the new key.",
 });
 
 function normalizeSecurityRebuild(value) {
@@ -1101,7 +1102,8 @@ function normalizeLocalModelDashboardSnapshot(snapshot) {
 }
 
 function normalizeN8nClaudeDashboardSnapshot(snapshot) {
-  assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRemove", "models", "expiresAt", "approvalExpired", "runtime"]);
+  assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRemove", "models", "expiresAt", "approvalExpired", "runtime",
+    ...(snapshot.securityRebuild !== undefined ? ["securityRebuild"] : [])]);
   assertDashboardKeys(snapshot.auth, ["configured", "disclosure"]);
   if (snapshot.target !== "n8n-claude-oauth" || snapshot.endpoint !== "http://relmio-claude:14502/v1" ||
       snapshot.auth.configured !== true || snapshot.auth.disclosure !== "one-time" || snapshot.canRemove !== true ||
@@ -1112,7 +1114,8 @@ function normalizeN8nClaudeDashboardSnapshot(snapshot) {
       new Date(snapshot.expiresAt).toISOString() !== snapshot.expiresAt ||
       typeof snapshot.approvalExpired !== "boolean" ||
       !["running", "starting", "restarting", "unhealthy", "stopped"].includes(snapshot.runtime)) throw dashboardContractError();
-  return { ...snapshot, models: [...snapshot.models], auth: { configured: true, disclosure: "one-time" } };
+  return { ...snapshot, models: [...snapshot.models], auth: { configured: true, disclosure: "one-time" },
+    ...normalizeSecurityRebuild(snapshot.securityRebuild) };
 }
 
 function normalizeDashboardServiceSnapshot(snapshot, definition) {
@@ -1388,7 +1391,7 @@ function dashboardServiceDescription(service) {
   if (service.state === "unavailable") {
     return "Ownership could not be verified. No maintenance actions are available.";
   }
-  if (service.kind === "n8n-claude" && service.snapshot) {
+  if (service.kind === "n8n-claude" && service.snapshot && !service.snapshot.securityRebuild) {
     if (service.snapshot.runtime !== "running") {
       const runtime = service.snapshot.runtime;
       return claudeKeepsStopping(runtime) ? `${CLAUDE_RUNTIME_TEXT[runtime]} ${CLAUDE_NOT_RUNNING_ADVICE}` : CLAUDE_RUNTIME_TEXT[runtime];
@@ -1998,7 +2001,8 @@ async function runDashboardAction(service, action) {
     element("done-title").textContent = removing ? "Review Claude for n8n removal" : "Manage Claude for n8n";
     element("done-detail").textContent = removing
       ? "Nothing has changed. Choose whether to keep your Claude sign-in, then confirm separately."
-      : "Sign in in your terminal, check sign-in here, or review a separate approval change.";
+      : service.snapshot.securityRebuild ? "Replace this companion to get the Claude Code security fix."
+        : "Sign in in your terminal, check sign-in here, or review a separate approval change.";
     showStep(4);
     return;
   }
@@ -2235,7 +2239,7 @@ function renderDashboardServiceDetail(
     const { runtime, approvalExpired, expiresAt } = service.snapshot;
     appendDashboardFact(facts, "Runtime", `${runtime[0].toUpperCase()}${runtime.slice(1)}`);
     appendDashboardFact(facts, "Approval", approvalExpired
-      ? ["Expired ", localTime(expiresAt), ". Renew before use."]
+      ? ["Expired ", localTime(expiresAt), service.snapshot.securityRebuild ? "." : ". Renew before use."]
       : ["Expires ", localTime(expiresAt)]);
   }
   renderDashboardRelayPath(service, provider);
@@ -2297,7 +2301,7 @@ function renderDashboardServiceRow(service, { selected, stale }) {
     detail.append(
       ...(status.label === "Approval expired" ? [] : [`${status.label} · `]),
       ...(approvalExpired
-        ? ["Approval expired ", localTime(expiresAt), ". Renew before use."]
+        ? ["Approval expired ", localTime(expiresAt), service.snapshot.securityRebuild ? "." : ". Renew before use."]
         : ["Expires ", localTime(expiresAt)]),
     );
   } else {
@@ -3396,11 +3400,15 @@ function showClaudeRuntime(runtime) {
 }
 
 // The companion's runtime and approval.
-function renderClaudeStatus({ runtime, approvalExpired, expiresAt }) {
+function renderClaudeStatus({ runtime, approvalExpired, expiresAt, securityRebuild }) {
   showClaudeRuntime(runtime);
-  element("claude-approval-status").replaceChildren(...(approvalExpired
-    ? ["Approval expired ", localTime(expiresAt), ". Renew before use."]
-    : ["Approval expires ", localTime(expiresAt), ". Sign-in and model access still need checking."]));
+  const replace = Boolean(securityRebuild);
+  for (const control of document.querySelectorAll("[data-claude-current]")) control.hidden = replace;
+  element("claude-renew").hidden = replace;
+  element("claude-approval-status").replaceChildren(...(replace
+    ? ["Remove this companion and reinstall it. You can keep your Claude sign-in. Give n8n the new key."]
+    : approvalExpired ? ["Approval expired ", localTime(expiresAt), ". Renew before use."]
+      : ["Approval expires ", localTime(expiresAt), ". Sign-in and model access still need checking."]));
   watchClaudeStart(runtime);
 }
 
@@ -7031,7 +7039,8 @@ element("claude-check-sign-in").addEventListener("click", async event => {
     const signedIn = result.loggedIn && result.authMethod === "claude.ai";
     setClaudeAuthStatus(signedIn ? "ready" : "waiting", signedIn
       ? `Claude sign-in confirmed (${result.subscriptionType ?? "subscription unknown"}). This does not prove model access.`
-      : "Not signed in with claude.ai. Run the command in your terminal, then check again.");
+      : element("claude-renew").hidden ? "Not signed in with claude.ai. Replace this companion before signing in."
+        : "Not signed in with claude.ai. Run the command in your terminal, then check again.");
   } catch (error) {
     setClaudeAuthStatus("unchecked", "Sign-in has not been checked.");
     showError(error);

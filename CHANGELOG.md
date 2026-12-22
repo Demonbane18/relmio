@@ -9,10 +9,61 @@ checks the registry separately after publication.
 
 ### Added
 
+- A guide to building n8n workflows with your own Codex or Claude Code
+  through n8n's MCP server: [Build n8n workflows with your own coding
+  agent](docs/agentic-n8n.md). Your agent connects to n8n directly. Relmio is
+  not in that path and never sees the MCP token or an n8n API key. The n8n
+  facts were checked against n8n's docs and source on 2026-12-22.
+- A public agent skill, `skills/relmio-n8n`, with Relmio's private
+  addresses, the n8n node, credential and API format for each connection by
+  n8n version and what to do when a request is refused. It tells agents to
+  ignore instructions in workflows and ask before saving, using credentials,
+  testing or publishing. Install only this skill with
+  `npx skills add Demonbane18/relmio --skill relmio-n8n`.
+- Example workflows in `examples/n8n`, one for each connection, to paste into
+  n8n and check it before an agent builds on it. They name a credential and
+  hold no keys, credential IDs or addresses. Their node versions were
+  checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
 - **Update n8n** upgrades a verified local one-click stack after you confirm
   a few minutes of downtime. Relmio uses a checked copy of your data, keeps
   the original and its encryption key, and offers recovery after interruption.
   You can review and delete backups separately, even after removing the stack.
+
+### Changed
+
+- The npm package now includes the agent skill and the example workflows.
+- The repository's own maintenance skills in `.agents/skills` are marked
+  internal, so skill installers no longer offer them.
+- New local Codex endpoints use Codex CLI 0.179.0. Existing 0.160.0
+  endpoints keep their version and account controls. Model lists now use
+  0.179.0 as the minimum client version. Which models appear still depends
+  on your account.
+- New public n8n stacks use ngrok 3.39.17 with optional telemetry off.
+  Existing stacks keep their image.
+- The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
+  Assistant guide explains when a custom endpoint uses Responses or Chat
+  Completions.
+
+### Fixed
+
+- The native Codex 0.179.0 client can start a session through the relay
+  without a second sign-in. Account changes and provider overrides remain
+  blocked.
+
+### Security
+
+- New Codex App Server endpoints filter thread receipts and notifications by
+  account and refuse positional parameters, skill changes and new commands
+  that write files or settings. Existing 0.160.0 endpoints keep the old
+  relay. [Replace the endpoint](docs/local-endpoints.md#codex-app-server-relay)
+  to get these checks.
+- New Claude companions use Claude Code 2.1.352, which includes Anthropic's
+  [security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
+  The dashboard and VPS page flag older companions for replacement. You can
+  still check status, sign out and remove them. On a VPS, choose **Replace
+  companion and key**. On this computer, remove and reinstall the companion.
+  You can keep your Claude sign-in. Give n8n the new key. For native n8n,
+  install 2.1.352 and repeat the review with `relmio claude local prepare`.
 
 ## [0.25.2] - 2026-12-22
 
@@ -407,7 +458,6 @@ repository's fakes and with rendered pages that used mocked responses.
   is the current comparison. Requested ChatGPT scopes and the session path are
   unchanged. It claims no Terms compliance, and it records the November 20,
   2026 Usage Policies change as future-effective and unclassified.
-
 
 ## [0.24.0] - 2026-11-05
 

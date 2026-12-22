@@ -30,7 +30,7 @@ export const PREVIOUS_RELEASES = Object.freeze([
   ["0.25.2", "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e", []],
 ].map(([version, grokBaseImage, securityRebuild]) =>
   Object.freeze({ version, grokBaseImage, securityRebuild: Object.freeze(securityRebuild) })));
-export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws"]);
+export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws", "claude-code"]);
 
 // Runtime locks pin numeric versions. Unreadable metadata is not evidence of a specific ws version.
 export function needsWsSecurityRebuild(lockText) {
@@ -389,6 +389,7 @@ hooks = false
 image_generation = false
 in_app_browser = false
 multi_agent = false
+multi_agent_v2 = false
 plugins = false
 plugin_sharing = false
 remote_plugin = false
@@ -445,6 +446,7 @@ hooks = false
 image_generation = false
 in_app_browser = false
 multi_agent = false
+multi_agent_v2 = false
 plugins = false
 plugin_sharing = false
 remote_plugin = false
@@ -467,6 +469,12 @@ export function createCodexChatRequirements() {
     approvalPolicy: "never",
     permissionProfile: "relmio-chat-readonly",
   });
+}
+
+// 0.25.2 used the same patched Node image and build instructions with a different CLI.
+export function hasPatchedCodexBase(dockerfile, chat) {
+  const current = chat ? createCodexChatDockerfile() : createCodexDockerfile();
+  return dockerfile === current || dockerfile === current.replace(`@openai/codex@${CODEX_CLI_VERSION}`, "@openai/codex@0.160.0");
 }
 
 export function createCodexDockerfile() {

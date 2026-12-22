@@ -8,8 +8,8 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { getLocalN8nStackLabels, LOCAL_N8N_STACK_REMOVE_CONFIRMATION, validateLocalN8nStackMarker } from "../src/domain/local-n8n-stack.js";
-import { LOCAL_N8N_STACK_IMAGES, renderStackCompose } from "../src/templates/local-n8n-stack/index.js";
+import { getLocalN8nStackLabels, LOCAL_N8N_STACK_REMOVE_CONFIRMATION, LOCAL_N8N_VERSION, validateLocalN8nStackMarker } from "../src/domain/local-n8n-stack.js";
+import { createLocalN8nStackComposeFile, LOCAL_N8N_STACK_IMAGES, renderStackCompose } from "../src/templates/local-n8n-stack/index.js";
 import { getLocalN8nStackStatus, removeLocalN8nStack, resumeLocalN8nStack } from "../src/services/local-n8n-stack-installer.js";
 import { reviewLocalN8nStackUpgrade as review, upgradeLocalN8nStack as upgrade, recoverLocalN8nStackUpgrade as recover,
   getLocalN8nStackUpgradeStatus as status, deleteLocalN8nStackBackup as retire } from "../src/services/local-n8n-stack-upgrade.js";
@@ -79,6 +79,20 @@ test("published Assistant and private templates retain network, certificate and 
     assert.equal(next.slice(next.indexOf("\n\n"), next.indexOf("\nvolumes:")), source.slice(source.indexOf("\n\n"), source.indexOf("\nvolumes:")));
     assert.equal(next.slice(next.indexOf("  sandbox-tls:\n")), source.slice(source.indexOf("  sandbox-tls:\n")));
   }
+});
+
+test("an upgraded public stack keeps the ngrok agent its release installed", () => {
+  const { marker, compose } = release("0.25.1");
+  const safe = validateLocalN8nStackMarker(marker);
+  const render = (template, version, operationId) => renderStackCompose(safe, { template, inspector: null, version, operationId });
+  const ngrok = text => text.match(/\n {2}ngrok:\n[\s\S]*?(?=\n\S)/u)[0];
+  const current = createLocalN8nStackComposeFile({ installation: safe });
+  assert.equal(render("0.25", "2.42.5"), compose);
+  assert.equal(render("0.26", LOCAL_N8N_VERSION), current);
+  const upgraded = ngrok(render("0.25", LOCAL_N8N_VERSION, "f".repeat(32)));
+  assert.equal(upgraded, ngrok(compose));
+  assert.match(upgraded, /ngrok:3\.39\.11-/u);
+  assert.match(ngrok(current), /ngrok:3\.39\.17-[\s\S]*NGROK_OPTIONAL_TELEMETRY: "false"/u);
 });
 
 test("the isolated copy verifies nested binary data, refuses links and catches broken SQLite", { skip: process.platform === "win32" }, async t => {

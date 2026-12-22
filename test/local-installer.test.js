@@ -695,6 +695,39 @@ async function useEarlierCodexRuntime(root, target, release) {
   await writeFile(path, (await readFile(path, "utf8")).replace(NODE_24_IMAGE, "node:24-bookworm-slim"), { mode: 0o600 });
 }
 
+test("Codex 0.160.0 on the 0.25.2 base keeps key rotation and account controls without a security rebuild", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const runner = fakeDocker({ target, destinationRoot });
+    const dependencies = deps(homeDirectory, runner);
+    await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+    const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+    const dockerfile = join(root, "Dockerfile");
+    const fresh = await readFile(dockerfile, "utf8");
+    const prior = fresh.replace("@openai/codex@0.179.0 ", "@openai/codex@0.160.0 ");
+    assert.notEqual(prior, fresh);
+    await writeFile(dockerfile, prior);
+    const compose = join(root, "docker-compose.yml");
+    await writeFile(compose, (await readFile(compose, "utf8")).replace(/RELMIO_PACKAGE_VERSION: ".+"/u, 'RELMIO_PACKAGE_VERSION: "0.25.2"'));
+    const before = runner.calls.length;
+    const status = await getManagedLocalEndpointStatus({ target }, dependencies);
+    assert.equal(status.state, "healthy");
+    assert.equal(status.snapshot.securityRebuild, undefined);
+    const staged = await prepareLocalClientCredentialRotation({ target }, dependencies);
+    await activateLocalClientCredentialRotation(staged, dependencies);
+    const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
+      target, registrationId, action, expectedGeneration, confirmed: true,
+    }, dependencies);
+    const paused = await manage("disable-plan", status.snapshot.auth.account.generation);
+    assert.equal(paused.account.planEnabled, false);
+    const resumed = await manage("enable-plan", paused.account.generation);
+    assert.equal(resumed.account.planEnabled, true);
+    assert.equal((await manage("sign-out", resumed.account.generation)).account.session, "signed-out");
+    assert.equal(await readFile(dockerfile, "utf8"), prior);
+    assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("build") || args.includes("pull")), false);
+  }
+});
+
 test("a Codex runtime an earlier release built needs a security rebuild and is not resumed", async t => {
   for (const target of ["codex-chat", "codex-chatgpt"]) {
     const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);

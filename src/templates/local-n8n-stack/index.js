@@ -8,12 +8,15 @@ import {
 
 export const LOCAL_N8N_STACK_IMAGES = Object.freeze({
   n8n: localN8nPin(LOCAL_N8N_VERSION),
-  ngrok: "docker.io/ngrok/ngrok:3.39.11-alpine-6a536c4@sha256:187e588f6c4efe3b29cd3eea9fcd768a1afa7342319e3cee9aeb5af6a9cf64fd",
+  ngrok: "docker.io/ngrok/ngrok:3.39.17-alpine-43aad0a@sha256:1b0b5f85e2e51e032888706fc1fd414c71366fa8ca238c2c749d1dcd7a10083e",
   sandboxApi: "ghcr.io/n8n-io/n8n-sandbox-service-api:1.1.1@sha256:21672029fee08495e2398cff7fc370ff60ce0e7c461610732bf2f5265cb75704",
   sandboxRunner: "ghcr.io/n8n-io/n8n-sandbox-service-runner-dind:1.1.1@sha256:9de7a8aad7f0d2293716daff40206be60577a59a2c2dae641dd9a425c18bf6fd",
   sandbox: "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.1.0@sha256:16f62fb90a4ce61ef74925f62ea76bb11eb2a5598888b7c0651100c7944ed2d8",
   searxng: "ghcr.io/searxng/searxng:2026.8.28-a30b2d474@sha256:addd2cf36efb4b9815a2820a522aef7cce4da0d1c0e4527f6675f5663332fc9b",
 });
+
+// Relmio 0.10 to 0.25 shipped this agent with its optional telemetry on. An n8n upgrade leaves it alone.
+const PRIOR_NGROK_IMAGE = "docker.io/ngrok/ngrok:3.39.11-alpine-6a536c4@sha256:187e588f6c4efe3b29cd3eea9fcd768a1afa7342319e3cee9aeb5af6a9cf64fd";
 
 // Services with healthchecks; readiness verifies only those present in the selected mode.
 export const LOCAL_N8N_STACK_HEALTHY_SERVICES = Object.freeze([
@@ -181,6 +184,7 @@ ${marker.publicAccess === "ngrok" ? `  ngrok:
     environment:
       NGROK_AUTHTOKEN: \${NGROK_AUTHTOKEN}
       NGROK_CONFIG: /etc/ngrok/ngrok.yml
+      NGROK_OPTIONAL_TELEMETRY: "false"
     volumes:
       - ./ngrok.yml:/etc/ngrok/ngrok.yml:ro,Z
     secrets:
@@ -313,7 +317,11 @@ ${labelLines}
 export function renderStackCompose(marker, { template, inspector, version, operationId }) {
   let text = createLocalN8nStackComposeFile({ installation: marker })
     .replace(LOCAL_N8N_STACK_IMAGES.n8n, localN8nPin(version));
-  if (template !== "0.25" && marker.publicAccess === "ngrok") {
+  if (template !== "0.26") {
+    text = text.replace(LOCAL_N8N_STACK_IMAGES.ngrok, PRIOR_NGROK_IMAGE)
+      .replace('      NGROK_OPTIONAL_TELEMETRY: "false"\n', "");
+  }
+  if (!["0.25", "0.26"].includes(template) && marker.publicAccess === "ngrok") {
     text = text.replace(/^    # ngrok publishes.*\n/mu, "").replace(', "--inspect=false"', "")
       .replace("      NGROK_CONFIG: /etc/ngrok/ngrok.yml\n",
         `      NGROK_CONFIG: /etc/ngrok/ngrok.yml\n    ports:\n      - "127.0.0.1:${inspector}:4040"\n`);

@@ -105,6 +105,9 @@ For production, [n8n recommends](https://docs.n8n.io/deploy/host-n8n/configure-n
 its sandbox service with Sysbox runners on infrastructure you control, or
 Daytona if a third party may process workflow data.
 
+New public stacks use ngrok 3.39.17 with optional telemetry turned off.
+Existing stacks keep their original ngrok image when you resume them.
+
 Relmio pins every generated production image to an immutable digest, verifies
 the exact owned containers, networks, and volumes, and rejects real or
 malformed host publications. Docker Compose's unpublished placeholder

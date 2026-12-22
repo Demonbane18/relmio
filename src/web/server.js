@@ -2857,6 +2857,7 @@ function createSafeVpsClaudeStatus(status) {
       network: requireSafeDockerName(installation.network, "Claude network name"), arch: installation.arch,
       models: [...installation.models], expiresAt: installation.expiresAt, approvalExpired: installation.approvalExpired,
       container: installation.container, endpoint: CLAUDE_COMPANION.endpoint,
+      ...copySecurityRebuild(installation.securityRebuild),
     } : null,
     candidate: candidate === null ? null : {
       version: candidate.version, arch: candidate.arch, platform: candidate.platform, executableSha256: candidate.executableSha256,
@@ -6229,7 +6230,7 @@ async function handleApi(request, response, path, state) {
           ...(plan.review ? { review: plan.review } : {}),
         });
         createSafeVpsClaudePlan(fresh);
-        if (["action", "installId", "containerId", "networkId", "network", "arch", "executableSha256", "operationLockPath", "keepsClaudeLogin"]
+        if (["action", "installId", "containerId", "imageId", "networkId", "network", "arch", "version", "executableSha256", "operationLockPath", "keepsClaudeLogin"]
           .some((key) => fresh[key] !== plan[key]) || JSON.stringify(fresh.models) !== JSON.stringify(plan.models)) {
           throw new Error("The Claude companion or its n8n selection changed. Review a fresh plan.");
         }

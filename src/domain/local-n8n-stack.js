@@ -159,7 +159,7 @@ function createInstallId(randomBytes) {
   return value.toString("hex");
 }
 
-export const STACK_TEMPLATES = Object.freeze({ 1: ["0.10", "0.12", "0.12.2"], 2: ["0.22"], 3: ["0.25"] });
+export const STACK_TEMPLATES = Object.freeze({ 1: ["0.10", "0.12", "0.12.2"], 2: ["0.22"], 3: ["0.25", "0.26"] });
 
 export function validateStackInspector(value, schema, access, port) {
   if (access === "none" || schema === 3) {

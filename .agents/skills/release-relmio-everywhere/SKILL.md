@@ -1,6 +1,8 @@
 ---
 name: release-relmio-everywhere
 description: Audit and synchronize Relmio's npm, GitHub release, hosted installer, Homebrew, Windows archive, and conditional WinGet surfaces for an explicitly authorized release. Use the repo ship workflow for merge-only work.
+metadata:
+  internal: "true"
 ---
 
 # Release Relmio everywhere

@@ -237,8 +237,9 @@ To let Claude build workflows, run Claude Code yourself and
 [connect it to n8n's MCP server](https://relmio.jpfusin.tech/docs/claude-subscription#let-claude-code-build-n8n-workflows).
 
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
-process for each text request. It needs pinned Claude Code `2.1.317` and your
-own reviewed subscription login. Since 0.24.0 the browser wizard can set up its
+process for each text request. It needs pinned Claude Code `2.1.352` and your
+own reviewed subscription login. Replace older companions for the security fix
+and give n8n the new key. Since 0.24.0 the browser wizard can set up its
 private Docker companion beside an existing n8n: choose **Claude on my server**
 in the VPS wizard (`relmio vps`) or **Claude for n8n** in the local wizard
 (`relmio local`). The VPS route and **Hosting options** are not limited to
@@ -477,7 +478,7 @@ Use Responses API: On
 The sidecar lists the selected account's text models. OpenAI documents
 `client_version` for Codex-compatible gateways, but not how it filters the
 public SIWC catalog by version. The sidecar asks as
-the newest stable Codex release on npm, never below Relmio's pin (0.160.0). It
+the newest stable Codex release on npm, never below Relmio's pin (0.179.0). It
 checks npm about every 12 hours, when n8n next asks for models. That
 request sends no credentials; `registry.npmjs.org` sees the sidecar host's IP
 address. The catalog is cached for 5 minutes. Local Codex clients and the
@@ -669,14 +670,31 @@ runner is for development and testing. For production,
 its sandbox service with Sysbox runners on infrastructure you control, or
 Daytona if a third party may process workflow data.
 
+## Build n8n workflows with your own coding agent
+
+Codex or Claude Code can connect to n8n's MCP server from n8n 2.2.0, build
+or edit workflows from 2.13.0 and test with pinned data from 2.15.0.
+Relmio never receives your MCP token. Its skill covers private connections
+for self-hosted n8n. Start with read-only access where available and
+review each run. Even pinned tests can run code or write files.
+
+```sh
+npx skills add Demonbane18/relmio --skill relmio-n8n
+```
+
+Check the credential and Base URL before running an
+[example workflow](https://github.com/Demonbane18/relmio/tree/main/examples/n8n).
+A paid OpenAI key can incur charges. See the
+[coding agent guide](https://relmio.jpfusin.tech/docs/agentic-n8n).
+
 ## Codex App Server and Chat Adapter
 
 The local **Codex App Server** keeps its WebSocket protocol and relays to the
 official Codex App Server over stdio with the selected SIWC access token and
 public Responses provider. It is a high-trust target for a native client owned
 by the same account holder, not a browser or general `/v1` service. The relay
-forwards every client JSON-RPC call except a short deny-list to the official
-App Server, which runs as the same user that owns the SIWC store. Connect only
+blocks a short list of JSON-RPC calls. The official App Server runs as the
+same user that owns the SIWC store. Connect only
 trusted local clients. Agent spawning and deferred `tool_search` are disabled;
 unsupported account/auth, connector, marketplace, plugin, and configuration
 mutations are rejected. This is not full App Server feature parity.
@@ -739,6 +757,7 @@ bundles must not hold the local bearer or call it directly.
 - https://relmio.jpfusin.tech/docs/local-models
 - https://relmio.jpfusin.tech/docs/hosting-compatibility
 - https://relmio.jpfusin.tech/docs/ai-assistant
+- https://relmio.jpfusin.tech/docs/agentic-n8n
 - https://relmio.jpfusin.tech/docs/troubleshooting
 - https://relmio.jpfusin.tech/docs/security
 - https://relmio.jpfusin.tech/changelog

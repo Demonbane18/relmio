@@ -22,11 +22,12 @@ export const RULES = [
   [/^test\/integration\/n8n-nodes\//u, ["ci", "sidecar"]],
   [/^(test|dev|qa)\//u, ["ci"]],
 
-  // Documentation. LICENSE and NOTICE ship in the npm package.
+  // Documentation. LICENSE and NOTICE ship in the npm package. The docs checks also validate the
+  // public agent skill's package entry and the n8n example workflows.
   [/^(LICENSE|NOTICE)$/u, ["docs", "packaging"]],
   [/^[^/]+\.md$/u, ["docs"]],
   [/^npm\/README\.md$/u, ["docs"]],
-  [/^(docs|design-system|tasks|\.impeccable|\.hallmark)\//u, ["docs"]],
+  [/^(docs|design-system|tasks|skills|examples|\.impeccable|\.hallmark)\//u, ["docs"]],
 
   // Hosted website and the installers it serves.
   [/^web\/public\/install\./u, ["installers"]],
@@ -83,7 +84,7 @@ export const RULES = [
   [/^src\/(domain\/assistant|domain\/assistant-templates|services\/assistant-installer)\.js$/u, ["assistant", "vps"]],
 
   // Local Docker stack and dashboard.
-  [/^src\/(domain\/local-n8n-stack|services\/local-n8n-stack-installer|services\/local-n8n-stack-credentials)\.js$/u, ["local-docker"]],
+  [/^src\/(domain\/local-n8n-stack|services\/local-n8n-stack-(?:installer|credentials|storage|upgrade))\.js$/u, ["local-docker"]],
   // The node compatibility harness also runs against the stack image pinned here.
   [/^src\/templates\/local-n8n-stack\/index\.js$/u, ["local-docker", "sidecar"]],
   [/^src\/templates\/local-n8n-stack\//u, ["local-docker"]],
