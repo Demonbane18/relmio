@@ -237,8 +237,9 @@ To let Claude build workflows, run Claude Code yourself and
 [connect it to n8n's MCP server](https://relmio.jpfusin.tech/docs/claude-subscription#let-claude-code-build-n8n-workflows).
 
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
-process for each text request. It needs pinned Claude Code `2.1.317` and your
-own reviewed subscription login. Since 0.24.0 the browser wizard can set up its
+process for each text request. It needs pinned Claude Code `2.1.352` and your
+own reviewed subscription login. Replace older companions for the security fix
+and give n8n the new key. Since 0.24.0 the browser wizard can set up its
 private Docker companion beside an existing n8n: choose **Claude on my server**
 in the VPS wizard (`relmio vps`) or **Claude for n8n** in the local wizard
 (`relmio local`). The VPS route and **Hosting options** are not limited to
@@ -477,7 +478,7 @@ Use Responses API: On
 The sidecar lists the selected account's text models. OpenAI documents
 `client_version` for Codex-compatible gateways, but not how it filters the
 public SIWC catalog by version. The sidecar asks as
-the newest stable Codex release on npm, never below Relmio's pin (0.160.0). It
+the newest stable Codex release on npm, never below Relmio's pin (0.179.0). It
 checks npm about every 12 hours, when n8n next asks for models. That
 request sends no credentials; `registry.npmjs.org` sees the sidecar host's IP
 address. The catalog is cached for 5 minutes. Local Codex clients and the
@@ -686,8 +687,8 @@ The local **Codex App Server** keeps its WebSocket protocol and relays to the
 official Codex App Server over stdio with the selected SIWC access token and
 public Responses provider. It is a high-trust target for a native client owned
 by the same account holder, not a browser or general `/v1` service. The relay
-forwards every client JSON-RPC call except a short deny-list to the official
-App Server, which runs as the same user that owns the SIWC store. Connect only
+blocks a short list of JSON-RPC calls. The official App Server runs as the
+same user that owns the SIWC store. Connect only
 trusted local clients. Agent spawning and deferred `tool_search` are disabled;
 unsupported account/auth, connector, marketplace, plugin, and configuration
 mutations are rejected. This is not full App Server feature parity.

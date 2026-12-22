@@ -7,6 +7,7 @@ import {
   GROK_BUILD_CLI_VERSION, NODE_22_IMAGE, NODE_24_IMAGE,
   createCodexChatComposeFile, createCodexChatConfig, createCodexChatDockerfile,
   createCodexComposeFile, createCodexConfig, createCodexDockerfile,
+  createCodexChatRequirements, createCodexRequirements,
   createGrokBuildComposeFile, createGrokBuildDockerfile,
   createLocalDockerignore, createLocalDeploymentPlan,
   validateLocalTarget,
@@ -72,6 +73,10 @@ test("generated Codex contexts use the same protected owner and public Responses
     assert.match(config, /"\/home\/node\/\.relmio-siwc" = "deny"/);
     assert.match(config, /\[agents\]\s+enabled = false/);
     assert.doesNotMatch(config, /forced_login_method|cli_auth_credentials_store/);
+  }
+  for (const settings of [adapterConfig, directConfig, createCodexChatRequirements(), createCodexRequirements()]) {
+    assert.match(settings, /^\[features\]\n[\s\S]*^multi_agent_v2 = false$/mu);
+    assert.match(settings, /^\[features\]\n[\s\S]*^multi_agent = false$/mu);
   }
   assert.match(adapterConfig, /relmio-chat-readonly/);
   assert.match(directConfig, /relmio-workspace/);

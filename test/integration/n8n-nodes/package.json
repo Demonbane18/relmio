@@ -11,7 +11,10 @@
     "@langchain/openai": "1.4.4",
     "ai": "7.0.74",
     "ai-7.0.150": "npm:ai@7.0.150",
+    "ai-7.0.185": "npm:ai@7.0.185",
     "ai-sdk-openai-4.0.104": "npm:@ai-sdk/openai@4.0.104",
+    "ai-sdk-openai-4.0.126": "npm:@ai-sdk/openai@4.0.126",
+    "ai-sdk-openai-compatible-3.0.97": "npm:@ai-sdk/openai-compatible@3.0.97",
     "openai": "6.46.0",
     "zod": "3.25.76"
   }

@@ -239,7 +239,7 @@ test("local init, owner answers and local prepare produce a launch the launcher 
   const root = await workspace(t);
   const directory = join(root, "setup");
   // Synthetic inert bytes only; nothing executes this file.
-  const executable = join(root, "claude-2.1.317");
+  const executable = join(root, "claude-2.1.352");
   await writeFile(executable, "synthetic-native-candidate\n", { mode: 0o700 });
   const local = (argumentsList, answers = [], hours = []) => {
     const asked = [];
@@ -317,7 +317,7 @@ test("local init, owner answers and local prepare produce a launch the launcher 
 test("a failed renewal write preserves the previous launch file and removes its partial staging file", async (t) => {
   const root = await workspace(t);
   const directory = join(root, "setup");
-  const executable = join(root, "claude-2.1.317");
+  const executable = join(root, "claude-2.1.352");
   await writeFile(executable, "synthetic-native-candidate\n", { mode: 0o700 });
   const local = (command, prepareLocal) => run(["local", command, directory, "--claude", executable], {
     initLocal: undefined,
@@ -346,7 +346,7 @@ test("a failed renewal write preserves the previous launch file and removes its 
 test("a staging file left by an interrupted renewal does not block the next renewal", async (t) => {
   const root = await workspace(t);
   const directory = join(root, "setup");
-  const executable = join(root, "claude-2.1.317");
+  const executable = join(root, "claude-2.1.352");
   await writeFile(executable, "synthetic-native-candidate\n", { mode: 0o700 });
   const local = (command) => run(["local", command, directory, "--claude", executable], {
     initLocal: undefined, prepareLocal: undefined, ask: async () => "y",
@@ -365,7 +365,7 @@ test("a staging file left by an interrupted renewal does not block the next rene
 test("local init and prepare reject linked, shared, or nonempty account paths before writing", async (t) => {
   const root = await workspace(t);
   t.after(() => chmod(join(root, "contaminated", "account", "empty"), 0o700).catch(() => {}));
-  const executable = join(root, "claude-2.1.317");
+  const executable = join(root, "claude-2.1.352");
   await writeFile(executable, "synthetic-native-candidate\n", { mode: 0o700 });
   const attempt = (directory, command) => run(
     ["local", command, directory, "--claude", executable],
@@ -586,9 +586,9 @@ exit 1
   const launch = {
     schemaVersion: 2,
     accountRoot: "/data/account",
-    executable: "/opt/claude/2.1.317/claude",
+    executable: "/opt/claude/2.1.352/claude",
     executableSha256: "ab".repeat(32),
-    version: "2.1.317",
+    version: "2.1.352",
     models: ["claude-haiku-5-5", "claude-sonnet-5-5"],
     companionHost: "relmio-claude",
     port: 14502,
@@ -600,7 +600,7 @@ exit 1
       effectivePolicyReviewed: true,
       nativeAuthAndBillingReviewed: true,
       policyChangesControlled: true,
-      runtime: { executable: "/opt/claude/2.1.317/claude", marker: "keep" },
+      runtime: { executable: "/opt/claude/2.1.352/claude", marker: "keep" },
     },
     untouched: "keep-me",
   };

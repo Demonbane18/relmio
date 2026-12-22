@@ -459,12 +459,17 @@ async function localGuideStates() {
     localScript("const CLAUDE_REVIEW_KEYS", "\nconst token = readWizardSession"),
     localScript("function hasExactKeys", "\nfunction isSafeAssistantUrl"),
     localScript("function localTime(iso)", "\nfunction isDashboardSnapshotStale"),
+    localScript("const SECURITY_REBUILD_TEXT", "\nfunction normalizeEndpointDashboardSnapshot"),
     localScript("function normalizeN8nClaudeDashboardSnapshot", "\nfunction normalizeDashboardServiceSnapshot"),
     localScript("function readClaudeReview(kind)", "\nfunction isN8nLocalModel(target)"),
     localScript('element("claude-check-sign-in").addEventListener', '\nfor (const action of ["renew"'),
     "({ renderClaudeManagement, renderClaudeInstallResult, setClaudeOneTimeKey });",
   ].join("\n"), context);
+  ui.renderClaudeManagement({ ...claudeSnapshot(), securityRebuild: ["claude-code"] });
+  for (const id of ["claude-terminal", "claude-models-check", "claude-renew"]) assertTipVisible(dom, "local", id, false);
+  assertTipVisible(dom, "local", "claude-sign-out", true);
   ui.renderClaudeManagement(claudeSnapshot());
+  assertTipVisible(dom, "local", "claude-terminal", true);
   assert.equal(element("claude-auth-status").dataset.guideState, "unchecked");
   assert.equal(tipDone(guideTip("local", "claude-check"), dom.probe), false);
   assertTipVisible(dom, "local", "claude-key", false);
@@ -525,7 +530,16 @@ async function vpsGuideStates() {
     relmioGuide: { clearError() {}, error(error) { throw error; } },
   });
   await new Promise(resolve => setImmediate(resolve));
+  const current = status;
+  element("container").value = "n8n";
+  element("network").value = "n8n_default";
+  status = { ...current, installation: { ...current.installation, securityRebuild: ["claude-code"], approvalExpired: true } };
   await ui.refreshStatus();
+  for (const id of ["command", "approval-expired", "renew"]) assertTipVisible(dom, "claude-vps", id, false);
+  assertTipVisible(dom, "claude-vps", "replace-key", true);
+  status = current;
+  await ui.refreshStatus();
+  assertTipVisible(dom, "claude-vps", "command", true);
   assert.equal(element("login-state").dataset.guideState, "unchecked");
   assert.equal(tipDone(guideTip("claude-vps", "auth"), dom.probe), false);
   assertTipVisible(dom, "claude-vps", "key", false);

@@ -296,11 +296,14 @@ nobody else uses this n8n: their Assistant chats would use your ChatGPT plan.
 
 How the sidecar handles the Assistant's requests:
 
-- n8n's model check asks for at most 16 output tokens. Sign in with ChatGPT
-  doesn't accept an output-token cap, so the sidecar drops it and the
-  16-token cap is not enforced.
-- In tool steps and follow-up messages, the Assistant refers to its earlier
-  reasoning and replies by ID instead of sending them again. The sidecar
+- In n8n 3.6, leave **API format** on **Automatic** for a GPT model.
+  It tries Responses first and uses Chat Completions if the endpoint lacks
+  that route. Choosing a specific format turns off fallback.
+- The n8n 3.6 model check no longer sets a token limit. The sidecar drops
+  the 16-token limit older versions request because Sign in with ChatGPT
+  doesn't support it.
+- When the Assistant refers to earlier reasoning and replies by ID instead
+  of sending them again, the sidecar
   keeps them in memory from completed responses and puts them back into the
   request. The memory is never written to disk, holds at most 4,096 items or
   32 MiB, and keeps each item for up to 6 hours. A sidecar restart or update

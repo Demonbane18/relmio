@@ -20,7 +20,8 @@ const HOUR = 3_600_000;
 const TOKEN = 'fake-siwc-access-token-0123456789';
 const REGISTRATION = 'registration-0001';
 const PINNED = CODEX_CLI_VERSION;
-const LATEST = '0.161.0';
+const LATEST = '1.0.0';
+const SHARED = '1.1.0';
 const OLD_NOTICE = 'model-checks-2026-01-01';
 const MISSING_ROOT = '/nonexistent/relmio-model-discovery';
 const iso = ms => new Date(ms).toISOString();
@@ -105,7 +106,7 @@ test('the catalog version is the newest stable Codex release on npm, checked at 
   const resolveWith = (cache, answer) => resolveCatalogClientVersion({ pinned: PINNED, cache, now: () => T0,
     fetchImpl: async (url, options) => { calls.push({ url, options }); return answer(); } });
 
-  for (const [latest, expected] of [['0.161.2', '0.161.2'], ['0.159.9', PINNED], ['0.99.0', PINNED], ['0.160.10', '0.160.10'], ['1.0.0', '1.0.0']]) {
+  for (const [latest, expected] of [['0.180.2', '0.180.2'], ['0.160.0', PINNED], ['0.99.0', PINNED], ['0.179.10', '0.179.10'], [LATEST, LATEST]]) {
     const cache = {};
     assert.equal(await resolveWith(cache, () => Response.json({ name: '@openai/codex', version: latest })), expected, latest);
     assert.deepEqual(cache, { version: latest, fetchedAt: T0 });
@@ -117,9 +118,9 @@ test('the catalog version is the newest stable Codex release on npm, checked at 
   assert.ok(request.options.signal instanceof AbortSignal);
 
   calls.length = 0;
-  assert.equal(await resolveWith({ version: LATEST, fetchedAt: T0 - VERSION_TTL_MS + 1 }, () => Response.json({ version: '0.170.0' })), LATEST);
+  assert.equal(await resolveWith({ version: LATEST, fetchedAt: T0 - VERSION_TTL_MS + 1 }, () => Response.json({ version: SHARED })), LATEST);
   assert.equal(calls.length, 0, 'a check younger than 12 h is reused');
-  assert.equal(await resolveWith({ version: LATEST, fetchedAt: T0 - VERSION_TTL_MS }, () => Response.json({ version: '0.170.0' })), '0.170.0');
+  assert.equal(await resolveWith({ version: LATEST, fetchedAt: T0 - VERSION_TTL_MS }, () => Response.json({ version: SHARED })), SHARED);
   assert.equal(calls.length, 1);
 
   for (const version of ['0.162.0-alpha.1', '0.162', 'v0.162.0', '12345.0.0', 162, null]) {
@@ -132,7 +133,7 @@ test('the catalog version is the newest stable Codex release on npm, checked at 
     () => { throw new Error(`offline ${TOKEN}`); },
     () => new Response('busy', { status: 503 }),
     () => new Response('{"version":'),
-    () => new Response(JSON.stringify({ version: '0.170.0', padding: 'x'.repeat(1024 * 1024) })),
+    () => new Response(JSON.stringify({ version: SHARED, padding: 'x'.repeat(1024 * 1024) })),
     () => Response.json(null),
   ];
   for (const failure of failures) {
@@ -142,7 +143,7 @@ test('the catalog version is the newest stable Codex release on npm, checked at 
     assert.equal(await resolveWith({}, failure), PINNED);
   }
   calls.length = 0;
-  assert.equal(await resolveWith({ fetchedAt: T0 - 1 }, () => Response.json({ version: '0.170.0' })), PINNED);
+  assert.equal(await resolveWith({ fetchedAt: T0 - 1 }, () => Response.json({ version: SHARED })), PINNED);
   assert.equal(calls.length, 0, 'a failed check also waits 12 h');
 });
 
@@ -290,18 +291,27 @@ test('concurrent callers share one catalog request, and a caller that gives up d
 
 test('processes share one npm check through the store, except a check dated in the future', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
-  await seedWith(storageRoot, storeJson({ checksEnabled: false, consent: null, codexRelease: { version: '0.162.0', checkedAt: iso(T0 - HOUR) } }));
+  await seedWith(storageRoot, storeJson({ checksEnabled: false, consent: null, codexRelease: { version: SHARED, checkedAt: iso(T0 - HOUR) } }));
   const shared = harness({ storageRoot });
-  assert.equal((await shared.discovery.listModels()).clientVersion, '0.162.0');
+  assert.equal((await shared.discovery.listModels()).clientVersion, SHARED);
   assert.equal(shared.calls.npm.length, 0);
-  assert.equal(shared.calls.catalog[0].url, 'https://api.openai.com/v1/models?client_version=0.162.0');
+  assert.equal(shared.calls.catalog[0].url, `https://api.openai.com/v1/models?client_version=${SHARED}`);
 
   await seedWith(storageRoot, storeJson({ checksEnabled: false, consent: null,
-    codexRelease: { version: '0.162.0', checkedAt: iso(T0 + 2 * VERSION_TTL_MS) } }));
+    codexRelease: { version: SHARED, checkedAt: iso(T0 + 2 * VERSION_TTL_MS) } }));
   const skewed = harness({ storageRoot });
   assert.equal((await skewed.discovery.listModels()).clientVersion, LATEST);
   assert.equal(skewed.calls.npm.length, 1);
   assert.deepEqual((await readStoreFile(storageRoot)).codexRelease, { version: LATEST, checkedAt: iso(T0) });
+});
+
+test('an unexpired npm check from an older install cannot lower the catalog client version', { skip: containerStoreSkip }, async t => {
+  const storageRoot = await root(t);
+  await seedWith(storageRoot, storeJson({ codexRelease: { version: '0.160.0', checkedAt: iso(T0 - HOUR) } }));
+  const { calls, discovery } = harness({ storageRoot });
+  assert.equal((await discovery.listModels()).clientVersion, '0.179.0');
+  assert.equal(calls.catalog[0].url, 'https://api.openai.com/v1/models?client_version=0.179.0');
+  assert.equal(calls.npm.length, 0);
 });
 
 test('status asks no npm and writes nothing; without a shared npm check it asks as the pin', async t => {
@@ -316,10 +326,10 @@ test('status asks no npm and writes nothing; without a shared npm check it asks 
 test('status reads the last shared npm check as it is and writes nothing; listing still makes the 12 h check', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
   await seedWith(storageRoot, storeJson({ checksEnabled: false, consent: null,
-    codexRelease: { version: '0.162.0', checkedAt: iso(T0 - 2 * VERSION_TTL_MS) } }));
+    codexRelease: { version: SHARED, checkedAt: iso(T0 - 2 * VERSION_TTL_MS) } }));
   const before = await readFile(storeFile(storageRoot));
   const shared = harness({ storageRoot });
-  assert.equal((await shared.discovery.status()).clientVersion, '0.162.0', 'an old shared check is used as it is');
+  assert.equal((await shared.discovery.status()).clientVersion, SHARED, 'an old shared check is used as it is');
   assert.equal(shared.calls.npm.length, 0);
   assert.deepEqual([await readFile(storeFile(storageRoot)), await readdir(storeDir(storageRoot))], [before, [`${REGISTRATION}.json`]]);
 
@@ -734,10 +744,10 @@ test('turning checks on probes first, then saves the setting and approval in one
 
 test('turning checks off makes no network call, clears the approval and reports from the cached catalog', { skip: containerStoreSkip }, async t => {
   const storageRoot = await root(t);
-  await seedWith(storageRoot, storeJson({ codexRelease: { version: '0.162.0', checkedAt: iso(T0 - HOUR) } }));
+  await seedWith(storageRoot, storeJson({ codexRelease: { version: SHARED, checkedAt: iso(T0 - HOUR) } }));
   const cold = harness({ storageRoot });
   assert.deepEqual(await cold.discovery.setChecks({ enabled: false }),
-    { checksEnabled: false, clientVersion: '0.162.0', catalogCheckedAt: null, models: [] });
+    { checksEnabled: false, clientVersion: SHARED, catalogCheckedAt: null, models: [] });
   assert.equal(networkCalls(cold.calls), 0);
   const saved = await readStoreFile(storageRoot);
   assert.deepEqual([saved.checksEnabled, saved.consent, saved.models], [false, null, { 'gpt-6-sol': record('verified', MINUTE) }]);

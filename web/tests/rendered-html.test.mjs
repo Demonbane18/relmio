@@ -225,7 +225,7 @@ test("public pages use their own canonical and social URL despite tracking param
 test("the leftover image sign-in link reaches its guide heading", async () => {
   const response = await requestApp("/docs/vps-and-n8n");
   const html = await response.text();
-  const target = html.match(/href="#(check-for-a-leftover-image-sign-in)"/u)?.[1];
+  const target = html.match(/href="#(image-sign-in-after-replacement)"/u)?.[1];
   assert.ok(target);
   assert.ok(html.includes(`<h4 id="${target}">`));
 });
