@@ -304,32 +304,165 @@ test("an expired same-boot foreign lease reclaims atomically without probing the
   await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
 });
 
-test("an opt-in prior-boot claim is dead despite a reset monotonic clock", async (t) => {
-  const { lockPath } = await createFixture(t);
-  await writeClaim(lockPath, publication({
-    namespaceIdentity: "linux:12345678-1234-1234-1234-123456789abc:pid:4026532001",
-    acquiredAt: 9_000_000,
-  }));
-  const release = await acquireLocalIntegrationLifecycleLock({
+const linuxOnly = { skip: process.platform === "win32" && "Linux owner-mode checks require POSIX permissions" };
+const firstBoot = "12345678-1234-1234-1234-123456789abc";
+const nextBoot = "87654321-1234-1234-1234-123456789abc";
+const machine = "0123456789abcdef0123456789abcdef";
+
+function linuxOptions(lockPath, boot, machineId, start = 123) {
+  return {
     ...lockOptions(lockPath),
-    getPidNamespaceIdentity: async () => "linux:87654321-1234-1234-1234-123456789abc:pid:4026532002",
-    leaseMs: 600_000, leaseNow: () => 1,
+    platform: "linux",
+    fileSystem: { ...fileSystem, async readFile(path, ...args) {
+      if (path !== "/etc/machine-id") return readFile(path, ...args);
+      if (machineId === null) throw Object.assign(new Error("unavailable"), { code: "ENOENT" });
+      return `${machineId}\n`;
+    } },
+    getPidNamespaceIdentity: async () => `linux:${boot}:pid:4026532001`,
+    getProcessIdentity: async () => ({ state: "active", startIdentity: `linux:${boot}:${start}` }),
+  };
+}
+
+test("a reboot on the same Linux machine reclaims the operation and interrupted arbitration without a lease", linuxOnly, async t => {
+  const { lockPath } = await createFixture(t);
+  const owner = linuxOptions(lockPath, firstBoot, machine);
+  await acquireLocalIntegrationLifecycleLock(owner);
+  await acquireLocalIntegrationLifecycleLock({ ...owner, lockPath: join(lockPath, ".reclaim") });
+  const ownerPath = join(lockPath, ".owner.json");
+  assert.ok(!(await readFile(ownerPath, "utf8")).includes(machine));
+  const release = await acquireLocalIntegrationLifecycleLock(linuxOptions(lockPath, nextBoot, machine));
+  assert.equal(JSON.parse(await readFile(ownerPath, "utf8")).processNamespaceIdentity, `linux:${nextBoot}:pid:4026532001`);
+  await release();
+  await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
+});
+
+test("an opt-in prior-boot claim on the same machine is dead despite a reset monotonic clock", linuxOnly, async t => {
+  const { lockPath } = await createFixture(t);
+  await acquireLocalIntegrationLifecycleLock({
+    ...linuxOptions(lockPath, firstBoot, machine), atomicPublication: true, leaseNow: () => 9_000_000,
+  });
+  const release = await acquireLocalIntegrationLifecycleLock({
+    ...linuxOptions(lockPath, nextBoot, machine), atomicPublication: true, leaseMs: 600_000, leaseNow: () => 1,
   });
   await release();
   await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
+});
+
+test("a prior-boot lease without a fingerprint survives a backwards wall clock and a full clock-skew margin", async t => {
+  const { lockPath } = await createFixture(t);
+  const claim = {
+    ...publication({ namespaceIdentity: `linux:${firstBoot}:pid:4026532001`, acquiredAt: 9_000_000 }),
+    publishedAtMs: 1_700_000_000_000,
+  };
+  await writeClaim(lockPath, claim);
+  const options = {
+    ...lockOptions(lockPath), getPidNamespaceIdentity: async () => `linux:${nextBoot}:pid:4026532002`,
+    leaseMs: 600_000, leaseNow: () => 1,
+  };
+  for (const age of [-1, 600_000, 600_001, 1_200_000]) {
+    await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
+      ...options, now: () => claim.publishedAtMs + age,
+    }));
+    assert.deepEqual(JSON.parse(await readFile(join(lockPath, ".owner.json"), "utf8")), claim);
+  }
+  const release = await acquireLocalIntegrationLifecycleLock({
+    ...options, now: () => claim.publishedAtMs + 1_200_001,
+  });
+  await release();
+  await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
+});
+
+test("a different Linux boot cannot override a machine binding or an unexpired lease", linuxOnly, async t => {
+  const dayLater = NOW + 86_400_000;
+  for (const [name, oldId, newId, wallTime = NOW] of [
+    ["another machine", machine, "abcdef0123456789abcdef0123456789", dayLater],
+    ["unreadable machine", machine, null, dayLater],
+    ["uninitialized machines", "0".repeat(32), "0".repeat(32)],
+    ["invalid machines", "uninitialized", "uninitialized"],
+    ["old owner without a machine identifier", undefined, machine],
+  ]) {
+    await t.test(name, async subtest => {
+      const { lockPath } = await createFixture(subtest);
+      if (oldId === undefined) {
+        await writeClaim(lockPath, publication({ namespaceIdentity: `linux:${firstBoot}:pid:42`, acquiredAt: 1 }));
+      } else {
+        await acquireLocalIntegrationLifecycleLock(linuxOptions(lockPath, firstBoot, oldId));
+      }
+      const ownerPath = join(lockPath, ".owner.json");
+      const before = await readFile(ownerPath, "utf8");
+      for (const leaseMs of [600_000, null]) {
+        await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
+          ...linuxOptions(lockPath, nextBoot, newId), leaseMs,
+          now: () => wallTime,
+        }), { code: "RELMIO_LOCK_UNVERIFIED" });
+        assert.equal(await readFile(ownerPath, "utf8"), before);
+      }
+    });
+  }
+});
+
+test("on the same boot a live Linux owner wins even after lease expiry, but a reused PID does not", linuxOnly, async t => {
+  const { lockPath } = await createFixture(t);
+  const owner = linuxOptions(lockPath, firstBoot, machine);
+  const original = await acquireLocalIntegrationLifecycleLock({ ...owner, leaseNow: () => 1 });
+  const ownerPath = join(lockPath, ".owner.json");
+  const before = await readFile(ownerPath, "utf8");
+  await assert.rejects(() => acquireLocalIntegrationLifecycleLock(
+    linuxOptions(lockPath, firstBoot, "9".repeat(32), 456),
+  ), { code: "RELMIO_LOCK_UNVERIFIED" });
+  await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
+    ...owner, leaseMs: 600_000, leaseNow: () => 700_000,
+  }), { code: "RELMIO_LOCK_BUSY" });
+  assert.equal(await readFile(ownerPath, "utf8"), before);
+  const release = await acquireLocalIntegrationLifecycleLock(linuxOptions(lockPath, firstBoot, machine, 456));
+  await assert.rejects(original);
+  assert.equal(JSON.parse(await readFile(ownerPath, "utf8")).processStartIdentity, `linux:${firstBoot}:456`);
+  await release();
+});
+
+test("release preserves a Linux claim whose machine binding changed", linuxOnly, async t => {
+  const { lockPath } = await createFixture(t);
+  const release = await acquireLocalIntegrationLifecycleLock(linuxOptions(lockPath, firstBoot, machine));
+  const ownerPath = join(lockPath, ".owner.json");
+  const owner = JSON.parse(await readFile(ownerPath, "utf8"));
+  const replacement = JSON.stringify({ ...owner, machineFingerprint: "f".repeat(64) });
+  await writeFile(ownerPath, replacement);
+  await assert.rejects(release);
+  assert.equal(await readFile(ownerPath, "utf8"), replacement);
+});
+
+test("macOS and Windows keep host PID checks without reading a Linux machine identifier", async t => {
+  for (const platform of ["darwin", "win32"]) {
+    if (platform === "darwin" && process.platform === "win32") continue;
+    const { lockPath } = await createFixture(t);
+    let machineReads = 0;
+    const options = {
+      ...lockOptions(lockPath), platform,
+      getPidNamespaceIdentity: undefined,
+      fileSystem: { ...fileSystem, async readFile(path, ...args) {
+        if (path === "/etc/machine-id") machineReads++;
+        return readFile(path, ...args);
+      } },
+    };
+    const release = await acquireLocalIntegrationLifecycleLock(options);
+    await assert.rejects(() => acquireLocalIntegrationLifecycleLock(options), { code: "RELMIO_LOCK_BUSY" });
+    await release();
+    assert.equal(machineReads, 0);
+  }
 });
 
 test("missing lease timestamp or boot proof cannot enable ambiguous age reclamation", async (t) => {
   const boot = "12345678-1234-1234-1234-123456789abc";
   for (const claim of [
     publication({ namespaceIdentity: `linux:${boot}:pid:4026532001` }),
+    publication({ namespaceIdentity: `linux:${nextBoot}:pid:4026532001` }),
     publication({ namespaceIdentity: "test:foreign-namespace", acquiredAt: 1000 }),
   ]) {
     const { lockPath } = await createFixture(t);
     await writeClaim(lockPath, claim);
     await assert.rejects(() => acquireLocalIntegrationLifecycleLock({
       ...lockOptions(lockPath), getPidNamespaceIdentity: async () => `linux:${boot}:pid:4026532002`,
-      leaseMs: 600_000, leaseNow: () => 9_000_000,
+      leaseMs: 600_000, leaseNow: () => 9_000_000, now: () => 86_400_000,
     }));
     assert.deepEqual(JSON.parse(await readFile(join(lockPath, ".owner.json"), "utf8")), claim);
   }

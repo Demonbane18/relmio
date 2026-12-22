@@ -187,8 +187,8 @@ export const GUIDE = {
           id: "policy",
           target: "[data-review=effectivePolicyReviewed]",
           action: "check",
-          title: "Review the effective policy",
-          say: "Check that policy permits this use. Managed hooks and plugins can run even in safe mode. Do not continue if they run commands, add tools or change sign-in or models.",
+          title: "Check Claude Code settings",
+          say: "Review the server's managed settings, hooks, helpers and MCP servers. Check that none runs commands, adds tools or changes sign-in or models. Anthropic has not confirmed this use is allowed, and access may stop.",
           done: "checked",
         },
         {
@@ -196,7 +196,7 @@ export const GUIDE = {
           target: "[data-review=nativeAuthAndBillingReviewed]",
           action: "check",
           title: "Review sign-in and billing",
-          say: "Use your own Claude Pro or Max plan with extra usage off. You complete sign-in in your own terminal.",
+          say: "Use only your own Claude Pro or Max plan with extra usage off. Sign in yourself in your terminal.",
           find: "Extra usage is a setting in your Claude account. Turn it off before you sign in.",
           done: "checked",
         },
@@ -205,7 +205,7 @@ export const GUIDE = {
           target: "[data-review=policyChangesControlled]",
           action: "check",
           title: "Keep reviewed settings unchanged",
-          say: "Keep the reviewed runtime and policy unchanged. Approval lasts 7 days minus 1 hour, then you review again.",
+          say: "Keep the reviewed runtime and settings unchanged. Approval lasts 7 days minus 1 hour, then you review again.",
           done: "checked",
         },
         {

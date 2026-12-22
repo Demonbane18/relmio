@@ -274,8 +274,12 @@ are not supported on the VPS.
    with `uname -m`: `x86_64` becomes `amd64`, `aarch64` or `arm64` becomes
    `arm64`, and anything else is refused. Choose the models (Sonnet 5.5 is
    preselected; Haiku 5.5 and Opus 5.5 are optional; Fable is refused) and
-   answer the four review questions. The four checkboxes start unchecked and
-   all of them must be checked.
+   complete all four checks. They start unchecked. Review the companion's
+   managed Claude Code settings, hooks, helpers and MCP servers. Stop if any
+   can run commands, add tools or change sign-in or models. Use only your own
+   plan and keep extra usage off. Anthropic has not confirmed this use is
+   allowed and access may stop. Ticking the box records your technical
+   review and awareness of that risk, not permission from Anthropic.
 5. Read the plan and confirm it. The plan lists the install folder, endpoint,
    architecture, models and approval expiry. It states that n8n is not changed
    or restarted and that no port is published. Relmio then writes to

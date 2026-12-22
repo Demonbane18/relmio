@@ -123,6 +123,24 @@ finished. The server also closes an authenticated SSH session after 15 minutes
 of inactivity. An active VPS operation holds a bounded lease, so discovery or
 an approved install is not interrupted by that idle timer.
 
+## Recover a local lock after a power loss
+
+On Linux, retry the dashboard or companion action. Relmio can clear a lock
+from a previous boot when it can verify that the same computer created it.
+An older lock without a machine fingerprint cannot prove that after a reboot.
+A different computer using the same home folder may still be working.
+
+If Relmio cannot verify the lock, check every computer sharing the home
+folder. Wait for operations to finish and use `relmio stop` on each running
+dashboard. Only after confirming that no Relmio process is using the lock,
+have an administrator move just that lock folder aside, then retry. If you
+cannot confirm this, leave it alone.
+
+The dashboard uses `.relmio/control.lock` and `.relmio.bootstrap.lock` under
+your home folder by default. Companion operation locks use
+`.relmio-local-n8n-<companion>.lock` there. Do not move the whole `.relmio`
+folder, a session lock, or the Claude account lock inside its login volume.
+
 ## Upgrading an older API installation
 
 The dashboard does not show or manage legacy API-key endpoints. Upgrading

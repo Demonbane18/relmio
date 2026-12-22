@@ -18,13 +18,14 @@ import {
   installSidecar, manageVpsSiwcInstallation, reviewVpsLegacyMigration, reviewVpsSiwcReplacement, reviewVpsSiwcTarget,
   reviewVpsSiwcResume, reconcileVpsSiwcHandoff, reviewVpsSiwcRuntimeUpdate, updateVpsSiwcRuntime,
 } from "../services/installer.js";
+import { imageStatusView, validImageAttempt } from "../domain/codex-images.js";
 import { usageView } from "../services/model-discovery.mjs";
 import { inspectVpsSuperGrok, reviewVpsSuperGrok, installVpsSuperGrok, changeVpsSuperGrok, getVpsGrokLoginStatus, discoverVpsGrokModels } from "../services/vps-supergrok.js";
 import { getVpsClaudeStatus, reviewVpsClaude, applyVpsClaude, getVpsClaudeAuthStatus, discoverVpsClaudeModels, vpsClaudeLoginCommand } from "../services/vps-claude.js";
 import { CLAUDE_COMPANION } from "../claude/companion.js";
 import { validModels } from "../claude/launcher.js";
 import { inspectVpsLocalModel, reviewVpsLocalModel, installVpsLocalModel, changeVpsLocalModel, getVpsLocalModelOperationStatus } from "../services/vps-local-model.js";
-import { installAssistant } from "../services/assistant-installer.js";
+import { installAssistant, reviewAssistant } from "../services/assistant-installer.js";
 import { getAuthStatus, listAuthRegistrations, startOAuthLogin } from "../services/oauth.js";
 import {
   acknowledgePlanUse, getSelectedRegistration, readRegistration, resolveSiwcStorageRoot,
@@ -207,6 +208,7 @@ const defaultServices = {
   getVpsClaudeStatus, reviewVpsClaude, applyVpsClaude, getVpsClaudeAuthStatus, discoverVpsClaudeModels,
   inspectVpsLocalModel, reviewVpsLocalModel, installVpsLocalModel, changeVpsLocalModel, getVpsLocalModelOperationStatus,
   installAssistant,
+  reviewAssistant,
   getManagedLocalEndpointStatus,
   getLocalDockerStatus,
   getLocalDashboardStatus,
@@ -903,8 +905,6 @@ function requireReviewedVpsOwnerTarget(state, containerName, networkName) {
   return prior.reviewedTarget;
 }
 
-const CODEX_IMAGES_VERIFICATION_URL = "https://auth.openai.com/codex/device";
-const CODEX_IMAGES_STATES = new Set(["off", "pending", "signed-in", "reauthorize", "unavailable"]);
 // The image sign-out that local SIWC sign-out and removal run first; "unknown" means it could not run.
 const IMAGES_REVOCATIONS = new Set(["confirmed", "unconfirmed", "not-applicable", "unknown"]);
 const VPS_MODEL_STATES = new Set(["verified", "failed", "unchecked"]);
@@ -914,9 +914,9 @@ const VPS_MODEL_STOP_REASONS = new Set(["usage_limit", "reauthorize", "probe_rej
 const VPS_ADDON_TARGET_MS = 20 * 60_000;
 
 // An add-on target stored by a status check serves only this connection until it expires.
-function requireVpsAddonTarget(state, key, message, { pending = false } = {}) {
+function requireVpsAddonTarget(state, key, message) {
   const target = state[key];
-  if (!target || target.expiresAt <= Date.now() || (pending && !target.pending) ||
+  if (!target || target.expiresAt <= Date.now() ||
       !VPS_IDENTITY_FIELDS.every((field) => target.reviewedTarget[field] === state.connectionIdentity?.[field])) {
     throw Object.assign(new Error(message), { statusCode: 409, recovery: "review-again" });
   }
@@ -933,31 +933,49 @@ function isoTime(value) {
     Number.isFinite(Date.parse(value));
 }
 
+function requireImageAction(body, polling, target, allowForget = false) {
+  const cancel = body?.action === "login-cancel";
+  const forget = allowForget && body?.action === "forget-revocation";
+  const retry = forget || body?.action === "sign-out" && target?.revocationId;
+  requireExactRequestBody(body, polling ? ["targetId", "attemptId"] : cancel ? ["targetId", "action", "confirmed", "attemptId"]
+    : retry ? ["targetId", "action", "confirmed", "revocationId"] : ["targetId", "action", "confirmed"], "Check image generation again.");
+  if (!polling && ((!forget && !["login-start", "login-cancel", "sign-out"].includes(body.action)) || body.confirmed !== true)) {
+    throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
+  }
+  if (!target || !tokenMatches(body.targetId, target.targetId) || (target.attemptId && !polling && !cancel)) {
+    throw Object.assign(new Error("Check image generation again for this connection."), { statusCode: 409, recovery: "review-again" });
+  }
+  if (retry && (!validImageAttempt(body.revocationId) || body.revocationId !== target?.revocationId)) {
+    throw Object.assign(new Error("Check the image sign-out again."), { statusCode: 409, recovery: "review-again" });
+  }
+  if ((polling || cancel) && (!validImageAttempt(body.attemptId) || body.attemptId !== target?.attemptId ||
+      (polling && !target.polling))) {
+    throw Object.assign(new Error("Check the pending image sign-in again."), { statusCode: 409, recovery: "review-again" });
+  }
+}
+
+// A new review invalidates older tabs. Only a confirmed start, not a status
+// read, authorizes polling the displayed attempt.
+function imageTarget(view, registrationId, containerId, previous, action, reviewedTarget) {
+  if (view.state === "unavailable") return null;
+  const attemptId = view.pending?.attemptId;
+  const polling = !!attemptId && (action === "login-start" ||
+    action === "login-poll" && previous.attemptId === attemptId && previous.containerId === containerId);
+  if (attemptId && !polling) view.pending.polling = false;
+  const targetId = action && previous ? previous.targetId : randomUUID();
+  view.targetId = targetId;
+  return { targetId, registrationId, containerId, reviewedTarget, attemptId, polling, revocationId: view.revocationId,
+    expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+}
+
 // Only known add-on fields reach the browser; tokens, device IDs and sidecar output never do.
 function copyCodexImagesStatus(result) {
-  const { state, account, pending } = result ?? {};
-  if (!CODEX_IMAGES_STATES.has(state) || !/^[a-f0-9]{64}$/u.test(result.containerId ?? "") ||
-      (account !== undefined && (!/^[A-Za-z0-9_-]{6}$/u.test(account?.accountIdSuffix ?? "") ||
-        (account.email !== undefined && !boundedText(account.email, 254)) ||
-        (account.planType !== undefined && !boundedText(account.planType, 32)))) ||
-      (state === "pending" && (!/^[A-Z0-9]{2,16}(?:-[A-Z0-9]{2,16}){0,3}$/u.test(pending?.userCode ?? "") ||
-        pending.verificationUrl !== CODEX_IMAGES_VERIFICATION_URL ||
-        !isoTime(pending.expiresAt)))) {
+  try {
+    if (typeof result?.containerId !== "string" || !/^[a-f0-9]{64}$/u.test(result.containerId)) throw new TypeError();
+    return imageStatusView(result, { allowUnavailable: true });
+  } catch {
     throw Object.assign(new Error("The sidecar returned an invalid image generation status."), { statusCode: 502 });
   }
-  return {
-    state,
-    ...(account === undefined ? {} : { account: {
-      ...(account.email === undefined ? {} : { email: account.email }),
-      ...(account.planType === undefined ? {} : { planType: account.planType }),
-      accountIdSuffix: account.accountIdSuffix,
-    } }),
-    ...(state === "pending" ? { pending: { userCode: pending.userCode,
-      verificationUrl: CODEX_IMAGES_VERIFICATION_URL, expiresAt: pending.expiresAt } } : {}),
-    ...(["declined", "expired"].includes(result.outcome) ? { outcome: result.outcome } : {}),
-    ...(["confirmed", "unconfirmed", "not-applicable"].includes(result.revocation)
-      ? { revocation: result.revocation } : {}),
-  };
 }
 
 function validVpsModelRow(model) {
@@ -1490,11 +1508,14 @@ function requireReviewedVpsPlan(plan, body, label) {
   }
 }
 
-function requireAssistantSearxngSelection(value) {
-  if (typeof value !== "boolean") {
-    throw new Error("Choose whether to include optional SearXNG web search.");
-  }
-  return value;
+function assistantRotation(body, applying = false) {
+  const fields = ["containerName", "networkName", "includeSearxng"];
+  if (Object.hasOwn(body, "rotateKey")) fields.push("rotateKey");
+  if (applying) fields.push("planId", "confirmed");
+  requireExactRequestBody(body, fields, "Review a fresh Assistant plan with only the selected options.");
+  const { rotateKey = false } = body;
+  if (typeof rotateKey !== "boolean") throw new Error("Choose whether to replace the sandbox key.");
+  return rotateKey;
 }
 
 function assistantPrerequisiteError(instanceAi) {
@@ -1513,6 +1534,9 @@ function requireReviewedAssistantPlan(state, plan, body) {
   requireReviewedVpsPlan(plan, body, "AI Assistant");
   if (plan.includeSearxng !== body.includeSearxng) {
     throw new Error("Review a fresh AI Assistant plan for the selected web-search option.");
+  }
+  if (body.confirmed !== true || plan.target.rotateKey !== assistantRotation(body, true)) {
+    throw new Error("Review and confirm the exact Assistant key choice before installing.");
   }
   const instanceAi = requireEnabledInstanceAi(state, body.containerName);
   if (plan.instanceAi?.status !== instanceAi.status) {
@@ -1533,8 +1557,7 @@ function requireFreshAssistantInstallState(plan, networks, body) {
   }
 }
 
-// Read from discovery's marking of the selected network, so the plan makes no remote read. The
-// sandbox reaches the internet through its own network; only SearXNG needs the n8n network for that.
+// Only SearXNG needs the n8n network for internet access.
 function requireAssistantNetworkSupport(networks, networkName, includeSearxng) {
   const support = networks?.support?.[networkName];
   if (support?.supported !== false || (support.reason === "internal" && !includeSearxng)) return;
@@ -1548,6 +1571,27 @@ function assistantPlanWarnings(container) {
   return container?.n8nSandboxPresent === true
     ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
     : [];
+}
+
+function describeAssistantPlan(target) {
+  const { previousInstallation: existing, updateMode, networkName, networkId, includeSearxng } = target;
+  return {
+    existingInstallId: existing?.installId ?? null,
+    existingIncludeSearxng: existing?.includeSearxng ?? null,
+    networkId,
+    updateMode,
+    current: existing
+      ? `Relmio Assistant ${existing.installId.slice(0, 12)} is installed on ${networkName} with web search ${existing.includeSearxng ? "on" : "off"}.`
+      : "No Relmio Assistant is installed on this server.",
+    action: !existing ? "Install the Assistant companion beside n8n."
+      : updateMode === "enable-searxng" ? "Start only the new search service. Keep the sandbox running."
+        : "Update the companion files and services. The sandbox may restart.",
+    search: !includeSearxng ? "Leave web search off."
+      : existing?.includeSearxng ? "Keep SearXNG web search on." : "Add SearXNG web search to this network.",
+    key: !existing ? "Create a sandbox key to save in n8n."
+      : target.rotateKey ? "Replace the sandbox key. You must update n8n or the Assistant will stop working."
+        : "Keep the sandbox key saved in n8n.",
+  };
 }
 
 function requireDiscoveredContainer(state, containerName) {
@@ -3101,14 +3145,15 @@ function createSafeAssistantInstallResult(result, reviewedPlan) {
   const includeSearxng = result?.includeSearxng;
   const deploymentMode = result?.deploymentMode;
   const sandboxApiKey = result?.sandboxApiKey;
+  const { previousInstallation, rotateKey } = reviewedPlan.target;
   if (
     typeof includeSearxng !== "boolean" ||
-    includeSearxng !== reviewedPlan?.includeSearxng ||
-    !["installed", "updated"].includes(deploymentMode) ||
+    includeSearxng !== reviewedPlan.includeSearxng ||
+    deploymentMode !== (previousInstallation ? "updated" : "installed") ||
+    (sandboxApiKey === null) !== Boolean(previousInstallation && !rotateKey) ||
     (sandboxApiKey !== null &&
       (typeof sandboxApiKey !== "string" ||
-        !/^[A-Za-z0-9_-]{43}$/u.test(sandboxApiKey))) ||
-    (deploymentMode === "installed" && sandboxApiKey === null)
+        !/^[A-Za-z0-9_-]{43}$/u.test(sandboxApiKey)))
   ) {
     throw invalidAssistantInstallResult(label);
   }
@@ -3132,11 +3177,12 @@ function createSafeAssistantInstallResult(result, reviewedPlan) {
   });
   return {
     sandboxUrl,
-    sandboxApiKey,
     includeSearxng,
     ...(includeSearxng ? { searxngUrl } : {}),
     n8nSettings,
     deploymentMode,
+    ...(result.operationLockRetained === true ? { operationLockRetained: true } : {}),
+    ...(result.backupRetained === true ? { backupRetained: true } : {}),
   };
 }
 
@@ -4605,14 +4651,10 @@ async function handleApi(request, response, path, state) {
     // As on a VPS, polls skip the shared rate limit; a stored pending sign-in, the single-flight
     // flag and the code expiry bound them instead.
     if (!polling) enforceRateLimit(state, path);
-    requireExactRequestBody(body, checking ? ["registrationId"] : polling ? [] : ["action", "confirmed"],
-      "Check this installed sidecar's image generation again.");
-    if (!checking && !polling && (!["login-start", "login-cancel", "sign-out"].includes(action) ||
-        typeof body.confirmed !== "boolean" || (action !== "login-cancel" && body.confirmed !== true))) {
-      throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
-    }
-    const stored = checking ? null : state.localImagesTarget;
-    if (!checking && (!stored || stored.expiresAt <= Date.now() || (polling && !stored.pending))) {
+    const stored = state.localImagesTarget;
+    if (checking) requireExactRequestBody(body, ["registrationId"], "Check this installed sidecar's image generation again.");
+    else requireImageAction(body, polling, stored);
+    if (!checking && (!stored || stored.expiresAt <= Date.now())) {
       throw Object.assign(new Error("Check the installed sidecar's image generation again."),
         { statusCode: 409, recovery: "review-again" });
     }
@@ -4626,10 +4668,10 @@ async function handleApi(request, response, path, state) {
       const result = checking
         ? await state.services.getLocalN8nCodexImagesStatus({ registrationId })
         : await state.services.changeLocalN8nCodexImages({ registrationId, action,
-          expectedContainerId: stored.containerId, confirmed: polling ? false : body.confirmed });
+          ...(body.attemptId && { attemptId: stored.attemptId }), ...(body.revocationId && { revocationId: stored.revocationId }),
+          expectedContainerId: stored.containerId, confirmed: !polling });
       const view = copyCodexImagesStatus(result);
-      state.localImagesTarget = { registrationId, containerId: result.containerId,
-        pending: view.state === "pending", expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+      state.localImagesTarget = imageTarget(view, registrationId, result.containerId, stored, action);
       sendJson(response, 200, view);
     } finally {
       state.localInstallInFlight = false;
@@ -6304,15 +6346,13 @@ async function handleApi(request, response, path, state) {
     // ponytail: 5 s polls over a 15-minute code would exhaust the shared 10-per-15-minute limit.
     // Polls are bounded instead by a stored pending sign-in, single-flight use and the code expiry.
     if (!polling) enforceRateLimit(state, path);
-    requireExactRequestBody(body, checking ? ["containerName", "networkName", "registrationId"]
-      : polling ? [] : ["action", "confirmed"], "Check this installed account's image generation again.");
-    if (!checking && !polling && (!["login-start", "login-cancel", "sign-out"].includes(action) ||
-        typeof body.confirmed !== "boolean" || (action !== "login-cancel" && body.confirmed !== true))) {
-      throw Object.assign(new Error("Confirm this image sign-in change first."), { statusCode: 400 });
-    }
+    const previous = state.vpsImagesTarget;
+    if (checking) requireExactRequestBody(body, ["containerName", "networkName", "registrationId"],
+      "Check this installed account's image generation again.");
+    else requireImageAction(body, polling, previous, true);
     rejectActiveVpsMutation(state);
     const stored = checking ? null : requireVpsAddonTarget(state, "vpsImagesTarget",
-      "Check the installed account's image generation again.", { pending: polling });
+      "Check the installed account's image generation again.");
     const containerName = stored ? stored.reviewedTarget.containerName : body.containerName;
     const networkName = stored ? stored.reviewedTarget.networkName : body.networkName;
     requireDiscoveredNetwork(state, containerName, networkName);
@@ -6323,7 +6363,7 @@ async function handleApi(request, response, path, state) {
     const { connection } = connectionUse;
     let operation;
     let releaseMutation;
-    let detach = action === "sign-out" || action === "login-cancel" || polling;
+    let detach = action === "sign-out" || action === "forget-revocation" || action === "login-cancel" || polling;
     try {
       requireFullVpsScope(connection);
       if (checking || polling) {
@@ -6333,11 +6373,11 @@ async function handleApi(request, response, path, state) {
       const result = checking
         ? await state.services.getVpsCodexImagesStatus({ remote: connection, networkName, reviewedTarget, registrationId })
         : await state.services.changeVpsCodexImages({ remote: connection, networkName, reviewedTarget, registrationId,
-          action, expectedContainerId: stored.containerId, confirmed: polling ? false : body.confirmed });
+          action, ...(body.attemptId && { attemptId: stored.attemptId }), ...(body.revocationId && { revocationId: stored.revocationId }),
+          expectedContainerId: stored.containerId, confirmed: !polling });
       const view = copyCodexImagesStatus(result);
       if (polling && view.state === "pending") detach = false;
-      state.vpsImagesTarget = detach ? null : { reviewedTarget, registrationId, containerId: result.containerId,
-        pending: view.state === "pending", expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+      state.vpsImagesTarget = detach ? null : imageTarget(view, registrationId, result.containerId, previous, action, reviewedTarget);
       sendJson(response, 200, view);
     } finally {
       operation?.release();
@@ -6541,41 +6581,58 @@ async function handleApi(request, response, path, state) {
     const connectionUse = acquireVpsConnectionUse(state);
     try {
       requireFullVpsScope(connectionUse.connection);
-      const includeSearxng = requireAssistantSearxngSelection(body.includeSearxng);
+      const requestedSearch = validateAssistantSearxngSelection(body.includeSearxng);
+      const rotateKey = assistantRotation(body);
       requireDiscoveredNetwork(
         state,
         body.containerName,
         body.networkName,
       );
       const instanceAi = requireEnabledInstanceAi(state, body.containerName);
-      requireAssistantNetworkSupport(state.networksByContainer.get(body.containerName), body.networkName, includeSearxng);
-      const warnings = assistantPlanWarnings(requireDiscoveredContainer(state, body.containerName));
-      state.assistantPlan = null;
+      const networks = state.networksByContainer.get(body.containerName);
+      requireAssistantNetworkSupport(networks, body.networkName, requestedSearch);
+      const container = requireDiscoveredContainer(state, body.containerName);
+      const pending = {};
+      state.assistantPlan = pending;
       invalidateSuperGrokPlan(state);
       invalidateClaudePlan(state);
       invalidateLocalModelVpsPlan(state);
+      const snapshot = { connection: connectionUse.connection,
+        lifecycleGeneration: state.vpsLifecycleGeneration, discoveryGeneration: state.vpsDiscoveryGeneration };
+      const target = await state.services.reviewAssistant({
+        remote: connectionUse.connection, containerName: body.containerName, networkName: body.networkName,
+        includeSearxng: requestedSearch, rotateKey,
+      });
+      requireUnchangedVpsSession(state, snapshot);
+      if (state.assistantPlan !== pending) {
+        throw Object.assign(new Error("The Assistant review changed. Review a fresh plan."), { statusCode: 409 });
+      }
+      const { previousInstallation: existing, includeSearxng } = target;
+      if (includeSearxng !== requestedSearch) requireAssistantNetworkSupport(networks, body.networkName, includeSearxng);
       state.assistantPlan = {
         planId: randomUUID(),
         containerName: body.containerName,
         networkName: body.networkName,
         includeSearxng,
         instanceAi,
+        target,
       };
       sendJson(response, 200, {
         planId: state.assistantPlan.planId,
         installDirectory: ASSISTANT_ROOT,
-        companionProject: "generated ownership-bound project after confirmation",
-        sandboxUrl: "generated after verified installation",
+        ...describeAssistantPlan(target),
+        companionProject: existing?.projectName ?? "generated ownership-bound project after confirmation",
+        sandboxUrl: existing ? `http://${existing.sandboxAlias}:8080` : "generated after verified installation",
         includeSearxng,
         webSearch: includeSearxng ? "enabled" : "disabled",
-        ...(includeSearxng ? { searxngUrl: "generated after verified installation" } : {}),
+        ...(includeSearxng ? { searxngUrl: existing ? `http://${existing.searxngAlias}:8080` : "generated after verified installation" } : {}),
         networkName: body.networkName,
         instanceAi,
         existingN8nChanges: [],
         existingN8nRestarts: 0,
         publishedPorts: [],
         privilegedRunner: true,
-        warnings,
+        warnings: existing ? [] : assistantPlanWarnings(container),
         preview: true,
       });
     } finally {
@@ -6587,7 +6644,7 @@ async function handleApi(request, response, path, state) {
   if (path === "/api/assistant/install") {
     rejectActiveVpsMutation(state);
     enforceRateLimit(state, path);
-    const includeSearxng = requireAssistantSearxngSelection(body.includeSearxng);
+    const includeSearxng = validateAssistantSearxngSelection(body.includeSearxng);
     const reviewedPlan = state.assistantPlan;
     requireReviewedVpsPlan(reviewedPlan, body, "AI Assistant");
     requireDiscoveredNetwork(
@@ -6611,6 +6668,9 @@ async function handleApi(request, response, path, state) {
       const result = await state.services.installAssistant({
         remote: connection,
         networkName: body.networkName,
+        containerName: body.containerName,
+        reviewedTarget: reviewedPlan.target,
+        rotateKey: reviewedPlan.target.rotateKey,
         confirmed: body.confirmed,
         includeSearxng,
       });
@@ -6710,14 +6770,15 @@ async function handleApi(request, response, path, state) {
             const options = { remote: connection, networkName: body.networkName, reviewedTarget, registrationId };
             const current = await state.services.getVpsCodexImagesStatus(options);
             const status = copyCodexImagesStatus(current);
-            const images = status.state === "off"
+            if (status.state === "pending") throw new Error("Another image sign-in is pending.");
+            const images = status.state === "off" ||
+              (status.state === "reauthorize" && status.revocation !== "unconfirmed")
               ? await state.services.changeVpsCodexImages({ ...options, action: "login-start",
                 expectedContainerId: current.containerId, confirmed: true })
               : current;
             installView.images = copyCodexImagesStatus(images);
             if (installView.images.state === "pending") {
-              state.vpsImagesTarget = { reviewedTarget, registrationId, containerId: images.containerId,
-                pending: true, expiresAt: Date.now() + VPS_ADDON_TARGET_MS };
+              state.vpsImagesTarget = imageTarget(installView.images, registrationId, images.containerId, null, "login-start", reviewedTarget);
               keepConnectionForImages = true;
             }
           } catch {

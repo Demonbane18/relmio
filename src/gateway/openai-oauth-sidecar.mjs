@@ -981,7 +981,7 @@ async function forwardImage(request, path, { fetchImpl, getImagesLease }) {
   try { lease = await getImagesLease(); }
   catch (error) {
     if (error?.code === "images_off") return failure(IMAGES_OFF, null, 404, "images_off");
-    if (error?.code === "images_reauthorize") return failure("The Codex image sign-in expired. Sign in for images again in Relmio.", null, 401, "images_reauthorize", "reauthorize");
+    if (error?.code === "images_reauthorize") return failure("Sign in for images again in Relmio for this ChatGPT connection.", null, 401, "images_reauthorize", "reauthorize");
     return failure("Image generation is unavailable right now.", null, 503, "images_unavailable");
   }
   let raw;
@@ -992,7 +992,6 @@ async function forwardImage(request, path, { fetchImpl, getImagesLease }) {
   }
   const body = edits ? editRequest(raw, request.headers.get("content-type")) : generationRequest(raw);
   if (body instanceof Response) return body;
-  const secrets = [lease.accessToken, request.headers.get("authorization").slice("Bearer ".length), body.prompt];
   let upstream;
   try {
     upstream = await fetchImpl(`${IMAGES_BASE_URL}${path.slice("/v1".length)}`, {
@@ -1011,12 +1010,15 @@ async function forwardImage(request, path, { fetchImpl, getImagesLease }) {
     try { detail = await readJson(upstream, 16_384); } catch { detail = null; }
     if (upstream.status === 429) {
       const source = isObject(detail?.error) ? detail.error : {};
-      const code = [source.type, source.code].find((value) => typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value)) ?? "rate_limited";
+      const code = [source.type, source.code].find((value) => value === "usage_limit_reached" || value === "rate_limit_exceeded") ?? "rate_limited";
       return Response.json({ error: { message: "Codex image usage is limited for this plan right now.", type: "rate_limit_error", code, ...(Number.isSafeInteger(source.resets_at) && { resets_at: source.resets_at }) }, status: 429, recovery: "retry-later" }, { status: 429, headers: { "cache-control": "no-store" } });
     }
     if (upstream.status === 401) return failure("Codex rejected the image sign-in. Sign in for images again in Relmio.", null, 502, "images_upstream_unauthorized", "reauthorize");
     if (upstream.status >= 500) return failure("The Codex image request failed.", null, 502, "images_upstream_failed");
-    return Response.json(safeError(detail, upstream.status, upstream.headers.get("x-request-id"), secrets), { status: upstream.status, headers: { "cache-control": "no-store" } });
+    // Provider text, parameter names and request IDs can echo credentials or private paths.
+    if (detail?.error?.code === "content_policy_violation")
+      return failure("Codex rejected this image request under its content policy.", null, upstream.status, "content_policy_violation");
+    return failure("Codex rejected the image request.", null, upstream.status, "images_request_rejected");
   }
   let result;
   try { result = await readJson(upstream, MAX_IMAGE_RESPONSE); }
@@ -1034,7 +1036,10 @@ async function modelsRoute(request, discovery, imagesStatus) {
     return registrationUnavailable(error);
   }
   const entry = (id, displayName) => ({ id, object: "model", created: 0, owned_by: "openai", display_name: displayName });
-  const data = models.map((model) => entry(model.id, model.display_name));
+  const data = [];
+  for (const model of models) {
+    if (model.id !== CODEX_IMAGES_MODEL) data.push(entry(model.id, model.display_name));
+  }
   // ponytail: heuristic. Chat Model v1.2+ and Chat Hub send openai-platform; the OpenAI node (its text and image pickers share one request) does not, so its text picker still lists gpt-image-2.
   // If n8n changes the header, gpt-image-2 either returns to chat lists or leaves the image picker; ID mode keeps working.
   if (!request.headers.has("openai-platform")) {
@@ -1046,8 +1051,8 @@ async function modelsRoute(request, discovery, imagesStatus) {
 }
 
 export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessToken, registration, runtimeId, tokenVerifier, baseUrl = BASE_URL,
-  getImagesLease = () => getCodexImagesLease({ storageRoot: registration.storageRoot }),
-  imagesStatus = () => codexImagesStatus({ storageRoot: registration.storageRoot }), discovery, now = Date.now } = {}) {
+  getImagesLease = () => getCodexImagesLease(registration, { fetchImpl, now }),
+  imagesStatus = () => codexImagesStatus(registration, { now }), discovery, now = Date.now } = {}) {
   if (!registration?.storageRoot || !registration?.registrationId || !runtimeId || !Buffer.isBuffer(tokenVerifier) || tokenVerifier.length !== 32) throw new TypeError("The sidecar requires a selected owned registration and local credential verifier.");
   discovery ??= createModelDiscovery({ storageRoot: registration.storageRoot, registrationId: registration.registrationId, pinnedClientVersion: CODEX_CLI_VERSION,
     getLease: ({ signal } = {}) => getToken(registration, { runtimeId, minValidityMs: 60_000, signal }), deps: { fetchImpl } });

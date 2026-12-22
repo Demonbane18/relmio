@@ -366,7 +366,9 @@ async function prepareReview(action) {
   const review = ownerReview();
   const models = selectedModels();
   const deploys = ["install", "replace"].includes(action);
-  if (approvalActions.includes(action) && (!models.length || !Object.values(review).every(Boolean))) throw new Error("Choose at least one model and complete all four owner reviews.");
+  if (approvalActions.includes(action) && (!models.length || !Object.values(review).every(Boolean))) {
+    throw new Error("Choose a model and complete all four checks, including Claude Code settings and the risk of losing access.");
+  }
   const result = await api("/api/vps/claude/plan", {
     action,
     ...(deploys ? { ...boundary, models, review } : action === "renew" ? { review } : {}),

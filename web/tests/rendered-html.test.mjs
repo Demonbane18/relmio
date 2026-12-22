@@ -245,7 +245,7 @@ test("every fragment link in the docs and every home guide link has a rendered t
       if (href.startsWith("#") || href.startsWith("/docs/")) links.push({ path, href });
     }
   }
-  assert.ok(links.some(({ href }) => href === "#check-for-a-leftover-image-sign-in"));
+  assert.ok(links.some(({ href }) => href === "#image-sign-in-after-replacement"));
   const missing = links.filter(({ path, href }) => {
     const [page, id] = href.split("#");
     return !targets.get(page || path)?.has(decodeURIComponent(id));

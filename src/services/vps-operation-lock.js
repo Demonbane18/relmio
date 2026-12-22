@@ -1,5 +1,5 @@
 import {
-  createVpsLockCommand, releaseVpsLockCommand, createVpsBuildStateCommand,
+  VPS_OPERATION_LOCKS, createVpsLockCommand, releaseVpsLockCommand, createVpsBuildStateCommand,
   scopeVpsBuildCommand, cleanupVpsBuildStateCommand,
   claimVpsResumeLockCommand, releaseVpsResumeClaimCommand,
 } from "../domain/vps-build-state.js";
@@ -111,7 +111,10 @@ export async function withVpsOperationLock(remote, lock, operation, { resumeIden
       delete partial.replacedAccount;
       return partial;
     }
-    if (!primary && result?.credentialShownOnce === true && typeof result.clientKey === "string") {
+    const savedAssistantKey = lock === VPS_OPERATION_LOCKS.assistant &&
+      result?.deploymentMode === "updated" && result.sandboxApiKey === null;
+    if (!primary && (savedAssistantKey || (result?.credentialShownOnce === true &&
+        (typeof result.clientKey === "string" || typeof result.sandboxApiKey === "string")))) {
       return { ...result, operationLockRetained: true };
     }
     if (primary) {

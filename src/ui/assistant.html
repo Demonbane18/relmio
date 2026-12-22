@@ -246,13 +246,22 @@
                 </details>
               </div>
             </div>
-            <label class="rm-check rm-check--boxed">
-              <input id="include-searxng" type="checkbox" />
-              <span>
-                <strong>Optional SearXNG JSON web search</strong>
-                <span class="rm-check__hint">Off by default. Choose it only for private Assistant search.</span>
-              </span>
-            </label>
+            <div class="assistant-fields assistant-fields--two">
+              <label class="rm-check rm-check--boxed">
+                <input id="include-searxng" type="checkbox" />
+                <span>
+                  <strong>Add SearXNG web search</strong>
+                  <span class="rm-check__hint">If search is already on, it stays on.</span>
+                </span>
+              </label>
+              <label class="rm-check rm-check--boxed">
+                <input id="rotate-key" type="checkbox" autocomplete="off" />
+                <span>
+                  <strong>Replace an existing sandbox key</strong>
+                  <span class="rm-check__hint">The old key will stop working. You must update n8n with the new key.</span>
+                </span>
+              </label>
+            </div>
           </div>
           <footer class="rm-panel__footer">
             <button class="rm-button rm-button--ghost back-button" type="button" data-back="1">Back</button>
@@ -276,7 +285,7 @@
             <div class="rm-panel__heading">
               <span class="rm-eyebrow">Step 3 of 4</span>
               <h2 id="review-title" class="rm-h1" tabindex="-1">Review the plan</h2>
-              <p class="rm-muted">Nothing is written until you approve this plan.</p>
+              <p id="review-current" class="rm-muted">Nothing is written until you approve this plan.</p>
               <p id="ssh-review-identity" class="assistant-identity"></p>
             </div>
           </header>
@@ -289,12 +298,12 @@
               <section aria-labelledby="will-title">
                 <h3 id="will-title" class="rm-h3">The wizard will</h3>
                 <ul class="assistant-list assistant-list--will">
-                  <li>Create <code>/docker/n8n-openai-oauth/assistant-sandbox</code></li>
-                  <li>Start only the managed AI Assistant companion project</li>
-                  <li>Attach sandbox API to <strong id="review-network">Not selected</strong></li>
+                  <li id="review-action"></li>
+                  <li>Use network <strong id="review-network">Not selected</strong></li>
+                  <li id="review-key"></li>
                   <li id="review-instance-ai">AI Assistant prerequisite has not been reviewed</li>
                   <li id="review-web-search">Web search selection has not been reviewed</li>
-                  <li>Generate separate 256-bit sandbox, runner, and private SearXNG secrets</li>
+                  <li>Use <code>/docker/n8n-openai-oauth/assistant-sandbox</code></li>
                   <li>Check sandbox health, expected services, and no published host port</li>
                 </ul>
               </section>
@@ -324,7 +333,7 @@
             <div class="rm-panel__heading">
               <span class="rm-eyebrow"><span class="rm-icon rm-icon--check-circle rm-icon--sm" aria-hidden="true"></span>Step 4 of 4</span>
               <h2 id="ready-title" class="rm-h1" tabindex="-1">AI Assistant companion is ready</h2>
-              <p class="rm-muted">Use these values in n8n. The sandbox key appears only in this result.</p>
+              <p id="ready-key-note" class="rm-muted"></p>
             </div>
           </header>
           <div class="rm-panel__body">

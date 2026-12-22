@@ -79,6 +79,9 @@ checks the registry separately after publication.
   literal byte comparison: version values are removed and CRLF becomes LF
   before hashing, the inputs are fixed, and some generated files are left out.
   Installs still compare exact file contents.
+- Claude setup on a VPS now asks you to review Claude Code settings and use
+  only your own plan. Anthropic has not confirmed this use is allowed, and
+  access may stop. All four checks and final confirmation are still required.
 - The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
   a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
   the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.
@@ -91,6 +94,23 @@ checks the registry separately after publication.
 - The native Codex 0.179.0 client can start a session through the relay
   without a second sign-in. Account changes and provider overrides remain
   blocked.
+- Signing out of images no longer deletes the saved image sign-in when its
+  ownership or permissions are wrong. Relmio refuses and keeps it, so you can
+  fix them and try again.
+- Signing out of images now works at once after a sign-in that was interrupted
+  just after it was saved, instead of refusing until the device code expired.
+- After a power loss on Linux, the dashboard and local companion actions
+  can recover locks from an earlier boot of the same computer. Relmio leaves
+  locks from other or unknown computers in place and explains how to recover.
+- After a Linux reboot, ChatGPT sign-in can recover a session lock left by
+  0.25.2 once it is more than 20 minutes old. A lock that identifies another
+  computer stays in place.
+- Running Assistant setup again on a server keeps the sandbox key saved in
+  n8n unless you choose to replace it. Review shows the existing network and
+  web search setting. If an update fails, Relmio tries to restore the
+  previous companion instead of removing it.
+  The server wizard now shows a new sandbox key only once, in the settings
+  you can copy into n8n.
 - Links to subsections in the guides now reach their headings. Selecting the
   same release again reopens its notes after you close them.
 
@@ -108,6 +128,20 @@ checks the registry separately after publication.
   companion and key**. On this computer, remove and reinstall the companion.
   You can keep your Claude sign-in. Give n8n the new key. For native n8n,
   install 2.1.352 and repeat the review with `relmio claude local prepare`.
+- Assistant setup checks the reviewed installation and Docker network again
+  under a server lock. It rejects malformed container IDs before inspecting
+  any network members. It checks that the Assistant images match a released
+  set before updating or restarting the previous companion.
+- A replacement ChatGPT sidecar can no longer use the previous connection's
+  image sign-in. Update the installed sidecar to get this protection. If
+  Relmio cannot tell which connection owns an older sign-in, images stay off
+  until you sign in again. A failed image revocation leaves only a refresh
+  token for a retry, with no automatic deletion date. Relmio keeps it until
+  OpenAI returns HTTP 200 or you delete it.
+- Checking image status no longer changes saved sign-ins. A review in
+  another tab invalidates older approvals. Cancelling needs confirmation
+  and only affects the code you reviewed. A clock change cannot interrupt
+  a live refresh, and temporary read errors no longer erase the sign-in.
 
 ## [0.25.2] - 2026-12-22
 

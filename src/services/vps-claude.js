@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { validateDockerName, validateHostname, validatePort, validateUsername } from "../domain/validation.js";
 import { validateDockerObjectId } from "../domain/local-n8n-sidecar.js";
+import { CLAUDE_REVIEW_FIELDS } from "../domain/local-n8n-claude.js";
 import { validateInstallId } from "../domain/local-endpoints.js";
 import { INSTALL_ROOT, PRECHECK_COMMAND, SHARED_ROOT_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND, SHARED_ROOT_MARKER_PATH, SHARED_ROOT_MARKER_CONTENT } from "../domain/safety.js";
 import { VPS_OPERATION_LOCKS } from "../domain/vps-build-state.js";
@@ -29,7 +30,6 @@ const ACTIONS = Object.freeze(["install", "replace", "renew", "sign-out", "remov
 const ALLOWED_STATES = Object.freeze({
   install: ["absent"], replace: ["manual", "installed"], renew: ["installed"], "sign-out": ["installed"], remove: ["installed"],
 });
-const REVIEW_FIELDS = Object.freeze(["officialBinaryReviewed", "effectivePolicyReviewed", "nativeAuthAndBillingReviewed", "policyChangesControlled"]);
 const MAX_FILE_BYTES = 16 * 1024;
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/u;
 const DIRECTORIES = Object.freeze(["app", "app/src", "app/src/gateway", "app/src/claude"]);
@@ -91,9 +91,9 @@ function claudeCommand({ container, buildPin }, args) {
 }
 
 function requireReview(review) {
-  if (!review || typeof review !== "object" || Array.isArray(review) || Object.keys(review).length !== REVIEW_FIELDS.length ||
-    REVIEW_FIELDS.some((field) => review[field] !== true)) {
-    throw Object.assign(new Error("Answer yes to all four Claude review questions first. Nothing was changed."), { statusCode: 400 });
+  if (!review || typeof review !== "object" || Array.isArray(review) || Object.keys(review).length !== CLAUDE_REVIEW_FIELDS.length ||
+    CLAUDE_REVIEW_FIELDS.some((field) => !Object.hasOwn(review, field) || review[field] !== true)) {
+    throw Object.assign(new Error("Complete all four Claude checks, including the settings and the risk of losing access. Nothing was changed."), { statusCode: 400 });
   }
 }
 
@@ -364,7 +364,7 @@ export async function reviewVpsClaude({ remote, action, containerName = null, ne
     action, installDirectory: ROOT, endpoint: CLAUDE_COMPANION.endpoint, existingN8nChanges: [], restarts: 0,
     publishedPorts: [], operationLockPath: LOCK, installId: status.marker?.installId ?? null,
     containerName: null, networkName: null, containerId: null, networkId: null,
-    ...(approves ? { review: Object.fromEntries(REVIEW_FIELDS.map((field) => [field, true])) } : {}),
+    ...(approves ? { review: Object.fromEntries(CLAUDE_REVIEW_FIELDS.map((field) => [field, true])) } : {}),
   };
   if (deploys) {
     await requirePrecheck(remote);

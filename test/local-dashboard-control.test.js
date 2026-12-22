@@ -9,6 +9,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 import packageManifest from "../package.json" with { type: "json" };
+import { acquireLocalIntegrationLifecycleLock } from "../src/services/local-integration-lifecycle-lock.js";
 
 import {
   ensureLocalDashboardBrowserLaunchRoot,
@@ -1615,6 +1616,61 @@ test("start returns an existing healthy daemon without spawning and keeps both k
   assert.equal(spawned, false);
   assert.equal(JSON.stringify(result).includes(TOKEN), false);
   assert.equal(JSON.stringify(result).includes(BROWSER_TOKEN), false);
+});
+
+test("Linux dashboard recovers after power loss only on the original machine",
+  { skip: process.platform === "win32" && "Linux owner-mode checks require POSIX permissions" }, async t => {
+  const setup = await fixture(t);
+  await writeManagedControl(setup);
+  const lockPath = join(setup.relmioHome, "control.lock");
+  const oldBoot = "11111111-1111-4111-8111-111111111111";
+  const newBoot = "22222222-2222-4222-8222-222222222222";
+  const machine = "ab".repeat(16);
+  const onMachine = id => ({
+    ...fileSystem,
+    readlink: async path => path === "/proc/self/ns/pid" ? "pid:[4026531836]" : fileSystem.readlink(path),
+    async readFile(path, ...args) {
+      if (path === "/etc/machine-id") return id;
+      if (path === "/proc/sys/kernel/random/boot_id") return newBoot;
+      return fileSystem.readFile(path, ...args);
+    },
+  });
+  await acquireLocalIntegrationLifecycleLock({
+    platform: "linux", fileSystem: onMachine(machine), lockPath,
+    getPidNamespaceIdentity: async () => `linux:${oldBoot}:pid:4026531836`,
+    getProcessIdentity: async () => ({ state: "active", startIdentity: `linux:${oldBoot}:1` }),
+  });
+  const options = {
+    ...setup, platform: "linux", fileSystem: onMachine(machine),
+    getProcessIdentity: async pid => pid === process.pid
+      ? { state: "active", startIdentity: `linux:${newBoot}:1` } : { state: "dead" },
+    spawnDaemon: async () => { await writeManagedControl(setup, { ...PUBLICATION, pid: process.pid, processStartIdentity: `linux:${newBoot}:1` }); },
+    fetchImpl: async () => healthyResponse({ ...PUBLICATION, pid: process.pid }),
+  };
+  await assert.rejects(() => startLocalDashboardControlPlane({ ...options, fileSystem: onMachine("cd".repeat(16)) }),
+    { code: "RELMIO_LOCK_UNVERIFIED" });
+  assert.ok((await fileSystem.lstat(join(setup.relmioHome, "control", "dashboard.json"))).isFile());
+  assert.equal((await startLocalDashboardControlPlane(options)).state, "started");
+  await assert.rejects(() => fileSystem.lstat(lockPath), /ENOENT/u);
+});
+
+test("an unverified dashboard lock reaches the parent without forwarding owner data", async t => {
+  const setup = await fixture(t);
+  const lockPath = join(setup.homeDirectory, ".relmio.bootstrap.lock");
+  await mkdir(lockPath, { mode: 0o700 });
+  await writeFile(join(lockPath, ".owner.json"), "untrusted-owner-data", { mode: 0o600 });
+  let message;
+  await assert.rejects(() => runLocalDashboardDaemon({
+    ...setup, lockDownPath: async () => {},
+    getProcessIdentity: async () => ({ state: "active", startIdentity: "test:self" }),
+    sendMessage: value => { message = value; },
+    startServer: async () => assert.fail("a blocked dashboard must not start"),
+  }), { code: "RELMIO_LOCK_UNVERIFIED" });
+  assert.ok(message);
+  assert.doesNotMatch(JSON.stringify(message), /untrusted-owner-data/u);
+  await assert.rejects(() => spawnLocalDashboardDaemon({
+    environment: {}, spawnProcess: () => fakeChild({ message }), startupTimeoutMs: 100,
+  }), { code: "RELMIO_LOCK_UNVERIFIED" });
 });
 
 test("start reclaims only a rechecked dead publication, then trusts the protected post-IPC state", async (t) => {

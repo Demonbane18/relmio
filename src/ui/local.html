@@ -931,7 +931,7 @@
                         <li>This computer stores a full Codex sign-in, including a refresh token, in the sidecar's Docker volume. Administrators, Docker users and backups can access it.</li>
                         <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
                         <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
-                        <li>Use the same ChatGPT account as this sidecar. Relmio does not verify that the accounts match.</li>
+                        <li>Use the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match.</li>
                         <li>Image requests send your prompt and any reference images to OpenAI.</li>
                       </ul>
                       <label class="rm-check check-row">
@@ -1264,7 +1264,7 @@
                         <button id="local-siwc-disable" class="rm-button rm-button--sm" type="button" disabled>Pause plan use</button>
                         <button id="local-siwc-logout" class="rm-button rm-button--sm" type="button" disabled>Sign out and revoke</button>
                       </div>
-                      <p id="local-siwc-images-signout-note" class="rm-small rm-muted" hidden>Sign out and revoke: this signs out of images first and asks OpenAI to revoke that sign-in.</p>
+                      <p id="local-siwc-images-signout-note" class="rm-small rm-muted" hidden>Sign out and revoke: this tries to revoke the image sign-in first. If that fails, the refresh token may stay until OpenAI confirms a retry or you remove the bridge. There is no automatic deletion date.</p>
                       <p id="local-siwc-images-pause-note" class="rm-small rm-muted" hidden>Pausing keeps the image sign-in. Sign out of images if you want it gone.</p>
                     </div>
                     <button id="local-siwc-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with a fresh account</button>
@@ -1291,7 +1291,7 @@
                       <li>This computer stores a full Codex sign-in for the account in the sidecar's Docker volume. Anyone with administrator or Docker access on this computer, and any backup of Docker's data, can read it.</li>
                       <li>Anyone who can run workflows in this n8n can make images with this account. Turn this on only if nobody else uses it.</li>
                       <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
-                      <li>Sign in with the same ChatGPT account as this sidecar. In n8n, choose the model gpt-image-2.</li>
+                      <li>Sign in with the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match. In n8n, choose gpt-image-2.</li>
                     </ul>
                     <div id="installed-images-off" hidden>
                       <label class="rm-check check-row">
@@ -1318,7 +1318,7 @@
                     <div id="installed-images-on" hidden>
                       <label class="rm-check check-row">
                         <input id="installed-images-signout-confirm" type="checkbox" />
-                        <span>I approve signing out of images on this computer. Relmio deletes the Codex sign-in here and asks OpenAI to revoke it.</span>
+                        <span>I approve signing out of images on this computer. If revocation fails, Relmio keeps the refresh token only for a retry, with no automatic deletion date. It stays until OpenAI confirms (HTTP 200) or I choose Remove bridge.</span>
                       </label>
                       <button id="installed-images-signout" class="rm-button rm-button--sm" type="button" disabled>Sign out of images</button>
                     </div>
@@ -1511,6 +1511,7 @@
                     <span>I authorize Relmio to remove only this bridge and its private files. Leave n8n and its Docker network unchanged.</span>
                   </label>
                   <p class="rm-small rm-muted">This signs out of images first and asks OpenAI to revoke that sign-in. If the original Docker network is gone, a short-lived helper uses Docker's default network for that request.</p>
+                  <p class="rm-small">Retry image sign-out before removing the bridge. Removal deletes the retry token even if the image sign-in remains valid at OpenAI. ChatGPT's Active sessions does not manage Codex CLI sessions. If you can no longer retry, contact <a class="rm-link" href="https://help.openai.com/en/articles/6614161-how-can-i-contact-support" target="_blank" rel="noopener noreferrer">OpenAI Support<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
                   <div class="sidecar-removal-actions">
                     <button
                       id="remove-bridge-button"
