@@ -65,6 +65,9 @@ export const RULES = [
   [/^src\/services\/local-installer\.js$/u, ["local-docker", "siwc-auth", "supergrok"]],
   [/^src\/services\/local-maintenance\.js$/u, ["local-docker", "sidecar", "siwc-auth", "supergrok"]],
 
+  // Every local n8n companion runs this network check, Claude included.
+  [/^src\/domain\/local-n8n-network\.js$/u, ["root"]],
+
   // Local model.
   [/^src\/(domain\/local-n8n-model|domain\/local-model-network|services\/local-n8n-model-installer)\.js$/u, ["local-model", "local-docker"]],
   [/^src\/services\/vps-local-model\.js$/u, ["local-model", "vps"]],
