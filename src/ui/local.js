@@ -887,18 +887,15 @@ function normalizeInstalledSiwc(snapshot, interruptedReplacement = false) {
 }
 
 // An owned runtime that an earlier Relmio built without later security fixes, and how to replace it.
-// The steps match docs/maintenance.md.
-const SECURITY_REBUILD_TEXT = Object.freeze({
-  "node-base": "an older Node.js base image",
-  "codex-ws": "an older ws release with known denial-of-service advisories",
-});
-const CODEX_REPLACEMENT_STEPS = "Replace it with this version: Sign out and revoke, then Review replacement with a fresh account. Plan use cannot resume until then.";
+// docs/maintenance.md has the full steps. More than about 105 characters scroll the panel at 1024 x 768.
+const SECURITY_REBUILD_TEXT = Object.freeze({ "node-base": "Node.js", "codex-ws": "ws" });
+const CODEX_REPLACEMENT_STEPS = "Sign out and revoke, then replace it with a fresh account.";
 const SECURITY_REBUILD_STEPS = Object.freeze({
   "codex-chatgpt": CODEX_REPLACEMENT_STEPS,
   "codex-chat": CODEX_REPLACEMENT_STEPS,
   "n8n-openai-oauth": CODEX_REPLACEMENT_STEPS,
-  "xai-grok-build": "Replace it with this version: set it up again on Set up on this computer. The Grok sign-in stays; clients need the new key.",
-  "n8n-supergrok-oauth": "Replace it with this version: remove it and set it up again, then sign in to Grok and give n8n the new key.",
+  "xai-grok-build": "Set it up again. The Grok sign-in stays; clients need the new key.",
+  "n8n-supergrok-oauth": "Remove it, set it up again, sign in to Grok and give n8n the new key.",
 });
 
 function normalizeSecurityRebuild(value) {
@@ -1386,7 +1383,7 @@ function dashboardServiceDescription(service) {
   if (service.snapshot?.runtimeWarning) return service.snapshot.runtimeWarning;
   if (service.snapshot?.securityRebuild) {
     const reasons = service.snapshot.securityRebuild.map(reason => SECURITY_REBUILD_TEXT[reason]).join(" and ");
-    return `An earlier Relmio built this runtime with ${reasons}. ${SECURITY_REBUILD_STEPS[service.target]}`;
+    return `Misses ${reasons} security fixes. ${SECURITY_REBUILD_STEPS[service.target]}`;
   }
   const update = service.kind === "n8n-stack" && service.snapshot?.n8nUpdateAvailable
     ? " Back up and replace this older n8n stack to get security fixes." : "";
@@ -1646,7 +1643,9 @@ function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, revie
       ? "This installation owns the registration, but its runtime could not be verified. Do not send requests; inspect it manually."
       : account
         ? `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}. ${account.session === "connected"
-          ? account.planEnabled ? "Using ChatGPT plan." : "Plan use paused." : "Signed out."}`
+          ? account.planEnabled ? `Using ChatGPT plan.${snapshot.securityRebuild
+            ? " This runtime misses security fixes. Once paused, it cannot resume until you replace it." : ""}`
+            : "Plan use paused." : "Signed out."}`
       : needsInspection
         ? "This owned service is stopped. Confirm the separate owner inspection before changing its session."
         : "The installed account could not be attested. No provider action is available.";
@@ -2063,7 +2062,13 @@ function createDashboardOpenN8nLink(service) {
   open.href = service.snapshot.localUrl;
   open.target = "_blank";
   open.rel = "noopener noreferrer";
-  open.textContent = "Open n8n (opens in a new tab)";
+  const icon = document.createElement("span");
+  icon.className = "rm-icon rm-icon--external rm-icon--xs";
+  icon.setAttribute("aria-hidden", "true");
+  const hint = document.createElement("span");
+  hint.className = "rm-visually-hidden";
+  hint.textContent = " (opens in a new tab)";
+  open.append("Open n8n", icon, hint);
   return open;
 }
 
