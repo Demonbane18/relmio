@@ -62,6 +62,23 @@ export function claudeCompanionPin(arch, version = CANDIDATE_VERSION) {
   return { arch, platform: PLATFORMS[arch], executable: executablePath(version), executableSha256: PINS[version][arch], version };
 }
 
+// Read only the fixed fields Relmio emits, after the caller verifies both files against
+// the installation marker. The renewable launch.json is not evidence of what was built.
+export function claudeBuildPin(arch, dockerfile, compose) {
+  const versions = dockerfile.match(/^ARG CLAUDE_VERSION=.*$/gmu);
+  if (versions?.length !== 1) throw new TypeError("The Claude Dockerfile is invalid.");
+  const pin = claudeCompanionPin(arch, versions[0].slice("ARG CLAUDE_VERSION=".length));
+  const digests = dockerfile.match(/^ARG CLAUDE_SHA256_[A-Z0-9]+=.*$/gmu);
+  const images = compose.match(/^\s*image:.*$/gmu);
+  if (digests?.length !== 2 ||
+      !digests.includes(`ARG CLAUDE_SHA256_AMD64=${PINS[pin.version].amd64}`) ||
+      !digests.includes(`ARG CLAUDE_SHA256_ARM64=${PINS[pin.version].arm64}`) ||
+      images?.length !== 1 || images[0].trim() !== `image: ${CLAUDE_COMPANION.project}:${pin.version}`) {
+    throw new TypeError("The Claude companion build is invalid.");
+  }
+  return pin;
+}
+
 // The pinned binary the owner reviews before any bundle exists. Throws on any invalid input.
 export function reviewClaudeCompanion({ network, arch, models }) {
   if (typeof network !== "string" || !NETWORK.test(network)) {

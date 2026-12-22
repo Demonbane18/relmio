@@ -13,6 +13,7 @@ import {
 import { withTestLocalSecurity } from "./helpers/local-security.js";
 import { startIsolatedWizard } from "./helpers/siwc-wizard.js";
 import { CLAUDE_LAUNCH_JSON } from "./fixtures/local-companions-v0.25.1.mjs";
+import { claudeTemplates0252 } from "./fixtures/claude-v0.25.2.mjs";
 import { CLAUDE_LAUNCH_SHA256, oneByteEdit } from "./fixtures/local-companions-releases.mjs";
 
 // Local Claude is macOS and Linux only (owner decision). The fixtures below assert POSIX modes and installs are refused on Windows,
@@ -41,7 +42,7 @@ async function fixture(t, flags = {}) {
     "io.relmio.target": "n8n-claude-oauth", "io.relmio.managed": "true", "io.relmio.install": (await marker()).installId });
   const n8n = () => ({ Id: flags.changedN8n ? "f".repeat(64) : N8N, Name: flags.changedN8n ? "/new-n8n" : "/fixture-n8n", State: { Running: true },
     NetworkSettings: { Networks: { "fixture-shared": { NetworkID: NETWORK, Aliases: flags.claimAlias ? ["relmio-claude"] : ["n8n"] } } } });
-  const container = async () => ({ Id: COMPANION, Name: "/relmio-claude", Image: IMAGE_ID,
+  const container = async () => ({ Id: COMPANION, Name: "/relmio-claude", Image: flags.containerImageId ?? IMAGE_ID,
     Config: { Image: flags.image ?? "relmio-claude:2.1.352", User: "10001:10001", Labels: flags.manual ? { "com.relmio.managed": "claude-companion" } : await labels() },
     State: flags.restarting ? { Status: "restarting", Running: true, Restarting: true, Health: { Status: "unhealthy" } }
       : started && !flags.stopped ? { Status: "running", Running: true, Restarting: false, Health: { Status: flags.health ?? "healthy" } }
@@ -208,24 +209,45 @@ for (const fault of ["changedNetwork", "claimAlias"]) {
   });
 }
 
-// An install as an earlier release left it: its launch.json and the marker fields that record that approval.
-async function useReleaseApproval(root, launchJson) {
-  const markerPath = join(root, ".managed-by-relmio.json");
+// The local wizard added installation-specific labels to the shipped templates.
+async function useReleaseApproval(f, templates) {
+  const markerPath = join(f.root, ".managed-by-relmio.json");
   const marker = JSON.parse(await fs.readFile(markerPath, "utf8"));
-  marker.launchConfig = JSON.parse(launchJson);
+  const labels = `      io.relmio.managed: "true"\n      io.relmio.target: "n8n-claude-oauth"\n      io.relmio.install: "${marker.installId}"`;
+  for (const [name, text] of Object.entries({ ...templates, "launch.json": CLAUDE_LAUNCH_JSON })) {
+    let contents = text;
+    if (name === "Dockerfile") contents += `\nLABEL io.relmio.managed="true" io.relmio.target="n8n-claude-oauth" io.relmio.install="${marker.installId}"\n`;
+    if (name === "compose.yml") contents = text.replace('      com.relmio.managed: "claude-companion"', `$&\n${labels}`)
+      .replace("  claude-account: {}", `  claude-account:\n    labels:\n${labels}`);
+    marker.files[name] = sha(contents);
+    await fs.writeFile(join(f.root, name), contents);
+  }
+  marker.launchConfig = JSON.parse(CLAUDE_LAUNCH_JSON);
   marker.expiresAt = marker.launchConfig.qualification.expiresAt;
-  marker.files["launch.json"] = sha(launchJson);
-  await fs.writeFile(join(root, "launch.json"), launchJson, { mode: 0o600 });
   await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`, { mode: 0o600 });
+  f.flags.image = "relmio-claude:2.1.317";
 }
+
+test("local Claude refuses a mismatched historical build or container image before auth", async t => {
+  for (const mismatch of ["Dockerfile", "compose.yml", "image"]) {
+    const f = await fixture(t);
+    await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, f.dependencies);
+    const templates = { ...claudeTemplates0252 };
+    delete templates[mismatch];
+    await useReleaseApproval(f, templates);
+    if (mismatch === "image") f.flags.containerImageId = `sha256:${"a".repeat(64)}`;
+    await assert.rejects(getLocalN8nClaudeAuthStatus({}, f.dependencies), mismatch);
+    await assert.rejects(changeLocalN8nClaude({ action: "sign-out", confirmed: true }, f.dependencies), mismatch);
+    assert.ok(f.calls.every(spec => !spec.args.includes("auth")), mismatch);
+  }
+});
 
 test("Claude companions from earlier releases keep status, sign-out and removal after an upgrade", async t => {
   // One run covers them all: every release with the local wizard wrote this approval for these inputs.
   assert.deepEqual([...new Set(Object.values(CLAUDE_LAUNCH_SHA256))], [sha(CLAUDE_LAUNCH_JSON)]);
   const f = await fixture(t);
   await installLocalN8nClaude({ plan: plan(), confirmed: true, review: REVIEW }, f.dependencies);
-  await useReleaseApproval(f.root, CLAUDE_LAUNCH_JSON);
-  f.flags.image = "relmio-claude:2.1.317";
+  await useReleaseApproval(f, claudeTemplates0252);
   const status = await getLocalN8nClaudeStatus(f.dependencies);
   assert.equal(status.managed, true);
   assert.equal(status.snapshot.canRemove, true);

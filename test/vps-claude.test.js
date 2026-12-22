@@ -16,6 +16,7 @@ import {
   applyVpsClaude, discoverVpsClaudeModels, getVpsClaudeAuthStatus, getVpsClaudeStatus, reviewVpsClaude, vpsClaudeLoginCommand,
   createVpsClaudeLaunchWriteCommand,
 } from "../src/services/vps-claude.js";
+import { claudeTemplates0252 } from "./fixtures/claude-v0.25.2.mjs";
 import { verifiedSshFixture } from "./helpers/ssh-session.js";
 import { startIsolatedWizard as startWizardServer } from "./helpers/siwc-wizard.js";
 
@@ -26,6 +27,8 @@ const ENDPOINT = "http://relmio-claude:14502/v1";
 const n8nId = "a".repeat(64);
 const networkId = "b".repeat(64);
 const companionId = "c".repeat(64);
+const imageId = `sha256:${"d".repeat(64)}`;
+const olderImageId = `sha256:${"e".repeat(64)}`;
 const foreignId = "e".repeat(64);
 const selected = { containerName: "n8n-fixture", networkName: "fixture-net" };
 const models = ["claude-sonnet-5-5", "claude-haiku-5-5"];
@@ -39,13 +42,14 @@ const approvalUntil = (time) => new Date(time + 7 * DAY - 60 * 60 * 1000).toISOS
 
 function companionContainer({ tokenSha256, network = selected.networkName, id = companionId }) {
   return {
-    Id: id, Name: "/relmio-claude",
+    Id: id, Name: "/relmio-claude", Image: imageId,
     Config: {
       Image: "relmio-claude:2.1.352", User: "10001:10001",
       Env: ["PATH=/usr/local/bin:/usr/bin:/bin", `RELMIO_CLAUDE_CHAT_TOKEN_SHA256=${tokenSha256}`],
       Labels: {
         "com.relmio.managed": "claude-companion", "com.docker.compose.project": "relmio-claude",
         "com.docker.compose.service": "relmio-claude", "com.docker.compose.project.working_dir": ROOT,
+        "com.docker.compose.image": imageId,
       },
     },
     State: { Running: true, Restarting: false, Health: { Status: "healthy" } },
@@ -71,6 +75,7 @@ function createVps({ arch = "x86_64", foreignAlias = false, selection = selected
     writable: false, root: false, files: new Map(), container: null, volume: null,
     calls: [], inputs: [], uploads: [], builds: [], restarts: 0,
     internalNetwork: false, authCode: null,
+    images: new Map([["relmio-claude:2.1.352", imageId], ["relmio-claude:2.1.317", olderImageId]]),
     auth: { loggedIn: true, authMethod: "claude.ai", subscriptionType: "max", email: "owner@example.test", orgName: "Owner Org" },
   };
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
@@ -87,6 +92,8 @@ function createVps({ arch = "x86_64", foreignAlias = false, selection = selected
       if (command === PRECHECK_COMMAND) return ok("managed\n");
       if (command.startsWith(`if [ ! -e ${ROOT} ]`)) return ok(vps.root ? listing() : "absent\n");
       if (command === "docker container inspect relmio-claude") return vps.container ? ok(JSON.stringify([vps.container])) : failed;
+      const image = /^docker image inspect (relmio-claude:[\d.]+) --format '\{\{\.Id\}\}'$/u.exec(command);
+      if (image) return vps.images.has(image[1]) ? ok(vps.images.get(image[1])) : failed;
       if (command === "docker volume inspect relmio-claude_claude-account") return vps.volume ? ok(JSON.stringify([vps.volume])) : failed;
       if (command === "docker ps -a --format '{{.Names}}'") return ok(["n8n-fixture", ...(vps.container ? ["relmio-claude"] : [])].join("\n"));
       if (command === "docker volume ls --format '{{.Name}}'") return ok(vps.volume ? vps.volume.Name : "");
@@ -205,6 +212,10 @@ function createVps({ arch = "x86_64", foreignAlias = false, selection = selected
         return ok();
       }
       throw new Error(`Unexpected VPS command: ${command}`);
+    },
+    async publishManagedFile(path, contents, mode) {
+      assert.equal(path, `${ROOT}/.managed-by-relmio.json`);
+      return this.upload(path, contents, mode);
     },
     async upload(path, contents, mode) {
       write();
@@ -603,15 +614,72 @@ test("sign-out runs the official logout inside the companion; removal deletes on
   assert.equal((await getVpsClaudeStatus({ remote: vps.remote, now })).state, "absent");
 });
 
+const version0252 = "2.1.317";
+const digest0252 = "eb224419e344575faa4a1f39b290b649425a10cd5ee2ef1d003480cd9ae57eb0";
+
+function useOlderVpsImage(vps, plan, templates) {
+  const markerFile = vps.files.get(".managed-by-relmio.json");
+  const marker = JSON.parse(markerFile.contents);
+  // The 0.25.2 marker had only file digests, not an image ID.
+  delete marker.imageId;
+  for (const [name, contents] of Object.entries(templates)) {
+    vps.files.get(name).contents = contents;
+    marker.files[name] = sha256(contents);
+  }
+  markerFile.contents = JSON.stringify(marker);
+  const launch = vps.files.get("launch.json");
+  launch.contents = launch.contents.replaceAll(plan.version, version0252).replaceAll(plan.executableSha256, digest0252);
+  vps.container.Config.Image = `relmio-claude:${version0252}`;
+  vps.container.Image = olderImageId;
+  vps.container.Config.Labels["com.docker.compose.image"] = olderImageId;
+}
+
+test("VPS maintenance refuses an older launch and image paired with a different approved build", async () => {
+  for (const mismatch of ["both", "Dockerfile", "compose.yml", "tag", "container", "compose image"]) {
+    const vps = createVps();
+    const { plan } = await install(vps);
+    const templates = mismatch === "both" ? {} : { ...claudeTemplates0252 };
+    delete templates[mismatch];
+    useOlderVpsImage(vps, plan, templates);
+    if (mismatch === "tag") vps.images.set(vps.container.Config.Image, imageId);
+    if (mismatch === "container") vps.container.Image = imageId;
+    if (mismatch === "compose image") vps.container.Config.Labels["com.docker.compose.image"] = imageId;
+    const { remote } = vps;
+    await assert.rejects(reviewVpsClaude({ remote, action: "sign-out", now }), mismatch);
+    await assert.rejects(getVpsClaudeAuthStatus({ remote, now }), mismatch);
+    assert.ok(vps.calls.every(command => !command.includes(" auth ")), mismatch);
+  }
+});
+
+test("the VPS rejects a replacement image even if the current tag and Compose label moved together", async () => {
+  const vps = createVps();
+  await install(vps);
+  vps.images.set(vps.container.Config.Image, olderImageId);
+  vps.container.Image = olderImageId;
+  vps.container.Config.Labels["com.docker.compose.image"] = olderImageId;
+  await assert.rejects(getVpsClaudeAuthStatus({ remote: vps.remote, now }));
+  await assert.rejects(reviewVpsClaude({ remote: vps.remote, action: "sign-out", now }));
+  assert.ok(vps.calls.every(command => !command.includes(" auth ")));
+});
+
+test("the VPS rechecks the installed image identity after sign-out review", async () => {
+  const vps = createVps();
+  const { plan } = await install(vps);
+  useOlderVpsImage(vps, plan, claudeTemplates0252);
+  const { remote } = vps;
+  const signOut = await reviewVpsClaude({ remote, action: "sign-out", now });
+  vps.images.set(vps.container.Config.Image, imageId);
+  vps.container.Image = imageId;
+  vps.container.Config.Labels["com.docker.compose.image"] = imageId;
+  await assert.rejects(applyVpsClaude({ remote, plan: signOut, confirmed: true }, { now }));
+  assert.ok(vps.calls.every(command => !command.includes(" auth ")));
+});
+
 test("an older VPS companion keeps its approval date and maintenance, but requires replacement before use", async () => {
   const vps = createVps();
   const { plan, result } = await install(vps);
   const { remote } = vps;
-  const version = "2.1.317";
-  const digest = "eb224419e344575faa4a1f39b290b649425a10cd5ee2ef1d003480cd9ae57eb0";
-  const launch = vps.files.get("launch.json");
-  launch.contents = launch.contents.replaceAll(plan.version, version).replaceAll(plan.executableSha256, digest);
-  vps.container.Config.Image = `relmio-claude:${version}`;
+  useOlderVpsImage(vps, plan, claudeTemplates0252);
   vps.writable = false;
   const status = await getVpsClaudeStatus({ remote, now });
   assert.deepEqual(status.installation.securityRebuild, ["claude-code"]);
@@ -625,12 +693,12 @@ test("an older VPS companion keeps its approval date and maintenance, but requir
   assert.equal(replace.keepsClaudeLogin, true);
   assert.equal(replace.version, plan.version);
   const signOut = await reviewVpsClaude({ remote, action: "sign-out", now });
-  assert.deepEqual([signOut.version, signOut.executableSha256], [version, digest]);
+  assert.deepEqual([signOut.version, signOut.executableSha256], [version0252, digest0252]);
   vps.writable = true;
   assert.equal((await applyVpsClaude({ remote, plan: signOut, confirmed: true }, { now })).loggedIn, false);
   assert.equal(vps.auth.loggedIn, false);
   const removal = await reviewVpsClaude({ remote, action: "remove", now });
-  assert.equal(removal.version, version);
+  assert.equal(removal.version, version0252);
   assert.deepEqual(await applyVpsClaude({ remote, plan: removal, confirmed: true }, { now }), { state: "absent" });
   assert.equal(vps.container, null);
   assert.ok(n8nUntouched(vps));
@@ -1019,6 +1087,18 @@ test("Claude apply returns its one-time key even when the operation lock was ret
   const result = await applied.json();
   assert.equal(result.clientKey, clientKey);
   assert.equal(result.operationLockRetained, true);
+});
+
+test("the Claude API refuses a sign-out plan if the reviewed image changed", async t => {
+  let image = olderImageId;
+  const f = await serverFixture(t, services => {
+    services.reviewVpsClaude = async args => ({ ...servicePlan(args), containerId: companionId, imageId: image });
+  });
+  const { planId, plan } = await (await f.post("/api/vps/claude/plan", { action: "sign-out" })).json();
+  assert.equal(Object.hasOwn(plan, "imageId"), false);
+  image = imageId;
+  assert.equal((await f.post("/api/vps/claude/apply", { planId, confirmed: true })).ok, false);
+  assert.equal(f.calls.apply.length, 0);
 });
 
 test("a replaced n8n container, rediscovery and other provider reviews invalidate a reviewed Claude plan", async (t) => {
