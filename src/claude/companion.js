@@ -10,9 +10,11 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { CANDIDATE_VERSION, MAX_QUALIFICATION_MS, MODEL_RULES, privateDirectory, validModels } from "./launcher.js";
+import { getProviderTargetBinding, privateBaseUrl } from "../domain/provider-lifecycle.js";
 
+const { address } = getProviderTargetBinding("n8n-claude-oauth");
 export const CLAUDE_COMPANION = Object.freeze({
-  alias: "relmio-claude", port: 14502, endpoint: "http://relmio-claude:14502/v1", project: "relmio-claude",
+  alias: address.host, port: address.port, endpoint: privateBaseUrl("n8n-claude-oauth"), project: "relmio-claude",
 });
 const NETWORK = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const KEY = /^[A-Za-z0-9_-]{43}$/u;

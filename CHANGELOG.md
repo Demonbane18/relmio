@@ -24,6 +24,21 @@ checks the registry separately after publication.
   n8n and check it before an agent builds on it. They name a credential and
   hold no keys, credential IDs or addresses. Their node versions were
   checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
+- `relmio doctor` checks Node.js, Docker and the Relmio connections on this
+  computer without changing anything. It flags missing security fixes, older
+  n8n stacks and unfinished, failed or withdrawn model downloads. It
+  also reports installs made by another Relmio version and tells you how to
+  secure an unexpected open port. It warns when Docker may expose local
+  ports to other computers on your network. If an interrupted setup left no
+  plan, doctor marks a local port as unchecked. `relmio doctor --json` prints a
+  versioned object (`schema: 1`) with fixed finding codes for scripts and
+  agents. It exits with 0 whenever the check ran. The codes are in the
+  troubleshooting guide.
+- The n8n configuration guide covers Claude and Gemini with your own API key in
+  n8n's own credentials, including API billing, data use and Google's regional
+  limits.
+  Relmio runs nothing for these routes and never sees the key. The guide also
+  says why Relmio offers no Google plan sign-in.
 - Five shared figures in `src/ui/figures` explain setup with pictures: how the
   pieces connect, this computer and your server, the Docker network, a key
   shown once, and a fingerprint match. Each has a wide and a narrow drawing,
@@ -56,6 +71,14 @@ checks the registry separately after publication.
 - The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
   Assistant guide explains when a custom endpoint uses Responses or Chat
   Completions.
+- One provider registry now describes every connection Relmio ships, including
+  the ChatGPT plan sidecar and the n8n Assistant companion. Each record names
+  the label, hosts, private address, health path, wire protocols, model source,
+  sign-in and who keeps the credentials. Capabilities are true, false or
+  unknown, and each known one names its source. The checked digests are not a
+  literal byte comparison: version values are removed and CRLF becomes LF
+  before hashing, the inputs are fixed, and some generated files are left out.
+  Installs still compare exact file contents.
 - The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
   a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
   the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.

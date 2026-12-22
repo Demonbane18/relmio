@@ -8,6 +8,75 @@ Always keep a current export or backup of your n8n workflows before using the
 wizard or a manual VPS command. The documented installation adds a separate
 sidecar; it does not delete, restart, or rebuild n8n.
 
+## Run relmio doctor
+
+`relmio doctor` checks Node.js, Docker and the Relmio connections on this
+computer and prints one line per finding, with a next step for each problem.
+With NPX, run `npx --yes --ignore-scripts relmio@latest doctor`. It only reads:
+it starts, stops, creates and removes nothing, takes no lock, contacts no
+provider and prints no key, sign-in link, file content or raw Docker output.
+`relmio doctor --json` prints the same report as a JSON object with `schema: 1`,
+for scripts and agents. Both forms exit with 0 when the check ran, even if it
+found problems. Exit code 1 means the command was mistyped or the check could
+not run. If doctor cannot start, check your Relmio installation and try
+again. The error omits local paths.
+
+`node_runtime_ok`, `docker_ok`, `connections_none` and `connection_healthy`
+need no action. Doctor uses the local inventory. It does not sign in, test
+inference or check online for updates. A connection can have several findings.
+If a port is open unexpectedly, secure it first.
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `node_runtime_unpatched` | This Node.js version does not meet Relmio's security requirements. | Update to Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer). |
+| `docker_unavailable` | Docker or Docker Compose did not answer, so the doctor could not check containers. | See [Docker is not running](#docker-is-not-running), then run `relmio doctor` again. |
+| `connection_stopped` | The connection is installed but stopped. | Run `relmio open` and check it under **Connections**. |
+| `connection_partial` | The connection is only partly set up, or Docker reports it as not healthy. | Run `relmio open` and check it under **Connections**. |
+| `connection_staged` | A ChatGPT setup stopped before it finished. | Run `relmio open` and resume it under **Connections**. |
+| `connection_legacy` | An older credential-copy setup needs a fresh sign-in and a reviewed migration. | Run `relmio open` and review its migration under **Connections**. |
+| `connection_unavailable` | Relmio could not check the connection: Docker is off, the Docker context changed, or its files no longer match what this Relmio generates. | Start Docker and run `relmio open`. If it stays unavailable, look for `install_older_version` in the same report. |
+| `security_rebuild_required` | A connection needs security fixes even if it is running. In JSON, `securityRebuild` lists `node-base` for Node.js or `codex-ws` for the `ws` library, or both. | Follow the [replacement steps for your connection](maintenance.md#nodejs-security-floors-and-base-images). Updating Relmio alone leaves the old runtime in place. |
+| `n8n_update_available` | The one-click stack uses an older n8n image. | [Back up and verify your data and encryption key](local-n8n-stack.md#upgrade-an-older-stack). Relmio cannot upgrade in place. Removing the stack deletes both. |
+| `model_runtime_outdated` | The installed Ollama runtime has a known security issue. | Once any download finishes, remove the model and set it up again. Removal deletes the model cache. |
+| `model_download_unavailable` | Ollama withdrew the original Qwen3.5 download. | You cannot finish that download. Remove the model and set it up again with the current version. Removal deletes the cache. |
+| `model_missing` | Ollama is running but the model is missing. | Under **Connections**, choose **Review model retry** if offered. |
+| `model_failed` | The model download or inference check failed. | Check disk space and network access, then use **Review model retry** if offered. |
+| `model_downloading` | The model is still downloading. | Wait for it to finish, then run `relmio doctor` again. |
+| `loopback_exposure` | On Linux, Docker Engine before 28.0 can let other computers on your network reach ports bound to `127.0.0.1`. | Update Docker Engine to 28.0 or later. Until then, restrict network access to this computer. |
+| `loopback_exposure_unknown` | Relmio could not confirm whether your engine keeps ports on `127.0.0.1` private. | Check the Docker engine and version. On Linux, use Docker Engine 28.0 or later. |
+| `published_port_unexpected` | Docker exposes a service on a host port that Relmio would keep private. | [Block access and check ownership](#if-a-port-is-open-unexpectedly) before changing anything. |
+| `published_ports_unchecked` | Doctor could not verify every host port. An interrupted setup may have opened a local port before saving the plan. | Secure any unexpected port first. Check Docker and unfinished setups under **Connections**, then run `relmio doctor` again. |
+| `install_version_unknown` | The managed Compose file has no recognizable Relmio release number. Doctor hides unrecognized text. | Check the installation under **Connections**. Do not edit the managed files. |
+| `install_older_version` | An earlier Relmio version wrote the files for Codex, the Codex Chat Adapter, standalone SuperGrok or SuperGrok for n8n. | Check for a security warning before deciding whether to replace the connection. |
+| `install_newer_version` | A newer Relmio version wrote this connection's files. | Manage it with that version or a newer one. |
+
+### If a port is open unexpectedly
+
+Block access to the port immediately. In Docker, check the published ports,
+project and ownership labels against the installation's managed marker. A
+name or label alone does not prove ownership. If anything differs, ask the
+Docker administrator for help. Keep the managed files and volumes intact.
+Do not change n8n to fix a companion.
+
+- **Codex, Codex Chat Adapter or standalone SuperGrok:** Only `127.0.0.1`
+  should be open. The dashboard has no removal action for these endpoints.
+  Have the Docker administrator restore the local binding. The
+  [manual Codex recovery steps](local-endpoints.md#recovery-and-uninstall)
+  apply only to Codex.
+- **Local model:** Anyone who can reach the port can use the model without
+  a key. Relmio refuses removal while a port is published. Have the Docker
+  administrator close the host port for the verified model container.
+- **ChatGPT, SuperGrok, Claude or Assistant companions for n8n:** Ask the
+  Docker administrator to close the companion's host port. It should be
+  reachable only on its private Docker network.
+- **One-click n8n stack:** The n8n service should publish only the chosen
+  `127.0.0.1` port to container port `5678` over TCP. Older ngrok stacks
+  may also publish the inspector on one `127.0.0.1` port to `4040` over TCP.
+  Have the Docker administrator check the binding. Protect the data volume
+  and encryption key before recovery.
+
+Run `relmio doctor` again after the port is secure.
+
 ## Docker is not running
 
 Start Docker Desktop or Docker Engine and wait until `docker info` and
