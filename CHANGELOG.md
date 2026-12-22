@@ -14,7 +14,8 @@ checks the registry separately after publication.
   n8n stacks and unfinished, failed or withdrawn model downloads. It
   also reports installs made by another Relmio version and tells you how to
   secure an unexpected open port. It warns when Docker may expose local
-  ports to other computers on your network. `relmio doctor --json` prints a
+  ports to other computers on your network. If an interrupted setup left no
+  plan, doctor marks a local port as unchecked. `relmio doctor --json` prints a
   versioned object (`schema: 1`) with fixed finding codes for scripts and
   agents. It exits with 0 whenever the check ran. The codes are in the
   troubleshooting guide.

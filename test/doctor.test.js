@@ -8,7 +8,7 @@ import test from "node:test";
 import { cliMode, runCli } from "../src/cli.js";
 import { createCodexComposeFile } from "../src/domain/local-endpoints.js";
 import { modelRuntimeNotice, PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE } from "../src/local-model/runtime.js";
-import { buildDoctorReport, formatDoctorReport, unexpectedPublications } from "../src/domain/doctor.js";
+import { buildDoctorReport, formatDoctorReport, inspectPublications } from "../src/domain/doctor.js";
 import { runDoctor } from "../src/services/doctor.js";
 
 const HOME = resolve("/fixture/home");
@@ -103,6 +103,12 @@ async function doctor({ docker = DOCKER, states = {}, snapshots = {}, ports = ""
     getDockerStatus: async () => docker,
     getDashboardStatus: async ({ getDockerStatus, onPublicationPlan }) => {
       assert.equal(await getDockerStatus(), docker, "the inventory reuses the doctor's Docker check");
+      if (states["codex-chatgpt"] === "healthy") {
+        onPublicationPlan("codex-chatgpt", { service: "codex", hostPort: 14500, targetPort: 4500 });
+      }
+      if (states["xai-grok-build"] === "healthy") {
+        onPublicationPlan("xai-grok-build", { service: "grok-build", hostPort: 14502, targetPort: 14502 });
+      }
       onPublicationPlan?.("codex-chat", { service: "codex-chat", hostPort: 14501, targetPort: 14501 });
       onPublicationPlan?.("local-n8n-stack", { service: "n8n", hostPort: 5678, targetPort: 5678 });
       return { schemaVersion: 1, docker: {}, services, providers: [] };
@@ -142,11 +148,45 @@ test("known and uncertain Docker loopback exposure affect only endpoints and the
   const loopback = ["codex-chatgpt", "codex-chat", "xai-grok-build", "local-n8n-stack"];
   const states = Object.fromEntries(DEFINITIONS.map(([target]) => [target, "healthy"]));
   for (const [loopbackExposure, code] of [[true, "loopback_exposure"], [null, "loopback_exposure_unknown"], [false, null]]) {
-    const { report } = await doctor({ states, docker: { ...DOCKER, loopbackExposure } });
+    const { report } = await doctor({
+      states, docker: { ...DOCKER, loopbackExposure },
+      ports: [
+        "codex-chatgpt|codex|127.0.0.1:14500->4500/tcp",
+        "codex-chat|codex-chat|127.0.0.1:14501->14501/tcp",
+        "xai-grok-build|grok-build|127.0.0.1:14502->14502/tcp",
+        "local-n8n-stack|n8n|127.0.0.1:5678->5678/tcp",
+      ].join("\n"),
+    });
     assert.deepEqual(report.findings.filter(entry => entry.level === "warn").map(entry => [entry.target, entry.code]),
       code ? loopback.map(target => [target, code]) : []);
     assert.deepEqual(report.findings.filter(entry => entry.code === "connection_healthy").map(entry => entry.target),
       Object.keys(states).filter(target => !code || !loopback.includes(target)));
+  }
+});
+
+test("an interrupted install without a port plan leaves a loopback binding unchecked, not unsafe", async () => {
+  const target = "codex-chatgpt";
+  const states = { [target]: "staged" };
+  const ports = "codex-chatgpt|codex|127.0.0.1:24500->4500/tcp";
+  const { report } = await doctor({ states, ports, docker: { ...DOCKER, loopbackExposure: true } });
+  assert.equal(finding(report, "published_ports_unchecked")?.level, "warn");
+  assert.equal(finding(report, "published_port_unexpected"), undefined);
+  assert.equal(finding(report, "loopback_exposure")?.target, target);
+  for (const address of ["0.0.0.0", "[::1]"]) {
+    const result = await doctor({ states, ports: ports.replace("127.0.0.1", address) });
+    assert.equal(finding(result.report, "published_port_unexpected")?.target, target);
+  }
+});
+
+test("no observed loopback publication means no Docker exposure warning, even with an install marker", async () => {
+  const states = { "codex-chatgpt": "staged", "codex-chat": "stopped", "xai-grok-build": "unavailable", "local-n8n-stack": "partial" };
+  for (const loopbackExposure of [true, null]) {
+    const { report } = await doctor({
+      states, docker: { ...DOCKER, loopbackExposure },
+      ports: "local-n8n-stack|ngrok|4040/tcp\nxai-grok-build|grok-build|0.0.0.0:14502->14502/tcp",
+    });
+    assert.equal(codes(report).some(code => code.startsWith("loopback_exposure")), false);
+    assert.equal(finding(report, "published_port_unexpected")?.target, "xai-grok-build");
   }
 });
 
@@ -336,22 +376,22 @@ test("relmio doctor exits 0 after a check with problems and prints a versioned r
 
 test("published ports that cannot be read make the check report itself as not done", () => {
   for (const output of ["no separator here", "n8n-local-model|local-model|0.0.0.0:abc->1/tcp", "n8n-local-model|local-model|token->1/tcp"]) {
-    assert.throws(() => unexpectedPublications(output), TypeError, output);
+    assert.throws(() => inspectPublications(output), TypeError, output);
   }
-  assert.deepEqual(unexpectedPublications("codex-chatgpt|codex|:::14500->4500/tcp"), ["codex-chatgpt"]);
-  assert.deepEqual(unexpectedPublications("local-n8n-assistant|sandbox|0.0.0.0:8080->8080/tcp"), ["local-n8n-assistant"]);
+  assert.deepEqual(inspectPublications("codex-chatgpt|codex|:::14500->4500/tcp").unexpected, ["codex-chatgpt"]);
+  assert.deepEqual(inspectPublications("local-n8n-assistant|sandbox|0.0.0.0:8080->8080/tcp").unexpected, ["local-n8n-assistant"]);
 });
 
 test("only the planned service and exact IPv4 loopback TCP publication pass", () => {
   const target = "codex-chatgpt";
   const plans = new Map([[target, { service: "codex", hostPort: 24500, targetPort: 4500 }]]);
   const valid = "codex-chatgpt|codex|127.0.0.1:24500->4500/tcp";
-  assert.deepEqual(unexpectedPublications(valid, plans), []);
+  assert.deepEqual(inspectPublications(valid, plans), { unexpected: [], loopback: [target], unchecked: false });
   for (const row of [
     valid.replace("24500", "14500"), valid.replace("4500/tcp", "14501/tcp"),
     valid.replace("tcp", "udp"), valid.replace("127.0.0.1", "[::1]"),
     valid.replace("|codex|", "|other|"), `${valid}, 127.0.0.1:24501->4500/tcp`, `${valid}\n${valid}`,
-  ]) assert.deepEqual(unexpectedPublications(row, plans), [target], row);
+  ]) assert.deepEqual(inspectPublications(row, plans).unexpected, [target], row);
 });
 
 test("only older ngrok stacks can publish the inspector on an additional IPv4 loopback port", () => {
@@ -360,15 +400,15 @@ test("only older ngrok stacks can publish the inspector on an additional IPv4 lo
   const plans = new Map([[target, plan]]);
   const n8n = "local-n8n-stack|n8n|127.0.0.1:8123->5678/tcp";
   const inspector = "local-n8n-stack|ngrok|127.0.0.1:14040->4040/tcp";
-  assert.deepEqual(unexpectedPublications(`${n8n}\n${inspector}`, plans), []);
-  assert.deepEqual(unexpectedPublications(`${n8n}\nlocal-n8n-stack|ngrok|4040/tcp`, plans), []);
+  assert.deepEqual(inspectPublications(`${n8n}\n${inspector}`, plans).unexpected, []);
+  assert.deepEqual(inspectPublications(`${n8n}\nlocal-n8n-stack|ngrok|4040/tcp`, plans).unexpected, []);
   for (const row of [n8n.replace("8123", "5678"), inspector.replace("ngrok", "sandbox"),
     inspector.replace("127.0.0.1", "0.0.0.0"), inspector.replace("14040", "65536"),
     inspector.replace("4040/tcp", "4041/tcp"), inspector.replace("tcp", "udp"), `${inspector}\n${inspector}`]) {
-    assert.deepEqual(unexpectedPublications(row, plans), [target], row);
+    assert.deepEqual(inspectPublications(row, plans).unexpected, [target], row);
   }
   plan.legacyInspector = false;
-  assert.deepEqual(unexpectedPublications(inspector, plans), [target]);
+  assert.deepEqual(inspectPublications(inspector, plans).unexpected, [target]);
 });
 
 const FOREIGN = "0.1.0-sk-leaked";

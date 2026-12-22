@@ -6,7 +6,7 @@ import * as defaultFileSystem from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { buildDoctorReport, installedRelmioVersion, unexpectedPublications } from "../domain/doctor.js";
+import { buildDoctorReport, inspectPublications, installedRelmioVersion } from "../domain/doctor.js";
 import { runLocalProcess } from "../infrastructure/local-process.js";
 import { getLocalDashboardStatus } from "./local-dashboard.js";
 import { assertDirectoryMetadata, getLocalDockerStatus, resolveLocalInstallRoot } from "./local-installer.js";
@@ -34,11 +34,12 @@ async function readPublications({ runProcess, dockerHost, cwd, plans }) {
   const checks = await Promise.allSettled(PUBLICATION_QUERIES.map(async (args) => {
     const result = await runProcess({ file: "docker", args, cwd, dockerHost, timeoutMs: 20_000, maxOutputBytes: 256 * 1024 });
     if (result?.code !== 0) throw new Error("Docker did not list its containers.");
-    return unexpectedPublications(result.stdout, plans);
+    return inspectPublications(result.stdout, plans);
   }));
   return {
-    publications: checks.flatMap(check => check.status === "fulfilled" ? check.value : []),
-    publicationsUnchecked: checks.some(check => check.status === "rejected"),
+    publications: checks.flatMap(check => check.value?.unexpected ?? []),
+    loopbackPublications: checks.flatMap(check => check.value?.loopback ?? []),
+    publicationsUnchecked: checks.some(check => check.status === "rejected" || check.value.unchecked),
   };
 }
 

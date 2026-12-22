@@ -40,7 +40,7 @@ const FINDINGS = Object.freeze({
     "Check the Docker engine. On Linux, update Docker Engine to 28.0 or later."],
   published_port_unexpected: ["fail", "{label} publishes a port on this computer that Relmio never opens for it.", publicationAdvice],
   published_ports_unchecked: ["warn", "Relmio could not check all published ports.",
-    "Run relmio doctor again. If this repeats, check that Docker works."],
+    "Check Docker and any unfinished setup under Connections, then run relmio doctor again."],
   install_version_unknown: ["warn", "The Relmio version that set up {label} is unknown.",
     "Check the installation under Connections. Do not edit its managed files."],
   install_older_version: ["warn", "{label} was set up by Relmio {installedVersion}, an older version.",
@@ -72,10 +72,12 @@ function publicationAdvice(target) {
 
 // Lines of `<target>|<Compose service>|<docker ps Ports column>`. Only a verified
 // marker can authorize a host binding. An image's exposed-only ports have no arrow.
-export function unexpectedPublications(output, plans = new Map()) {
+export function inspectPublications(output, plans = new Map()) {
   if (typeof output !== "string") throw new TypeError("Docker publication output is invalid.");
   const unexpected = new Set();
+  const loopback = new Set();
   const seen = new Set();
+  let unchecked = false;
   for (const line of output.split("\n")) {
     if (!line.trim()) continue;
     const [target, service, ports, extra] = line.trim().split("|");
@@ -87,19 +89,32 @@ export function unexpectedPublications(output, plans = new Map()) {
       const entry = value.trim();
       if (!entry.includes("->")) continue;
       if (!MAPPING.test(entry)) throw new TypeError("Docker publication output is invalid.");
-      const expected = allowed === "loopback" && service === plan?.service &&
-        entry === `127.0.0.1:${plan.hostPort}->${plan.targetPort}/tcp`;
-      // Old ngrok stacks used a dynamic host port. The retired stored port is not authoritative.
-      const inspector = target === "local-n8n-stack" && plan?.legacyInspector && service === "ngrok" &&
-        /^127\.0\.0\.1:([1-9]\d{0,4})->4040\/tcp$/u.exec(entry);
+      const local = allowed === "loopback" && entry.startsWith("127.0.0.1:");
+      if (local) loopback.add(target);
       const key = `${target}|${service}`;
-      if (seen.has(key) || (!expected && !(inspector && Number(inspector[1]) <= 65535))) {
+      const binding = local && /^127\.0\.0\.1:([1-9]\d{0,4})->([1-9]\d{0,4})\/tcp$/u.exec(entry);
+      if (!binding || Number(binding[1]) > 65535 || seen.has(key)) {
         unexpected.add(target);
+        continue;
       }
       seen.add(key);
+      // An interrupted install can start Compose before its marker is ready.
+      // Without that marker we can reject forbidden bindings, but cannot verify the host port.
+      const stack = target === "local-n8n-stack";
+      const inspector = stack && service === "ngrok";
+      if (!plan) {
+        const targetPort = stack ? (inspector ? 4040 : 5678) : PROVIDER_TARGET_BINDINGS[target].address.port;
+        if (Number(binding[2]) !== targetPort || (stack && !inspector && service !== "n8n")) unexpected.add(target);
+        else unchecked = true;
+        continue;
+      }
+      const expected = inspector
+        ? plan.legacyInspector && Number(binding[2]) === 4040
+        : service === plan.service && Number(binding[1]) === plan.hostPort && Number(binding[2]) === plan.targetPort;
+      if (!expected) unexpected.add(target);
     }
   }
-  return [...unexpected];
+  return { unexpected: [...unexpected], loopback: [...loopback], unchecked };
 }
 
 // The Relmio version an installed Compose file records, or null.
@@ -125,7 +140,7 @@ function compareVersions(left, right) {
 
 export function buildDoctorReport({
   relmioVersion, nodeVersion, nodePatched, dockerAvailable, loopbackExposure,
-  services, publications, publicationsUnchecked, installedVersions = {},
+  services, publications, loopbackPublications, publicationsUnchecked, installedVersions = {},
 }) {
   if (!VERSION.test(relmioVersion ?? "")) throw new TypeError("The Relmio version is invalid.");
   const labels = new Map();
@@ -150,12 +165,12 @@ export function buildDoctorReport({
   });
   add(dockerAvailable === true ? "docker_ok" : "docker_unavailable");
   const installed = services.filter(({ target, state }) => TARGET.test(target ?? "") && state !== "absent");
-  if (installed.length === 0 && exposed.size === 0) add("connections_none");
+  if (installed.length === 0 && exposed.size === 0 && !loopbackPublications?.length) add("connections_none");
   for (const { target, state, snapshot } of installed) {
     const details = { target, label: labelOf(target) };
     const before = findings.length;
     if (state !== "healthy") add(`connection_${WARNING_STATES.has(state) ? state : "unavailable"}`, details);
-    if (dockerAvailable === true && allowedPublication(target) === "loopback") {
+    if (dockerAvailable === true && loopbackPublications?.includes(target)) {
       if (loopbackExposure === true) add("loopback_exposure", details);
       if (loopbackExposure === null) add("loopback_exposure_unknown", details);
     }

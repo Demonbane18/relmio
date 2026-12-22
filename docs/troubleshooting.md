@@ -45,7 +45,7 @@ If a port is open unexpectedly, secure it first.
 | `loopback_exposure` | On Linux, Docker Engine before 28.0 can let other computers on your network reach ports bound to `127.0.0.1`. | Update Docker Engine to 28.0 or later. Until then, restrict network access to this computer. |
 | `loopback_exposure_unknown` | Relmio could not confirm whether your engine keeps ports on `127.0.0.1` private. | Check the Docker engine and version. On Linux, use Docker Engine 28.0 or later. |
 | `published_port_unexpected` | Docker exposes a service on a host port that Relmio would keep private. | [Block access and check ownership](#if-a-port-is-open-unexpectedly) before changing anything. |
-| `published_ports_unchecked` | Doctor could not check all published ports. It still reports any exposure it found. | Secure any reported port, then run `relmio doctor` again. If this repeats, check that `docker ps` works. |
+| `published_ports_unchecked` | Doctor could not verify every host port. An interrupted setup may have opened a local port before saving the plan. | Secure any unexpected port first. Check Docker and unfinished setups under **Connections**, then run `relmio doctor` again. |
 | `install_version_unknown` | The managed Compose file has no recognizable Relmio release number. Doctor hides unrecognized text. | Check the installation under **Connections**. Do not edit the managed files. |
 | `install_older_version` | An earlier Relmio version wrote the files for Codex, the Codex Chat Adapter, standalone SuperGrok or SuperGrok for n8n. | Check for a security warning before deciding whether to replace the connection. |
 | `install_newer_version` | A newer Relmio version wrote this connection's files. | Manage it with that version or a newer one. |
