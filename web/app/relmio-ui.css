@@ -45,12 +45,15 @@
   /* Brand constants taken from the logo. They do not change with the theme. */
   --rm-brand-sage: #8fa58b;
   --rm-brand-sage-light: #b0c0a6;
+  --rm-brand-sage-deep: #56705a;
   --rm-brand-cream: #f6f0e9;
   --rm-brand-teal: #087f7b;
   --rm-brand-teal-deep: #047c79;
   --rm-brand-pine: #12211f;
-  /* The mascot's blue sleep cap from the night scene. Illustration only. */
+  /* The mascot's blue sleep cap from the night scene, and the doorway's side,
+     which is darker at night. Illustration only. */
   --rm-brand-cap: oklch(58% 0.08 230);
+  --rm-brand-cream-shade: light-dark(oklch(83% 0.039 70), oklch(71% 0.043 69));
   /* Line colors for the shared figures (src/ui/figures). Illustration only,
      never UI state. */
   --rm-figure-sage: #46704f;

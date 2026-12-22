@@ -1,6 +1,5 @@
 /* Shared site footer. A hill ridge with the doorway mascot leads into a muted
-   band; a large wordmark closes the page. Kit tokens, plus one illustration
-   color for the doorway's side. */
+   band; a large wordmark closes the page. Kit tokens only. */
 
 .footer {
   /* 4.5rem of hills and 1rem above them, so the doorway's top is not clipped.
@@ -37,9 +36,6 @@
 }
 
 .mascot {
-  /* The doorway's side, in the home scene's darker cream. */
-  --footer-cream-shade: light-dark(oklch(83% 0.039 70), oklch(71% 0.043 69));
-
   position: absolute;
   right: max(var(--rm-gutter), 12%);
   bottom: 0.75rem;
@@ -61,7 +57,7 @@
 }
 
 .doorwaySide {
-  fill: var(--footer-cream-shade);
+  fill: var(--rm-brand-cream-shade);
 }
 
 .mascotBody {

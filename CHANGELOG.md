@@ -26,6 +26,8 @@ checks the registry separately after publication.
   across the scene and a few cards had no spacing.
 - On phones and tablets, the website's sections stayed invisible until they
   were well into the screen. They now appear as they scroll in.
+- On slow phone connections, the website's home page jumped twice while its
+  fonts loaded. It now stays in place.
 
 ## [0.26.0] - 2026-12-22
 

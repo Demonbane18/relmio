@@ -700,11 +700,14 @@ characters per line. Use sentence case for headings, buttons and labels.
   Other decorative motion stops within 5 seconds.
 - Everything in that loop runs on one 13 s clock, listed beat by beat in
   `World.module.css`. Characters act through squash, stretch, lean and eyes,
-  and volume holds: a shorter body is a wider one.
+  and volume holds: a shorter body is a wider one. Never take a part of the loop
+  out with `display: none` or a media query. Its animation would start over and
+  stay out of step.
 - The home story moves its camera for 1.1 s when a step becomes current, and the
   place then acts once. Reduced motion cuts to the place instead.
 - The home headline settles by 0.3em, phrase by phrase, and its wave unrolls. It
-  is never hidden, so it does not delay the first paint.
+  is never hidden, so it does not delay the first paint. On phones each phrase
+  keeps its own line, so the page does not jump when the display font arrives.
 - The logo in the website's top bar and footer may act on hover and focus; see
   [BRANDKIT.md](BRANDKIT.md#animated-mark). The footer's mascot blinks twice
   when it scrolls into view.
@@ -858,7 +861,8 @@ headline and actions in their content container.
 - The loop tells the route: a message leaves n8n, the door checks its key, the
   mascot hops as it passes, the cloud answers, and the reply goes back.
 - On phones the camera follows the message from place to place, and Pause sits
-  above the artwork so it does not cover it.
+  above the artwork so it does not cover it. With reduced motion there is no
+  camera, so phones show the whole scene, smaller.
 - Cream pill labels name the three parts by role: Your AI plan on the cloud,
   Relmio above the doorway and Your n8n above the workshop. They are page text
   placed over the scene, so they stay readable at every width, and they are
@@ -874,7 +878,8 @@ Keep the pause control and the still described under Motion.
 How it works follows one request in three steps: Your n8n asks, Relmio checks
 the key, Your plan answers. The steps are an ordered list that carries the full
 meaning. Beside it a picture window shows the same drawing as the hero, moved in
-on the current step's place (`<World stop="n8n" | "relmio" | "plan" />`).
+on the current step's place. `Trip` names that place in `data-stop`, and
+`World.module.css` does the rest. The drawing itself is rendered on the server.
 
 - The window is Relmio's doorway: a cream arch with an ink line inside and out.
   It is the one framed scene on the site.
@@ -885,7 +890,7 @@ on the current step's place (`<World stop="n8n" | "relmio" | "plan" />`).
   for both let it scroll away.
 - The current step has a filled number and the others an outlined one. Text keeps
   its full contrast in every step.
-- Without JavaScript the picture is a still of the whole scene and every step is
+- Without JavaScript the picture is a still of the doorway and every step is
   readable. In forced colors the picture is hidden.
 
 ## Figures

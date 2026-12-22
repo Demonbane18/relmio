@@ -13,6 +13,8 @@
    without scrolling. The hills fill whatever width is left. */
 .art {
   --art-height: clamp(19rem, min(43vw, 100svh - 30rem), 44rem);
+  /* How much the camera follows the message: all the way on phones. */
+  --follow: 0;
 
   position: relative;
   left: 50%;
@@ -58,6 +60,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* It runs at every width, so it is still on the scene's clock after a phone
+     has been turned. */
+  .art {
+    animation: follow-message 13s var(--rm-ease-in-out) infinite;
+  }
+
   /* The plan's label rides the cloud when it gulps. Same clock as the scene. */
   .rolePlan {
     animation: role-gulp 13s linear infinite;
@@ -78,6 +86,7 @@
 
   .art {
     --art-height: clamp(18rem, 82vw, 28rem);
+    --follow: 1;
   }
 
   .pauseButton {
@@ -88,9 +97,10 @@
   }
 }
 
-@media (max-width: 48rem) and (prefers-reduced-motion: no-preference) {
+/* Without the camera, phones get the whole scene, smaller. */
+@media (max-width: 48rem) and (prefers-reduced-motion: reduce) {
   .art {
-    animation: follow-message 13s var(--rm-ease-in-out) infinite;
+    --art-height: 46vw;
   }
 }
 
@@ -107,14 +117,14 @@
 @keyframes follow-message {
   0% { transform: none; }
   6%,
-  13% { transform: translateX(-29%); }
+  13% { transform: translateX(calc(var(--follow) * -29%)); }
   24%,
-  42% { transform: translateX(-4%); }
+  42% { transform: translateX(calc(var(--follow) * -4%)); }
   54%,
-  66% { transform: translateX(29%); }
+  66% { transform: translateX(calc(var(--follow) * 29%)); }
   79%,
   84% { transform: none; }
   93%,
-  96% { transform: translateX(-22%); }
+  96% { transform: translateX(calc(var(--follow) * -22%)); }
   100% { transform: none; }
 }

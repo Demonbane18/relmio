@@ -1,6 +1,5 @@
-/* "What you need": a short checklist card. Items fill as many columns as fit,
-   so the home page's side card stacks and the install page runs in a row.
-   Kit tokens only. */
+/* "What you need": a short checklist card. Items fill as many columns as fit:
+   a row on wide pages, a stack on phones. Kit tokens only. */
 
 .needs {
   display: grid;

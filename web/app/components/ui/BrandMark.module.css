@@ -18,8 +18,6 @@
 }
 
 .mark {
-  /* The shade inside the doorway, for this drawing only. */
-  --mark-inside: #56705a;
   --mark-act-time: 3.2s;
 
   /* The logo keeps its colors in forced colors, as an image does. */
@@ -31,7 +29,7 @@
 }
 
 .inside {
-  fill: var(--mark-inside);
+  fill: var(--rm-brand-sage-deep);
 }
 
 .teal {
@@ -59,10 +57,11 @@
 
   /* Hover or keyboard focus on the brand link starts one act, and it always
      runs to its end: leaving early only drops --mark-act after a delay as long
-     as the act, so the character neither stops halfway nor jumps back. Once
-     the act has finished, --mark-done removes that delay and the next hover
-     plays it again. Touch screens get the greeting only. Without style queries
-     the mark stays still. */
+     as the act, so the character neither stops halfway nor jumps back. Coming
+     back within that delay keeps the act it had. Once an act has finished under
+     the pointer, --mark-done removes the delay and the next hover plays it
+     again. Touch screens get the greeting only. Without style queries the mark
+     stays still. */
   @media not (pointer: coarse) {
     .mark {
       transition: --mark-done 0s 50ms;

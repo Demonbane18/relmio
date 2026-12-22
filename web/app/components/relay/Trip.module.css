@@ -45,11 +45,14 @@
   background: var(--rm-brand-cream);
 }
 
+/* The drawing is below the first screen, so the browser skips it until it is
+   near. The box has its size either way. */
 .glass {
   position: absolute;
   inset: var(--band);
   overflow: clip;
   background: var(--rm-canvas);
+  content-visibility: auto;
 }
 
 .arch,

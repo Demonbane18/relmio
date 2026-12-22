@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { WhatYouNeed } from "../WhatYouNeed";
 import styles from "./HowItWorks.module.css";
 import { Trip } from "./Trip";
+import { World } from "./World";
 
 type Route = {
   label: string;
@@ -127,7 +128,7 @@ export function HowItWorks({ className }: { className?: string }) {
   return (
     <section className={className} id="how-it-works" aria-labelledby="how-title">
       <div className={`rm-container ${styles.layout}`}>
-        <Trip>
+        <Trip picture={<World />}>
           <header className={classNames(styles.intro, site.reveal)}>
             <p className="rm-eyebrow">How it works</p>
             <h2 id="how-title" className={site.sectionTitle}>

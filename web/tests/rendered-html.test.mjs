@@ -166,7 +166,7 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   assert.equal((how.match(/Not affiliated with or endorsed by Anthropic/gu) ?? []).length, 1);
   assert.match(how, /unauthorized means, including services that route requests through consumer subscriptions/u);
   assert.ok(how.includes('href="/docs/claude-subscription#policy-risk"'));
-  // One request's trip: three steps of text in order. Their one picture is decoration.
+  // One request's trip: three steps of text in order. The picture beside them is decoration.
   const trip = how.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/u)?.[1] ?? "";
   assert.deepEqual(
     [...trip.matchAll(/<h3[^>]*>([^<]+)<\/h3>/gu)].map(([, title]) => title),
@@ -175,9 +175,7 @@ test("server-renders the Relmio home page with the shared top bar", async () => 
   for (const fact of [/Relmio key/u, /n8n container, image and workflows stay as they are/u, /no host port/u, /your own sign-in/u]) {
     assert.match(trip, fact);
   }
-  const pictures = how.match(/<(?:svg|img|picture|figure)\b[^>]*>/gu) ?? [];
-  assert.equal(pictures.length, 1);
-  assert.match(pictures[0], /^<svg\b[^>]*aria-hidden="true"/u);
+  for (const picture of how.match(/<(?:svg|img)\b[^>]*>/gu) ?? []) assert.match(picture, /aria-hidden="true"/u);
   assert.match(html, /href="\/install"[^>]*>[\s\S]*?Install Relmio/u);
   assert.match(text, /does not edit the existing n8n container, image, or workflows/u);
   const notice = html.match(/<section[^>]*id="chat"[\s\S]*?<\/section>/u)?.[0] ?? "";

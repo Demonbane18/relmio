@@ -32,8 +32,10 @@ async function loadRelay(name, imports = {}, browser = {}) {
 }
 
 async function renderHowItWorks() {
-  const trip = await loadRelay("Trip", { react, "./World": await loadRelay("World") });
-  const { HowItWorks } = await loadRelay("HowItWorks", { "./Trip": trip });
+  const { HowItWorks } = await loadRelay("HowItWorks", {
+    "./Trip": await loadRelay("Trip", { react }),
+    "./World": await loadRelay("World"),
+  });
   return renderToStaticMarkup(HowItWorks({}));
 }
 
@@ -74,7 +76,7 @@ test("How it works lists every route once, for n8n and for developers, with guid
   assert.match(html, /<section data-what-you-need="">/u);
 });
 
-test("How it works tells a request's trip in three ordered steps of text beside one hidden picture", async () => {
+test("How it works tells a request's trip in three ordered steps of text beside a hidden picture", async () => {
   const html = await renderHowItWorks();
   const list = html.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/u)?.[1] ?? "";
   const steps = [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gu)].map(([, step]) => step.replace(/<[^>]*>/gu, " "));
@@ -86,9 +88,9 @@ test("How it works tells a request's trip in three ordered steps of text beside 
   assert.equal(steps.length, facts.length);
   facts.forEach((step, index) => step.forEach((fact) => assert.match(steps[index], fact)));
 
-  const pictures = html.match(/<(?:svg|img|picture|figure)\b[^>]*>/gu) ?? [];
-  assert.equal(pictures.length, 1, "one picture");
-  assert.match(pictures[0], /^<svg\b[^>]*aria-hidden="true"/u, "it is hidden from assistive technology");
+  const pictures = html.match(/<(?:svg|img)\b[^>]*>/gu) ?? [];
+  assert.ok(pictures.length > 0, "a picture beside the steps");
+  for (const picture of pictures) assert.match(picture, /aria-hidden="true"/u, "hidden from assistive technology");
 });
 
 test("the trip's picture waits for the first step, follows the reader both ways and stays on the last one", async () => {
@@ -102,10 +104,12 @@ test("the trip's picture waits for the first step, follows the reader both ways 
       useRef: () => list,
       useState: () => [stop, (value) => { stop = value; }],
     },
-    "./World": { World: (props) => jsx("svg", { "data-stop": props.stop }) },
   }, {
     IntersectionObserver: class {
-      constructor(callback) { notify = callback; }
+      constructor(callback, { rootMargin }) {
+        assert.equal(rootMargin, "-50% 0px", "a step counts only at the middle of the screen");
+        notify = callback;
+      }
       observe() {}
     },
   });
@@ -115,8 +119,11 @@ test("the trip's picture waits for the first step, follows the reader both ways 
     notify?.(Object.entries(changes).map(([step, isIntersecting]) => ({
       target: places.find((place) => place.dataset.step === step), isIntersecting,
     })));
-    const html = renderToStaticMarkup(Trip({}));
-    return [html.match(/<svg data-stop="([^"]+)"/u)?.[1], html.match(/<li\b[^>]*data-active[^>]*>[\s\S]*?<h3[^>]*>([^<]+)/u)?.[1]];
+    const html = renderToStaticMarkup(Trip({ picture: jsx("svg", {}) }));
+    return [
+      html.match(/ data-stop="([^"]+)"[^>]*>(?:<div[^>]*>)*<svg/u)?.[1],
+      html.match(/<li\b[^>]*data-active[^>]*>[\s\S]*?<h3[^>]*>([^<]+)/u)?.[1],
+    ];
   };
 
   assert.deepEqual(scroll(), [undefined, "Your n8n asks"], "the wide scene until a step is reached");

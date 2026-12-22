@@ -33,9 +33,21 @@
   display: inline-block;
 }
 
-/* The wave needs clear space below, so its word starts the last line. */
+/* The wave needs clear space below, so its word starts the last line. On phones
+   each phrase has its own line, whatever font is there, so the page does not
+   jump when the headline's font arrives. The word then makes room for the wave. */
 .title > span:first-child {
   display: block;
+}
+
+@media (max-width: 30rem) {
+  .title > span:last-child {
+    display: block;
+  }
+
+  .highlight {
+    margin-bottom: 0.2em;
+  }
 }
 
 /* A teal wave under the word, in the mascot's color. Drawn, not a

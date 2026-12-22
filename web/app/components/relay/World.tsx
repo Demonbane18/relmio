@@ -1,8 +1,4 @@
-import { classNames } from "../ui/classNames";
 import styles from "./World.module.css";
-
-/** A close-up: the message at n8n, at Relmio's door, or at the AI plan. */
-export type Stop = "n8n" | "relmio" | "plan";
 
 // Shapes drawn twice, once filled and once as the outline above their shading.
 const cloud =
@@ -43,16 +39,18 @@ function Mascot({ className, children }: { className: string; children: React.Re
 /** Relmio's world in one flat drawing: the AI plan as a cloud, the private
     doorway with the mascot, and n8n as a workshop, joined by one road.
 
-    Without `stop` it is the wide home scene. It loops the message trip inside an
-    ancestor with `data-scene-running` and is a complete still anywhere else. With
-    `stop` the camera moves in on one place, which then acts once. Decoration only:
-    put the meaning in nearby text. It fills its container and its hills run past
-    both sides, so the container must clip. The stylesheet lists the beats. */
-export function World({ stop, className }: { stop?: Stop; className?: string }) {
+    It is a complete still until an ancestor directs it. `data-scene-running`
+    loops the message trip. `data-stop`, one of n8n, relmio or plan, moves the
+    camera in on that place, which then acts once. Render it on the server and
+    pass it into client components, so the drawing is not in their JavaScript.
+
+    Decoration only: put the meaning in nearby text. It fills its container and
+    its hills run past both sides, so the container must clip. The stylesheet
+    lists the beats. */
+export function World() {
   return (
     <svg
-      className={classNames(styles.world, className)}
-      data-stop={stop}
+      className={styles.world}
       viewBox="0 0 1600 680"
       preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
@@ -158,7 +156,8 @@ export function World({ stop, className }: { stop?: Stop; className?: string }) 
         />
         <path className={`${styles.cream} ${styles.ink}`} d="M596 604L624 584H1026L1004 604Z" />
         <g transform="translate(806 596)">
-          <ellipse className={`${styles.shadow} ${styles.mascotShadow}`} rx="82" ry="7" />
+          <ellipse className={`${styles.day} ${styles.shadow} ${styles.mascotShadow}`} rx="82" ry="7" />
+          <ellipse className={`${styles.night} ${styles.shadow}`} rx="82" ry="7" />
           <Mascot className={`${styles.day} ${styles.hop}`}>
             <g className={styles.look}>
               <g className={styles.follow}>

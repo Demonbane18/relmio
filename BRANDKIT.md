@@ -125,6 +125,7 @@ for interface state.
 | --- | --- | --- |
 | Sage | `#8fa58b` | Logo background |
 | Sage light | `#b0c0a6` | Lighter sage for illustration |
+| Sage deep | `#56705a` | Inside the logo's doorway |
 | Cream | `#f6f0e9` | Doorway and eyes |
 | Mascot teal | `#087f7b` | Mascot body |
 | Mascot teal deep | `#047c79` | Darker teal for illustration |

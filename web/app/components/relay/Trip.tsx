@@ -2,7 +2,9 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import styles from "./Trip.module.css";
-import { type Stop, World } from "./World";
+
+/** Where the message is: at n8n, at Relmio's door, or at the AI plan. */
+type Stop = "n8n" | "relmio" | "plan";
 
 // Facts from docs/architecture.md, docs/vps-and-n8n.md and docs/n8n-configuration.md.
 const steps: { stop: Stop; title: string; text: string }[] = [
@@ -23,14 +25,15 @@ const steps: { stop: Stop; title: string; text: string }[] = [
   },
 ];
 
-/** One request in three steps of text, with a picture of the home scene that
-    stays in view and moves to the place in the current step. The steps carry the
-    meaning; the picture is decoration. The page scrolls as usual: an observer
-    only notes which step is at the middle of the screen. `children` is the
-    heading above the steps, so the picture can start beside it.
+/** One request in three steps of text, with a picture that stays in view and
+    moves to the place in the current step. The steps carry the meaning; the
+    picture is decoration. The page scrolls as usual: an observer only notes
+    which step is at the middle of the screen. `picture` is `World`, which reads
+    `data-stop`. `children` is the heading above the steps, so the picture can
+    start beside it.
 
-    Without JavaScript, every step is there beside a still of the whole scene. */
-export function Trip({ children }: { children: ReactNode }) {
+    Without JavaScript, every step is there beside a still of the doorway. */
+export function Trip({ picture, children }: { picture: ReactNode; children: ReactNode }) {
   const listRef = useRef<HTMLOListElement>(null);
   // Empty until the reader reaches a step, so the first camera move is seen.
   const [stop, setStop] = useState<Stop>();
@@ -60,11 +63,9 @@ export function Trip({ children }: { children: ReactNode }) {
   return (
     <div className={styles.trip}>
       <div className={styles.lead}>{children}</div>
-      <div className={styles.picture}>
+      <div className={styles.picture} data-stop={stop}>
         <div className={styles.arch}>
-          <div className={styles.glass}>
-            <World stop={stop} />
-          </div>
+          <div className={styles.glass}>{picture}</div>
         </div>
       </div>
       {/* Safari stops announcing a list that has no markers unless it has the role. */}
