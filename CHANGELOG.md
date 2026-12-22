@@ -46,6 +46,11 @@ checks the registry separately after publication.
 
 ### Fixed
 
+- Local n8n recovery can finish after a reboot or an interruption during
+  container creation. The dashboard keeps checking progress after a lost
+  connection and shows saved copies separately when it cannot confirm the
+  previous update result. Recovery warns that newer n8n work may only be in
+  the failed update copy.
 - The native Codex 0.179.0 client can start a session through the relay
   without a second sign-in. Account changes and provider overrides remain
   blocked.

@@ -213,7 +213,7 @@ bypassed.
 | `UNSUPPORTED_STACK` or `ATTESTATION_FAILED` | Relmio could not verify a supported running stack, its files, image or volume. | Check Docker, original files and volume mounts. If you restored an old folder, recover the latest matching files before continuing. Do not force removal. |
 | `INSUFFICIENT_SPACE` | Docker lacks room for a verified copy and migration. | Allow twice the size of your n8n data plus 1 GiB free, then review again. |
 | `BUSY` or `UPGRADE_PENDING` | A change is running or an update was interrupted. | Wait for the installation or import to finish. Open the stack to see progress or **Recover update**. |
-| `UPGRADE_FAILED` or `RECOVERY_REQUIRED` | Relmio could not finish the update. **Previous version restored** means your old version is running again. | Start Docker and refresh the dashboard. Choose **Recover update** if offered. Keep both copies and the encryption key. |
+| `UPGRADE_FAILED` or `RECOVERY_REQUIRED` | Relmio could not finish the update. **Previous version restored** means your old version is running again. | Start Docker, refresh the dashboard and [check the recovery steps](#local-n8n-stack). |
 | `BACKUP_REFUSED` | The copy is mounted, active, needed by recovery or no longer matches its record. | Check the volume in Docker and finish any recovery. If deletion was interrupted, confirm the same backup again. |
 | `LOCAL_N8N_LIFECYCLE_LOCK_RELEASE` | The operation finished but its lock did not close normally. | Restart Relmio and check the stack before another change. Do not delete lock files yourself. |
 | The local n8n stack is shown as **stopped** | Relmio attested the complete owned container, network, and volume set, and found the runtime containers stopped. | Select **Resume owned stack**. It starts only the existing owned containers; it never recreates services, deletes the n8n volume, or changes the generated configuration. |
@@ -345,6 +345,14 @@ bypassed.
 | The read-only Codex Chat Adapter returns `usage_limit` | The selected ChatGPT account reached a plan-usage limit. | Open **Manage usage** in ChatGPT. Do not switch registrations or billing. |
 | The Chat Adapter returns `unauthorized` | The App Server request could not use the selected SIWC registration. | Follow the reauthorization shown for that same registration. The adapter does not fall back to another account or API key. |
 | The Chat Adapter reports `stream_interrupted` or `upstream_failed` | The App Server turn did not complete; earlier deltas are partial output. | Use the shown recovery before starting another turn. It does not replay the failed turn automatically. |
+
+## Local n8n stack
+
+Choose **Recover update** if the dashboard offers it. Work done in n8n since
+the update began may be missing afterwards. If recovery fails, keep the Docker
+data volumes and `~/.relmio/local/n8n-backups/`. The original data is kept in
+Docker. A failed update copy can contain newer work. Keep the private files
+that go with these copies and seek help before making changes in Docker.
 
 ## Protect registration and bearer data
 

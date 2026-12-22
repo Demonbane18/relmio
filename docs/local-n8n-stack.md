@@ -176,9 +176,10 @@ not apply to a VPS or to n8n you set up yourself.
 If the download fails, nothing changes and n8n keeps running. If a later
 step fails, Relmio tries to restart the previous version on the original
 data. **Previous version restored** means that version is running.
-For **Recovery needed**, start Docker and choose **Recover update**. Leave
-both volumes and the managed files alone. If recovery still cannot verify
-the stack, keep the files and seek help before making any Docker changes.
+For **Recovery needed**, start Docker and choose **Recover update**. Work done
+in n8n since the update began may be missing afterwards. You can close the
+tab and reopen it to check progress. Leave Relmio and Docker running. If
+recovery fails, [keep both copies and follow the troubleshooting guide](troubleshooting.md#local-n8n-stack).
 
 ### Find or delete a backup
 
@@ -190,8 +191,10 @@ and verification record are under
 key can decrypt credentials. Keep them private. This local copy will not
 protect you if the computer fails.
 
-Backups do not expire. Removing the stack keeps them. A copy left by an
-unsuccessful update is marked **Failed update copy**. It can be incomplete.
+Backups do not expire. Removing the stack keeps them. If the stack is no
+longer running the result of that update, the page shows **Saved copies**
+and the current stack status. A **Failed update copy** may be incomplete
+or may contain newer work. Check it before deleting it.
 To retire one copy, select it, choose **Delete backup**, check the volume
 name and tick the separate confirmation. Choose **Delete backup** again.
 Relmio refuses to delete a mounted volume, active data or a copy needed for
