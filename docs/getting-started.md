@@ -23,6 +23,12 @@ billing. The website's `/api/chat` returns `410 Gone`; local SIWC setup does
 not enable hosted inference. See the
 [2026-10-05 source check](openai-source-check-2026-10-05.md).
 
+For plan connections in Docker, n8n reaches its private companion with a
+Relmio key: the local bearer named in the table. The companion publishes no
+host port. For ChatGPT, you sign in on this computer before you choose a server.
+
+![How the pieces connect: the Relmio companion on your server keeps your plan's sign-in. Your existing n8n stays unchanged and uses the Relmio key to reach the companion over a private Docker network.](../src/ui/figures/connect.svg)
+
 Claude through your own plan is experimental, and whether Anthropic authorizes
 it is unresolved; see [Policy risk](claude-subscription.md#policy-risk). For
 Claude in the AI Agent, Chat Hub or the n8n AI Assistant, use

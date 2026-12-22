@@ -112,6 +112,13 @@ export function releaseId(headingText: string) {
   return /^\d/u.test(version) ? `v${slugify(version)}` : slugify(version);
 }
 
+/** The published version a release heading names, such as "0.17.5". Headings
+    without a version number, such as Unreleased, give undefined. */
+export function releaseVersion(headingText: string) {
+  const version = releasePattern.exec(headingText.trim())?.[1];
+  return version && /^\d+\.\d+\.\d+/u.test(version) ? version : undefined;
+}
+
 function shortReleaseLabel(version: string, series: string) {
   const rest = version.slice(series.length + 1);
   const separator = rest.indexOf("-");
@@ -130,16 +137,15 @@ export function changelogReleases(markdown: string): ReleaseSeries[] {
 
   for (const heading of markdownLines(markdown).flatMap((line) => line.heading ?? [])) {
     if (heading.level !== 2) continue;
-    const match = releasePattern.exec(heading.text.trim());
-    const version = match?.[1];
+    const version = releaseVersion(heading.text);
     const id = releaseId(heading.text);
-    if (!version || !id || !/^\d+\.\d+\.\d+/u.test(version)) continue;
+    if (!version || !id) continue;
 
     const series = version.split(".").slice(0, 2).join(".");
     const release: Release = {
       id,
       version,
-      date: match?.[2] ?? null,
+      date: releasePattern.exec(heading.text.trim())?.[2] ?? null,
       short: shortReleaseLabel(version, series),
     };
     const group = groups.at(-1);
