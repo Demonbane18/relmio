@@ -4,7 +4,6 @@ import { isAbsolute, join } from "node:path";
 import { createLocalImageMissingError, createLocalServiceImageName } from "../domain/local-endpoints.js";
 import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
-import { prepareAuthHandoff, readAuthHandoff } from "./siwc-session.mjs";
 
 const SERVICES = Object.freeze({
   "codex-chatgpt": "codex", "codex-chat": "codex-chat", "xai-grok-build": "grok-build",
@@ -138,6 +137,8 @@ export async function withLocalMaintenanceCompose({ target, projectName, install
 
 // The helper requests stdin only after its image, temporary Compose file and permissions are ready.
 export async function acceptLocalAuthHandoff({ registration, binding, destination, backgroundConsent, saveStage }, accept) {
+  // The CLI's sign-in commands also load this file, and they must not load the OAuth library.
+  const { prepareAuthHandoff, readAuthHandoff } = await import("./siwc-session.mjs");
   let handoffId;
   const readInput = async () => {
     await saveStage("handoff-pending");

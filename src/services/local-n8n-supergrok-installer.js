@@ -17,7 +17,7 @@ import { validateDockerName } from "../domain/validation.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
-import { attestLocalN8nAliases } from "./local-n8n-sidecar-installer.js";
+import { attestLocalN8nAliases } from "../domain/local-n8n-network.js";
 
 const COMPOSE_FILE = "docker-compose.yml";
 const MARKER_FILE = ".managed-by-relmio.json";

@@ -26,7 +26,8 @@ import { validateDockerName } from "../domain/validation.js";
 import { attestLocalDockerBuilder, lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
 import { acquireLocalIntegrationLifecycleLock, settleLocalIntegrationLifecycleOperation } from "./local-integration-lifecycle-lock.js";
-import { attestLocalN8nAliases, discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
+import { attestLocalN8nAliases } from "../domain/local-n8n-network.js";
+import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
 
 const MARKER_FILE = ".managed-by-relmio.json";
 const ROOT_MARKER = ".managed-by-relmio-root.json";

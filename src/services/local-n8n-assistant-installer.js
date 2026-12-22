@@ -27,7 +27,8 @@ import {
   lockDownLocalPath,
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
-import { attestLocalN8nAliases, discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
+import { attestLocalN8nAliases } from "../domain/local-n8n-network.js";
+import { discoverLocalN8nSidecarTargets } from "./local-n8n-sidecar-installer.js";
 import { getLocalDockerStatus } from "./local-installer.js";
 import {
   acquireLocalIntegrationLifecycleLock,

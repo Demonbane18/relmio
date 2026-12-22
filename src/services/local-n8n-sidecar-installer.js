@@ -24,6 +24,7 @@ import {
   lockDownLocalPath,
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
+import { attestLocalN8nAliases, parseContainerName } from "../domain/local-n8n-network.js";
 import { parseContainerImagesOutput } from "./discovery.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
@@ -606,13 +607,6 @@ function validateVersion(value, label) {
 
 function isOfficialN8nImage(value) {
   return typeof value === "string" && OFFICIAL_N8N_IMAGE.test(value);
-}
-
-function parseContainerName(value) {
-  const normalized = typeof value === "string" && value.startsWith("/")
-    ? value.slice(1)
-    : value;
-  return validateDockerName(normalized);
 }
 
 function onlyMissingContainers(stderr, containerIds) {
@@ -1436,34 +1430,6 @@ async function attestPlanAndAlias({
     inspect: containerId => inspectContainer({ runProcess, cwd, dockerHost: plan.dockerHost, containerId }),
     ownsAlias: item => labelsMatchOwnedSidecar(item.Config?.Labels, { installId, projectName }),
   });
-}
-
-// Docker reports Compose aliases on the container, not necessarily on the network endpoint.
-export async function attestLocalN8nAliases({ network, inspected, aliases, inspect, ownsAlias }) {
-  const endpoints = network.Containers;
-  if (!endpoints || typeof endpoints !== "object" || Array.isArray(endpoints)) {
-    throw new Error("The selected n8n Docker network metadata is invalid.");
-  }
-  const connectedIds = Object.keys(endpoints);
-  if (connectedIds.length > MAX_DISCOVERED_CONTAINERS) {
-    throw new Error("The selected n8n Docker network is too large to attest safely.");
-  }
-  for (const id of connectedIds) {
-    validateDockerObjectId(id, "connected container");
-    const item = inspected?.Id === id ? inspected : await inspect(id);
-    if (item?.Id !== id) throw new Error("A Docker network member changed during inspection.");
-    const endpoint = endpoints[id];
-    const containerName = parseContainerName(item.Name);
-    const endpointName = parseContainerName(endpoint?.Name);
-    const memberAliases = item.NetworkSettings?.Networks?.[network.Name]?.Aliases;
-    for (const alias of aliases) {
-      if ((containerName === alias || endpointName === alias ||
-          (Array.isArray(endpoint.Aliases) && endpoint.Aliases.includes(alias)) ||
-          (Array.isArray(memberAliases) && memberAliases.includes(alias))) && !ownsAlias(item, alias)) {
-        throw new Error("A private n8n Docker network alias has a collision. Nothing was changed.");
-      }
-    }
-  }
 }
 
 function createComposeArgs(projectName, suffix) {
