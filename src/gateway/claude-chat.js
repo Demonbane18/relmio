@@ -14,9 +14,10 @@ const MAX_LINE_BYTES = 256 * 1024;
 const MAX_STDOUT_BYTES = 1024 * 1024;
 const MAX_STDERR_BYTES = 64 * 1024;
 const MAX_BUFFERED_RESPONSE_BYTES = 6 * MAX_OUTPUT_BYTES + 64 * 1024; // Worst-case JSON escaping plus envelope.
-// Built-in mods observed in Claude Code 2.1.317 init. They ship inside the pinned official binary and
-// --safe-mode does not stop them; any other plugin is third-party code and fails closed.
-const BUILTIN_PLUGINS = new Set(["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]);
+// Observed in the signed 2.1.352 binary with --safe-mode. Match the built-in origin too:
+// an installed plugin with the same name is not the mod that ships with Claude Code.
+const BUILTIN_PLUGINS = new Set(["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
+  "cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"]);
 // Private Docker companion: the only hostname n8n may use for this adapter. Never a bind address.
 export const COMPANION_HOST = /^[a-z][a-z0-9-]{0,62}$/u;
 const ERROR_STATUS = Object.freeze({
@@ -102,7 +103,7 @@ function validateRuntime(runtime) {
     }
   }
   const models = Array.isArray(runtime.models) ? [...runtime.models] : [];
-  if (runtime.version !== "2.1.317" || models.length < 1 || models.length > 8 ||
+  if (runtime.version !== "2.1.352" || models.length < 1 || models.length > 8 ||
       new Set(models).size !== models.length || models.some((model) => typeof model !== "string" ||
         model.length > 128 || !/^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(model) || model.includes("fable"))) {
     throw new TypeError("An exact qualified Claude version and approved model list are required.");
@@ -599,11 +600,11 @@ function createProtocol(runtime, model, requestId, onDelta) {
         if (initialized || !identifier(record.session_id)) throw failure("invalid_upstream");
         if (record.cwd !== runtime.cwd || record.claude_code_version !== runtime.version ||
             record.model !== model || record.apiKeySource !== "none") throw failure("runtime_mismatch");
-        const pluginNames = Array.isArray(record.plugins)
-          ? record.plugins.map((plugin) => typeof plugin === "string" ? plugin : plugin?.name) : null;
         if (["tools", "mcp_servers", "skills"].some((key) => !Array.isArray(record[key]) || record[key].length !== 0) ||
-            !pluginNames || pluginNames.some((name) => !BUILTIN_PLUGINS.has(name)) ||
-            new Set(pluginNames).size !== pluginNames.length ||
+            !Array.isArray(record.plugins) || record.plugins.length > BUILTIN_PLUGINS.size ||
+            record.plugins.some((plugin) => !BUILTIN_PLUGINS.has(plugin?.name) ||
+              plugin.path !== "builtin" || plugin.source !== `${plugin.name}@builtin`) ||
+            new Set(record.plugins.map(plugin => plugin.name)).size !== record.plugins.length ||
             (record.plugin_errors !== undefined && (!Array.isArray(record.plugin_errors) || record.plugin_errors.length !== 0))) {
           throw failure("unexpected_tools");
         }

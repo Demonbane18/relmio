@@ -81,6 +81,42 @@ jobs:
       - name: Preview the npm package
         run: npm pack --dry-run
 
+  node26:
+    name: Linux root tests on Node.js 26
+    needs: changes
+    if: needs.changes.outputs.run_root == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 26.15.1
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - name: Install and verify npm 10.9.8
+        shell: bash
+        run: |
+          npm install --global --ignore-scripts npm@10.9.8
+          test "$(npm --version)" = "10.9.8"
+
+      - name: Run the root suite
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+      - name: Check the pinned Codex App Server protocol
+        run: |
+          version="$(node --input-type=module -e 'import { CODEX_CLI_VERSION } from "./src/services/model-discovery.mjs"; console.log(CODEX_CLI_VERSION)')"
+          npm install --prefix "$RUNNER_TEMP/codex" --ignore-scripts "@openai/codex@$version"
+          RELMIO_CODEX_BIN="$RUNNER_TEMP/codex/node_modules/.bin/codex" node --test test/integration/codex-schema.test.js
+
   docs-checks:
     name: Documentation and release metadata
     needs: changes
@@ -347,6 +383,7 @@ jobs:
     needs:
       - changes
       - quality
+      - node26
       - docs-checks
       - web-quality
       - windows-bootstrap
@@ -365,7 +402,7 @@ jobs:
           set -euo pipefail
           flag_for() {
             case "$1" in
-              quality|docs-checks) echo run_root ;;
+              quality|node26|docs-checks) echo run_root ;;
               web-quality) echo run_web ;;
               windows-bootstrap) echo run_windows ;;
               macos) echo run_macos ;;
@@ -396,7 +433,8 @@ jobs:
               fi
               echo "| \`${job}\` | ${result} | ${why} |"
               case "$result" in
-                success|skipped) ;;
+                success) ;;
+                skipped) if [[ "$job" == "node26" && "$value" != "false" ]]; then failed=1; fi ;;
                 *) failed=1 ;;
               esac
             done

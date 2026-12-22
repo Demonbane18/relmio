@@ -364,7 +364,9 @@ test("CI pins reviewed actions and the repository npm version", async () => {
   assert.match(workflow, /test "\$\(npm --version\)" = "10\.9\.8"/u);
   const setupNodeSteps = workflow.match(/uses: actions\/setup-node@/gu) ?? [];
   assert.ok(setupNodeSteps.length > 0);
-  assert.equal((workflow.match(/node-version: "24\.24\.0"/gu) ?? []).length, setupNodeSteps.length);
+  const versions = [...workflow.matchAll(/node-version: "([^"]+)"/gu)].map(([, version]) => version);
+  assert.equal(versions.length, setupNodeSteps.length);
+  assert.deepEqual(new Set(versions), new Set(["24.24.0", "26.15.1"]));
   const actionReferences = [...workflow.matchAll(/uses:\s+[^\s@]+@([^\s#]+)/gu)];
   for (const [, reference] of actionReferences) {
     assert.match(reference, /^[a-f0-9]{40}$/u);

@@ -379,9 +379,9 @@ conversational contract for a trusted local backend.
   128 KiB of arguments per call, and 2 MiB of streamed arguments in total.
   Reasoning output items are never returned to Chat Completions clients.
 - The raw Codex App Server target uses a trusted local bearer and has a
-  high-trust native-client boundary. The relay forwards every client JSON-RPC
-  call except a short deny-list to the official App Server, which runs as the
-  same user that owns the SIWC store. Connect only trusted local clients. The
+  high-trust native-client boundary. The relay blocks a short list of JSON-RPC
+  calls. The official App Server runs as the same user that owns the SIWC
+  store. Connect only trusted local clients. The
   separate Chat Adapter uses its own bearer and a narrower read-only
   conversational HTTP contract.
 - The App Server child receives the short-lived SIWC access token as
@@ -389,8 +389,9 @@ conversational contract for a trusted local backend.
   environment or files; no OS isolation from that authorized client is
   claimed.
 - The generated Codex App Server configuration disables agent spawning and
-  request/stream retries. The relay rejects deferred tool search, hosted
-  connector/MCP OAuth, account/auth RPCs, marketplace/plugin/configuration
+  request/stream retries. A non-refreshing `account/read` gets a fixed
+  no-native-account reply without reading the sign-in. The relay rejects deferred
+  tool search, hosted connector/MCP OAuth, other account/auth RPCs, marketplace/plugin/configuration
   mutations, per-thread provider/configuration/fallback overrides, and path/history/
   rollout selectors on resume/fork. Supported inline function/custom and local
   direct tools remain inside the high-trust boundary; this is not full App

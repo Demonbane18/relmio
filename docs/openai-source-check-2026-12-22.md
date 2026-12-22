@@ -198,3 +198,45 @@ findings are fixed in this release.
 Live access, image permissions and charges, provider retention and training,
 downstream workflow recipients, OpenAI approval and Terms compliance remain
 unverified.
+
+## Addendum: 0.26.0 version updates
+
+Checked December 22, 2026, against the move to Codex CLI 0.179.0, Claude Code
+2.1.352 and ngrok 3.39.17. No relevant policy or guidance change was found
+since the review above. The
+[sign-in article](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+now says it was updated 21 days ago. The other displayed dates moved by hours
+or match the [source table](#sources-and-dates).
+
+**Identity.** Identity verification, OAuth scopes and token storage did not
+change.
+
+**Plan permission.** The
+[App Server protocol](https://developers.openai.com/codex/app-server.md) shows
+`account: null, requiresOpenaiAuth: false` as a valid reply. Relmio gives that
+fixed reply to a native client that asks for account state without a refresh,
+and does not look up the account for it. This does not mean offline or free:
+[OpenAI receives the requests](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server.md)
+and they use the selected user's separately authorized plan or eligible
+credits. The [SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+and [Usage Policies](https://openai.com/policies/usage-policies/) still
+restrict general-purpose and third-party access. No approval is established.
+
+**Capability.** New local endpoints pin Codex CLI 0.179.0 instead of 0.160.0.
+The sidecar still reads npm release metadata, saves that version and a
+timestamp, and sends OpenAI the newer of that version and the pin when it asks
+for the model list. OpenAI's
+[gateway guide](https://learn.chatgpt.com/docs/enterprise/roll-out-a-gateway.md)
+describes CLI compatibility, not model filtering for plan access. No ban on
+pinned clients was found. A listed model proves neither access nor speech
+support.
+
+**Data.** Codex includes Relmio's name and package version in its User-Agent.
+The [Codex changelog](https://developers.openai.com/codex/changelog) adds
+installation ID headers, originator metadata, tool history and analytics.
+Relmio's generated settings turn off analytics, Statsig and feedback uploads,
+and the relay also refuses the feedback methods. Relmio adds no log and no new
+recipient.
+
+**Unknown.** The headers and history the installed CLI really sends, its
+telemetry traffic and the models an account gets were not observed.

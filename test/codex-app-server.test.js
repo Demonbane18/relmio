@@ -23,11 +23,11 @@ function fakeChild({ resumeOverride } = {}) {
     const request = JSON.parse(line);
     child.messages.push(request);
     child.emit("written", request);
-    const result = request.method === "thread/start" ? { thread: { id: "thread_123" } }
+    const result = child.results?.[request.method] ?? (request.method === "thread/start" ? { thread: { id: "thread_123" } }
       : request.method === "thread/resume" ? { thread: { id: resumeOverride ?? request.params.threadId } }
       : request.method === "thread/fork" ? { thread: { id: "fork_456" } }
       : request.method === "thread/list" ? { data: [{ id: "thread_123" }, { id: "foreign_thread" }], nextCursor: null }
-      : {};
+      : {});
     if (request.method && request.id !== undefined) queueMicrotask(() => child.stdout.emit("data", Buffer.from(`${JSON.stringify({ id: request.id, result })}\n`)));
     return true;
   };
@@ -39,7 +39,7 @@ async function connect(origin, headers = { Authorization: `Bearer ${credential}`
   return socket;
 }
 async function rpc(socket, message) {
-  const arrived = once(socket, "message");
+  const arrived = once(socket, "message", { signal: AbortSignal.timeout(5000) });
   socket.send(JSON.stringify(message));
   const [data] = await arrived;
   return JSON.parse(data.toString("utf8"));
@@ -71,12 +71,16 @@ function runtime() {
   let clientId = "issued_1";
   let token = "token_1";
   const bindings = new Map();
+  let reads = 0;
   const start = () => startCodexAppServerRelay({
     host: "127.0.0.1", port: 0, registration, runtimeId: "runtime_1",
     packageVersion: "0.5.0", tokenVerifier: createHash("sha256").update(credential).digest(), childEnv: {},
     getToken: async (ref, options) => { assert.deepEqual(ref, registration); assert.equal(options.runtimeId, "runtime_1"); return { accessToken: token, expiresAt: Date.now() + 300_000 }; },
-    readAccount: async () => ({ clientId, identity: { issuer: "https://auth.openai.com", subject: "sub_1" },
-      session: { refreshToken: "refresh_secret_123456789", idToken: "id_secret_123456789" } }),
+    readAccount: async () => {
+      reads++;
+      return { clientId, identity: { issuer: "https://auth.openai.com", subject: "sub_1" },
+        session: { refreshToken: "refresh_secret_123456789", idToken: "id_secret_123456789" } };
+    },
     listModels: async () => [{ slug: "gpt-6.1-sol", display_name: "GPT 6.1 Sol" }],
     readBindings: async () => [...bindings.values()].filter((item) => item.identity.clientId === clientId),
     saveBinding: async (_registration, binding) => {
@@ -91,7 +95,7 @@ function runtime() {
       const child = fakeChild(); children.push(child); return child;
     },
   });
-  return { start, children, envs, setClientId: (id) => { clientId = id; }, setToken: (value) => { token = value; } };
+  return { start, children, envs, get reads() { return reads; }, setClientId: (id) => { clientId = id; }, setToken: (value) => { token = value; } };
 }
 
 test("direct relay rejects missing bearer and Origin before starting app-server", async (t) => {
@@ -143,6 +147,19 @@ test("direct relay keeps JSON-RPC transport but pins identity, model and thread 
   for (const [method, params] of [
     ["thread/start", { model: "gpt-6.1-sol", config: { "model_providers.openai_chatgpt_plan.base_url": "https://attacker.test/v1" } }],
     ["thread/start", { model: "gpt-6.1-sol", modelProvider: "openai" }],
+    ["thread/start", { useSearchMcp: true }],
+    ["accountSession/add", { switchToAddedAccount: true }],
+    ["accountSession/list", {}],
+    ["accountSession/switch", { accountId: "other" }],
+    ["modelProvider/config/write", { settings: {} }],
+    ["modelProvider/default/set", { providerId: "other" }],
+    ["model/list", { modelProvider: "other" }],
+    ["thread/sample", { threadId: "thread_123", model: "not-entitled" }],
+    ["thread/settings/update", { threadId: "thread_123", model: "not-entitled" }],
+    ["turn/settings/update", { threadId: "thread_123", model: "not-entitled" }],
+    ["thread/attachmentOwner/list", {}],
+    ["thread/search/stream", { searchTerm: "foreign" }],
+    ["feedback/save", { includeLogs: true }],
     ["thread/resume", { threadId: "thread_123", config: { agents: { enabled: true } } }],
     ["thread/fork", { threadId: "thread_123", model_provider: "other" }],
     ["thread/fork", { threadId: "thread_123", model: "not-entitled" }],
@@ -156,6 +173,190 @@ test("direct relay keeps JSON-RPC transport but pins identity, model and thread 
   const second = await connect(relay.origin); t.after(() => second.terminate());
   assert.equal((await rpc(second, { id: 5, method: "thread/resume", params: { threadId: "thread_123" } })).error.code, -32602);
   assert.equal(fixture.children[1].messages.length, 0);
+});
+
+test("the relay keeps only owned threads, receipts for this page and owned search results", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  await rpc(socket, { id: 1, method: "thread/start", params: {} });
+  await rpc(socket, { id: 2, method: "thread/fork", params: { threadId: "thread_123" } });
+  const owned = { id: "thread_123", attachedToThreadId: null };
+  const other = { id: "foreign_thread" };
+  const receipt = { revision: "current", firstUnread: null };
+  fixture.children[0].results = {
+    "thread/list": { data: [other, owned, { id: "fork_456", turns: {} }], nextCursor: "next", readStates: {
+      thread_123: receipt, fork_456: { revision: "off-page" },
+      foreign_thread: { revision: "secret", firstUnread: { type: "turn", turnId: "other-turn" } },
+    } },
+    "thread/search": { data: [{ thread: other, snippet: "foreign" }, { thread: owned, snippet: "ok" }] },
+  };
+  const list = () => rpc(socket, { id: 3, method: "thread/list", params: {} });
+  assert.deepEqual((await list()).result, { data: [owned], nextCursor: "next", readStates: { thread_123: receipt } });
+  fixture.children[0].results["thread/list"] = { data: [{ ...owned, attachedToThreadId: "foreign_thread" }], readStates: null };
+  assert.deepEqual((await list()).result, { data: [], readStates: null });
+  const search = await rpc(socket, { id: 4, method: "thread/search", params: { searchTerm: "thread" } });
+  assert.deepEqual(search.result.data, [{ thread: owned, snippet: "ok" }]);
+});
+
+test("foreign receipt, metadata, search and nested thread notifications cannot reach a client", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  const other = "foreign_thread";
+  const receipt = { method: "thread/readState/changed", params: { threadId, readState: { revision: "ok", firstUnread: null } } };
+  const incoming = once(socket, "message");
+  const notifications = [
+    { method: "thread/readState/changed", params: { ...receipt.params, threadId: other } },
+    { method: "thread/section/changed", params: { threadId: other } },
+    { method: "thread/prediction/updated", params: { threadId: other } },
+    { method: "thread/started", params: { thread: { id: other } } },
+    { method: "thread/search/partial", params: { data: [{ thread: { id: other } }] } },
+    { method: "thread/goal/updated", params: { threadId, goal: { threadId: other } } },
+    { method: "item/completed", params: { threadId, item: { memoryCitation: { threadIds: [other] } } } },
+    { method: "turn/completed", params: { threadId, turn: { items: [{ agentThreadId: other }] } } },
+    receipt,
+  ];
+  fixture.children[0].stdout.emit("data", Buffer.from(notifications.map(n => `${JSON.stringify(n)}\n`).join("")));
+  const [data] = await incoming;
+  assert.deepEqual(JSON.parse(data), receipt);
+});
+
+test("project creation, import, update and listing preserve unrelated metadata that resembles thread fields", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const metadata = { thread: "support", threadId: "local", customerThreadIds: "free text", forkedFromId: "template" };
+  const project = { id: "p1", name: "Support", roots: [], metadata };
+  const page = { data: [project, { ...project, id: "p2", metadata: {} }], nextCursor: "more" };
+  const child = fixture.children[0];
+  child.results = { "project/list": page };
+  for (const method of ["project/create", "project/import", "project/update"]) {
+    const params = { name: project.name, roots: [], metadata,
+      ...(method === "project/update" ? { projectId: project.id } : { idempotencyKey: "key" }) };
+    child.results[method] = { project };
+    assert.deepEqual((await rpc(socket, { id: 1, method, params })).result, { project });
+    assert.deepEqual(child.messages.at(-1).params.metadata, metadata);
+  }
+  assert.deepEqual((await rpc(socket, { id: 2, method: "project/list", params: {} })).result, page);
+});
+
+test("nested thread references are filtered per list entry and foreign thread reads are refused", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  const other = "foreign_thread";
+  const results = { "thread/read": { thread: { id: other }, readState: { revision: "private" } } };
+  fixture.children[0].results = results;
+  for (const [method, row] of [
+    ["thread/metadata/list", id => ({ record: { card: { clientThreadId: id } } })],
+    ["thread/turns/list", id => ({ metadata: { data: [{ record: { activity: { senderThreadId: id } } }] } })],
+    ["thread/items/read", id => ({ item: { receiverThreadIds: [threadId, id] } })],
+    ["thread/items/list", id => ({ item: { memoryCitation: { threadIds: [id] } } })],
+    ["thread/timeline/list", id => ({ type: "item", item: { agentThreadId: id } })],
+  ]) {
+    results[method] = { data: [row(other), row(threadId)], nextCursor: "more" };
+    const reply = await rpc(socket, { id: 2, method, params: { threadId } });
+    assert.deepEqual(reply.result, { data: [row(threadId)], nextCursor: "more" }, method);
+  }
+  const reply = await rpc(socket, { id: 3, method: "thread/read", params: { threadId } });
+  assert.equal(reply.error?.code, -32602);
+  assert.equal(JSON.stringify(reply).includes(other), false);
+});
+
+test("positional parameters cannot bypass model, provider, thread or collaboration checks", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  for (const [method, params] of [
+    ["model/list", [null, null, null, "other"]], ["thread/read", ["foreign_thread"]], ["thread/list", null],
+    ["thread/list", false], ["thread/list", "invalid"], ["turn/start", { threadId, collaborationMode: ["default", ["other"]] }],
+    ["turn/start", { threadId, collaborationMode: { settings: ["other"] } }],
+    ["thread/settings/update", { threadId, collaboration_mode: { settings: null } }],
+    ["thread/delete", { threadId, savedSideChatIds: ["foreign_thread"] }],
+    ["thread/section/move", { threadId, beforeThreadId: "foreign_thread" }],
+    ["thread/list", { includedThreadIds: ["foreign_thread"] }],
+    ["project/import", { threads: ["foreign_thread"] }],
+  ]) assert.equal((await rpc(socket, { id: 2, method, params })).error?.code, -32602, method);
+  assert.equal(fixture.children[0].messages.length, 1);
+  const closed = once(socket, "close");
+  socket.send(JSON.stringify({ method: "initialized", params: [] }));
+  assert.equal((await closed)[0], 1008);
+  assert.equal(fixture.children[0].messages.length, 1);
+});
+
+test("the relay refuses skill changes and new mutating RPCs, but keeps existing trusted client operations", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const { id: threadId } = (await rpc(socket, { id: 1, method: "thread/start", params: {} })).result.thread;
+  for (const method of ["skills/config/write", "skills/extraRoots/set", "fs/createUniqueDirectory",
+    "thread/environment/attach", "thread/prepareApprovedPlan", "thread/readState/update"]) {
+    assert.equal((await rpc(socket, { id: 2, method, params: { threadId } })).error?.code, -32602, method);
+  }
+  for (const [method, params] of [
+    ["environment/add", { environmentId: "remote", skills: [] }],
+    ["thread/settings/update", { threadId, environments: [] }],
+    ["turn/settings/update", { threadId, environments: [] }],
+  ]) assert.equal((await rpc(socket, { id: 4, method, params })).error?.code, -32602, method);
+  assert.equal(fixture.children[0].messages.length, 1);
+  for (const method of ["skills/list", "fs/createDirectory", "fs/readDirectory", "command/exec", "process/spawn", "thread/shellCommand"]) {
+    assert.deepEqual((await rpc(socket, { id: 3, method, params: { threadId } })).result, {}, method);
+  }
+});
+
+test("remote bootstrap sees no native account and cannot refresh or read the endpoint session", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const reads = fixture.reads;
+  for (const params of [{ refreshToken: false }, {}]) {
+    assert.deepEqual(await rpc(socket, { id: 1, method: "account/read", params }),
+      { id: 1, result: { account: null, requiresOpenaiAuth: false } });
+  }
+  for (const params of [{ refreshToken: true }, { refreshToken: 0 }, { refreshToken: null }, { refreshToken: "false" },
+    { refreshToken: false, accountId: "other" }, { other: false }, null, [], ""]) {
+    assert.equal((await rpc(socket, { id: 2, method: "account/read", params })).error.code, -32602);
+  }
+  assert.equal(fixture.reads, reads);
+  assert.deepEqual(fixture.children[0].messages, []);
+});
+
+test("the native client can look up the default provider and its models without changing providers", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  for (const [id, method, params] of [
+    [1, "modelProvider/list", {}],
+    [2, "model/list", { modelProvider: "openai_chatgpt_plan" }],
+    [3, "model/list", {}],
+  ]) assert.deepEqual((await rpc(socket, { id, method, params })).result, {});
+});
+
+test("remote CLI startup accepts empty selectors and strips its goals opt-out, not other configuration", async t => {
+  const fixture = runtime();
+  const relay = await fixture.start(); t.after(() => relay.close());
+  const socket = await connect(relay.origin); t.after(() => socket.terminate());
+  const start = { model: null, modelProvider: null, config: { "features.goals": false } };
+  assert.deepEqual((await rpc(socket, { id: 1, method: "hooks/list", params: { threadId: null, cwds: [] } })).result, {});
+  const dynamicTools = [{ type: "namespace", name: "codex_tui", tools: [{ type: "function", name: "task", deferLoading: true }] }];
+  const refused = await rpc(socket, { id: 2, method: "thread/start", params: { ...start, dynamicTools } });
+  assert.equal(refused.error.code, -32602);
+  // The 0.179.0 CLI retries startup without tools only if it recognizes this protocol error.
+  assert.match(refused.error.message, /dynamictools|dynamic tool|namespace|inputschema/iu);
+  assert.equal((await rpc(socket, { id: 5, method: "thread/start", params: start })).result.thread.id, "thread_123");
+  const { messages } = fixture.children[0];
+  assert.equal(messages[1].params.config, undefined);
+  assert.equal(messages[1].params.model, "gpt-6.1-sol");
+  const resume = { threadId: "thread_123", config: null, history: null, path: null, modelProvider: null, model: null };
+  assert.equal((await rpc(socket, { id: 3, method: "thread/resume", params: resume })).result.thread.id, "thread_123");
+  for (const config of [{ "features.goals": true }, { "features.goals": false, model_provider: "other" }]) {
+    assert.equal((await rpc(socket, { id: 4, method: "thread/start", params: { ...start, config } })).error.code, -32602);
+  }
+  assert.equal(messages.length, 3);
 });
 
 test("inline client tools remain available while deferred tool search is rejected", async (t) => {
