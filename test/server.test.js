@@ -3194,6 +3194,54 @@ test("VPS plans bind immutable destination IDs and installers receive only the e
   assert.equal(install.status, 200);
 });
 
+test("a VPS pause permits sign-out after reconnect and only that signed-out target survives fresh sign-in", async t => {
+  const { services } = createServices();
+  const target = { containerName: "n8n-n8n-1", networkName: "proxy" };
+  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
+  let account = { ...siwcAccount, registrationId: "installed_owner", ownerRuntimeId: "vps_n8n" };
+  const binding = { registrationId: account.registrationId, running: false };
+  services.reviewVpsSiwcTarget = async () => destination;
+  services.getVpsSiwcInstallationStatus = async () => account.planEnabled
+    ? { state: "owned", registrationId: account.registrationId, account }
+    : { state: "stopped", registrationId: account.registrationId };
+  services.manageVpsSiwcInstallation = async ({ action }) => {
+    account = { ...account, generation: `${action}_generation`, planEnabled: false,
+      session: action === "sign-out" ? "signed-out" : "connected" };
+    return { account, runtimeStopped: true, revocation: "not-applicable" };
+  };
+  services.reviewVpsSiwcReplacement = async () => binding;
+  const wizard = await startWizardServer({ sessionToken, services });
+  t.after(() => wizard.close());
+  const post = (path, body) => api(wizard.origin, path, {
+    method: "POST", headers: { Origin: wizard.origin }, body: JSON.stringify(body),
+  });
+  const change = action => post("/api/siwc/vps/manage", { ...target, registrationId: account.registrationId,
+    expectedGeneration: account.generation, action, confirmed: true });
+  await prepareVpsNetwork(wizard.origin);
+  assert.equal((await post("/api/siwc/vps/status", target)).status, 200);
+  assert.equal((await change("disable-plan")).status, 200);
+  await prepareVpsNetwork(wizard.origin);
+  assert.equal((await post("/api/plan", target)).status, 409, "pause is not sign-out");
+  assert.equal((await post("/api/siwc/vps/status", target)).status, 200);
+  assert.equal((await change("sign-out")).status, 200);
+  const later = Date.now() + 10 * 60_000;
+  t.mock.method(Date, "now", () => later);
+  assert.equal((await post("/api/oauth/login", { purpose: "sign-in" })).status, 200);
+  assert.equal((await (await api(wizard.origin, "/api/oauth/status")).json()).status, "success");
+  await prepareVpsNetwork(wizard.origin);
+  const response = await post("/api/plan", target);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).requiresReplacementConsent, true);
+  binding.registrationId = "different_owner";
+  assert.equal((await post("/api/plan", target)).status, 409);
+  binding.registrationId = account.registrationId;
+  binding.running = true;
+  assert.equal((await post("/api/plan", target)).status, 409);
+  binding.running = false;
+  destination.networkId = "c".repeat(64);
+  assert.equal((await post("/api/plan", target)).status, 409);
+});
+
 test("stopped VPS owner review cannot authorize a recreated n8n container or network", async (t) => {
   for (const changed of ["n8nContainerId", "networkId"]) {
     await t.test(changed, async (subtest) => {

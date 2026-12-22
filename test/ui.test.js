@@ -2131,11 +2131,46 @@ test("step 3 opens recovery, the stopped owner or the refresh sign-out instead o
   assert.deepEqual(replace.calls, [["api", "/api/plan"], ["step", 4]]);
 
   const expired = await sidecarRouter({ selected: freshAccount, checks: [{ state: "stopped", registrationId: installedId }],
-    owner: { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now() - 5 * 60_000,
+    owner: { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now() - 15 * 60_000,
       checkedAt: Date.now(), account: { ...installedAccount, session: "signed-out", planEnabled: false } } });
   await expired.next();
   assert.deepEqual(expired.calls, [["check", false], ["focus", "vps-owner-inspect-confirm"]],
     "an expired sign-out review is inspected again before replacement");
+});
+
+test("a fresh registration keeps replacement available only after rechecking the same stopped VPS destination", async () => {
+  const script = await readFile("src/ui/app.js", "utf8");
+  const controls = script.slice(script.indexOf("function resetVpsOwner("),
+    script.indexOf('\nelement("vps-siwc").querySelector'));
+  const router = script.slice(script.indexOf("const SIDECAR_ACTIONS"), script.indexOf("\nfunction vpsRefreshNext("));
+  const check = script.slice(script.indexOf("async function checkVpsOwner("), script.indexOf('\nelement("vps-usage-refresh").addEventListener'));
+  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
+  const state = { catalogLabels: new Map() };
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, { value: id, hidden: true });
+    return nodes.get(id);
+  };
+  const panel = vm.runInNewContext(`${controls}\n${router}\n${check}
+    ({ renderVpsOwner, change: siwc.onChange, checkVpsOwner, currentSidecarRoute, vpsOwnerFresh });`, {
+    state, element, normalizeSiwcAccount, accountUiState, sshSession: { adoptedIdentity: () => rootIdentity },
+    createSiwcControls: options => ({ ...options, selected: () => freshAccount }),
+    renderVpsOwnerUpdate() {}, renderIntegrationManagement() {}, renderAuthStatus() {}, invalidateReviewedPlan() {},
+    runOperation: async (_button, _label, work) => work(), clearError() {}, showError: assert.fail,
+    api: async () => ({ state: "stopped", registrationId: installedId, destination }),
+  });
+  panel.renderVpsOwner({ state: "stopped", registrationId: installedId, destination,
+    account: { ...installedAccount, session: "signed-out", planEnabled: false } },
+  { reviewedStopped: true, reviewedAt: Date.now() - 10 * 60_000 });
+  panel.change(freshAccount);
+  assert.equal(panel.vpsOwnerFresh(), false, "the old server check cannot be reused");
+  await panel.checkVpsOwner();
+  assert.equal(panel.currentSidecarRoute(), "replace");
+  assert.equal(panel.vpsOwnerFresh(), true);
+  destination.networkId = "c".repeat(64);
+  await panel.checkVpsOwner();
+  assert.equal(panel.currentSidecarRoute(), "manage");
+  assert.equal(element("vps-owner-inspect").hidden, false);
 });
 
 test("a sign-in refresh replaces the installed sign-in only with the registration it just made", async () => {
