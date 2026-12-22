@@ -416,8 +416,9 @@ or n8n discovery stops, or when discovery explains its choice. **Help** shows
 the same next step. Discovery reads Docker metadata. If no official n8n or
 custom image that looks like n8n is running, it also checks host tools,
 Docker sockets, the n8n service and processes, and CasaOS and Umbrel
-directories. Only fixed hints return from that check. Discovery never runs
-commands inside n8n, changes n8n or its networks, or runs a fix for you.
+directories. Only fixed hints return from that check. Discovery never reads
+files or runs commands inside n8n, changes n8n or its networks, or runs a
+fix for you.
 
 | Code | Meaning | Fix |
 |---|---|---|

@@ -221,11 +221,11 @@ A refusal carries a code, and **Help** states what to do. The
 ### What discovery detects
 
 Discovery reads Docker metadata and, in the cases below, checks the host
-for signs of other installations. It never runs a command inside n8n,
-calls its API or reads Compose or `.env` files. Running containers come
-first so stopped containers cannot crowd them out. Each list includes the
-ID, state, image, name and up to five labels read by name. Discovery does
-not request proxy labels, full command lines or mounts.
+for signs of other installations. It never reads files or runs a command
+inside n8n, calls its API or reads Compose or `.env` files. Running
+containers come first so stopped containers cannot crowd them out. Each list
+includes the ID, state, image, name and up to five labels read by name.
+Discovery does not request proxy labels, full command lines or mounts.
 
 Each read has a 20-second deadline. A list can hold 200 containers or
 256 KiB. If the running list exceeds either limit, Relmio tries once more
