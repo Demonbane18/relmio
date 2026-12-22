@@ -692,17 +692,18 @@ Daytona if a third party may process workflow data.
 
 ## Build n8n workflows with your own coding agent
 
-Codex or Claude Code can build and test n8n workflows through n8n's own MCP
-server, with your sign-in. Relmio is not in that path and never sees the MCP
-token. Its small agent skill tells your agent which n8n node, credential and
-API format each Relmio connection needs:
+Codex or Claude Code can connect to n8n's MCP server from n8n 2.2.0, build
+or edit workflows from 2.13.0 and test with pinned data from 2.15.0.
+Relmio never receives your MCP token. Its skill covers private connections
+for self-hosted n8n. Start with read-only access where available and
+review each run. Even pinned tests can run code or write files.
 
 ```sh
 npx skills add Demonbane18/relmio --skill relmio-n8n
 ```
 
-[Example workflows](examples/n8n/) check each connection in n8n before the
-agent builds on it.
+Check the credential and Base URL before running an
+[example workflow](examples/n8n/). A paid OpenAI key can incur charges.
 
 [Read the coding agent guide](https://relmio.jpfusin.tech/docs/agentic-n8n)
 

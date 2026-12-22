@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { LOCAL_N8N_CLAUDE_ENDPOINT } from "../src/domain/local-n8n-claude.js";
-import { LOCAL_N8N_MODEL_ENDPOINT } from "../src/domain/local-n8n-model.js";
-import { LOCAL_N8N_SIDECAR_ENDPOINT } from "../src/domain/local-n8n-sidecar.js";
+import { isDeepStrictEqual } from "node:util";
 import { LOCAL_N8N_SUPERGROK_ENDPOINT } from "../src/domain/local-n8n-supergrok.js";
 
 
@@ -45,20 +43,18 @@ test("local endpoint curl samples keep bearer credentials out of process argumen
   }
 });
 
-// Node types and versions found in the n8n source at 2.42.5, 3.5.6 and 3.6.1 (examples/n8n/README.md).
+// Node types and versions checked in n8n 2.50.17 and 3.6.8 source (examples/n8n/README.md).
 const exampleNodeVersions = new Map([
   ["n8n-nodes-base.manualTrigger", 1],
   ["@n8n/n8n-nodes-langchain.chainLlm", 1.9],
   ["@n8n/n8n-nodes-langchain.lmChatOpenAi", 1.3],
 ]);
-const companionAddresses = new Set([LOCAL_N8N_SIDECAR_ENDPOINT, LOCAL_N8N_SUPERGROK_ENDPOINT,
-  LOCAL_N8N_CLAUDE_ENDPOINT, LOCAL_N8N_MODEL_ENDPOINT]);
 const uuid = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu;
 const secretShaped = /-----BEGIN|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[A-Za-z0-9_-]{10,}\.|\b(?:gh[oprsu]_|github_pat_|npm_)[A-Za-z0-9_]{20,}|\bbearer\s+\S{8,}|[A-Za-z0-9+/=_-]{32,}/iu;
 
 // The paste import needs `nodes` and `connections`; the rest follows n8n's workflow-structure-validation.ts and the
 // node harness. Workflow-level ids, metadata and credential ids would bind a file to one n8n instance.
-function exampleProblems(workflow) {
+function exampleProblems(workflow, credentialName) {
   const problems = Object.keys(workflow).filter((key) => !["name", "nodes", "connections", "settings"].includes(key))
     .map((key) => `workflow field ${key}`);
   if (!Array.isArray(workflow.nodes) || !workflow.connections || typeof workflow.connections !== "object") {
@@ -74,9 +70,10 @@ function exampleProblems(workflow) {
     }
     if (exampleNodeVersions.get(node.type) !== node.typeVersion) problems.push(`${node.name} type ${node.type} ${node.typeVersion}`);
     if (!Array.isArray(node.position) || node.position.length !== 2 || !node.position.every(Number.isFinite)) problems.push(`${node.name} position`);
-    for (const reference of Object.values(node.credentials ?? {})) {
-      if (reference?.id !== null || typeof reference.name !== "string" || reference.name === "") problems.push(`${node.name} credential reference`);
-    }
+    const expected = node.type === "@n8n/n8n-nodes-langchain.lmChatOpenAi"
+      ? { openAiApi: { id: null, name: credentialName } } : undefined;
+    if (!isDeepStrictEqual(node.credentials, expected)) problems.push(`${node.name} credential reference`);
+    if (node.parameters?.options?.baseURL !== undefined) problems.push(`${node.name} overrides credential URL`);
   }
   for (const [source, outputs] of Object.entries(workflow.connections)) {
     if (!names.includes(source)) problems.push(`connection from unknown node ${source}`);
@@ -86,23 +83,27 @@ function exampleProblems(workflow) {
   }
   const text = JSON.stringify(workflow);
   for (const url of text.match(/[a-z][a-z0-9+.-]*:\/\/[^\s"]*/giu) ?? []) {
-    if (!companionAddresses.has(url)) problems.push(`address ${url}`);
+    problems.push(`address ${url}`);
   }
   if (secretShaped.test(text.replace(uuid, ""))) problems.push("secret-shaped string");
   if (/"(?:api_?key|access_?token|token|password|secret|authorization)"\s*:/iu.test(text)) problems.push("secret field");
   return problems;
 }
 
-test("n8n examples import cleanly, fit their companion and carry no secrets, ids or other addresses", async () => {
-  // The ChatGPT sidecar needs the Responses API; SuperGrok answers 404 to it and Claude and Ollama recipes keep it off.
-  const responses = { "chatgpt-plan.json": true, "claude.json": false, "local-model.json": false, "supergrok.json": false };
+test("n8n examples match the companion credentials and API formats without secrets, credential IDs or URLs", async () => {
+  const examples = {
+    "chatgpt-plan.json": { name: "Relmio ChatGPT plan", responses: true },
+    "claude.json": { name: "Relmio Claude", responses: false },
+    "local-model.json": { name: "Relmio local model", responses: false },
+    "supergrok.json": { name: "Relmio SuperGrok", responses: false },
+  };
   const files = (await readdir("examples/n8n")).filter((name) => name.endsWith(".json")).sort();
-  assert.deepEqual(files, Object.keys(responses));
+  assert.deepEqual(files, Object.keys(examples));
   for (const file of files) {
     const workflow = JSON.parse(await readFile(`examples/n8n/${file}`, "utf8"));
-    assert.deepEqual(exampleProblems(workflow), [], file);
+    assert.deepEqual(exampleProblems(workflow, examples[file].name), [], file);
     const model = workflow.nodes.find((node) => node.type === "@n8n/n8n-nodes-langchain.lmChatOpenAi");
-    assert.equal(model.parameters.responsesApiEnabled, responses[file], file);
+    assert.equal(model.parameters.responsesApiEnabled, examples[file].responses, file);
     if (file !== "claude.json") continue;
     // Every Claude retry or parallel item is a separate plan-backed run; a turn can take 120 seconds plus cleanup.
     const chain = workflow.nodes.find((node) => node.type === "@n8n/n8n-nodes-langchain.chainLlm");
@@ -115,6 +116,14 @@ test("n8n examples import cleanly, fit their companion and carry no secrets, ids
 test("the n8n example check rejects instance ids, secrets, other addresses and broken structure", async () => {
   const workflow = JSON.parse(await readFile("examples/n8n/chatgpt-plan.json", "utf8"));
   const [trigger, chain, model] = workflow.nodes;
+  // A missing reference lets n8n choose another OpenAI key. A node URL overrides the credential.
+  for (const credentials of [undefined, {}, { openAiApi: { id: null, name: "Other account" } }]) {
+    assert.ok(exampleProblems({ ...workflow, nodes: [trigger, chain, { ...model, credentials }] }, "Relmio ChatGPT plan")
+      .includes("OpenAI Chat Model credential reference"));
+  }
+  const redirected = { ...model, parameters: { ...model.parameters, options: { baseURL: LOCAL_N8N_SUPERGROK_ENDPOINT } } };
+  assert.deepEqual(exampleProblems({ ...workflow, nodes: [trigger, chain, redirected] }, "Relmio ChatGPT plan"),
+    ["OpenAI Chat Model overrides credential URL", `address ${LOCAL_N8N_SUPERGROK_ENDPOINT}`]);
   const broken = {
     ...workflow,
     id: "Relmio1",
@@ -126,7 +135,7 @@ test("the n8n example check rejects instance ids, secrets, other addresses and b
         parameters: { ...model.parameters, options: { baseURL: "https://gateway.example.com/v1" }, apiKey: "sk-proj-abcdefghijklmnopqrstuvwx" } },
     ],
   };
-  const problems = exampleProblems(broken).join("\n");
+  const problems = exampleProblems(broken, "Relmio ChatGPT plan").join("\n");
   for (const expected of ["workflow field id", "workflow field meta", "Start field webhookId", "type @n8n/n8n-nodes-langchain.chainLlm 2",
     "duplicate node name", "credential reference", "address https://gateway.example.com/v1", "secret-shaped string", "secret field"]) {
     assert.ok(problems.includes(expected), expected);

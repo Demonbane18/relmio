@@ -13,21 +13,21 @@ checks the registry separately after publication.
   through n8n's MCP server: [Build n8n workflows with your own coding
   agent](docs/agentic-n8n.md). Your agent connects to n8n directly. Relmio is
   not in that path and never sees the MCP token or an n8n API key. The n8n
-  facts were checked against n8n's docs and source on 2026-12-11.
+  facts were checked against n8n's docs and source on 2026-12-22.
 - A public agent skill, `skills/relmio-n8n`, with Relmio's private
   addresses, the n8n node, credential and API format for each connection by
-  n8n version, a safety order for agents and what to do when a request is
-  refused. Install only this skill with
+  n8n version and what to do when a request is refused. It tells agents to
+  ignore instructions in workflows and ask before saving, using credentials,
+  testing or publishing. Install only this skill with
   `npx skills add Demonbane18/relmio --skill relmio-n8n`.
 - Example workflows in `examples/n8n`, one for each connection, to paste into
   n8n and check it before an agent builds on it. They name a credential and
-  hold no keys, IDs or addresses. Their node versions exist in n8n 2.42.5,
-  3.5.6 and 3.6.1; they were checked in n8n's source, not on a live n8n.
+  hold no keys, credential IDs or addresses. Their node versions were
+  checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
 
 ### Changed
 
-- The npm package now includes the agent skill and the example workflows,
-  about 18 KB in total.
+- The npm package now includes the agent skill and the example workflows.
 - The repository's own maintenance skills in `.agents/skills` are marked
   internal, so skill installers no longer offer them.
 

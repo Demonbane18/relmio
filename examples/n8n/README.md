@@ -19,29 +19,30 @@ in your n8n credential.
 
 1. Open the file and copy all of its text.
 2. In n8n, open a new workflow, click the canvas and paste with Ctrl+V or
-   Cmd+V. You can also use **Import from File** in the workflow menu
+   Cmd+V. To load a file instead, use **Import > From file** in 2.50.17 or
+   **Import JSON** in 3.6.8
    ([n8n](https://docs.n8n.io/build/manage-workflows/export-and-import)).
-3. Open the **OpenAI Chat Model** node and check its credential. n8n picks
-   your credential when exactly one has the name in the file, such as
-   `Relmio ChatGPT plan`
-   ([n8n source](https://github.com/n8n-io/n8n/blob/n8n%403.5.6/packages/frontend/editor-ui/src/app/composables/useNodeHelpers.ts#L842-L895)).
-   Relmio uses these names for the credentials it adds to an n8n stack it
-   created. Otherwise, choose your Relmio credential yourself.
+3. Open **OpenAI Chat Model**. Check the credential and its Base URL before
+   choosing a model or running. A paid OpenAI key can send the prompt to
+   OpenAI's API and bill that account. Choose your Relmio credential if
+   the selection is missing or wrong.
 4. Pick a model. For the local model, type the exact model ID you installed.
 5. Select **Execute workflow**. The Basic LLM Chain should answer with one
    short sentence.
 
-Check the credential every time. These nodes accept any OpenAI credential,
-and a paid OpenAI API key would send the prompt straight to the OpenAI API,
-billed to that key, instead of through your companion. The files name a
-credential on purpose: n8n gives a pasted node
-without one your most recently updated credential of that type
-([n8n source](https://github.com/n8n-io/n8n/blob/n8n%403.5.6/packages/frontend/editor-ui/src/features/credentials/credentials.utils.ts#L46-L72)).
+Each file uses the name Relmio imports on its own local stacks, such as
+`Relmio ChatGPT plan`, with a null ID. On paste, n8n keeps that reference
+and selects a credential if exactly one available OpenAI credential matches
+the name. An unknown non-null ID gets removed. Without a reference, n8n can
+pick the most recently updated eligible credential
+([import](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts#L3044-L3058),
+[name matching](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/packages/frontend/editor-ui/src/app/composables/useNodeHelpers.ts#L842-L895),
+[automatic selection](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/packages/frontend/editor-ui/src/features/credentials/credentials.utils.ts#L46-L72)).
 
 ## Before you run them
 
-- Set up the connection with Relmio first, and create the n8n credential it
-  shows: [ChatGPT plan](../../docs/n8n-configuration.md),
+- Set up the connection in self-hosted n8n first. Create the credential
+  only if Relmio didn't import it: [ChatGPT plan](../../docs/n8n-configuration.md),
   [SuperGrok](../../docs/vps-supergrok.md),
   [Claude](../../docs/claude-subscription.md) or
   [local model](../../docs/local-models.md).
@@ -50,8 +51,11 @@ without one your most recently updated credential of that type
 
 ## Versions
 
-The node types and versions in these files (Manual Trigger 1, Basic LLM
-Chain 1.9, OpenAI Chat Model 1.3) exist in the n8n source at 2.42.5, 3.5.6
-and 3.6.1. They were checked in the source only, not run against a live n8n.
+On 2026-12-22 we checked
+[Manual Trigger 1](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/packages/nodes-base/nodes/ManualTrigger/ManualTrigger.node.ts#L16),
+[Basic LLM Chain 1.9](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/packages/@n8n/nodes-langchain/nodes/chains/ChainLLM/ChainLlm.node.ts#L34)
+and [OpenAI Chat Model 1.3](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/packages/@n8n/nodes-langchain/nodes/llms/LMChatOpenAi/LmChatOpenAi.node.ts#L131)
+in the [2.50.17](https://github.com/n8n-io/n8n/tree/n8n%402.50.17) and
+[3.6.8](https://github.com/n8n-io/n8n/tree/n8n%403.6.8) source, not on a live instance.
 To build workflows with a coding agent instead, see
 [Build n8n workflows with your own coding agent](../../docs/agentic-n8n.md).
