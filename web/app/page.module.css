@@ -6,8 +6,8 @@
 
 .hero {
   display: grid;
-  gap: clamp(2.25rem, 5vw, 4rem);
-  padding-block: clamp(2.5rem, 6vw, 5rem) clamp(4.5rem, 9vw, 8rem);
+  gap: var(--rm-space-6);
+  padding-top: clamp(2.5rem, 5vw, 4rem);
 }
 
 .heroInner {
@@ -29,15 +29,32 @@
   line-height: 0.98;
 }
 
-/* A teal wavy underline, from the mascot's color. */
+.title > span {
+  display: inline-block;
+}
+
+/* The wave needs clear space below, so its word starts the last line. */
+.title > span:first-child {
+  display: block;
+}
+
+/* A teal wave under the word, in the mascot's color. Drawn, not a
+   text-decoration, so it looks the same in every browser and can unroll. */
 .highlight {
-  text-decoration-color: var(--rm-brand-teal);
-  text-decoration-line: underline;
-  text-decoration-skip-ink: none;
-  text-decoration-style: wavy;
-  text-decoration-thickness: 0.06em;
-  text-underline-offset: 0.16em;
+  position: relative;
   white-space: nowrap;
+}
+
+.highlight::after {
+  position: absolute;
+  top: 0.98em;
+  right: 0;
+  left: 0;
+  height: 0.2em;
+  background: var(--rm-brand-teal);
+  content: "";
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 16'%3E%3Cpath d='M-2 8Q8-2 18 8T38 8T58 8' fill='none' stroke='%23000' stroke-width='6'/%3E%3C/svg%3E") 0 0 / auto 100% repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 16'%3E%3Cpath d='M-2 8Q8-2 18 8T38 8T58 8' fill='none' stroke='%23000' stroke-width='6'/%3E%3C/svg%3E") 0 0 / auto 100% repeat-x;
 }
 
 .lede {
@@ -57,11 +74,6 @@
   min-height: 3rem;
   padding-inline: 1.25rem;
   font-size: var(--rm-text-base);
-}
-
-/* The landscape spans the page; only the headline and actions are constrained. */
-.scene {
-  width: 100%;
 }
 
 /* How it works ------------------------------------------------------------- */
@@ -123,8 +135,13 @@
   --rm-focus: var(--rm-terminal-prompt);
   --rm-line: var(--rm-terminal-line);
 
+  /* The night runs on behind the footer's hills: its 3rem margin and 5.5rem
+     ridge (SiteFooter.module.css). */
+  --footer-ridge: 8.5rem;
+
   position: relative;
-  padding-block: clamp(4.5rem, 9vw, 8rem);
+  margin-bottom: calc(-1 * var(--footer-ridge));
+  padding-block: clamp(4.5rem, 9vw, 8rem) calc(clamp(3rem, 6vw, 5rem) + var(--footer-ridge));
   background: var(--rm-terminal-bg);
   color: var(--rm-ink);
   color-scheme: dark;
@@ -236,6 +253,25 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* The headline settles phrase by phrase, then the wave unrolls. It moves but
+     never hides, so the first paint already shows it. */
+  .title > span {
+    animation: headline-settle 700ms var(--rm-ease) both;
+  }
+
+  .title > span:nth-child(2) {
+    animation-delay: 80ms;
+  }
+
+  .title > span:nth-child(3) {
+    animation-delay: 160ms;
+  }
+
+  .highlight::after {
+    transform-origin: 0 50%;
+    animation: wave-unroll 700ms var(--rm-ease-in-out) 450ms both;
+  }
+
   .scene {
     animation: hero-rise 800ms var(--rm-ease) 100ms both;
   }
@@ -260,10 +296,22 @@
   }
 }
 
+@keyframes headline-settle {
+  from {
+    transform: translateY(0.3em);
+  }
+}
+
+@keyframes wave-unroll {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 @keyframes hero-rise {
   from {
     opacity: 0;
-    transform: translateY(2rem) scale(0.97);
+    transform: translateY(1.5rem);
   }
 }
 
@@ -274,6 +322,14 @@
 }
 
 @media (forced-colors: active) {
+  /* The browser puts a backplate behind each phrase, and the lines are so tight
+     that the second would cut the first one's descenders. */
+  .title {
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .highlight::after,
   .stars {
     display: none;
   }

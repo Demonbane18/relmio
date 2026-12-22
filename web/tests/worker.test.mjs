@@ -64,6 +64,24 @@ test("HTTPS installers keep their bytes and content types with nosniff and HSTS"
   }
 });
 
+// The build links page modules before the kit. Unlayered, the kit would win every tie.
+test("the UI kit is in a cascade layer, so page styles win in any link order", async () => {
+  const home = await (await request(`https://${host}/`)).text();
+  const links = [...home.matchAll(/<link rel="stylesheet"[^>]* href="([^"]+)"/gu)];
+  const sheets = await Promise.all(links.map(async ([, href]) => (await request(`https://${host}${href}`)).text()));
+  const css = sheets.join("\n");
+  const start = css.indexOf("@layer kit{");
+  assert.notEqual(start, -1, "the home page loads the kit in its layer");
+  let end = css.indexOf("{", start) + 1;
+  for (let depth = 1; depth > 0; end += 1) {
+    if (css[end] === "{") depth += 1;
+    if (css[end] === "}") depth -= 1;
+  }
+  const kitButton = /(?:^|[{};])\.rm-button\{/u;
+  assert.match(css.slice(start, end), kitButton);
+  assert.doesNotMatch(css.slice(0, start) + css.slice(end), kitButton);
+});
+
 test("fonts and hashed build files are cached, and build files skip the Worker", async () => {
   const font = await request(`https://${host}/fonts/geist-latin.woff2`);
   assert.equal(font.status, 200);

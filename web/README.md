@@ -39,11 +39,15 @@ dependencies, including the React Server Components decoder.
 
 ## How it works
 
-The home page's How it works section is server-rendered: the connect figure,
-What you need, and every route in two lists, For n8n and For developers, each
-with its guide link. The figure's one packet trip is CSS only, uses the kit's
-motion tokens, transform and opacity, and stays still for reduced motion. The
-separate Doorway hero retains its documented looping-scene exception.
+The home page's How it works section is server-rendered: one request's trip in
+three steps, What you need, and every route in two lists, For n8n and For
+developers, each with its guide link.
+
+`World` draws one flat SVG scene for two uses. `DoorwayHero` loops it as the hero,
+with a Pause control. `Trip` shows it in a picture window beside the steps and
+moves in on the current one; an `IntersectionObserver` notes which step that is.
+All motion is CSS, and reduced motion gives a complete still. See "Home
+illustration" and "The home story" in `../DESIGN.md`.
 
 Claude is labelled Experimental, and its provider notice shows once in the
 section. The Claude route distinguishes the VPS wizard from the

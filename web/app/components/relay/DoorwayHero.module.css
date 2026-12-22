@@ -1,263 +1,120 @@
-/* Home Doorway scene. Day: the pastel green page canvas over soft
-   green hills. Night: a black sky and charcoal hills with a yellow moon, stars and
-   lit window. Scene roles reuse kit tokens where one fits; the rest are
-   illustration-only values. The mascot teal and the doorway cream are brand
-   constants and never change (BRANDKIT.md). light-dark() follows the kit's
-   color-scheme for the Light, Dark and System choices. */
+/* The stage for the home page's Doorway scene. World.module.css paints and
+   animates the drawing; this file sizes it, clips the hills that run past both
+   sides, and places the role labels and the pause control. */
 
 .stage {
-  --doorway-font-body: var(--rm-font-sans);
-  --doorway-ease-in-out: var(--rm-ease-in-out);
-  --doorway-brand-mascot: var(--rm-brand-teal);
-  --doorway-brand-cream: var(--rm-brand-cream);
-  --doorway-cream-soft: var(--rm-surface);
-  --doorway-ink: var(--rm-ink);
-  --doorway-ink-soft: var(--rm-ink-muted);
-  --doorway-night-sky: var(--rm-canvas);
-  --doorway-scene-ink: oklch(23% 0.012 85);
-  --doorway-cloud: light-dark(var(--rm-surface), oklch(80% 0.012 85));
-  --doorway-moonlight: oklch(91% 0.13 95);
-  --doorway-window: light-dark(oklch(91% 0.05 90), oklch(88% 0.14 92));
-  --doorway-leaf: light-dark(oklch(73% 0.13 75), oklch(40% 0.012 85));
-  --doorway-door: light-dark(oklch(50% 0.1 62), oklch(66% 0.11 78));
-  --doorway-roof: light-dark(oklch(62% 0.11 62), oklch(42% 0.02 70));
-  --doorway-wall: light-dark(oklch(96% 0.035 95), oklch(60% 0.012 85));
-  --doorway-cap: oklch(58% 0.08 230);
-  --doorway-coral: light-dark(oklch(62% 0.17 40), oklch(74% 0.14 50));
-  --doorway-butter: light-dark(oklch(82% 0.14 88), oklch(84% 0.13 92));
-  --doorway-hill-back: light-dark(oklch(80% 0.085 130), oklch(32% 0.006 85));
-  --doorway-hill-front: light-dark(oklch(88% 0.07 124), oklch(26% 0.005 85));
-  --doorway-shadow: light-dark(oklch(23% 0.012 85 / 0.16), oklch(0% 0 0 / 0.45));
-
   position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
   min-width: 0;
   margin: 0;
+  overflow: clip;
 }
 
+/* As tall as the first screen allows below the headline, so the mascot shows
+   without scrolling. The hills fill whatever width is left. */
 .art {
+  --art-height: clamp(19rem, min(43vw, 100svh - 30rem), 44rem);
+
   position: relative;
+  left: 50%;
+  width: calc(var(--art-height) * 1600 / 680);
+  height: var(--art-height);
+  translate: -50% 0;
 }
 
-.sceneSvg {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 84 / 35;
-}
-
-/* Role labels sit over the scene at fixed points of the 840 x 350 drawing:
-   on the cloud, above the doorway and above the workshop roof. */
+/* Role labels sit at fixed points of the 1600 x 680 drawing. */
 .role {
   position: absolute;
   padding: 0.15em 0.75em;
-  border: 2px solid var(--doorway-scene-ink);
+  border: 2px solid var(--rm-brand-pine);
   border-radius: var(--rm-radius-pill);
-  background: var(--doorway-brand-cream);
-  color: var(--doorway-scene-ink);
-  font-family: var(--doorway-font-body);
-  font-size: clamp(0.75rem, 0.6rem + 0.45vw, 1.0625rem);
+  background: var(--rm-brand-cream);
+  color: var(--rm-brand-pine);
+  font-size: clamp(0.8125rem, 0.7rem + 0.35vw, 1.0625rem);
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
 }
 
 .rolePlan {
-  top: 40%;
-  left: 18.2%;
+  top: 33%;
+  left: 19.6%;
 }
 
 .roleRelmio {
-  top: 24%;
-  left: 50%;
+  top: 13%;
+  left: 50.6%;
 }
 
 .roleN8n {
-  top: 36%;
-  left: 83.3%;
+  top: 26.5%;
+  left: 78.4%;
 }
 
 .pauseButton {
   position: absolute;
-  top: var(--rm-space-3);
-  right: var(--rm-space-3);
+  top: 0;
+  right: var(--rm-gutter);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  /* The plan's label rides the cloud when it gulps. Same clock as the scene. */
+  .rolePlan {
+    animation: role-gulp 13s linear infinite;
+  }
+
+  .stage[data-scene-running="false"] :is(.art, .rolePlan) {
+    animation-play-state: paused;
+  }
+}
+
+/* Phones show about a third of the scene, so the camera follows the message:
+   the door, n8n, the door, the cloud and back. Pause sits above the art. */
 @media (max-width: 48rem) {
+  .stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .art {
+    --art-height: clamp(18rem, 82vw, 28rem);
+  }
+
   .pauseButton {
     position: static;
-    align-self: flex-end;
+    justify-self: end;
     order: -1;
-    margin-inline: var(--rm-space-3);
+    margin-inline: var(--rm-gutter);
   }
 }
 
-/* ---------- Scene paint roles ---------- */
-
-.nightScene {
-  display: none;
-}
-
-:global(:root[data-theme="dark"]) .nightScene {
-  display: initial;
-}
-
-:global(:root[data-theme="dark"]) .dayEyes {
-  display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  :global(:root:not([data-theme])) .nightScene {
-    display: initial;
-  }
-
-  :global(:root:not([data-theme])) .dayEyes {
-    display: none;
+@media (max-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  .art {
+    animation: follow-message 13s var(--rm-ease-in-out) infinite;
   }
 }
 
-.nightSkyStop { stop-color: var(--doorway-night-sky); }
-.moonlight { fill: var(--doorway-moonlight); }
-.paintCloud { fill: var(--doorway-cloud); }
-.paintWindow { fill: var(--doorway-window); }
-.paintBrandCream { fill: var(--doorway-brand-cream); }
-.paintBrandMascot { fill: var(--doorway-brand-mascot); }
-.paintCreamSoft { fill: var(--doorway-cream-soft); }
-.paintInk { fill: var(--doorway-ink); }
-.paintDoor { fill: var(--doorway-door); }
-.paintLeaf { fill: var(--doorway-leaf); }
-.paintCoral { fill: var(--doorway-coral); }
-.paintButter { fill: var(--doorway-butter); }
-.paintCap { fill: var(--doorway-cap); }
-.paintRoof { fill: var(--doorway-roof); }
-.paintWall { fill: var(--doorway-wall); }
-.paintHillBack { fill: var(--doorway-hill-back); }
-.paintHillFront { fill: var(--doorway-hill-front); }
-.paintShadow { fill: var(--doorway-shadow); }
-.strokeCreamSoft { stroke: var(--doorway-cream-soft); }
-
-.strokeInk {
-  stroke: var(--doorway-scene-ink);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.sleepEyes {
-  fill: none;
-  stroke: var(--doorway-brand-cream);
-  stroke-width: 3.5;
-  stroke-linecap: round;
-}
-
-.sleepCapStripe {
-  fill: none;
-  stroke: var(--doorway-brand-cream);
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-
-.sleepLetters {
-  fill: var(--doorway-brand-cream);
-  font-family: var(--doorway-font-body);
-  font-weight: 700;
-  opacity: 0.8;
-  animation: doorway-sleep 4.5s ease-in-out infinite;
-}
-
-.lane {
-  fill: none;
-  stroke: var(--doorway-ink-soft);
-  stroke-width: 3.5;
-  stroke-linecap: round;
-  stroke-dasharray: 1 15;
-  opacity: 0.75;
-}
-
-/* ---------- Ambient animation ---------- */
-
-.mascotFloat {
-  animation: doorway-float 3.8s var(--doorway-ease-in-out) infinite;
-}
-
-.gearSpin {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: doorway-spin 14s linear infinite;
-}
-
-.blink {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: doorway-blink 5.4s var(--doorway-ease-in-out) infinite;
-}
-
-.sway {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: doorway-sway 2.9s var(--doorway-ease-in-out) infinite alternate;
-}
-
-@keyframes doorway-sleep {
+@keyframes role-gulp {
   0%,
-  100% {
-    opacity: 0.6;
-    transform: translateY(0);
-  }
-
-  50% {
-    opacity: 1;
-    transform: translateY(-5px);
-  }
+  56.2% { transform: none; animation-timing-function: ease-out; }
+  57.3% { transform: translateY(28%); animation-timing-function: ease-in-out; }
+  59.4% { transform: translateY(-36%); animation-timing-function: ease-in-out; }
+  61.2% { transform: translateY(8%); }
+  62.5%,
+  100% { transform: none; }
 }
 
-@keyframes doorway-float {
-  50% {
-    transform: translateY(-7px);
-  }
-}
-
-@keyframes doorway-spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@keyframes doorway-blink {
-  0%,
-  90%,
-  100% {
-    transform: scaleY(1);
-  }
-
-  93.5% {
-    transform: scaleY(0.08);
-  }
-
-  97% {
-    transform: scaleY(1);
-  }
-}
-
-@keyframes doorway-sway {
-  from {
-    transform: rotate(-2.5deg);
-  }
-
-  to {
-    transform: rotate(3deg);
-  }
-}
-
-/* Paused by the control, offscreen, in a hidden tab, or for reduced motion. */
-.stage[data-scene-running="false"] .sceneSvg * {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sceneSvg * {
-    animation: none !important;
-  }
+@keyframes follow-message {
+  0% { transform: none; }
+  6%,
+  13% { transform: translateX(-29%); }
+  24%,
+  42% { transform: translateX(-4%); }
+  54%,
+  66% { transform: translateX(29%); }
+  79%,
+  84% { transform: none; }
+  93%,
+  96% { transform: translateX(-22%); }
+  100% { transform: none; }
 }

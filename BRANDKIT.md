@@ -20,20 +20,55 @@ these values.
 
 ![Relmio logo](docs/images/brand/relmio-logo.png)
 
-The logo is a teal two-eyed character inside a cream arch on a sage square.
+The logo is a teal two-eyed character inside a cream arch on a sage square. It
+is flat and symmetrical, with a thin gap of darker sage (`#56705a`) between the
+character and the arch. The 512-unit drawing sits on a 16-unit grid, so its
+straight edges stay sharp at 32 px.
+
+Every file comes from one vector, `src/ui/relmio-icon-rounded.svg`. This version
+was explored with Higgsfield image models on 2026-12-22, then drawn by hand as
+vectors.
 
 | File | Use |
 | --- | --- |
-| `src/ui/relmio-icon.png` (512 x 512 PNG) | Master logo: README, social images, app icons, and the source of every copy below |
-| `src/ui/relmio-icon-96.png` (96 x 96 PNG) | Top bar of the wizard and website (shown at 32 px). Regenerate from the master with `sips -Z 96 src/ui/relmio-icon.png --out src/ui/relmio-icon-96.png` when the master changes |
-| `src/ui/relmio-icon-rounded.svg` | Favicons; a vector drawing of the same logo with a 112/512 corner radius |
+| `src/ui/relmio-icon-rounded.svg` | The source of every file below, and the favicon; 112/512 corner radius |
+| `src/ui/relmio-icon.png` (512 x 512 PNG) | Master image with square corners: social images and app icons |
+| `src/ui/relmio-icon-96.png` (96 x 96 PNG) | Top bar of the wizard (shown at 32 px) |
 | `docs/images/brand/relmio-logo.png`, `relmio-logo-rounded.svg` | Copies for documentation |
 | `web/public/relmio-icon.png`, `relmio-icon-96.png`, `relmio-icon-rounded.svg` | Generated copies for the website (`npm run ui:sync`) |
+| `web/public/favicon.ico` | The 96 px PNG, for browsers that ask for `/favicon.ico` |
+| `web/app/components/ui/BrandMark.tsx` | The same shapes drawn inline in the website's top bar and footer |
+
+To change the logo, edit the vector and the matching shapes in `BrandMark.tsx`.
+Then, with the packages in `web/` installed, run this from the repository root to
+rebuild every copy:
+
+```sh
+cd web && node --input-type=module <<'EOF' && npm run ui:sync
+import { copyFile, readFile, writeFile } from "node:fs/promises";
+import sharp from "sharp";
+
+const logo = "../src/ui/relmio-icon";
+const docs = "../docs/images/brand/relmio-logo";
+// The PNGs fill the square, so the rounded corners go.
+const square = Buffer.from((await readFile(`${logo}-rounded.svg`, "utf8")).replace('rx="112"', 'rx="0"'));
+await sharp(square).removeAlpha().png({ palette: true, colours: 16, dither: 0, effort: 10, compressionLevel: 9 }).toFile(`${logo}.png`);
+// Full color, not a palette: Firefox rejects a palette PNG inside an .ico.
+const small = await sharp(square).resize(96).removeAlpha().png({ compressionLevel: 9 }).toBuffer();
+await writeFile(`${logo}-96.png`, small);
+// The .ico is a 22-byte header for one 96 px, 24-bit image, then that PNG.
+const header = Buffer.from("00000100010060600000010018000000000016000000", "hex");
+header.writeUInt32LE(small.length, 14);
+await writeFile("public/favicon.ico", Buffer.concat([header, small]));
+await copyFile(`${logo}.png`, `${docs}.png`);
+await copyFile(`${logo}-rounded.svg`, `${docs}-rounded.svg`);
+EOF
+```
 
 Rules:
 
 - Use the files as they are. Do not redraw, recolor, outline, rotate, stretch,
-  crop further or add effects.
+  crop further, animate or add effects.
 - Keep it square. Minimum size 20 px on screen; use 32 px in the top bar,
   where the interface rounds its corners by a quarter of its width.
 - Leave clear space of at least one quarter of the logo width on every side.
@@ -41,17 +76,33 @@ Rules:
   busy illustration or photos.
 - Next to the logo, set the name in Bricolage Grotesque ExtraBold.
 
+### Animated mark
+
+Only Relmio's website moves the logo, in its top bar and footer. The files and
+the local wizard stay still.
+
+- When a page loads, the character in the top bar blinks twice.
+- Hover or keyboard focus on the brand link plays one act of about 3 seconds:
+  the character ducks out of sight, pops back, blinks twice and glances both
+  ways. It finishes even if the pointer leaves early.
+- Nothing loops, and only the character moves.
+- Touch screens get the two blinks only. With reduced motion the logo is still.
+
 ## Mascot and illustration
 
 The mascot is the green character from the logo. It has two eyes and no mouth.
 Its cream doorway is a separate object, so the mascot can stand in, near or
 outside it.
 
-- The animated banner (`docs/images/brand/relmio-banner-animated.svg`) and the
-  home page scene are original vector drawings that follow the art direction
-  study in `design-system/relmio/assets/relmio-banner-imagegen-source.png`.
+- The animated banner (`docs/images/brand/relmio-banner-animated.svg`) is an
+  original vector drawing that follows the art direction study in
+  `design-system/relmio/assets/relmio-banner-imagegen-source.png`.
+- The website's scene (`web/app/components/relay/World.tsx`) is an original
+  vector drawing. Its layout and the timing of its hop, gulp and blinks were
+  studied with Higgsfield image and video models on 2026-12-22, then drawn and
+  keyframed by hand. No generated image or video ships.
 - Scenes use the doorway, a cloud and a workshop. Keep shapes soft
-  and rounded, with a dark pine outline.
+  and rounded, with flat fills, one shade per object and a dark ink outline.
 - Scene backdrops follow the interface: a pastel green sky over darker green
   hills by day, a black sky with charcoal hills by night. Keep the day greens
   on the yellow side of green so the teal mascot stands apart. The mascot stays
@@ -67,16 +118,16 @@ outside it.
 
 ## Color
 
-Brand constants come from the logo and do not change with the theme. Use them
-in illustration, never for interface state.
+Brand constants do not change with the theme. Use them in illustration, never
+for interface state.
 
 | Name | Hex | Source |
 | --- | --- | --- |
 | Sage | `#8fa58b` | Logo background |
-| Sage light | `#b0c0a6` | Logo background, top |
+| Sage light | `#b0c0a6` | Lighter sage for illustration |
 | Cream | `#f6f0e9` | Doorway and eyes |
 | Mascot teal | `#087f7b` | Mascot body |
-| Mascot teal deep | `#047c79` | Mascot body, shadow |
+| Mascot teal deep | `#047c79` | Darker teal for illustration |
 | Pine | `#12211f` | Ink and outlines |
 
 Interface palette. CSS variables live in `src/ui/relmio-ui.css`. The light
@@ -186,13 +237,14 @@ Relmio speaks like a careful friend who knows servers: direct, warm and exact.
 
 | Asset | Path |
 | --- | --- |
+| Logo vector, the source | `src/ui/relmio-icon-rounded.svg` |
 | Logo PNG | `src/ui/relmio-icon.png` |
-| Logo SVG, rounded | `src/ui/relmio-icon-rounded.svg` |
+| Animated mark | `web/app/components/ui/BrandMark.tsx` |
 | Animated banner | `docs/images/brand/relmio-banner-animated.svg` |
 | Concept source | `docs/images/brand/relmio-concept-source.png` |
 | Banner art direction study | `design-system/relmio/assets/relmio-banner-imagegen-source.png` |
 | Doorway scene study | `design-system/relmio/assets/doorway-source.png` |
-| Social image | `web/public/og.png` |
+| Social image, the home page's headline and scene | `web/public/og.png` |
 | UI kit | `src/ui/relmio-ui.css` |
 | Shared figures | `src/ui/figures/` |
 | Fonts | `src/ui/fonts/` |

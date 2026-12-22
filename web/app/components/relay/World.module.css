@@ -1,0 +1,478 @@
+/* Relmio's world, drawn once in World.tsx. Flat fills, one shade per object and
+   one ink outline. Day is the pastel green page canvas over soft hills; night is
+   a black sky with a moon, stars, a lit window and the mascot asleep. The near
+   hill is the color of the band below the scene, so the ground runs on into the
+   page. The mascot's teal and the doorway's cream are brand constants
+   (BRANDKIT.md); the other values are for this illustration only. light-dark()
+   follows the kit's color-scheme for the Light, Dark and System choices. */
+
+.world {
+  --world-ink: oklch(23% 0.012 85);
+  --world-hill-far: light-dark(oklch(88% 0.074 125), oklch(23% 0.004 107));
+  --world-hill-mid: light-dark(oklch(83% 0.088 127), oklch(28% 0.007 107));
+  --world-hill-near: var(--rm-surface-muted);
+  --world-road: light-dark(oklch(98% 0.032 120), oklch(33% 0.009 98));
+  --world-road-edge: light-dark(oklch(72% 0.095 128), oklch(42% 0.01 99));
+  --world-trail: light-dark(oklch(59% 0.081 128), oklch(62% 0.021 94));
+  --world-cloud: light-dark(oklch(99% 0.013 116), oklch(76% 0.02 91));
+  --world-cloud-shade: light-dark(oklch(93% 0.038 120), oklch(64% 0.018 92));
+  --world-cream-shade: light-dark(oklch(83% 0.039 70), oklch(71% 0.043 69));
+  --world-step: light-dark(oklch(90% 0.025 75), oklch(80% 0.034 75));
+  --world-wall: light-dark(oklch(96% 0.027 84), oklch(57% 0.021 86));
+  --world-wall-shade: light-dark(oklch(87% 0.049 75), oklch(45% 0.017 85));
+  --world-roof: light-dark(oklch(66% 0.137 48), oklch(48% 0.053 59));
+  --world-roof-shade: light-dark(oklch(57% 0.136 43), oklch(38% 0.032 55));
+  --world-door: light-dark(oklch(50% 0.095 55), oklch(47% 0.076 59));
+  --world-butter: light-dark(oklch(83% 0.141 85), oklch(86% 0.126 92));
+  --world-window: light-dark(oklch(93% 0.075 90), oklch(91% 0.111 90));
+  --world-ochre: light-dark(oklch(75% 0.136 74), oklch(43% 0.051 83));
+  --world-leaf: light-dark(oklch(67% 0.106 131), oklch(40% 0.045 131));
+  --world-coral: light-dark(oklch(65% 0.17 37), oklch(75% 0.155 42));
+  --world-teal-shade: oklch(45% 0.075 189);
+  --world-moon: oklch(91% 0.111 90);
+  --world-shadow: light-dark(oklch(23% 0.012 85 / 0.16), oklch(0% 0 0 / 0.45));
+
+  /* Door of n8n, along the road, through the doorway, up to the cloud. The
+     doorway's right side is at 20.5% of its length, its left side at 52%, and
+     the end of the road at 90%. */
+  --world-route: path("M1273 500C1273 560 1130 572 1050 572S740 572 640 572C520 572 366 574 368 526C370 486 450 490 448 454C446 430 412 422 376 418C336 408 312 376 308 320");
+
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Paint -------------------------------------------------------------------- */
+
+.camera { stroke-width: 4.5; }
+.hillFar { fill: var(--world-hill-far); }
+.hillMid { fill: var(--world-hill-mid); }
+.hillNear { fill: var(--world-hill-near); }
+.road { fill: var(--world-road); stroke: var(--world-road-edge); stroke-width: 3.5; }
+.cloud { fill: var(--world-cloud); }
+.cloudShade { fill: var(--world-cloud-shade); }
+.cream { fill: var(--rm-brand-cream); }
+.creamShade { fill: var(--world-cream-shade); }
+.step { fill: var(--world-step); }
+.teal { fill: var(--rm-brand-teal); }
+.tealShade { fill: var(--world-teal-shade); }
+.cap { fill: var(--rm-brand-cap); }
+.wall { fill: var(--world-wall); }
+.wallShade { fill: var(--world-wall-shade); }
+.roof { fill: var(--world-roof); }
+.roofShade { fill: var(--world-roof-shade); }
+.door { fill: var(--world-door); }
+.window { fill: var(--world-window); }
+.butter,
+.reply { fill: var(--world-butter); }
+.request { fill: var(--world-coral); }
+.ochre { fill: var(--world-ochre); }
+.leaf { fill: var(--world-leaf); }
+.moon { fill: var(--world-moon); }
+.shadow { fill: var(--world-shadow); }
+
+.ink,
+.outline {
+  stroke: var(--world-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.outline,
+.lids,
+.shine,
+.trail,
+.tufts {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.lids {
+  stroke: var(--rm-brand-cream);
+  stroke-width: 4;
+}
+
+.shine {
+  stroke: var(--rm-brand-cream);
+  stroke-opacity: 0.8;
+}
+
+.trail {
+  stroke: var(--world-trail);
+  stroke-dasharray: 0.1 17;
+  stroke-width: 7;
+}
+
+.tufts {
+  stroke: var(--world-road-edge);
+  stroke-width: 4;
+}
+
+.snore {
+  fill: var(--rm-brand-cream);
+  font-family: var(--rm-font-sans);
+  font-weight: 700;
+}
+
+/* Day and night ------------------------------------------------------------ */
+
+.night {
+  display: none;
+}
+
+:global(:root[data-theme="dark"]) .night {
+  display: inline;
+}
+
+:global(:root[data-theme="dark"]) .day {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme])) .night {
+    display: inline;
+  }
+
+  :global(:root:not([data-theme])) .day {
+    display: none;
+  }
+}
+
+/* The still. Without motion the message waits at the door with its key. ----- */
+
+.message {
+  offset-path: var(--world-route);
+  offset-distance: 20.5%;
+  offset-rotate: 0deg;
+}
+
+.reply,
+.tick,
+.happy,
+.puff,
+.sparkle {
+  opacity: 0;
+}
+
+/* The mascot looks where the pointer is. DoorwayHero sets the two numbers, from
+   -1 to 1; the sky, the far hill and the cloud move a little for depth. */
+.look {
+  transform: translate(calc(var(--look-x, 0) * 4px), calc(var(--look-y, 0) * 3px));
+}
+
+.sky {
+  transform: translateX(calc(var(--look-x, 0) * -8px));
+}
+
+.hillFar {
+  transform: translateX(calc(var(--look-x, 0) * -14px));
+}
+
+.drift {
+  transform: translateX(calc(var(--look-x, 0) * 10px));
+}
+
+.look,
+.sky,
+.hillFar,
+.drift {
+  transition: transform 260ms var(--rm-ease);
+}
+
+/* The message trip, one 13 s loop on one clock. 1 s is 7.7%.
+
+     0.0  the last reply has reached n8n: the gear whirls, smoke puffs
+     1.4  a new message pops out of the workshop and rolls to the door
+     3.2  the key check: a bubble shows the key, then a tick
+     4.5  the mascot squashes, hops at 4.8 and lands at 5.3 while the message
+          rolls under it
+     6.9  the message climbs the trail into the cloud
+     7.4  the cloud gulps, puffs up and sparkles
+     8.3  the reply drops out and rolls back
+    10.0  the mascot shuts its eyes, pleased, as the reply passes
+    12.3  the reply goes in at the workshop door
+
+   Timing of the hop, the gulp and the blinks was measured on 2D motion studies.
+   At night the mascot sleeps through it; the messages still run. Chromium
+   ignores var() in a keyframe's timing function, so those curves are written
+   out: the kit's ease is 0.2, 0.8, 0.2, 1 and its ease-in-out 0.65, 0, 0.35, 1. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-scene-running]) :is(
+    .message, .request, .reply, .check, .key, .tick, .hop, .mascotShadow, .follow, .open, .happy,
+    .blink, .gulp, .sparkle, .gear, .puff
+  ) {
+    animation-duration: 13s;
+    animation-iteration-count: infinite;
+    animation-timing-function: linear;
+  }
+
+  :global([data-scene-running]) .message { animation-name: message; }
+  :global([data-scene-running]) .request { animation-name: request; }
+  :global([data-scene-running]) .reply { animation-name: reply; }
+  :global([data-scene-running]) .check { animation-name: check; }
+  :global([data-scene-running]) .key { animation-name: key; }
+  :global([data-scene-running]) .tick { animation-name: tick; }
+  :global([data-scene-running]) .hop { animation-name: hop; }
+  :global([data-scene-running]) .mascotShadow { animation-name: hop-shadow; }
+  :global([data-scene-running]) .follow { animation-name: follow; }
+  :global([data-scene-running]) .open { animation-name: open; }
+  :global([data-scene-running]) .happy { animation-name: happy; }
+  :global([data-scene-running]) .blink { animation-name: blink; }
+  :global([data-scene-running]) .gulp { animation-name: gulp; }
+  :global([data-scene-running]) .sparkle { animation-name: sparkle; }
+  :global([data-scene-running]) .gear { animation-name: gear; }
+  :global([data-scene-running]) .puff { animation-name: puff; }
+
+  :global([data-scene-running]) .sway { animation: sway 3.25s var(--rm-ease-in-out) infinite alternate; }
+  :global([data-scene-running]) .breathe { animation: breathe 2.6s var(--rm-ease-in-out) infinite alternate; }
+  :global([data-scene-running]) .snore { animation: snore 4.33s var(--rm-ease-in-out) infinite; }
+
+  /* The control, an offscreen scene and the server's first paint hold the loop. */
+  :global([data-scene-running="false"]) .world * {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes message {
+  0%,
+  10.8% { offset-distance: 0%; transform: scale(0); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  12.3% { offset-distance: 0%; transform: scale(1.18); }
+  13.1% { offset-distance: 0%; transform: none; animation-timing-function: cubic-bezier(0.45, 0, 0.35, 1); }
+  24.6% { offset-distance: 20.5%; }
+  33.8% { offset-distance: 20.5%; animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.75); }
+  41.2% { offset-distance: 52%; animation-timing-function: cubic-bezier(0.25, 0.42, 0.7, 0.76); }
+  53.1% { offset-distance: 90%; transform: scale(0.82); animation-timing-function: cubic-bezier(0.3, 0.26, 0.8, 0.7); }
+  56.5% { offset-distance: 100%; transform: scale(0.7); }
+  63.8% { offset-distance: 100%; transform: scale(0.7); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.62); }
+  67.7% { offset-distance: 90%; transform: scale(0.82); }
+  78.5% { offset-distance: 52%; transform: none; }
+  86.9% { offset-distance: 20.5%; animation-timing-function: cubic-bezier(0.3, 0.4, 0.7, 0.88); }
+  94.2% { offset-distance: 0%; transform: none; animation-timing-function: ease-in; }
+  95.8%,
+  100% { offset-distance: 0%; transform: scale(0); }
+}
+
+@keyframes request {
+  0%, 60% { opacity: 1; }
+  60.1%, 100% { opacity: 0; }
+}
+
+@keyframes reply {
+  0%, 60% { opacity: 0; }
+  60.1%, 100% { opacity: 1; }
+}
+
+@keyframes check {
+  0%, 24.6% { transform: scale(0); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  26.2% { transform: scale(1.12); }
+  27.3%, 33.1% { transform: none; animation-timing-function: ease-in; }
+  34.2%, 100% { transform: scale(0); }
+}
+
+@keyframes key {
+  0%, 29.6% { opacity: 1; }
+  29.7%, 100% { opacity: 0; }
+}
+
+@keyframes tick {
+  0%, 29.6% { opacity: 0; }
+  29.7%, 100% { opacity: 1; }
+}
+
+/* Volume holds: as the body gets shorter it gets wider. */
+@keyframes hop {
+  0%, 12.3% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  15.8%, 32.5% { transform: rotate(3deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  34.6% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  36.5% { transform: scale(1.24, 0.74); animation-timing-function: ease-in; }
+  37.2% { transform: translateY(-14px) scale(0.9, 1.15); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  39.1% { transform: translateY(-104px); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); }
+  41% { transform: translateY(-8px) scale(0.91, 1.13); }
+  41.8% { transform: scale(1.24, 0.74); animation-timing-function: ease-out; }
+  42.9% { transform: scale(0.96, 1.06); animation-timing-function: ease-in-out; }
+  44.2% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  47.7%, 56.5% { transform: rotate(-2.5deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  61.5%, 76.9% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  79.6% { transform: rotate(3deg); animation-timing-function: ease-out; }
+  81.6% { transform: translateY(-12px) rotate(3deg); animation-timing-function: ease-in; }
+  83.6% { transform: rotate(3deg) scale(1.05, 0.95); animation-timing-function: ease-out; }
+  85% { transform: rotate(3deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  89%, 100% { transform: none; }
+}
+
+@keyframes hop-shadow {
+  0%, 34.6% { transform: none; }
+  36.5% { transform: scaleX(1.18); animation-timing-function: ease-out; }
+  39.1% { transform: scaleX(0.55); animation-timing-function: ease-in; }
+  41.8% { transform: scaleX(1.18); }
+  44.2%, 100% { transform: none; }
+}
+
+@keyframes follow {
+  0%, 12.3% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  14%, 33.8% { transform: translate(6px, 2px); }
+  37.2%, 40% { transform: translate(1px, 5px); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  42.9% { transform: translate(-6px, 3px); }
+  52% { transform: translate(-6px, -4px); }
+  67.7% { transform: translate(-6px, -3px); }
+  76% { transform: translate(-6px, 3px); }
+  87.6%, 94.2% { transform: translate(6px, 2px); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  97%, 100% { transform: none; }
+}
+
+@keyframes open {
+  0%, 76.9% { opacity: 1; }
+  77%, 87.6% { opacity: 0; }
+  87.7%, 100% { opacity: 1; }
+}
+
+@keyframes happy {
+  0%, 76.9% { opacity: 0; }
+  77%, 87.6% { opacity: 1; }
+  87.7%, 100% { opacity: 0; }
+}
+
+@keyframes blink {
+  0%, 4% { transform: none; }
+  4.6% { transform: scaleY(0.12); }
+  5.3%, 29.6% { transform: none; }
+  30.2% { transform: scaleY(0.12); }
+  30.9%, 59.4% { transform: none; }
+  60% { transform: scaleY(0.12); }
+  60.7%, 100% { transform: none; }
+}
+
+@keyframes gulp {
+  0%, 56.2% { transform: none; animation-timing-function: ease-out; }
+  57.3% { transform: scale(1.08, 0.84); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  59.4% { transform: scale(0.95, 1.09); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  61.2% { transform: scale(1.02, 0.98); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  62.5%, 100% { transform: none; }
+}
+
+@keyframes sparkle {
+  0%, 58.6% { opacity: 1; transform: scale(0) rotate(-45deg); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  60.4% { opacity: 1; transform: scale(1.2); }
+  61.6%, 66% { opacity: 1; transform: none; animation-timing-function: ease-in; }
+  68%, 100% { opacity: 1; transform: scale(0) rotate(45deg); }
+}
+
+/* 405 degrees looks like 45: the gear has eight teeth. */
+@keyframes gear {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+  8.5%, 10.4% { transform: rotate(405deg); animation-timing-function: ease-in-out; }
+  12.3% { transform: rotate(383deg); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  14.6%, 100% { transform: rotate(405deg); }
+}
+
+@keyframes puff {
+  0% { opacity: 0; transform: scale(0.3); }
+  1.2% { opacity: 1; animation-timing-function: ease-out; }
+  11% { opacity: 0; transform: translate(12px, -84px) scale(1.25); }
+  100% { opacity: 0; transform: scale(0.3); }
+}
+
+@keyframes sway {
+  from { transform: rotate(-2deg); }
+  to { transform: rotate(2.5deg); }
+}
+
+@keyframes breathe {
+  to { transform: scale(1.012, 1.03); }
+}
+
+@keyframes snore {
+  0%, 100% { opacity: 0.55; transform: none; }
+  50% { opacity: 1; transform: translateY(-9px); }
+}
+
+/* Close-ups ----------------------------------------------------------------
+
+   With `stop` the camera moves in on one place, the message rolls there, and the
+   place acts once. Each focus is a point in the drawing. */
+
+.world[data-stop] .camera {
+  transform: translate(800px, 340px) scale(var(--zoom)) translate(var(--focus));
+}
+
+.world[data-stop="n8n"] { --zoom: 1.18; --focus: -1340px, -384px; }
+.world[data-stop="relmio"] { --zoom: 0.96; --focus: -846px, -392px; }
+.world[data-stop="plan"] { --zoom: 1.04; --focus: -336px, -240px; }
+
+.world[data-stop="n8n"] .message { offset-distance: 4%; }
+.world[data-stop="plan"] .message { offset-distance: 92%; }
+.world[data-stop="relmio"] .follow { transform: translate(6px, 2px); }
+
+.world[data-stop]:not([data-stop="relmio"]) .check { transform: scale(0); }
+.world[data-stop="relmio"] .key,
+.world[data-stop="plan"] .request { opacity: 0; }
+.world[data-stop="relmio"] .tick,
+.world[data-stop="plan"] :is(.reply, .sparkle) { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .world[data-stop] :is(.camera, .message) {
+    transition: transform 1.1s var(--rm-ease-in-out), offset-distance 1.1s var(--rm-ease-in-out);
+  }
+
+  .world[data-stop] .follow { transition: transform var(--rm-duration-slow) var(--rm-ease); }
+
+  .world[data-stop="n8n"] .gear { animation: gear-once 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) 700ms both; }
+  .world[data-stop="n8n"] .puff { --at: 900ms; animation: puff-once 1.6s ease-out both; }
+
+  .world[data-stop="relmio"] .check { animation: pop 420ms var(--rm-ease) 1s both; }
+  .world[data-stop="relmio"] .key { animation: request-once 100ms 1.8s both; }
+  .world[data-stop="relmio"] .tick { animation: pop 320ms var(--rm-ease) 1.8s both; }
+  .world[data-stop="relmio"] .hop { animation: hop-once 1.3s 2.2s both; }
+  .world[data-stop="relmio"] .mascotShadow { animation: hop-shadow-once 1.3s 2.2s both; }
+
+  .world[data-stop="plan"] .gulp { animation: gulp-once 800ms 950ms both; }
+  .world[data-stop="plan"] .sparkle { --at: 1.25s; animation: pop 420ms var(--rm-ease) both; }
+}
+
+@keyframes gear-once {
+  to { transform: rotate(405deg); }
+}
+
+@keyframes puff-once {
+  0% { opacity: 0; transform: scale(0.3); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate(12px, -84px) scale(1.25); }
+}
+
+@keyframes request-once {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes pop {
+  0% { transform: scale(0); }
+  60% { transform: scale(1.14); }
+  100% { transform: none; }
+}
+
+@keyframes hop-once {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  19% { transform: scale(1.24, 0.74); animation-timing-function: ease-in; }
+  26% { transform: translateY(-14px) scale(0.9, 1.15); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  45% { transform: translateY(-104px); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); }
+  64% { transform: translateY(-8px) scale(0.91, 1.13); }
+  72% { transform: scale(1.24, 0.74); animation-timing-function: ease-out; }
+  85% { transform: scale(0.96, 1.06); animation-timing-function: ease-in-out; }
+  100% { transform: none; }
+}
+
+@keyframes hop-shadow-once {
+  0%, 100% { transform: none; }
+  19%, 72% { transform: scaleX(1.18); }
+  45% { transform: scaleX(0.55); }
+}
+
+@keyframes gulp-once {
+  0% { transform: none; animation-timing-function: ease-out; }
+  18% { transform: scale(1.08, 0.84); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  52% { transform: scale(0.95, 1.09); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  80% { transform: scale(1.02, 0.98); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  100% { transform: none; }
+}

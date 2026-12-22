@@ -1,10 +1,10 @@
 import Link from "next/link";
 import site from "../../site.module.css";
-import { Figure } from "../ui/Figure";
 import { classNames } from "../ui/classNames";
 import { Icon, type IconName } from "../ui/Icon";
 import { WhatYouNeed } from "../WhatYouNeed";
 import styles from "./HowItWorks.module.css";
+import { Trip } from "./Trip";
 
 type Route = {
   label: string;
@@ -94,13 +94,13 @@ const developerRoutes: Route[] = [
 
 function RouteList({ id, title, routes }: { id: string; title: string; routes: Route[] }) {
   return (
-    <section className={classNames(styles.group, site.reveal)} aria-labelledby={id}>
-      <h3 className={styles.groupTitle} id={id}>
+    <section className={styles.group} aria-labelledby={id}>
+      <h3 className={classNames(styles.groupTitle, site.reveal)} id={id}>
         {title}
       </h3>
       <ul className={styles.routes}>
         {routes.map((route) => (
-          <li key={route.label} className={styles.route}>
+          <li key={route.label} className={classNames(styles.route, site.reveal)}>
             <span className={styles.routeIcon}>
               <Icon name={route.icon} size="sm" />
             </span>
@@ -121,29 +121,24 @@ function RouteList({ id, title, routes }: { id: string; title: string; routes: R
   );
 }
 
-/** "How it works" on the home page: how the pieces connect, what you need, and
-    every route, for n8n and for developers. Server-rendered; the figure's one
-    packet trip is CSS only. */
+/** "How it works" on the home page: one request's trip in three steps, what you
+    need, and every route, for n8n and for developers. */
 export function HowItWorks({ className }: { className?: string }) {
   return (
     <section className={className} id="how-it-works" aria-labelledby="how-title">
       <div className={`rm-container ${styles.layout}`}>
-        <header className={classNames(styles.intro, site.reveal)}>
-          <p className="rm-eyebrow">How it works</p>
-          <h2 id="how-title" className={site.sectionTitle}>
-            One private door between your plan and n8n.
-          </h2>
-          <p className="rm-lede">
-            You sign in to your AI plan. A private companion runs alongside n8n,
-            which uses a Relmio key to reach it. Your existing n8n stays unchanged.
-          </p>
-        </header>
-        <WhatYouNeed headingLevel={3} className={classNames(styles.needs, site.reveal)} />
-        <Figure
-          name="connect"
-          label="How the pieces connect: the private companion on your server keeps your sign-in and publishes no host port. Your existing n8n uses a Relmio key to reach it over the Docker network."
-          className={styles.figure}
-        />
+        <Trip>
+          <header className={classNames(styles.intro, site.reveal)}>
+            <p className="rm-eyebrow">How it works</p>
+            <h2 id="how-title" className={site.sectionTitle}>
+              One private door between your plan and n8n.
+            </h2>
+            <p className="rm-lede">
+              You sign in to your AI plan. After setup, each request from n8n takes three steps.
+            </p>
+          </header>
+        </Trip>
+        <WhatYouNeed headingLevel={3} className={site.reveal} />
         <div className={styles.groups}>
           <RouteList id="routes-n8n" title="For n8n" routes={n8nRoutes} />
           <RouteList id="routes-developers" title="For developers" routes={developerRoutes} />

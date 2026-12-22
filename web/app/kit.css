@@ -1,0 +1,11 @@
+/* The shared kit in a cascade layer. The Cloudflare build links page modules
+   before this file, so without the layer the kit would win every tie. Layered
+   rules always lose to a page's own CSS module, whatever the link order. */
+@import "./relmio-ui.css" layer(kit);
+
+/* The kit keeps room for the wizard's sticky footer on small windows. No page
+   here has one, and view() timelines leave that room out, so content would stay
+   hidden until it was 16rem in. */
+:root {
+  scroll-padding-bottom: 0;
+}

@@ -43,8 +43,8 @@ CI. Edit only the source file.
 
 The wizard runs on the user's computer with a strict Content Security Policy:
 same-origin scripts, styles, fonts and images only, no inline styles or
-scripts, and `data:` images allowed. The web app runs on Vercel with a
-per-request nonce policy; see the web implementation rules.
+scripts, and `data:` images allowed. The web app runs as a Cloudflare Worker
+with a per-request nonce policy; see the web implementation rules.
 
 ## The one-screen rule
 
@@ -108,9 +108,10 @@ tokens, kit components, top bar and themes as the wizard.
   (`#how-it-works`), the hosted chat notice (`#chat`), the safety boundary
   (`#security`), then the footer. The hero's sub-line names the plans and the
   target: ChatGPT, Claude, SuperGrok or a local model in self-hosted n8n. How
-  it works holds the connect figure, What you need, and the routes in two
-  lists, For n8n and For developers. Hosted chat and its ChatGPT sign-in stay off
-  until OpenAI approves access; see
+  it works tells one request's trip in three steps beside a picture window, then
+  shows What you need and the routes in two lists, For n8n and For developers.
+  See [The home story](#the-home-story). Hosted chat and its ChatGPT sign-in
+  stay off until OpenAI approves access; see
   [issue #95](https://github.com/Demonbane18/relmio/issues/95). The notice links
   to the local wizard and offers to remove an old saved sign-in from the
   browser. Install, docs, changelog and the 404 page follow the same rhythm: a
@@ -119,17 +120,22 @@ tokens, kit components, top bar and themes as the wizard.
   their sidebar in view while the page scrolls. The changelog shows the newest
   three releases and folds older notes into a closed disclosure under each
   release heading, so every anchor stays in place.
-- Full-width bands carry the sections. A soft hill edge joins one band to the
-  next. The safety boundary is a night band that re-points the ink, accent
-  and focus tokens to the terminal values, which stay dark in both themes.
+- Full-width bands carry the sections. The home scene's near hill has the color
+  of the band below it, so its ground runs on into the page. A soft hill edge
+  joins the other bands. The safety boundary is a night band that re-points the
+  ink, accent and focus tokens to the terminal values, which stay dark in both
+  themes. It runs on behind the footer's hills, so the small doorway there
+  stands against the night.
 - Kit shadows and tilted `--rm-accent-soft` sheets add depth to cards such as
-  the notice's cleanup card and the install toolbox. The home illustration
-  stays unframed on the page canvas.
+  the notice's cleanup card and the install toolbox. The hero's scene stays
+  unframed on the page canvas.
 - Brand teal and cream are illustration accents only: the doorway and mascot,
-  and the teal wavy underline in the home headline. They never mark state.
-- Sections may rise into view with scroll-driven animation
-  (`animation-timeline: view()`). Content stays visible without support and
-  with reduced motion. Animate transform and opacity only.
+  the picture window's band, and the teal wave under the home headline. They
+  never mark state.
+- Content may rise into view with scroll-driven animation
+  (`animation-timeline: view()`), one row at a time in a long list. Content
+  stays visible without support and with reduced motion. Animate transform and
+  opacity only.
 - Every page ends with the footer: brand and one-line description, product
   links (Install, Docs, Changelog, npm, GitHub), the creator's profiles with
   icon and visible handle, and the line
@@ -207,7 +213,8 @@ Rules:
   `rm-stepper rm-stepper--track` quest track.
 
 Top bar markup (the web renders the same structure from
-`web/app/components/ui/TopBar.tsx`):
+`web/app/components/ui/TopBar.tsx`, with the logo drawn inline by `BrandMark`
+so its character can move):
 
 ```html
 <header class="rm-topbar">
@@ -684,20 +691,27 @@ characters per line. Use sentence case for headings, buttons and labels.
 - A theme change may run inside `document.startViewTransition`; the kit times
   the root crossfade. The reduced-motion reset does not reach view-transition
   pseudo-elements, so the kit turns their animation off by name.
-- The home illustration may loop. It needs a visible pause control, pauses
-  offscreen, and shows a complete still scene for reduced motion or missing
-  SVG animation support. Owner decision, 2026-10-03: the Doorway keeps
-  looping; the Pause control meets WCAG 2.2.2. Other decorative motion stops
-  within 5 seconds.
-- Hosted-site sections may rise into view as they scroll in. With reduced
-  motion they are simply there.
-- The connect figure on the home page makes one packet trip from n8n to the
-  plan the first time it comes into view. A scroll-driven animation flips a
-  custom property, and a container style query then starts a timed trip of
-  four `--rm-duration-slow` steps with `--rm-ease-in-out`, after one
-  `--rm-duration` delay. It runs again only after the figure has left the
-  screen below. With reduced motion, or without scroll-driven animation and
-  style queries, the figure stays still and the packet stays hidden.
+- Motion on the hosted site is flat 2D and loads with the page: inline SVG and
+  CSS. No video, raster scene, 3D or animation library (owner decision,
+  2026-12-22).
+- The hero's scene may loop. It needs a visible pause control, pauses offscreen,
+  and shows a complete still scene with reduced motion. Owner decision,
+  2026-10-03: the Doorway keeps looping; the Pause control meets WCAG 2.2.2.
+  Other decorative motion stops within 5 seconds.
+- Everything in that loop runs on one 13 s clock, listed beat by beat in
+  `World.module.css`. Characters act through squash, stretch, lean and eyes,
+  and volume holds: a shorter body is a wider one.
+- The home story moves its camera for 1.1 s when a step becomes current, and the
+  place then acts once. Reduced motion cuts to the place instead.
+- The home headline settles by 0.3em, phrase by phrase, and its wave unrolls. It
+  is never hidden, so it does not delay the first paint.
+- The logo in the website's top bar and footer may act on hover and focus; see
+  [BRANDKIT.md](BRANDKIT.md#animated-mark). The footer's mascot blinks twice
+  when it scrolls into view.
+- Hosted-site content may rise into view as it scrolls in. With reduced motion
+  it is simply there.
+- Write curves out inside `@keyframes`. Chromium ignores `var()` in a keyframe's
+  `animation-timing-function` and falls back to the element's own.
 
 ## Copy
 
@@ -785,7 +799,9 @@ Wizard (`src/ui`):
 
 Web (`web/`):
 
-- Import `./relmio-ui.css` in the root layout before other styles.
+- The root layout imports the kit through `app/kit.css`, which puts it in the
+  cascade layer `kit`. The Cloudflare build links page modules before the kit,
+  so without the layer the kit would win every tie. Keep page styles unlayered.
 - Use the React components in `web/app/components/ui/`. They render the kit
   markup; add to them instead of creating new styling systems.
 - Page-specific styles go in a CSS module next to the page and use kit tokens.
@@ -823,21 +839,54 @@ For each changed view, before handing off:
 ## Home illustration
 
 The home page keeps the Doorway scene: the green two-eyed mascot, its cream
-doorway, a cloud and a workshop, drawn as original vectors. It is
-the hero of the scrolling home page, an unboxed landscape below the headline
-and the install action. Let it span the page width and blend into the canvas,
-without a card background, border, rounded clipping, shadow or backing sheet
-(owner decision, 2026-10-04). Keep the headline and actions in their content
-container. On phones, place Pause above the artwork so it does not cover it.
-Preserve the original logo files exactly; the scene is separate artwork. Its
-backdrop follows the theme: pastel green sky and darker green hills by day,
-black sky and charcoal hills by night. Night mode may add a moon, stars, a lit
-window and the mascot's sleep cap. Keep the pause control and the still
-fallback described under Motion. Cream pill labels name the three parts by
-role: Your AI plan on the cloud, Relmio above the doorway and Your n8n above
-the workshop. They are page text placed over the scene, so they stay readable
-at every width, and they are hidden from assistive technology with the scene;
-the sub-line above says the same.
+doorway, a cloud and a workshop joined by one road, drawn as original vectors in
+`web/app/components/relay/World.tsx`. It is the hero of the scrolling home page,
+an unboxed landscape below the headline and the install action. Let it span the
+page width and blend into the canvas, without a card background, border, rounded
+clipping, shadow or backing sheet (owner decision, 2026-10-04). Keep the
+headline and actions in their content container.
+
+- Style: flat fills, one darker shade per object, one ink outline of even weight.
+  No gradients, blur or texture. Hills and the road have no ink outline, so the
+  places stand out. Colors are `--world-*` values in `World.module.css`, for this
+  illustration only.
+- Size: the scene takes the height left below the headline, so the mascot shows
+  on the first screen. Its hills run past both sides and the stage clips them.
+- Backdrop follows the theme: pastel green sky and darker green hills by day,
+  black sky and charcoal hills by night. Night adds a moon, stars, a lit window
+  and the mascot asleep in its cap, in front of the doorway.
+- The loop tells the route: a message leaves n8n, the door checks its key, the
+  mascot hops as it passes, the cloud answers, and the reply goes back.
+- On phones the camera follows the message from place to place, and Pause sits
+  above the artwork so it does not cover it.
+- Cream pill labels name the three parts by role: Your AI plan on the cloud,
+  Relmio above the doorway and Your n8n above the workshop. They are page text
+  placed over the scene, so they stay readable at every width, and they are
+  hidden from assistive technology with the scene; the sub-line above says the
+  same.
+- With a mouse, the mascot's eyes follow the pointer and the far layers shift a
+  little. Nothing depends on it.
+
+Keep the pause control and the still described under Motion.
+
+## The home story
+
+How it works follows one request in three steps: Your n8n asks, Relmio checks
+the key, Your plan answers. The steps are an ordered list that carries the full
+meaning. Beside it a picture window shows the same drawing as the hero, moved in
+on the current step's place (`<World stop="n8n" | "relmio" | "plan" />`).
+
+- The window is Relmio's doorway: a cream arch with an ink line inside and out.
+  It is the one framed scene on the site.
+- The page scrolls as usual. An observer only notes which step is at the middle
+  of the screen. Never take over scrolling.
+- Wide windows keep the picture beside the steps. Narrow ones keep it under the
+  top bar, and the steps pass below it without being covered. Windows too short
+  for both let it scroll away.
+- The current step has a filled number and the others an outlined one. Text keeps
+  its full contrast in every step.
+- Without JavaScript the picture is a still of the whole scene and every step is
+  readable. In forced colors the picture is hidden.
 
 ## Figures
 
@@ -928,8 +977,7 @@ Rules for a drawing:
   and an `aria-label` that says what the figure shows, or put the meaning in
   the text beside it.
 - In forced colors the kit repaints outlines and labels in system colors.
-- Figures are still. A page may animate a drawing's packet (`rm-fig-packet`,
-  hidden by default) with transform and opacity only; see Motion.
+- Figures are still.
 
 To add a figure:
 

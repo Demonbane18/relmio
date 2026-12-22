@@ -2,31 +2,39 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
+import * as react from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { documentationBySlug } from "../app/docs/generated-content.ts";
 
-async function renderHowItWorks() {
-  const source = await readFile(new URL("../app/components/relay/HowItWorks.tsx", import.meta.url), "utf8");
+async function loadRelay(name, imports = {}, browser = {}) {
+  const source = await readFile(new URL(`../app/components/relay/${name}.tsx`, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   const exports = {};
   runInNewContext(compiled, {
+    ...browser,
     exports,
     require(name) {
+      if (Object.hasOwn(imports, name)) return imports[name];
       if (name === "react/jsx-runtime") return { Fragment, jsx, jsxs };
       if (name === "next/link") return { __esModule: true, default: "a" };
       if (name.endsWith(".module.css")) return { __esModule: true, default: {} };
       if (name === "../ui/classNames") return { classNames: (...names) => names.filter(Boolean).join(" ") };
       if (name === "../ui/Icon") return { Icon: "span" };
-      if (name === "../ui/Figure") return { Figure: ({ name: figure, label }) => jsx("figure", { "data-figure": figure, "aria-label": label }) };
       if (name === "../WhatYouNeed") return { WhatYouNeed: () => jsx("section", { "data-what-you-need": "" }) };
       throw new Error(`Unexpected import: ${name}`);
     },
   });
-  return renderToStaticMarkup(exports.HowItWorks({}));
+  return exports;
+}
+
+async function renderHowItWorks() {
+  const trip = await loadRelay("Trip", { react, "./World": await loadRelay("World") });
+  const { HowItWorks } = await loadRelay("HowItWorks", { "./Trip": trip });
+  return renderToStaticMarkup(HowItWorks({}));
 }
 
 test("How it works lists every route once, for n8n and for developers, with guide links that resolve", async () => {
@@ -63,8 +71,63 @@ test("How it works lists every route once, for n8n and for developers, with guid
     assert.match(claude, fact);
   }
   assert.match(claude, /href="\/docs\/claude-subscription"/u);
-  assert.match(html, /<figure data-figure="connect" aria-label="How the pieces connect: [^"]+"/u);
   assert.match(html, /<section data-what-you-need="">/u);
+});
+
+test("How it works tells a request's trip in three ordered steps of text beside one hidden picture", async () => {
+  const html = await renderHowItWorks();
+  const list = html.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/u)?.[1] ?? "";
+  const steps = [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gu)].map(([, step]) => step.replace(/<[^>]*>/gu, " "));
+  const facts = [
+    [/Your n8n asks/u, /with a Relmio key/u, /existing n8n container, image and workflows stay as they are/u],
+    [/Relmio checks the key/u, /keeps your sign-in/u, /publishes no host port/u, /only on the Docker network you choose/u],
+    [/Your plan answers/u, /with your own sign-in/u, /reply back to n8n/u],
+  ];
+  assert.equal(steps.length, facts.length);
+  facts.forEach((step, index) => step.forEach((fact) => assert.match(steps[index], fact)));
+
+  const pictures = html.match(/<(?:svg|img|picture|figure)\b[^>]*>/gu) ?? [];
+  assert.equal(pictures.length, 1, "one picture");
+  assert.match(pictures[0], /^<svg\b[^>]*aria-hidden="true"/u, "it is hidden from assistive technology");
+});
+
+test("the trip's picture waits for the first step, follows the reader both ways and stays on the last one", async () => {
+  let stop;
+  let notify;
+  const places = ["n8n", "relmio", "plan"].map((step) => ({ dataset: { step } }));
+  const list = { current: { querySelectorAll: () => places } };
+  const { Trip } = await loadRelay("Trip", {
+    react: {
+      useEffect(effect) { if (!notify) effect(); },
+      useRef: () => list,
+      useState: () => [stop, (value) => { stop = value; }],
+    },
+    "./World": { World: (props) => jsx("svg", { "data-stop": props.stop }) },
+  }, {
+    IntersectionObserver: class {
+      constructor(callback) { notify = callback; }
+      observe() {}
+    },
+  });
+  // Reports which steps started or stopped touching the middle of the screen,
+  // then returns the picture's place and the marked step.
+  const scroll = (changes = {}) => {
+    notify?.(Object.entries(changes).map(([step, isIntersecting]) => ({
+      target: places.find((place) => place.dataset.step === step), isIntersecting,
+    })));
+    const html = renderToStaticMarkup(Trip({}));
+    return [html.match(/<svg data-stop="([^"]+)"/u)?.[1], html.match(/<li\b[^>]*data-active[^>]*>[\s\S]*?<h3[^>]*>([^<]+)/u)?.[1]];
+  };
+
+  assert.deepEqual(scroll(), [undefined, "Your n8n asks"], "the wide scene until a step is reached");
+  assert.deepEqual(scroll({ n8n: false, relmio: false, plan: false }), [undefined, "Your n8n asks"], "still above the steps");
+  assert.deepEqual(scroll({ n8n: true }), ["n8n", "Your n8n asks"]);
+  scroll({ relmio: true });
+  assert.deepEqual(scroll({ relmio: false }), ["n8n", "Your n8n asks"], "turning back on the border between two steps");
+  assert.deepEqual(scroll({ relmio: true, n8n: false }), ["relmio", "Relmio checks the key"]);
+  assert.deepEqual(scroll({ plan: true, relmio: false }), ["plan", "Your plan answers"]);
+  assert.deepEqual(scroll({ plan: false }), ["plan", "Your plan answers"], "below the steps");
+  assert.deepEqual(scroll({ relmio: true }), ["relmio", "Relmio checks the key"], "scrolling back up");
 });
 
 test("app modules and package manifests do not depend on Motion or Tailwind", async () => {
