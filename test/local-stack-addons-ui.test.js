@@ -112,6 +112,20 @@ test("n8n review is explicit, includes the public link warning and shows live ph
   assert.equal(reload.element("stack-backup").hidden, true);
 });
 
+test("a refused status ends the progress screen, and a failed start says that nothing changed", async () => {
+  const refused = updatePage([{ pending: true, phase: "starting", backups: [] },
+    Object.assign(new Error("Relmio could not verify this stack."), { code: "ATTESTATION_FAILED" })]);
+  await refused.view("upgrade-status");
+  await refused.poll();
+  assert.match(refused.events.at(-1), /Check the n8n update/u);
+  assert.match(refused.element("stack-update-status").textContent, /could not verify/u);
+  const failed = updatePage([{ pending: false, code: "INSUFFICIENT_SPACE", error: "Free up Docker storage. Nothing was changed.",
+    backups: [{ operationId: "a".repeat(32), version: "2.42.5", bytes: 1048576, ageMs: 0 }] }]);
+  await failed.view("upgrade-status");
+  assert.equal(failed.element("stack-update-title").textContent, "n8n was not updated");
+  assert.match(failed.element("stack-update-status").textContent, /Nothing was changed/u);
+});
+
 test("an interrupted update offers recovery without a new review or removal", async () => {
   const page = updatePage([{ pending: true, outcome: "recovery-required", backups: [] },
     { pending: false, outcome: "restored", fromVersion: "2.42.5", backups: [] }]);

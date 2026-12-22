@@ -115,6 +115,24 @@ test("upgrade requires a current review, runs independently of the tab and sanit
   assert.equal((await action("apply", { reviewId, confirmed: true })).status, 409);
 });
 
+test("an attempt that fails before it starts is not hidden behind an older result", async t => {
+  const wizard = await startWizard(t, {
+    reviewLocalN8nStackUpgrade: async () => review,
+    upgradeLocalN8nStack: async () => { throw Object.assign(new Error("secret-value"), { code: "INSUFFICIENT_SPACE" }); },
+    getLocalN8nStackUpgradeStatus: async () => ({ pending: false, outcome: "restored", stackState: "running", operationId,
+      fromVersion: "2.42.5", toVersion: "2.50.17", phase: "starting", backups: [backup] }),
+  });
+  const { reviewId } = (await request(wizard, upgradePath + "plan", {})).body;
+  assert.equal((await request(wizard, upgradePath + "apply", { reviewId, confirmed: true })).status, 202);
+  const { body } = await request(wizard, upgradePath + "status");
+  assert.equal(body.outcome, undefined);
+  assert.equal(body.stackState, undefined);
+  assert.equal(body.code, "INSUFFICIENT_SPACE");
+  assert.match(body.error, /Nothing was changed/u);
+  assert.equal(body.backups.length, 1);
+  assert.doesNotMatch(JSON.stringify(body), /secret-value/u);
+});
+
 test("lock release warnings preserve the completed result and failed copies are labeled separately", async t => {
   const failedCopy = { ...backup, failed: true, bytes: null, volume: `relmio-n8n-data-${"a".repeat(32)}-${operationId}` };
   const result = { pending: false, outcome: "restored", operationId, backups: [failedCopy] };

@@ -1872,7 +1872,7 @@ function showStackResult(result) {
   const restored = result.outcome === "restored";
   const untouched = restored && ["checking", "downloading"].includes(result.phase);
   const title = updated ? "n8n updated" : untouched ? "n8n was not updated" : restored ? "Previous version restored"
-    : result.backups?.length ? "Saved copies" : "n8n update status";
+    : result.code ? "n8n was not updated" : result.backups?.length ? "Saved copies" : "n8n update status";
   const stackMessage = {
     removed: "The local stack is no longer installed.",
     stopped: "n8n is stopped.",
@@ -1926,7 +1926,8 @@ async function requestStackUpdate(view, action, body) {
   } catch (error) {
     if (view !== state.stackUpdate) return;
     if (["UPGRADE_PENDING", "BUSY"].includes(error.code) && action !== "status") return requestStackUpdate(view, "status");
-    if (action === "status") {
+    // A coded answer is final. A lost connection or a busy wizard is worth asking again.
+    if (action === "status" && !error.code) {
       element("stack-update-status").textContent = "Reconnecting. The update may still be running.";
       view.timer = window.setTimeout(() => requestStackUpdate(view, "status"), 2000);
       return;

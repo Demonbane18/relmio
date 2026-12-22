@@ -3804,6 +3804,8 @@ async function stackUpgradeStatus(state) {
     if (!failure || (failure.operationId && failure.operationId !== durable.operationId)) return durable;
     if (durable.pending) return { ...durable, ...(failure.recoveryFailed ? { recoveryFailed: true } : {}) };
     if (failure.recoveryFailed) return durable;
+    // An attempt that failed before it began has no operation. An older saved outcome says nothing about it.
+    if (!failure.operationId) return { pending: false, backups: durable.backups, code: failure.code, error: failure.error };
     return { ...durable, code: failure.code, error: failure.error };
   } catch (error) { throw stackUpgradeError(error?.code); }
 }

@@ -220,7 +220,6 @@ async function fixture(t, version = "0.22.0") {
     if (op === "stop" && c?.Id === last) { setState("exited"); return out(last); }
     if (op === "rm" && c?.Id === last && !c.State.Running) { f.current = null; return out(last); }
     if (op === "start" && c?.Id === last) { setState("running"); return out(last); }
-    if (op === "start" && last === "f".repeat(64)) { f.companionStopped = false; return out(last); }
     if (op === "compose") {
       if (a.includes("config")) return out(last === "json" ? { services: { n8n: { environment: { N8N_ENCRYPTION_KEY: key } } } } : "");
       if (a.includes("up")) {
@@ -235,7 +234,10 @@ async function fixture(t, version = "0.22.0") {
         if (a.includes("--volumes")) f.violations.push("deleted backup");
         f.current = null; f.removed = true; return out("");
       }
-      if (a.includes("start")) { setState("running"); return out(""); }
+      if (a.includes("start")) {
+        f.startedInOrder = c.State.Running;
+        setState("running"); f.companionStopped = false; return out("");
+      }
       if (a.includes("--services")) return out(f.companionStopped ? "n8n" : "n8n\nngrok");
       const n8n = last === "n8n";
       return out({ Service: last, State: c.State.Status, Health: !n8n && version === "0.10.0" ? "" : "healthy",
@@ -712,7 +714,38 @@ test("recovery starts stopped legacy services before and after the commit point"
     assert.equal(result.outcome, outcome);
     assert.equal(f.current.State.Running, true);
     assert.equal(f.companionStopped, false);
+    assert.equal(f.startedInOrder, true, "Compose starts the companions after the attested n8n runs");
   }
+});
+
+test("recovery removes a new container that Docker finished creating after the rollback began", async t => {
+  const f = await fixture(t);
+  const run = f.deps.runProcess;
+  let late;
+  let creates = 0;
+  f.deps.runProcess = async spec => {
+    if (spec.args.includes("up") && ++creates === 1) {
+      // The create times out here. Docker finishes it during the next one.
+      await run(spec);
+      late = f.current;
+      f.current = null;
+      throw new Error("timed out");
+    }
+    if (spec.args.includes("up") && late) {
+      f.current = late;
+      late = null;
+      throw new Error("name in use");
+    }
+    return run(spec);
+  };
+  assert.equal((await f.apply()).outcome, "recovery-required");
+  assert.equal(f.current.Config.Image, target);
+  const result = await recover({ ...f.deps, confirmed: true });
+  assert.equal(result.outcome, "restored");
+  assert.equal(f.current.Config.Image, f.source);
+  assert.equal(f.current.Mounts[0].Name, original);
+  assert.equal(f.current.State.Running, true);
+  assert.deepEqual(f.violations, []);
 });
 
 test("saved results do not report n8n ready after it stops or is removed", async t => {

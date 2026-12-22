@@ -284,7 +284,7 @@ function assertPrivateLifecycleLockOwner(metadata, { platform }) {
   }
 }
 
-function composeArgs(marker, suffix) {
+export function composeArgs(marker, suffix) {
   const safe = validateLocalN8nStackMarker(marker);
   return ["compose", "--project-name", safe.projectName, "--env-file", ENV_FILE, "--file", COMPOSE_FILE, ...suffix];
 }

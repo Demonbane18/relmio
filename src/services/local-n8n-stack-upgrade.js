@@ -15,7 +15,8 @@ import {
   renderStackCompose,
 } from "../templates/local-n8n-stack/index.js";
 import {
-  assertNoStackUpgrade, attestOwnedResources, checkRetainedBackups, LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS,
+  assertNoStackUpgrade, attestOwnedResources, checkRetainedBackups, composeArgs,
+  LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS, LOCAL_N8N_STACK_COMPOSE_UP_TIMEOUT_MS,
   resolveAttestedDockerHost, resolveLocalN8nStackInstallRoot, validateManagedLocalRootOwnership,
   stackOperationActive, verifyRunningStack, verifySearxngSearch, waitForResumedStackReadiness, withStackLock,
 } from "./local-n8n-stack-installer.js";
@@ -371,20 +372,21 @@ async function ready(ctx, binding, id) {
   await verifySearxngSearch(ctx);
 }
 
+// Called once n8n runs. Compose starts the attested companions in their dependency order.
 async function startStoppedCompanions(ctx) {
-  const stopped = [];
-  for (const service of getLocalN8nStackServiceNames(ctx.marker)) {
-    if (service === "n8n" || service === "relmio-sandbox-certs") continue;
+  const services = getLocalN8nStackServiceNames(ctx.marker).filter(service => !["n8n", "relmio-sandbox-certs"].includes(service));
+  let stopped = false;
+  for (const service of services) {
     const name = `${ctx.marker.projectName}-${service}-1`;
     const c = await inspect(ctx, "container", name);
     requireEvidence(validDigest(c.Id) && c.Name === `/${name}` && ownedLabels(ctx.marker, c.Config.Labels) &&
       c.Config.Labels["com.docker.compose.service"] === service);
     if (!c.State.Running) {
       requireEvidence(["created", "exited"].includes(c.State.Status));
-      stopped.push(c.Id);
+      stopped = true;
     }
   }
-  if (stopped.length) await docker(ctx, ["start", ...stopped]);
+  if (stopped) await docker(ctx, composeArgs(ctx.marker, ["start", "n8n", ...services]), undefined, LOCAL_N8N_STACK_COMPOSE_UP_TIMEOUT_MS);
 }
 
 async function completeUpdated(ctx, j) {
@@ -505,11 +507,11 @@ async function reconcile(base) {
     await verifyOriginal(ctx, j);
     const c = await attestContainer(updated, next.spec, next, j.candidateId);
     await report("starting");
-    await startStoppedCompanions(updated);
     if (!c.State.Running) {
       requireEvidence(["exited", "created"].includes(c.State.Status));
       await docker(updated, ["start", c.Id]);
     }
+    await startStoppedCompanions(updated);
     await ready(updated, next, j.candidateId);
     return completeUpdated(ctx, j);
   }
@@ -522,7 +524,9 @@ async function reconcile(base) {
     requireEvidence(validDigest(id));
     const current = await inspect(ctx, "container", name);
     if (current.Image !== j.source.image) {
-      requireEvidence(next && (id === j.candidateId || (!j.candidateId && j.step === "create-candidate")));
+      // Docker can finish a create that timed out long after rollback began, so the step does not matter.
+      // The attestation below ties the container to this operation's own copy.
+      requireEvidence(next && (!j.candidateId || id === j.candidateId));
       await verifyOriginal(ctx, j);
       await assertExclusive(ctx, stackDataVolume(ctx.marker));
       const c = await attestContainer(ctx, next.spec, next, id);
@@ -571,7 +575,6 @@ async function reconcile(base) {
     requireEvidence(!source.State.Running && source.State.Status === "exited");
   }
   await report("starting");
-  await startStoppedCompanions(ctx);
   if (!source.State.Running) {
     requireEvidence(["exited", "created"].includes(source.State.Status));
     if (!j.working && j.step === "create-volume") {
@@ -584,6 +587,7 @@ async function reconcile(base) {
     await persist(ctx, j, "restart-source");
     await docker(ctx, ["start", sourceId]);
   }
+  await startStoppedCompanions(ctx);
   await ready(ctx, j.source, sourceId);
   await settleFailedCopy(ctx, j);
   return finish(ctx, j, "restored");
