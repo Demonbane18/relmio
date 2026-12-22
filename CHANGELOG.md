@@ -18,6 +18,16 @@ checks the registry separately after publication.
 - After a power loss on Linux, the dashboard and local companion actions
   can recover locks from an earlier boot of the same computer. Relmio leaves
   locks from other or unknown computers in place and explains how to recover.
+- Running Assistant setup again on a server keeps the sandbox key saved in
+  n8n unless you choose to replace it. Review shows the existing network and
+  web search setting. If an update fails, Relmio tries to restore the
+  previous companion instead of removing it.
+
+### Security
+
+- Assistant setup checks the reviewed installation and Docker network again
+  under a server lock. It rejects malformed container IDs before inspecting
+  any network members.
 
 ## [0.25.2] - 2026-12-22
 

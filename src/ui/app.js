@@ -1109,6 +1109,8 @@ function isAssistantIntegration() {
 function renderIntegrationManagement() {
   const assistant = isAssistantIntegration();
   element("manage-vps-searxng-row").hidden = !assistant;
+  element("manage-vps-rotate-key-row").hidden = !assistant;
+  element("manage-vps-rotate-key").checked = false;
   const manageButton = element("manage-vps-integration");
   manageButton.textContent = assistant
     ? "Manage Assistant companion"
@@ -1143,6 +1145,7 @@ function renderIntegrationReview(plan) {
       throw new Error("The selected ChatGPT account or owner plan changed. Review again.");
     }
   }
+  if (assistant) element("manage-vps-searxng").checked = plan.includeSearxng;
   state.planMigrationRequired = !assistant && plan.migrationRequired === true;
   state.planReplacementRequired = !assistant && plan.replacementRequired === true;
   element("vps-migration-row").hidden = !state.planMigrationRequired;
@@ -1157,7 +1160,7 @@ function renderIntegrationReview(plan) {
   element("install-images-confirm-label").textContent =
     `I understand. After installation, start Codex sign-in for images on ${recipient}.`;
   element("review-intro").textContent = assistant
-    ? "Only the Assistant companion changes. Nothing is written until you approve."
+    ? plan.current
     : "Only the reviewed Relmio sidecar changes. Nothing is written until you approve.";
   // Plain sentences from the server about this plan, such as an n8n that already runs its own sandbox.
   const warnings = (Array.isArray(plan.warnings) ? plan.warnings : [])
@@ -1172,7 +1175,8 @@ function renderIntegrationReview(plan) {
   element("review-account-row").hidden = assistant;
   element("review-account").textContent = assistant ? "" :
     `${plan.account?.label ?? "Unverified"}${plan.account?.email ? ` (${plan.account.email})` : ""} · ${plan.account?.registrationId?.slice(-8) ?? ""}`;
-  element("review-network").textContent = plan.networkName;
+  element("review-network").textContent = assistant
+    ? `${plan.networkName} (${plan.networkId.slice(0, 12)})` : plan.networkName;
   element("review-endpoint-label").textContent = assistant
     ? "Assistant selection"
     : "Private hostname";
@@ -1185,11 +1189,9 @@ function renderIntegrationReview(plan) {
     "review-will-list",
     assistant
       ? [
-          "Build and start only Relmio-managed Code Sandbox companion services.",
-          plan.includeSearxng
-            ? "Add the optional private SearXNG JSON search companion."
-            : "Keep SearXNG disabled; no web-search companion will be started.",
-          `Attach the companion only to ${plan.networkName}.`,
+          plan.action,
+          plan.key,
+          plan.search,
           "Verify companion health without changing the existing n8n container.",
         ]
       : [
@@ -1234,7 +1236,7 @@ function renderIntegrationReview(plan) {
   element("background-consent").checked = false;
   const installButton = element("install-button");
   installButton.textContent = assistant
-    ? "Install Assistant companion"
+    ? (plan.existingInstallId ? "Update Assistant companion" : "Install Assistant companion")
     : state.planReplacementRequired ? "Replace the sidecar" : "Install the sidecar";
   installButton.dataset.label = installButton.textContent;
   state.reviewedIdentity = identity;
@@ -1340,8 +1342,13 @@ function renderAssistantResult(result) {
   const keyNote = element("assistant-result-key-note");
   keyNote.hidden = false;
   keyNote.textContent = assistant.sandboxApiKey === null
-    ? `This update intentionally does not return the existing sandbox API key. Keep the original key in your operator-controlled n8n configuration. ${ASSISTANT_N8N_SETTINGS_NOTE}`
-    : `Save the shown-once API key before leaving this page. ${ASSISTANT_N8N_SETTINGS_NOTE}`;
+    ? `The sandbox key saved in n8n still works. ${ASSISTANT_N8N_SETTINGS_NOTE}`
+    : result.deploymentMode === "updated"
+      ? `The old key no longer works. Save this one-time key in n8n now. ${ASSISTANT_N8N_SETTINGS_NOTE}`
+      : `Save this one-time key before leaving this page. ${ASSISTANT_N8N_SETTINGS_NOTE}`;
+  if (result.operationLockRetained || result.backupRetained) {
+    keyNote.textContent += " An administrator must check the Assistant lock and .previous backup before the next update.";
+  }
   return assistant;
 }
 
@@ -1780,7 +1787,8 @@ async function reviewPlan(button) {
           body: {
             containerName: element("container-select").value,
             networkName,
-            ...(assistant ? { includeSearxng: element("manage-vps-searxng").checked } : {}),
+            ...(assistant ? { includeSearxng: element("manage-vps-searxng").checked,
+              rotateKey: element("manage-vps-rotate-key").checked } : {}),
           },
         });
       },
@@ -1807,6 +1815,7 @@ async function reviewPlan(button) {
 element("network-select").addEventListener("change", () => {
   invalidateReviewedPlan();
   resetVpsOwner();
+  element("manage-vps-rotate-key").checked = false;
   sshSession.refreshHostReport();
   setMessage("Network changed. Review a fresh plan before installing.");
 });
@@ -1875,7 +1884,8 @@ element("install-button").addEventListener("click", async (event) => {
           confirmed: element("install-confirm").checked,
           planId: state.planId,
           ...(assistant
-            ? { includeSearxng: element("manage-vps-searxng").checked }
+            ? { includeSearxng: element("manage-vps-searxng").checked,
+                rotateKey: element("manage-vps-rotate-key").checked }
             : { backgroundConsent: element("background-consent").checked,
                 imagesConsent: element("install-images-consent").checked,
                 ...(state.planMigrationRequired ? { migrationConsent: element("vps-migration-consent").checked } : {}),
@@ -1987,10 +1997,12 @@ for (const input of document.querySelectorAll('input[name="vps-integration"]')) 
   });
 }
 
-element("manage-vps-searxng").addEventListener("change", () => {
-  invalidateReviewedPlan();
-  setMessage("Assistant options changed. Review a fresh plan before installing.");
-});
+for (const id of ["manage-vps-searxng", "manage-vps-rotate-key"]) {
+  element(id).addEventListener("change", () => {
+    invalidateReviewedPlan();
+    setMessage("Assistant options changed. Review a fresh plan before installing.");
+  });
+}
 
 // Manage opens the installed owner's controls and reads them; the Assistant has no owner panel.
 element("manage-vps-integration").addEventListener("click", () => {

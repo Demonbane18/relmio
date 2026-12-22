@@ -2202,6 +2202,7 @@ test("assistant install responses expose only exact companion settings", async (
     },
     {
       name: "managed update omits an intentionally unavailable key",
+      managed: true,
       build() {
         return createAssistantInstallResult({
           sandboxApiKey: null,
@@ -2261,6 +2262,11 @@ test("assistant install responses expose only exact companion settings", async (
   for (const scenario of cases) {
     await t.test(scenario.name, async (subtest) => {
       const { services } = createServices();
+      if (scenario.managed) services.reviewAssistant = async ({ networkName, includeSearxng, rotateKey }) => ({
+        networkName, includeSearxng, rotateKey, updateMode: "update", networkId: "b".repeat(64),
+        previousInstallation: { installId: "e".repeat(32), includeSearxng, sandboxAlias: `relmio-ai-sandbox-${"c".repeat(32)}`,
+          searxngAlias: `relmio-ai-searxng-${"d".repeat(32)}`, projectName: `relmio-ai-${"f".repeat(32)}` },
+      });
       services.installAssistant = async () => scenario.build();
       const wizard = await startWizardServer({
         sessionToken,
@@ -4264,8 +4270,8 @@ test("bridge plan refuses an unsupported network while status still permits reco
   assert.equal(commands.length, 4);
 });
 
-test("Assistant plan warns only for the selected n8n sandbox without refusing or reading remotely", async t => {
-  const { services, remote } = createServices();
+test("Assistant plan warns only for the selected n8n sandbox without refusing", async t => {
+  const { services } = createServices();
   const discover = services.discoverN8n;
   let present;
   services.discoverN8n = async () => {
@@ -4274,8 +4280,6 @@ test("Assistant plan warns only for the selected n8n sandbox without refusing or
     result.containers.push({ name: "another-n8n", image: "n8nio/n8n", id: "def", state: "running", n8nSandboxPresent: true });
     return result;
   };
-  let calls = 0;
-  remote.exec = async () => { calls++; throw new Error("Assistant plan must use cached discovery"); };
   const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
   t.after(() => wizard.close());
   const setup = await prepareVpsNetwork(wizard.origin);
@@ -4291,7 +4295,6 @@ test("Assistant plan warns only for the selected n8n sandbox without refusing or
     if (value === true) assert.match(plan.warnings[0], /already runs its own sandbox.*second privileged runner/u);
     assert.equal(plan.privilegedRunner, true);
   }
-  assert.equal(calls, 0);
 });
 
 test("Assistant checks network support at review and again before install, with outbound needed only for SearXNG", async t => {

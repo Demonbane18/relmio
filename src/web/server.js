@@ -24,7 +24,7 @@ import { getVpsClaudeStatus, reviewVpsClaude, applyVpsClaude, getVpsClaudeAuthSt
 import { CLAUDE_COMPANION } from "../claude/companion.js";
 import { validModels } from "../claude/launcher.js";
 import { inspectVpsLocalModel, reviewVpsLocalModel, installVpsLocalModel, changeVpsLocalModel, getVpsLocalModelOperationStatus } from "../services/vps-local-model.js";
-import { installAssistant } from "../services/assistant-installer.js";
+import { installAssistant, reviewAssistant } from "../services/assistant-installer.js";
 import { getAuthStatus, listAuthRegistrations, startOAuthLogin } from "../services/oauth.js";
 import {
   acknowledgePlanUse, getSelectedRegistration, readRegistration, resolveSiwcStorageRoot,
@@ -207,6 +207,7 @@ const defaultServices = {
   getVpsClaudeStatus, reviewVpsClaude, applyVpsClaude, getVpsClaudeAuthStatus, discoverVpsClaudeModels,
   inspectVpsLocalModel, reviewVpsLocalModel, installVpsLocalModel, changeVpsLocalModel, getVpsLocalModelOperationStatus,
   installAssistant,
+  reviewAssistant,
   getManagedLocalEndpointStatus,
   getLocalDockerStatus,
   getLocalDashboardStatus,
@@ -1490,11 +1491,14 @@ function requireReviewedVpsPlan(plan, body, label) {
   }
 }
 
-function requireAssistantSearxngSelection(value) {
-  if (typeof value !== "boolean") {
-    throw new Error("Choose whether to include optional SearXNG web search.");
-  }
-  return value;
+function assistantRotation(body, applying = false) {
+  const fields = ["containerName", "networkName", "includeSearxng"];
+  if (Object.hasOwn(body, "rotateKey")) fields.push("rotateKey");
+  if (applying) fields.push("planId", "confirmed");
+  requireExactRequestBody(body, fields, "Review a fresh Assistant plan with only the selected options.");
+  const { rotateKey = false } = body;
+  if (typeof rotateKey !== "boolean") throw new Error("Choose whether to replace the sandbox key.");
+  return rotateKey;
 }
 
 function assistantPrerequisiteError(instanceAi) {
@@ -1513,6 +1517,9 @@ function requireReviewedAssistantPlan(state, plan, body) {
   requireReviewedVpsPlan(plan, body, "AI Assistant");
   if (plan.includeSearxng !== body.includeSearxng) {
     throw new Error("Review a fresh AI Assistant plan for the selected web-search option.");
+  }
+  if (body.confirmed !== true || plan.target.rotateKey !== assistantRotation(body, true)) {
+    throw new Error("Review and confirm the exact Assistant key choice before installing.");
   }
   const instanceAi = requireEnabledInstanceAi(state, body.containerName);
   if (plan.instanceAi?.status !== instanceAi.status) {
@@ -1533,8 +1540,7 @@ function requireFreshAssistantInstallState(plan, networks, body) {
   }
 }
 
-// Read from discovery's marking of the selected network, so the plan makes no remote read. The
-// sandbox reaches the internet through its own network; only SearXNG needs the n8n network for that.
+// Only SearXNG needs the n8n network for internet access.
 function requireAssistantNetworkSupport(networks, networkName, includeSearxng) {
   const support = networks?.support?.[networkName];
   if (support?.supported !== false || (support.reason === "internal" && !includeSearxng)) return;
@@ -1548,6 +1554,27 @@ function assistantPlanWarnings(container) {
   return container?.n8nSandboxPresent === true
     ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
     : [];
+}
+
+function describeAssistantPlan(target) {
+  const { previousInstallation: existing, updateMode, networkName, networkId, includeSearxng } = target;
+  return {
+    existingInstallId: existing?.installId ?? null,
+    existingIncludeSearxng: existing?.includeSearxng ?? null,
+    networkId,
+    updateMode,
+    current: existing
+      ? `Relmio Assistant ${existing.installId.slice(0, 12)} is installed on ${networkName} with web search ${existing.includeSearxng ? "on" : "off"}.`
+      : "No Relmio Assistant is installed on this server.",
+    action: !existing ? "Install the Assistant companion beside n8n."
+      : updateMode === "enable-searxng" ? "Start only the new search service. Keep the sandbox running."
+        : "Update the companion files and services. The sandbox may restart.",
+    search: !includeSearxng ? "Leave web search off."
+      : existing?.includeSearxng ? "Keep SearXNG web search on." : "Add SearXNG web search to this network.",
+    key: !existing ? "Create a sandbox key to save in n8n."
+      : target.rotateKey ? "Replace the sandbox key. You must update n8n or the Assistant will stop working."
+        : "Keep the sandbox key saved in n8n.",
+  };
 }
 
 function requireDiscoveredContainer(state, containerName) {
@@ -3089,14 +3116,15 @@ function createSafeAssistantInstallResult(result, reviewedPlan) {
   const includeSearxng = result?.includeSearxng;
   const deploymentMode = result?.deploymentMode;
   const sandboxApiKey = result?.sandboxApiKey;
+  const { previousInstallation, rotateKey } = reviewedPlan.target;
   if (
     typeof includeSearxng !== "boolean" ||
-    includeSearxng !== reviewedPlan?.includeSearxng ||
-    !["installed", "updated"].includes(deploymentMode) ||
+    includeSearxng !== reviewedPlan.includeSearxng ||
+    deploymentMode !== (previousInstallation ? "updated" : "installed") ||
+    (sandboxApiKey === null) !== Boolean(previousInstallation && !rotateKey) ||
     (sandboxApiKey !== null &&
       (typeof sandboxApiKey !== "string" ||
-        !/^[A-Za-z0-9_-]{43}$/u.test(sandboxApiKey))) ||
-    (deploymentMode === "installed" && sandboxApiKey === null)
+        !/^[A-Za-z0-9_-]{43}$/u.test(sandboxApiKey)))
   ) {
     throw invalidAssistantInstallResult(label);
   }
@@ -3125,6 +3153,8 @@ function createSafeAssistantInstallResult(result, reviewedPlan) {
     ...(includeSearxng ? { searxngUrl } : {}),
     n8nSettings,
     deploymentMode,
+    ...(result.operationLockRetained === true ? { operationLockRetained: true } : {}),
+    ...(result.backupRetained === true ? { backupRetained: true } : {}),
   };
 }
 
@@ -6529,41 +6559,58 @@ async function handleApi(request, response, path, state) {
     const connectionUse = acquireVpsConnectionUse(state);
     try {
       requireFullVpsScope(connectionUse.connection);
-      const includeSearxng = requireAssistantSearxngSelection(body.includeSearxng);
+      const requestedSearch = validateAssistantSearxngSelection(body.includeSearxng);
+      const rotateKey = assistantRotation(body);
       requireDiscoveredNetwork(
         state,
         body.containerName,
         body.networkName,
       );
       const instanceAi = requireEnabledInstanceAi(state, body.containerName);
-      requireAssistantNetworkSupport(state.networksByContainer.get(body.containerName), body.networkName, includeSearxng);
-      const warnings = assistantPlanWarnings(requireDiscoveredContainer(state, body.containerName));
-      state.assistantPlan = null;
+      const networks = state.networksByContainer.get(body.containerName);
+      requireAssistantNetworkSupport(networks, body.networkName, requestedSearch);
+      const container = requireDiscoveredContainer(state, body.containerName);
+      const pending = {};
+      state.assistantPlan = pending;
       invalidateSuperGrokPlan(state);
       invalidateClaudePlan(state);
       invalidateLocalModelVpsPlan(state);
+      const snapshot = { connection: connectionUse.connection,
+        lifecycleGeneration: state.vpsLifecycleGeneration, discoveryGeneration: state.vpsDiscoveryGeneration };
+      const target = await state.services.reviewAssistant({
+        remote: connectionUse.connection, containerName: body.containerName, networkName: body.networkName,
+        includeSearxng: requestedSearch, rotateKey,
+      });
+      requireUnchangedVpsSession(state, snapshot);
+      if (state.assistantPlan !== pending) {
+        throw Object.assign(new Error("The Assistant review changed. Review a fresh plan."), { statusCode: 409 });
+      }
+      const { previousInstallation: existing, includeSearxng } = target;
+      if (includeSearxng !== requestedSearch) requireAssistantNetworkSupport(networks, body.networkName, includeSearxng);
       state.assistantPlan = {
         planId: randomUUID(),
         containerName: body.containerName,
         networkName: body.networkName,
         includeSearxng,
         instanceAi,
+        target,
       };
       sendJson(response, 200, {
         planId: state.assistantPlan.planId,
         installDirectory: ASSISTANT_ROOT,
-        companionProject: "generated ownership-bound project after confirmation",
-        sandboxUrl: "generated after verified installation",
+        ...describeAssistantPlan(target),
+        companionProject: existing?.projectName ?? "generated ownership-bound project after confirmation",
+        sandboxUrl: existing ? `http://${existing.sandboxAlias}:8080` : "generated after verified installation",
         includeSearxng,
         webSearch: includeSearxng ? "enabled" : "disabled",
-        ...(includeSearxng ? { searxngUrl: "generated after verified installation" } : {}),
+        ...(includeSearxng ? { searxngUrl: existing ? `http://${existing.searxngAlias}:8080` : "generated after verified installation" } : {}),
         networkName: body.networkName,
         instanceAi,
         existingN8nChanges: [],
         existingN8nRestarts: 0,
         publishedPorts: [],
         privilegedRunner: true,
-        warnings,
+        warnings: existing ? [] : assistantPlanWarnings(container),
         preview: true,
       });
     } finally {
@@ -6575,7 +6622,7 @@ async function handleApi(request, response, path, state) {
   if (path === "/api/assistant/install") {
     rejectActiveVpsMutation(state);
     enforceRateLimit(state, path);
-    const includeSearxng = requireAssistantSearxngSelection(body.includeSearxng);
+    const includeSearxng = validateAssistantSearxngSelection(body.includeSearxng);
     const reviewedPlan = state.assistantPlan;
     requireReviewedVpsPlan(reviewedPlan, body, "AI Assistant");
     requireDiscoveredNetwork(
@@ -6599,6 +6646,9 @@ async function handleApi(request, response, path, state) {
       const result = await state.services.installAssistant({
         remote: connection,
         networkName: body.networkName,
+        containerName: body.containerName,
+        reviewedTarget: reviewedPlan.target,
+        rotateKey: reviewedPlan.target.rotateKey,
         confirmed: body.confirmed,
         includeSearxng,
       });
