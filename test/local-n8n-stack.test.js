@@ -312,8 +312,12 @@ test("every local n8n production image is pinned by immutable digest", () => {
   for (const image of Object.values(LOCAL_N8N_STACK_IMAGES)) {
     assert.match(image, /@sha256:[a-f0-9]{64}$/u);
   }
-  assert.equal(LOCAL_N8N_STACK_IMAGES.n8n,
-    "docker.io/n8nio/n8n:2.42.5@sha256:f6dc0d15bc9620baf5ba1df834ef81ae4e969f778c09300e567217be88f04a96");
+  const installation = createLocalN8nStackInstallation({
+    plan: plan(), randomBytes: (length) => Buffer.alloc(length, 9),
+  });
+  const compose = createLocalN8nStackComposeFile({ installation });
+  assert.equal(compose.match(/^  n8n:\n    image: (.+)$/mu)?.[1],
+    "docker.io/n8nio/n8n:2.50.17@sha256:8848c925e55a12bbaef741ed0b78d05d3423da9738a5202a7e9e971142f997eb");
 });
 
 test("generated Compose healthchecks stay coupled to the installer readiness contract", () => {
@@ -767,6 +771,7 @@ function createStackRunner({
   startupFailureOutput = null,
   attachedContainers = [],
   n8nPublishedPort = 5678,
+  n8nImage = LOCAL_N8N_STACK_IMAGES.n8n,
   // The pinned ngrok image declares port 4040; Docker lists it unbound when nothing publishes it.
   ngrokPublishers = [{ URL: "", PublishedPort: 0, TargetPort: 4040, Protocol: "tcp" }],
 } = {}) {
@@ -868,6 +873,7 @@ function createStackRunner({
         stdout: JSON.stringify({
           ...resourceSnapshot().find((row) => row.Service === service),
           Service: service,
+          Image: service === "n8n" ? n8nImage : undefined,
           State: state,
           Health: Object.hasOwn(serviceHealth, service)
             ? serviceHealth[service]
@@ -1371,6 +1377,29 @@ test("exact owned status exposes a sanitized dashboard snapshot without changing
   });
   const serialized = JSON.stringify(result.snapshot);
   assert.doesNotMatch(serialized, /projectName|dockerHost|managedPath|\.relmio|secret|token|error/iu);
+});
+
+test("owned status warns only for older n8n images and never exposes Docker image text", async t => {
+  const homeDirectory = await testHome(t);
+  await writeManagedStackMarker(homeDirectory);
+  for (const [n8nImage, warn] of [
+    ["n8nio/n8n:2.50.9", true],
+    ["docker.io/n8nio/n8n:2.42.5", true],
+    ["n8nio/n8n@sha256:cfe2704ff858395503d42548206c2c99ea351a205e941063a9d9b77b0f404478", true],
+    [LOCAL_N8N_STACK_IMAGES.n8n, false],
+    ["n8nio/n8n:2.50.18", false],
+    ["n8nio/n8n:3.0.0", false],
+    ["other/n8nio/n8n:2.42.5", false],
+    ["n8nio/n8n:2.42.5\nsecret", false],
+    [null, false],
+  ]) {
+    const { runner } = createStackRunner({ initialResources: true, n8nImage });
+    const status = await getLocalN8nStackStatus({ homeDirectory, runProcess: runner });
+    assert.equal(status.state, "stopped");
+    assert.equal(status.snapshot.canResume, true);
+    assert.equal(status.snapshot.n8nUpdateAvailable, warn ? true : undefined);
+    assert.doesNotMatch(JSON.stringify(status.snapshot), /n8nio|sha256|secret/u);
+  }
 });
 
 test("status omits dashboard snapshots until exact ownership attestation succeeds", async (t) => {
@@ -3709,6 +3738,7 @@ test("legacy schema-one stack remains resumable and removable without marker mig
 
 const LEGACY_RUNTIME = {
   initialResources: true,
+  n8nImage: LEGACY_STACK_COMPOSE.match(/^    image: (.+)$/mu)[1],
   n8nPublishedPort: LEGACY_STACK_N8N_PORT,
   ngrokPublishers: [{ URL: "127.0.0.1", PublishedPort: LEGACY_STACK_INSPECTOR_PORT, TargetPort: 4040, Protocol: "tcp" }],
 };
@@ -3727,6 +3757,7 @@ test("a running 0.24.0 stack with its published inspector stays healthy and remo
     ngrokPublic: "https://relmio-legacy.ngrok.app",
   });
   assert.equal(status.snapshot.canRemove, true);
+  assert.equal(status.snapshot.n8nUpdateAvailable, true);
   assert.doesNotMatch(JSON.stringify(status.snapshot), new RegExp(`inspector|${LEGACY_STACK_INSPECTOR_PORT}`, "iu"));
   assertStatusProcessCallsAreReadOnly(calls);
   assert.deepEqual(mutations, []);
@@ -3744,6 +3775,7 @@ test("a stopped 0.24.0 stack resumes on its own files without a rewrite", async 
   const { calls, runner } = createStackRunner(LEGACY_RUNTIME);
   const stopped = await getLocalN8nStackStatus({ homeDirectory, runProcess: runner });
   assert.deepEqual({ state: stopped.state, canResume: stopped.snapshot.canResume }, { state: "stopped", canResume: true });
+  assert.equal(stopped.snapshot.n8nUpdateAvailable, true);
   const result = await resumeLocalN8nStack({ homeDirectory, runProcess: runner, confirmed: true });
   assert.equal(result.resumed, true);
   assert.equal(result.hostPublication, `n8n http://127.0.0.1:${LEGACY_STACK_N8N_PORT}`);
@@ -3751,6 +3783,7 @@ test("a stopped 0.24.0 stack resumes on its own files without a rewrite", async 
   for (const [path, contents] of files) assert.equal(await nodeFileSystem.readFile(path, "utf8"), contents);
   const healthy = await getLocalN8nStackStatus({ homeDirectory, runProcess: runner });
   assert.equal(healthy.state, "healthy");
+  assert.equal(healthy.snapshot.n8nUpdateAvailable, true);
 });
 
 test("the old inspector publication is tolerated only for 0.24.0 markers and only on loopback", async t => {
