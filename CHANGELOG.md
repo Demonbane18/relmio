@@ -13,12 +13,14 @@ checks the registry separately after publication.
   computer without changing anything. It flags missing security fixes, older
   n8n stacks and unfinished, failed or withdrawn model downloads. It
   also reports installs made by another Relmio version and tells you how to
-  secure an unexpected open port. `relmio doctor --json` prints the report as a
+  secure an unexpected open port. It warns when Docker may expose local
+  ports to other computers on your network. `relmio doctor --json` prints a
   versioned object (`schema: 1`) with fixed finding codes for scripts and
   agents. It exits with 0 whenever the check ran. The codes are in the
   troubleshooting guide.
 - The n8n configuration guide covers Claude and Gemini with your own API key in
-  n8n's own credentials, including the free-tier and region limits Google sets.
+  n8n's own credentials, including API billing, data use and Google's regional
+  limits.
   Relmio runs nothing for these routes and never sees the key. The guide also
   says why Relmio offers no Google plan sign-in.
 

@@ -1182,6 +1182,7 @@ function withLocalN8nStackStatusSnapshot(coarseStatus, marker, runtime) {
 }
 
 export async function getLocalN8nStackStatus({
+  onPublicationPlan,
   runProcess = runLocalProcess,
   fileSystem = defaultFileSystem,
   homeDirectory = homedir(),
@@ -1223,6 +1224,10 @@ export async function getLocalN8nStackStatus({
     if (dockerHost !== marker.dockerHost) {
       return LOCAL_N8N_STACK_UNAVAILABLE;
     }
+    onPublicationPlan?.(marker.target, {
+      service: "n8n", hostPort: marker.n8nPort, targetPort: 5678,
+      legacyInspector: marker.schemaVersion !== 3 && marker.publicAccess === "ngrok",
+    });
     const runtime = await classifyOwnedStackRuntime({
       runProcess,
       cwd: installRoot,

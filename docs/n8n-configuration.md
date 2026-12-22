@@ -405,8 +405,12 @@ pages listed at the end of this section, checked on 2026-12-11.
 3. Use the **Anthropic Chat Model** node. n8n's Tools Agent lists it, so an AI
    Agent can give it tools.
 
-This route is separate from Relmio's experimental Claude companion, which uses
-your Claude plan through Claude Code and is text only.
+n8n sends requests directly to Anthropic. [API billing and limits](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n)
+apply, not your Claude plan's included usage. Anthropic says it
+[does not train on API inputs or outputs by default](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training).
+If you send feedback, report a bug or opt in, Anthropic may use that data for
+training. Relmio's experimental Claude companion uses your Claude plan
+through Claude Code and is text only.
 
 ### Gemini
 
@@ -432,18 +436,25 @@ Create a key in Google AI Studio, then use one of these:
 
 Before you send workflow data to Gemini:
 
-- On the free tier, Google uses your prompts and responses to improve its
-  products, and human reviewers may read them. Google asks you not to send
-  sensitive, confidential or personal information there.
+- On unpaid services, Google generally uses prompts and responses to improve
+  its products. Human reviewers may read them. Do not submit sensitive,
+  confidential or personal information.
+- If you are in the European Economic Area (EEA), Switzerland or the UK,
+  Google's [paid data-use terms](https://aistudio.google.com/docs/terms#data-use-paid)
+  also apply to free AI Studio use and unpaid Gemini API quota. Google does
+  not use those prompts or responses to improve products. It can log them
+  for a limited time for safety and legal reasons.
+- Separately, if you make an API client available to users in the EEA,
+  Switzerland or the UK, [Google requires Paid Services](https://aistudio.google.com/docs/terms#use-restrictions).
+  For the Gemini API this means a Cloud project with active billing.
 - Some models, such as Gemini 4 Neon, are only available on the paid tier.
-- If your workflow serves people in the European Economic Area, Switzerland or
-  the United Kingdom, Google's terms allow only paid use.
 
 Relmio offers no Google plan sign-in, because Google's Antigravity terms forbid
 using that sign-in as the model behind another tool or using its tokens outside
 Google's own runtime.
 
-Sources, checked 2026-12-11:
+Sources checked 2026-12-11. Google’s Gemini API terms and Anthropic’s API
+data-use page were checked on 2026-12-22:
 
 - n8n: [Anthropic credentials](https://docs.n8n.io/integrations/builtin/credentials/anthropic),
   [Tools Agent](https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.agent/tools-agent),

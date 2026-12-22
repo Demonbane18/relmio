@@ -1702,6 +1702,7 @@ export async function getManagedLocalEndpointStatus(
     homeDirectory = homedir(),
     lockDownPath = lockDownLocalPath,
     readLiveAccounts = true,
+    onPublicationPlan,
   } = {},
 ) {
   const safeTarget = validateLocalTarget(target);
@@ -1743,6 +1744,12 @@ export async function getManagedLocalEndpointStatus(
       platform,
     });
     if (selectedDockerHost !== managed.marker.dockerHost) return unavailable;
+    // Report the expected mapping even when a bad publication makes the endpoint unavailable.
+    onPublicationPlan?.(safeTarget, {
+      service: PROJECTS[safeTarget].serviceName,
+      hostPort: validateLocalPort(managed.marker.port),
+      targetPort: PROJECTS[safeTarget].containerPort,
+    });
     if (safeTarget !== "xai-grok-build" &&
         managed.marker.schemaVersion !== CODEX_SIWC_MARKER_SCHEMA_VERSION) {
       const port = validateLocalPort(managed.marker.port);

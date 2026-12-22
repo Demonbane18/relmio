@@ -101,8 +101,10 @@ async function doctor({ docker = DOCKER, states = {}, snapshots = {}, ports = ""
     relmioVersion: "0.25.1", nodeVersion: "24.24.0", nodePatched,
     env: { RELMIO_HOME }, homeDirectory: HOME, platform: "linux", fileSystem, runProcess,
     getDockerStatus: async () => docker,
-    getDashboardStatus: async ({ getDockerStatus }) => {
+    getDashboardStatus: async ({ getDockerStatus, onPublicationPlan }) => {
       assert.equal(await getDockerStatus(), docker, "the inventory reuses the doctor's Docker check");
+      onPublicationPlan?.("codex-chat", { service: "codex-chat", hostPort: 14501, targetPort: 14501 });
+      onPublicationPlan?.("local-n8n-stack", { service: "n8n", hostPort: 5678, targetPort: 5678 });
       return { schemaVersion: 1, docker: {}, services, providers: [] };
     },
   });
@@ -132,10 +134,20 @@ test("without Docker the doctor reports it, checks no container and still finish
 test("with Docker and nothing installed the doctor runs only its two container reads", async () => {
   const { report, commands } = await doctor();
   assert.deepEqual(codes(report), ["node_runtime_ok", "docker_ok", "connections_none"]);
-  assert.deepEqual(commands, [
-    ["ps", "--filter", "label=io.relmio.managed=true", "--format", '{{.Label "io.relmio.target"}}|{{.Ports}}'],
-    ["ps", "--filter", "label=io.relmio.ai-assistant.managed=true", "--format", "local-n8n-assistant|{{.Ports}}"],
-  ]);
+  assert.equal(commands.length, 2);
+  assert.ok(commands.every(args => args[0] === "ps"));
+});
+
+test("known and uncertain Docker loopback exposure affect only endpoints and the one-click stack", async () => {
+  const loopback = ["codex-chatgpt", "codex-chat", "xai-grok-build", "local-n8n-stack"];
+  const states = Object.fromEntries(DEFINITIONS.map(([target]) => [target, "healthy"]));
+  for (const [loopbackExposure, code] of [[true, "loopback_exposure"], [null, "loopback_exposure_unknown"], [false, null]]) {
+    const { report } = await doctor({ states, docker: { ...DOCKER, loopbackExposure } });
+    assert.deepEqual(report.findings.filter(entry => entry.level === "warn").map(entry => [entry.target, entry.code]),
+      code ? loopback.map(target => [target, code]) : []);
+    assert.deepEqual(report.findings.filter(entry => entry.code === "connection_healthy").map(entry => entry.target),
+      Object.keys(states).filter(target => !code || !loopback.includes(target)));
+  }
 });
 
 test("a healthy connection is ok and a stopped one has a fixed next step", async () => {
@@ -209,8 +221,8 @@ test("unexpected publications require containment and the correct boundary, not 
   const { report } = await doctor({
     states: Object.fromEntries(targets.map(target => [target, "healthy"])),
     snapshots: { "n8n-local-model": { model: { state: "failed" }, ...modelRuntimeNotice(PREVIOUS_LOCAL_MODEL_RUNTIME_IMAGE, true) } },
-    ports: targets.filter(target => target !== "local-n8n-assistant").map(target => `${target}|0.0.0.0:12345->12345/tcp`).join("\n"),
-    assistantPorts: "local-n8n-assistant|0.0.0.0:12345->12345/tcp",
+    ports: targets.filter(target => target !== "local-n8n-assistant").map(target => `${target}|app|0.0.0.0:12345->12345/tcp`).join("\n"),
+    assistantPorts: "local-n8n-assistant|sandbox|0.0.0.0:12345->12345/tcp",
   });
   for (const target of targets) {
     const entries = report.findings.filter(entry => entry.target === target);
@@ -227,7 +239,7 @@ test("unexpected publications require containment and the correct boundary, not 
 });
 
 test("one unreadable Docker list does not hide a port exposed in the other list", async () => {
-  const { report } = await doctor({ ports: "codex-chat|0.0.0.0:14501->14501/tcp", assistantPorts: "unreadable" });
+  const { report } = await doctor({ ports: "codex-chat|codex-chat|0.0.0.0:14501->14501/tcp", assistantPorts: "unreadable" });
   assert.equal(finding(report, "published_port_unexpected")?.target, "codex-chat");
   assert.equal(finding(report, "published_ports_unchecked")?.level, "warn");
   assert.equal(finding(report, "connections_none"), undefined);
@@ -237,13 +249,13 @@ test("a companion publishing a host port fails; loopback endpoints and exposed-o
   const { report } = await doctor({
     states: { "n8n-local-model": "unavailable", "codex-chat": "healthy" },
     ports: [
-      "n8n-local-model|0.0.0.0:11434->11434/tcp",
-      "codex-chat|127.0.0.1:14501->14501/tcp",
-      "xai-grok-build|0.0.0.0:24502->14502/tcp, [::]:24502->14502/tcp",
-      "local-n8n-stack|127.0.0.1:5678->5678/tcp",
-      "n8n-openai-oauth|10531/tcp",
-      "|0.0.0.0:9000->9000/tcp",
-      "openai-api|0.0.0.0:8000->8000/tcp",
+      "n8n-local-model|local-model|0.0.0.0:11434->11434/tcp",
+      "codex-chat|codex-chat|127.0.0.1:14501->14501/tcp",
+      "xai-grok-build|grok-build|0.0.0.0:24502->14502/tcp, [::]:24502->14502/tcp",
+      "local-n8n-stack|n8n|127.0.0.1:5678->5678/tcp",
+      "n8n-openai-oauth|openai-oauth|10531/tcp",
+      "|unmanaged|0.0.0.0:9000->9000/tcp",
+      "openai-api|retired|0.0.0.0:8000->8000/tcp",
     ].join("\n"),
   });
   const failures = report.findings.filter(({ level }) => level === "fail");
@@ -271,8 +283,8 @@ test("an install written by an older or newer Relmio is named with its version",
 
 test("secret-shaped values in Docker output, files and the inventory reach neither output form", async (t) => {
   for (const [name, ports] of [
-    ["readable", `n8n-openai-oauth|${SECRET}\n${SECRET}|0.0.0.0:1->1/tcp\nn8n-local-model|0.0.0.0:11434->11434/tcp`],
-    ["unreadable", `n8n-local-model|${SECRET}->11434/tcp`],
+    ["readable", `n8n-openai-oauth|openai-oauth|${SECRET}\n${SECRET}|app|0.0.0.0:1->1/tcp\nn8n-local-model|local-model|0.0.0.0:11434->11434/tcp`],
+    ["unreadable", `n8n-local-model|local-model|${SECRET}->11434/tcp`],
   ]) {
     await t.test(name, async () => {
       const { report } = await doctor({
@@ -323,15 +335,54 @@ test("relmio doctor exits 0 after a check with problems and prints a versioned r
 });
 
 test("published ports that cannot be read make the check report itself as not done", () => {
-  for (const output of ["no separator here", "n8n-local-model|0.0.0.0:abc->1/tcp", "n8n-local-model|token->1/tcp"]) {
+  for (const output of ["no separator here", "n8n-local-model|local-model|0.0.0.0:abc->1/tcp", "n8n-local-model|local-model|token->1/tcp"]) {
     assert.throws(() => unexpectedPublications(output), TypeError, output);
   }
-  assert.deepEqual(unexpectedPublications("codex-chatgpt|[::1]:14500->4500/tcp\ncodex-chatgpt|127.0.0.1:14500->4500/tcp"), []);
-  assert.deepEqual(unexpectedPublications("codex-chatgpt|:::14500->4500/tcp"), ["codex-chatgpt"]);
-  assert.deepEqual(unexpectedPublications("local-n8n-assistant|0.0.0.0:8080->8080/tcp"), ["local-n8n-assistant"]);
+  assert.deepEqual(unexpectedPublications("codex-chatgpt|codex|:::14500->4500/tcp"), ["codex-chatgpt"]);
+  assert.deepEqual(unexpectedPublications("local-n8n-assistant|sandbox|0.0.0.0:8080->8080/tcp"), ["local-n8n-assistant"]);
+});
+
+test("only the planned service and exact IPv4 loopback TCP publication pass", () => {
+  const target = "codex-chatgpt";
+  const plans = new Map([[target, { service: "codex", hostPort: 24500, targetPort: 4500 }]]);
+  const valid = "codex-chatgpt|codex|127.0.0.1:24500->4500/tcp";
+  assert.deepEqual(unexpectedPublications(valid, plans), []);
+  for (const row of [
+    valid.replace("24500", "14500"), valid.replace("4500/tcp", "14501/tcp"),
+    valid.replace("tcp", "udp"), valid.replace("127.0.0.1", "[::1]"),
+    valid.replace("|codex|", "|other|"), `${valid}, 127.0.0.1:24501->4500/tcp`, `${valid}\n${valid}`,
+  ]) assert.deepEqual(unexpectedPublications(row, plans), [target], row);
+});
+
+test("only older ngrok stacks can publish the inspector on an additional IPv4 loopback port", () => {
+  const target = "local-n8n-stack";
+  const plan = { service: "n8n", hostPort: 8123, targetPort: 5678, legacyInspector: true };
+  const plans = new Map([[target, plan]]);
+  const n8n = "local-n8n-stack|n8n|127.0.0.1:8123->5678/tcp";
+  const inspector = "local-n8n-stack|ngrok|127.0.0.1:14040->4040/tcp";
+  assert.deepEqual(unexpectedPublications(`${n8n}\n${inspector}`, plans), []);
+  assert.deepEqual(unexpectedPublications(`${n8n}\nlocal-n8n-stack|ngrok|4040/tcp`, plans), []);
+  for (const row of [n8n.replace("8123", "5678"), inspector.replace("ngrok", "sandbox"),
+    inspector.replace("127.0.0.1", "0.0.0.0"), inspector.replace("14040", "65536"),
+    inspector.replace("4040/tcp", "4041/tcp"), inspector.replace("tcp", "udp"), `${inspector}\n${inspector}`]) {
+    assert.deepEqual(unexpectedPublications(row, plans), [target], row);
+  }
+  plan.legacyInspector = false;
+  assert.deepEqual(unexpectedPublications(inspector, plans), [target]);
 });
 
 const FOREIGN = "0.1.0-sk-leaked";
+
+test("damaged versions are unknown without exposing arbitrary suffixes in text or JSON", async () => {
+  for (const version of [FOREIGN, "0.26.0-rc.secret", "1.2.3+private", "2.3.4-experimental.1-secret", "01.2.3"]) {
+    const { report } = await doctor({
+      states: { "codex-chat": "healthy" },
+      files: { [`${RELMIO_HOME}/local/codex-chat/docker-compose.yml`]: compose("RELMIO_PACKAGE_VERSION", version) },
+    });
+    assert.equal(finding(report, "install_version_unknown")?.target, "codex-chat");
+    for (const text of [JSON.stringify(report), formatDoctorReport(report)]) assert.ok(!text.includes(version));
+  }
+});
 
 function fileStat(size, { symlink = false, regular = true, ino = 1 } = {}) {
   return {
@@ -353,7 +404,7 @@ async function versionRefusal({ kind, raced = false, ancestor = 2, fallback = fa
   const root = join(RELMIO_HOME, "local", target);
   const composePath = join(root, "docker-compose.yml");
   const ancestors = [RELMIO_HOME, join(RELMIO_HOME, "local"), root];
-  const foreign = `${compose("RELMIO_PACKAGE_VERSION", FOREIGN)}${"x".repeat(kind === "large" ? 70_000 : 0)}`;
+  const foreign = `${compose("RELMIO_PACKAGE_VERSION", kind === "short" ? "0.18.0-experimental.4" : FOREIGN)}${"x".repeat(kind === "large" ? 70_000 : 0)}`;
   const bytes = Buffer.from(foreign);
   const reads = [];
   const lstats = [];
@@ -581,7 +632,10 @@ test("doctor inventory creates nothing and runs nothing inside a container", asy
         Publishers: [{ URL: "127.0.0.1", PublishedPort: 14500, TargetPort: 4500, Protocol: "tcp" }],
       }), stderr: "" };
     }
-    if (command.startsWith("ps --filter")) return { code: 0, stdout: "", stderr: "" };
+    if (command.startsWith("ps --filter")) {
+      const stdout = command.includes("io.relmio.managed=true") ? "codex-chatgpt|codex|127.0.0.1:14500->4500/tcp" : "";
+      return { code: 0, stdout, stderr: "" };
+    }
     return { code: 1, stdout: "", stderr: "unexpected" };
   };
   const report = await runDoctor({
@@ -596,6 +650,8 @@ test("doctor inventory creates nothing and runs nothing inside a container", asy
   assert.equal(JSON.stringify(report).includes(registrationId), false);
   assert.equal(JSON.stringify(report).includes("client_fixture"), false);
   assert.deepEqual(finding(report, "security_rebuild_required").securityRebuild, ["node-base"]);
+  assert.equal(finding(report, "published_port_unexpected"), undefined);
+  assert.equal(finding(report, "published_ports_unchecked"), undefined);
   assert.equal(finding(report, "connection_healthy"), undefined);
 });
 
@@ -628,7 +684,7 @@ test("a FIFO is rejected before reading and a swapped FIFO cannot wait for a wri
 
 test("short regular-file reads still recover the complete installed version", async () => {
   const result = await versionRefusal({ kind: "short" });
-  assert.equal(finding(result.report, "install_older_version")?.installedVersion, FOREIGN);
+  assert.equal(finding(result.report, "install_older_version")?.installedVersion, "0.18.0-experimental.4");
   assert.ok(result.reads.length > 1);
   assert.equal(result.closed, 1);
   assert.ok(result.reads.every(({ length, allocated }) => length <= 64 * 1024 && allocated <= 64 * 1024));

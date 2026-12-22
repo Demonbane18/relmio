@@ -6,11 +6,14 @@ import { getProviderTargetBinding, PROVIDER_PROFILES, privateBaseUrl } from "./p
 export const N8N_LINES = Object.freeze(["1", "2-legacy", "2.50", "3-early", "3", "unknown"]);
 // n8n 2.50.0 and 3.4.0 added the Custom Endpoint Chat Model.
 const CUSTOM_ENDPOINT_LINES = new Set(["2.50", "3"]);
-// Relmio's recorded n8n tests ran on 2.36.8, 2.40.7, 2.42.5, 2.44.6 and 2.46.4.
-const TESTED_LINES = new Set(["2-legacy"]);
-// A recorded test of the Custom Endpoint recipe on a line makes it primary there. None exists
-// yet: add a line here only together with that test's record.
-const QUALIFIED = Object.freeze({ chatgpt: [], supergrok: [], claude: [], "local-model": [] });
+// Exact workflow checks only. The ChatGPT harness uses the real sidecar with a mock upstream
+// (test/integration/n8n-nodes/README.md). Claude's Basic LLM Chain is in docs/claude-subscription.md.
+// SuperGrok's Instance AI check and Ollama's inference probe do not test these node recipes.
+const CHATGPT_CUSTOM_VERSIONS = ["2.50.9", "2.50.17", "3.5.6"];
+const TESTED_OPENAI_VERSIONS = {
+  chatgpt: ["2.40.7", "2.42.5", ...CHATGPT_CUSTOM_VERSIONS],
+  claude: ["2.46.4"],
+};
 
 // The API each recipe uses. Claude's adapter runs one request at a time, for up to 120 seconds.
 const COMPANIONS = Object.freeze({
@@ -30,11 +33,12 @@ const COMPANIONS = Object.freeze({
 
 const NOTES = Object.freeze({
   n8n_version_unknown: "Relmio could not tell which n8n version this is, so both setups are shown.",
-  n8n_version_untested: "Relmio's recorded tests of this setup ran on n8n 2.x before 2.50, not on this version.",
+  n8n_version_untested: "Relmio has no recorded OpenAI Chat Model workflow test for this companion and n8n version.",
+  tools_unknown: "Tool support is unverified. Start with a simple prompt in a Basic LLM Chain.",
   n8n_agent_reroute: "On this n8n version, AI Agent nodes older than version 3 send Chat Completions to a custom address even with Use Responses API on. The sidecar answers both.",
   text_only: "Text only. Use a Basic LLM Chain, not AI Agent tools or the n8n Assistant.",
   custom_endpoint_version: "The Custom Endpoint Chat Model needs n8n 2.50.0 or newer on 2.x, or 3.4.0 or newer.",
-  custom_endpoint_untested: "Relmio has not tested the Custom Endpoint Chat Model on your n8n version yet.",
+  custom_endpoint_untested: "Relmio has no recorded Custom Endpoint Chat Model test for this companion and n8n version.",
   custom_endpoint_context_headers: "The Custom Endpoint Chat Model also sends the workflow ID, workflow name and execution ID to the endpoint.",
 });
 
@@ -114,30 +118,34 @@ function customEndpointRecipe({ apiFormat, settings }, { baseUrl, binding, paren
   };
 }
 
-export function connectInstructions({ companion, line } = {}) {
+export function connectInstructions({ companion, version, line = n8nLine(version) } = {}) {
   if (typeof companion !== "string" || !Object.hasOwn(COMPANIONS, companion)) {
     throw new TypeError("The companion is not one Relmio connects to n8n.");
   }
-  if (!N8N_LINES.includes(line)) throw new TypeError("The n8n version line is invalid.");
+  if (!N8N_LINES.includes(line) || (version !== undefined && n8nLine(version) !== line)) {
+    throw new TypeError("The n8n version line is invalid.");
+  }
   const recipe = COMPANIONS[companion];
   const binding = getProviderTargetBinding(recipe.target);
-  const toolsAllowed = PROVIDER_PROFILES[binding.profileId].capabilities.clientToolCalls.value !== false;
+  const tools = PROVIDER_PROFILES[binding.profileId].capabilities.clientToolCalls.value;
   const facts = {
     baseUrl: privateBaseUrl(recipe.target),
     binding,
-    parents: toolsAllowed ? ["AI Agent", "Basic LLM Chain"] : ["Basic LLM Chain"],
+    parents: tools === true ? ["AI Agent", "Basic LLM Chain"] : ["Basic LLM Chain"],
   };
-  const qualified = QUALIFIED[companion].includes(line);
+  const tested = TESTED_OPENAI_VERSIONS[companion]?.includes(version);
+  const qualified = companion === "chatgpt" && CHATGPT_CUSTOM_VERSIONS.includes(version);
   const custom = CUSTOM_ENDPOINT_LINES.has(line) || line === "unknown"
     ? customEndpointRecipe(recipe, { ...facts, evidence: qualified ? "tested" : "documented" })
     : null;
-  const openAi = openAiCredentialRecipe(recipe, { ...facts, evidence: "tested" });
+  const openAi = openAiCredentialRecipe(recipe, { ...facts, evidence: tested ? "tested" : "documented" });
 
   const codes = [];
   if (line === "unknown") codes.push("n8n_version_unknown");
-  else if (!TESTED_LINES.has(line)) codes.push("n8n_version_untested");
+  else if (!tested) codes.push("n8n_version_untested");
   if (recipe.apiFormat === "responses" && CUSTOM_ENDPOINT_LINES.has(line)) codes.push("n8n_agent_reroute");
-  if (!toolsAllowed) codes.push("text_only");
+  if (tools === false) codes.push("text_only");
+  if (tools === null) codes.push("tools_unknown");
   if (custom) {
     if (line === "unknown") codes.push("custom_endpoint_version");
     if (!qualified) codes.push("custom_endpoint_untested");

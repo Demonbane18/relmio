@@ -34,19 +34,26 @@ const FINDINGS = Object.freeze({
   model_missing: ["warn", "{label} has no model ready to use.", "Run relmio open and check the download under Connections."],
   model_failed: ["warn", "The download or inference check for {label} failed.", "Run relmio open and check the model under Connections."],
   model_downloading: ["warn", "{label} is still downloading.", "Wait for the download to finish, then run relmio doctor again."],
+  loopback_exposure: ["warn", "Other computers on your local network may reach {label} even on 127.0.0.1.",
+    "Update Docker Engine to 28.0 or later before relying on loopback privacy."],
+  loopback_exposure_unknown: ["warn", "Relmio could not confirm that Docker keeps {label} private on 127.0.0.1.",
+    "Check the Docker engine. On Linux, update Docker Engine to 28.0 or later."],
   published_port_unexpected: ["fail", "{label} publishes a port on this computer that Relmio never opens for it.", publicationAdvice],
   published_ports_unchecked: ["warn", "Relmio could not check all published ports.",
     "Run relmio doctor again. If this repeats, check that Docker works."],
+  install_version_unknown: ["warn", "The Relmio version that set up {label} is unknown.",
+    "Check the installation under Connections. Do not edit its managed files."],
   install_older_version: ["warn", "{label} was set up by Relmio {installedVersion}, an older version.",
     "Check Connections for a security warning before deciding whether to replace it."],
   install_newer_version: ["warn", "{label} was set up by Relmio {installedVersion}, a newer version.",
     "Manage it with that Relmio version or a newer one."],
 });
 const WARNING_STATES = new Set(["stopped", "partial", "staged", "legacy", "unavailable"]);
-const VERSION = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z.-]{1,40}))?$/u;
+// Compose files are untrusted. Only release numbers and numbered Relmio preview channels may be displayed.
+const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-(experimental|rc)\.(0|[1-9]\d{0,8}))?$/u;
 const TARGET = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ()-]{0,63}$/u;
-const LOOPBACK = new Set(["127.0.0.1", "[::1]", "::1"]);
+const MAPPING = /^(?:[\d.]+|\[[0-9a-f:]*\]|[0-9a-f:]*):\d+(?:-\d+)?->\d+(?:-\d+)?\/(?:tcp|udp|sctp)$/iu;
 
 // Where a container with this ownership label may publish: nowhere, or only on loopback.
 function allowedPublication(target) {
@@ -63,27 +70,33 @@ function publicationAdvice(target) {
   return `${first} Have the Docker owner close the companion's host port. Leave n8n unchanged.`;
 }
 
-// Lines of `<target>|<docker ps Ports column>`. Returns the targets that publish a port they
-// must not; throws on anything it cannot read, so a caller reports the check as not done.
-export function unexpectedPublications(output) {
+// Lines of `<target>|<Compose service>|<docker ps Ports column>`. Only a verified
+// marker can authorize a host binding. An image's exposed-only ports have no arrow.
+export function unexpectedPublications(output, plans = new Map()) {
   if (typeof output !== "string") throw new TypeError("Docker publication output is invalid.");
   const unexpected = new Set();
-  for (const line of output.split("\n").map((entry) => entry.trim()).filter(Boolean)) {
-    const separator = line.indexOf("|");
-    if (separator < 0) throw new TypeError("Docker publication output is invalid.");
-    const target = line.slice(0, separator);
-    const ports = line.slice(separator + 1).trim();
-    const allowed = target ? allowedPublication(target) : null;
-    if (!target || !TARGET.test(target) || !allowed || !ports) continue;
-    for (const entry of ports.split(",").map((value) => value.trim())) {
+  const seen = new Set();
+  for (const line of output.split("\n")) {
+    if (!line.trim()) continue;
+    const [target, service, ports, extra] = line.trim().split("|");
+    if (ports === undefined || extra !== undefined) throw new TypeError("Docker publication output is invalid.");
+    const allowed = allowedPublication(target);
+    if (!allowed || !ports) continue;
+    const plan = plans.get(target);
+    for (const value of ports.split(",")) {
+      const entry = value.trim();
       if (!entry.includes("->")) continue;
-      const host = entry.slice(0, entry.indexOf("->"));
-      const address = host.slice(0, host.lastIndexOf(":"));
-      if (!/^\d+(?:-\d+)?$/u.test(host.slice(host.lastIndexOf(":") + 1)) ||
-          !/^(?:[\d.]+|\[[0-9a-f:]*\]|[0-9a-f:]*)$/iu.test(address)) {
-        throw new TypeError("Docker publication output is invalid.");
+      if (!MAPPING.test(entry)) throw new TypeError("Docker publication output is invalid.");
+      const expected = allowed === "loopback" && service === plan?.service &&
+        entry === `127.0.0.1:${plan.hostPort}->${plan.targetPort}/tcp`;
+      // Old ngrok stacks used a dynamic host port. The retired stored port is not authoritative.
+      const inspector = target === "local-n8n-stack" && plan?.legacyInspector && service === "ngrok" &&
+        /^127\.0\.0\.1:([1-9]\d{0,4})->4040\/tcp$/u.exec(entry);
+      const key = `${target}|${service}`;
+      if (seen.has(key) || (!expected && !(inspector && Number(inspector[1]) <= 65535))) {
+        unexpected.add(target);
       }
-      if (allowed === "none" || !LOOPBACK.has(address)) unexpected.add(target);
+      seen.add(key);
     }
   }
   return [...unexpected];
@@ -92,7 +105,7 @@ export function unexpectedPublications(output) {
 // The Relmio version an installed Compose file records, or null.
 export function installedRelmioVersion(compose) {
   const version = typeof compose === "string"
-    ? /^ +RELMIO_(?:PACKAGE|GATEWAY)_VERSION: "?([^"\s]+)"?$/mu.exec(compose)?.[1]
+    ? /^ +RELMIO_(?:PACKAGE|GATEWAY)_VERSION: ("?)([^"\s]+)\1$/mu.exec(compose)?.[2]
     : undefined;
   return version && VERSION.test(version) ? version : null;
 }
@@ -104,15 +117,15 @@ function compareVersions(left, right) {
     const difference = Number(a[index]) - Number(b[index]);
     if (difference !== 0) return difference;
   }
-  if (a[4] === b[4]) return 0;
+  if (a[4] === b[4]) return Number(a[5] ?? 0) - Number(b[5] ?? 0);
   if (a[4] === undefined) return 1;
   if (b[4] === undefined) return -1;
-  // ponytail: plain text order of pre-release tags, so rc.10 sorts before rc.9.
   return a[4] < b[4] ? -1 : 1;
 }
 
 export function buildDoctorReport({
-  relmioVersion, nodeVersion, nodePatched, dockerAvailable, services, publications, publicationsUnchecked, installedVersions = {},
+  relmioVersion, nodeVersion, nodePatched, dockerAvailable, loopbackExposure,
+  services, publications, publicationsUnchecked, installedVersions = {},
 }) {
   if (!VERSION.test(relmioVersion ?? "")) throw new TypeError("The Relmio version is invalid.");
   const labels = new Map();
@@ -142,6 +155,10 @@ export function buildDoctorReport({
     const details = { target, label: labelOf(target) };
     const before = findings.length;
     if (state !== "healthy") add(`connection_${WARNING_STATES.has(state) ? state : "unavailable"}`, details);
+    if (dockerAvailable === true && allowedPublication(target) === "loopback") {
+      if (loopbackExposure === true) add("loopback_exposure", details);
+      if (loopbackExposure === null) add("loopback_exposure_unknown", details);
+    }
     if (snapshot?.securityRebuild) {
       add("security_rebuild_required", { ...details, ...copySecurityRebuild(snapshot.securityRebuild) });
     }
@@ -157,7 +174,11 @@ export function buildDoctorReport({
   for (const target of exposed) add("published_port_unexpected", { target, label: labelOf(target) });
   if (dockerAvailable === true && publicationsUnchecked) add("published_ports_unchecked");
   for (const [target, installedVersion] of Object.entries(installedVersions)) {
-    if (!TARGET.test(target) || !VERSION.test(installedVersion ?? "")) continue;
+    if (!TARGET.test(target)) continue;
+    if (typeof installedVersion !== "string" || !VERSION.test(installedVersion)) {
+      add("install_version_unknown", { target, label: labelOf(target) });
+      continue;
+    }
     const order = compareVersions(installedVersion, relmioVersion);
     if (order !== 0) {
       add(order < 0 ? "install_older_version" : "install_newer_version", { target, label: labelOf(target), installedVersion });

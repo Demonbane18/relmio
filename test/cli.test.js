@@ -50,6 +50,29 @@ test("CLI warns on an unpatched Node.js runtime and still runs", async (t) => {
   }
 });
 
+test("doctor startup failures return 1 without printing the missing module or its private path", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "relmio-private-home-"));
+  t.after(() => rm(home, { force: true, recursive: true }));
+  const preload = join(home, "missing-module.mjs");
+  await writeFile(preload, `
+    import { registerHooks } from "node:module";
+    registerHooks({ resolve(name, context, next) {
+      if (name === "jose") throw new Error("missing-private-module: " + process.env.HOME);
+      return next(name, context);
+    } });
+  `);
+  for (const command of [["doctor"], ["doctor", "--json"]]) {
+    const result = await execFileAsync(process.execPath, ["--import", pathToFileURL(preload).href, "src/cli.js", ...command], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, PATH: home },
+    }).catch(error => error);
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, "");
+    assert.ok(result.stderr.trim());
+    assert.ok(!result.stderr.includes(home));
+    assert.doesNotMatch(result.stderr, /missing-private-module/u);
+  }
+});
+
 test("CLI recognizes version and explicit wizard routes", () => {
   assert.equal(cliMode(["--version"]), "version");
   assert.equal(cliMode(["-v"]), "version");

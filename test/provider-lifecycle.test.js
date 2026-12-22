@@ -178,5 +178,5 @@ test("plans report the registry's label, protocol, upstream auth and address", (
   assert.equal(createLocalN8nAssistantPlan({ ...N8N, includeSearxng: false }).protocol,
     PROVIDER_TARGET_BINDINGS["n8n-ai-assistant"].protocol);
   const codex = createLocalDeploymentPlan({ target: "codex-chatgpt", port: 14500, authBinding: AUTH_BINDING });
-  assert.deepEqual([codex.label, codex.protocol], ["Codex App Server", "codex-app-server-json-rpc"]);
+  assert.deepEqual([codex.label, codex.protocol], ["Codex with ChatGPT", "codex-app-server-json-rpc"]);
 });

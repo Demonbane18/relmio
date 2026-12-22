@@ -256,13 +256,18 @@ export async function runCli({
   }
 
   if (mode === "doctor" || mode === "doctor-json") {
-    const { version } = JSON.parse(await readPackage());
-    const report = await runDoctor({
-      relmioVersion: version, nodeVersion, nodePatched: isPatchedNodeRuntime(nodeVersion), env, platform,
-    });
-    const { formatDoctorReport } = await import("./domain/doctor.js");
-    log(mode === "doctor-json" ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
-    return 0;
+    try {
+      const { version } = JSON.parse(await readPackage());
+      const report = await runDoctor({
+        relmioVersion: version, nodeVersion, nodePatched: isPatchedNodeRuntime(nodeVersion), env, platform,
+      });
+      const { formatDoctorReport } = await import("./domain/doctor.js");
+      log(mode === "doctor-json" ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
+      return 0;
+    } catch {
+      // Import and file errors can contain the user's home directory.
+      throw new Error("Relmio doctor could not run. Check your Relmio installation and try again.");
+    }
   }
 
   if (mode === "grok-login" || mode === "grok-logout") {

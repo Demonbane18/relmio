@@ -208,7 +208,7 @@ export const PROVIDER_PROFILES = deepFreeze({
 export const PROVIDER_TARGET_BINDINGS = deepFreeze({
   "codex-chatgpt": {
     profileId: "openai-codex",
-    label: "Codex App Server",
+    label: "Codex with ChatGPT",
     protocol: "codex-app-server-json-rpc",
     upstreamAuth: "chatgpt-via-codex",
     hosts: ["local"],

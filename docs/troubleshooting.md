@@ -18,7 +18,8 @@ provider and prints no key, sign-in link, file content or raw Docker output.
 `relmio doctor --json` prints the same report as a JSON object with `schema: 1`,
 for scripts and agents. Both forms exit with 0 when the check ran, even if it
 found problems. Exit code 1 means the command was mistyped or the check could
-not run.
+not run. If doctor cannot start, check your Relmio installation and try
+again. The error omits local paths.
 
 `node_runtime_ok`, `docker_ok`, `connections_none` and `connection_healthy`
 need no action. Doctor uses the local inventory. It does not sign in, test
@@ -41,8 +42,11 @@ If a port is open unexpectedly, secure it first.
 | `model_missing` | Ollama is running but the model is missing. | Under **Connections**, choose **Review model retry** if offered. |
 | `model_failed` | The model download or inference check failed. | Check disk space and network access, then use **Review model retry** if offered. |
 | `model_downloading` | The model is still downloading. | Wait for it to finish, then run `relmio doctor` again. |
+| `loopback_exposure` | On Linux, Docker Engine before 28.0 can let other computers on your network reach ports bound to `127.0.0.1`. | Update Docker Engine to 28.0 or later. Until then, restrict network access to this computer. |
+| `loopback_exposure_unknown` | Relmio could not confirm whether your engine keeps ports on `127.0.0.1` private. | Check the Docker engine and version. On Linux, use Docker Engine 28.0 or later. |
 | `published_port_unexpected` | Docker exposes a service on a host port that Relmio would keep private. | [Block access and check ownership](#if-a-port-is-open-unexpectedly) before changing anything. |
 | `published_ports_unchecked` | Doctor could not check all published ports. It still reports any exposure it found. | Secure any reported port, then run `relmio doctor` again. If this repeats, check that `docker ps` works. |
+| `install_version_unknown` | The managed Compose file has no recognizable Relmio release number. Doctor hides unrecognized text. | Check the installation under **Connections**. Do not edit the managed files. |
 | `install_older_version` | An earlier Relmio version wrote the files for Codex, the Codex Chat Adapter, standalone SuperGrok or SuperGrok for n8n. | Check for a security warning before deciding whether to replace the connection. |
 | `install_newer_version` | A newer Relmio version wrote this connection's files. | Manage it with that version or a newer one. |
 
@@ -65,9 +69,11 @@ Do not change n8n to fix a companion.
 - **ChatGPT, SuperGrok, Claude or Assistant companions for n8n:** Ask the
   Docker administrator to close the companion's host port. It should be
   reachable only on its private Docker network.
-- **One-click n8n stack:** Only the n8n port on `127.0.0.1` should be open.
-  An optional ngrok tunnel is separate. Have the Docker administrator check
-  the binding. Protect the data volume and encryption key before recovery.
+- **One-click n8n stack:** The n8n service should publish only the chosen
+  `127.0.0.1` port to container port `5678` over TCP. Older ngrok stacks
+  may also publish the inspector on one `127.0.0.1` port to `4040` over TCP.
+  Have the Docker administrator check the binding. Protect the data volume
+  and encryption key before recovery.
 
 Run `relmio doctor` again after the port is secure.
 

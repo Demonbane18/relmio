@@ -14,10 +14,11 @@ import { readBoundedRegularFile, sameFileIdentity } from "./bounded-managed-file
 import { getLocalN8nStackStatus } from "./local-n8n-stack-installer.js";
 import { resolveLocalN8nSuperGrokInstallRoot } from "./local-n8n-supergrok-installer.js";
 
-// Each line is `<ownership target>|<published ports>`; nothing else leaves Docker.
+// The Compose service distinguishes n8n, ngrok and private add-ons in the same project.
+const SERVICE_PORTS = '{{.Label "com.docker.compose.service"}}|{{.Ports}}';
 const PUBLICATION_QUERIES = Object.freeze([
-  ["ps", "--filter", "label=io.relmio.managed=true", "--format", '{{.Label "io.relmio.target"}}|{{.Ports}}'],
-  ["ps", "--filter", "label=io.relmio.ai-assistant.managed=true", "--format", "local-n8n-assistant|{{.Ports}}"],
+  ["ps", "--filter", "label=io.relmio.managed=true", "--format", `{{.Label "io.relmio.target"}}|${SERVICE_PORTS}`],
+  ["ps", "--filter", "label=io.relmio.ai-assistant.managed=true", "--format", `local-n8n-assistant|${SERVICE_PORTS}`],
 ]);
 // The connections whose Compose file records the Relmio version that wrote it.
 const VERSIONED_INSTALLS = Object.freeze({
@@ -28,12 +29,12 @@ const VERSIONED_INSTALLS = Object.freeze({
 });
 const MAX_COMPOSE_BYTES = 64 * 1024;
 
-async function readPublications({ runProcess, dockerHost, cwd }) {
+async function readPublications({ runProcess, dockerHost, cwd, plans }) {
   // A failed Assistant check must not hide a published port on another connection, or vice versa.
   const checks = await Promise.allSettled(PUBLICATION_QUERIES.map(async (args) => {
     const result = await runProcess({ file: "docker", args, cwd, dockerHost, timeoutMs: 20_000, maxOutputBytes: 256 * 1024 });
     if (result?.code !== 0) throw new Error("Docker did not list its containers.");
-    return unexpectedPublications(result.stdout);
+    return unexpectedPublications(result.stdout, plans);
   }));
   return {
     publications: checks.flatMap(check => check.status === "fulfilled" ? check.value : []),
@@ -67,7 +68,7 @@ async function readInstalledVersion({ target, env, homeDirectory, fileSystem, pl
     });
     return installedRelmioVersion(text);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -90,6 +91,7 @@ export async function runDoctor({
     docker = { dockerAvailable: false };
   }
   const dockerAvailable = docker?.dockerAvailable === true;
+  const plans = new Map();
   const { services } = await getDashboardStatus({
     getDockerStatus: async () => docker,
     inspectLocalN8nStack: getLocalN8nStackStatus,
@@ -99,16 +101,20 @@ export async function runDoctor({
     fileSystem,
     runProcess,
     readLiveAccounts: false,
+    onPublicationPlan: (target, plan) => plans.set(target, plan),
   });
   const ports = dockerAvailable
-    ? await readPublications({ runProcess, dockerHost: docker.dockerHost, cwd: homeDirectory })
+    ? await readPublications({ runProcess, dockerHost: docker.dockerHost, cwd: homeDirectory, plans })
     : {};
   const installedVersions = {};
   for (const { target, state, ownedMismatch } of services) {
     if (state === "absent" || !Object.hasOwn(VERSIONED_INSTALLS, target)) continue;
     if (state === "unavailable" && ownedMismatch !== true) continue;
     const version = await readInstalledVersion({ target, env, homeDirectory, fileSystem, platform });
-    if (version) installedVersions[target] = version;
+    if (version !== undefined) installedVersions[target] = version;
   }
-  return buildDoctorReport({ relmioVersion, nodeVersion, nodePatched, dockerAvailable, services, ...ports, installedVersions });
+  return buildDoctorReport({
+    relmioVersion, nodeVersion, nodePatched, dockerAvailable, loopbackExposure: docker?.loopbackExposure,
+    services, ...ports, installedVersions,
+  });
 }

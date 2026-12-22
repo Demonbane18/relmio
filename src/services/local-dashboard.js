@@ -544,6 +544,7 @@ export async function getLocalDashboardStatus({
   platform,
   fileSystem,
   runProcess,
+  onPublicationPlan,
   readLiveAccounts = true,
 } = {}) {
   let generatedAt;
@@ -564,6 +565,7 @@ export async function getLocalDashboardStatus({
   if (platform !== undefined) boundaries.platform = platform;
   if (fileSystem !== undefined) boundaries.fileSystem = fileSystem;
   if (runProcess !== undefined) boundaries.runProcess = runProcess;
+  if (onPublicationPlan !== undefined) boundaries.onPublicationPlan = onPublicationPlan;
   const inspectors = {
     inspectLocalEndpoint,
     inspectLocalN8nStack,
