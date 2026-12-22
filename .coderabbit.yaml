@@ -21,7 +21,7 @@ reviews:
         - Every value is validated before it can reach a remote command, and remote commands stay static wherever possible.
         - An SSH connection authenticates only after the host key is confirmed, and every remote write waits for a final human confirmation.
         - OAuth tokens, SSH passwords and private keys never appear in logs, errors, API responses, test output or commits.
-        - Nothing edits the existing n8n Compose file or image, or rebuilds, recreates, stops or restarts the n8n container.
+        - Nothing edits the existing n8n Compose file or image, or rebuilds, recreates, stops or restarts the n8n container. The only exception is the one in AGENTS.md: the confirmed upgrade of a one-click local stack that Relmio created and attests as its own, after a verified backup. Flag anything that widens it to a VPS, a discovered n8n, another service or an unverified backup.
         - Port 10531 is never published on the VPS host.
         - Deployment stays inside /docker/n8n-openai-oauth.
         - Untrusted status text is rendered with textContent, never innerHTML.

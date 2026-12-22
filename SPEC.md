@@ -345,6 +345,15 @@ shared Docker network. It adds a separate Relmio-owned Compose project and
 makes no changes to n8n's Compose project, image, container, or lifecycle. The
 one-time local bearer is entered by the n8n owner.
 
+The one exception is the confirmed upgrade of a one-click local n8n stack that
+Relmio created and can attest as its own. It may stop only that stack's n8n
+container to make a consistent backup. Only after it has verified the backup
+and the matching encryption key may it change that service's pinned image and
+data volume in the stack's own Compose file, recreate the container, or bring
+back the previous version. Recovery stays bound to the confirmed operation.
+This never covers a VPS, an n8n container found by discovery, another service
+or an unrelated resource, and Relmio never builds an n8n image.
+
 For a VPS, the existing administrative prerequisites remain: a verified SSH
 host fingerprint before authentication, approved direct-root access for
 credential-bearing operations, rootful Docker/Compose/Buildx on the verified

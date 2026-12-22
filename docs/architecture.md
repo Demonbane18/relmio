@@ -136,6 +136,7 @@ question. See [VPS and n8n](vps-and-n8n.md) and the
 | Edit n8n Compose | Forbidden |
 | Build or modify n8n image | Forbidden |
 | Restart, stop, recreate, or remove n8n | Forbidden |
+| Upgrade a one-click local stack that Relmio created | Only after confirmation, a verified backup and an ownership check |
 | Publish a new VPS port | Forbidden |
 | Add a Traefik route | Forbidden |
 
