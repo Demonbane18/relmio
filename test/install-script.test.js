@@ -632,7 +632,7 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           '#!/bin/sh\nprintf "curl\\n" >> "$RELMIO_TEST_DOWNLOAD_LOG"\nexit 97\n',
         );
 
-        const result = await runCommandInPseudoTerminal(installScript, {
+        const { code = 0, stdout } = await runCommandInPseudoTerminal(installScript, {
           ...process.env,
           PATH: `${fakeBin}:${tools}`,
           TMPDIR: temporary,
@@ -641,8 +641,9 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           RELMIO_FOREGROUND_WIZARD: "caller-value",
         }).catch((error) => error);
 
-        assert.ok(result.stdout.includes(`Relmio installer: ${expected}`), result.stdout);
+        assert.ok(stdout.includes(`Relmio installer: ${expected}`), stdout);
         if (expected.startsWith("Using")) {
+          assert.equal(code, 0, stdout);
           assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
             "--yes",
             "--ignore-scripts",
@@ -651,11 +652,12 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           ]);
           await assert.rejects(readFile(downloadLog, "utf8"), { code: "ENOENT" });
         } else {
+          assert.ok(code > 0, stdout);
           await assert.rejects(readFile(log, "utf8"), { code: "ENOENT" });
           assert.equal(await readFile(downloadLog, "utf8"), "curl\n");
           assert.deepEqual(await readdir(temporary), []);
         }
-        if (!hasNpx) assert.doesNotMatch(result.stdout, /older than the patched/u);
+        if (!hasNpx) assert.doesNotMatch(stdout, /older than the patched/u);
       });
     }
   },
@@ -688,7 +690,7 @@ test(
         '#!/bin/sh\nprintf "curl\\n" >> "$RELMIO_TEST_DOWNLOAD_LOG"\nexit 97\n',
       );
       const read = (file) => readFile(file, "utf8").then((text) => text.trim().split("\n"), () => null);
-      const result = await runCommandInPseudoTerminal(command, {
+      const { code = 0, stdout } = await runCommandInPseudoTerminal(command, {
         ...process.env,
         HOME: scenario,
         PATH: [...pathEntries, fakeBin, tools].join(":"),
@@ -697,7 +699,8 @@ test(
         RELMIO_TEST_LOG: join(scenario, "npx.log"),
       }, shell).catch((error) => error);
       return {
-        stdout: result.stdout,
+        code,
+        stdout,
         npx: await read(join(scenario, "npx.log")),
         downloads: await read(join(scenario, "download.log")),
       };
@@ -705,6 +708,7 @@ test(
 
     const assertFallback = (result, reason) => {
       assert.ok(result.stdout.includes(`Relmio installer: ${reason}${portable}`), result.stdout);
+      assert.ok(result.code > 0, result.stdout);
       assert.equal(result.npx, null);
       assert.deepEqual(result.downloads, ["curl"]);
     };
@@ -732,6 +736,7 @@ test(
       await chmod(join(decoy, "node"), 0o755);
       const patched = await writeRuntime(join(root, "directory", "patched"), { version: "v24.24.0", npx: "patched" });
       const result = await run("directory", [decoy, patched]);
+      assert.equal(result.code, 0, result.stdout);
       assert.ok(result.stdout.includes("Relmio installer: Using installed Node.js v24.24.0 runtime."), result.stdout);
       assert.deepEqual(result.npx, ["patched"]);
       assert.equal(result.downloads, null);

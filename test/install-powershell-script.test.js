@@ -262,13 +262,13 @@ async function runInstallerWithFakeNode(powershell, root, name, version, hasNpx)
     RELMIO_TEST_LOG: log,
     ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: "AMD64" }),
   };
-  const result = await execFileAsync(
+  const { code = 0, stdout } = await execFileAsync(
     powershell,
     ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
     { env },
   ).catch((error) => error);
   const read = (path) => readFile(path, "utf8").then((text) => text.trim().split(/\r?\n/u), () => null);
-  return { stdout: result.stdout, npx: await read(log), downloads: await read(downloadLog) };
+  return { code, stdout, npx: await read(log), downloads: await read(downloadLog) };
 }
 
 test("PowerShell installer reuses only a patched Node.js 24 or 26 runtime with npx", async (t) => {
@@ -294,9 +294,11 @@ test("PowerShell installer reuses only a patched Node.js 24 or 26 runtime with n
       const result = await runInstallerWithFakeNode(powershell, root, `case-${index}`, version, hasNpx);
       assert.ok(result.stdout.includes(`Relmio installer: ${expected}`), result.stdout);
       if (expected.startsWith("Using")) {
+        assert.equal(result.code, 0, result.stdout);
         assert.deepEqual(result.npx, ["--yes", "--ignore-scripts", "relmio@latest"]);
         assert.equal(result.downloads, null);
       } else {
+        assert.ok(result.code > 0, result.stdout);
         assert.equal(result.npx, null);
         assert.deepEqual(result.downloads, ["called"]);
       }
@@ -343,13 +345,13 @@ async function runInstallerWithPath(powershell, scenario, path, prelude = []) {
     RELMIO_TEST_LOG: log,
     ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: "AMD64" }),
   };
-  const result = await execFileAsync(
+  const { code = 0, stdout } = await execFileAsync(
     powershell,
     ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
     { cwd: scenario, env },
   ).catch((error) => error);
   const read = (file) => readFile(file, "utf8").then((text) => text.trim().split(/\r?\n/u), () => null);
-  return { stdout: result.stdout, npx: await read(log), downloads: await read(downloadLog) };
+  return { code, stdout, npx: await read(log), downloads: await read(downloadLog) };
 }
 
 test("PowerShell installer reuses only the node program it runs and the npx beside it", async (t) => {
@@ -363,6 +365,7 @@ test("PowerShell installer reuses only the node program it runs and the npx besi
   const portable = "; using a verified temporary runtime.";
   const assertFallback = (result, reason) => {
     assert.ok(result.stdout.includes(`Relmio installer: ${reason}${portable}`), result.stdout);
+    assert.ok(result.code > 0, result.stdout);
     assert.equal(result.npx, null);
     assert.deepEqual(result.downloads, ["called"]);
   };
@@ -400,6 +403,7 @@ test("PowerShell installer reuses only the node program it runs and the npx besi
     await mkdir(join(decoy, process.platform === "win32" ? "node.cmd" : "node"));
     await writeFakeRuntime(patched, { version: "v24.24.0", npx: "patched" });
     const result = await runInstallerWithPath(powershell, scenario, [decoy, patched]);
+    assert.equal(result.code, 0, result.stdout);
     assert.ok(result.stdout.includes("Relmio installer: Using installed Node.js v24.24.0 runtime."), result.stdout);
     assert.deepEqual(result.npx, ["patched"]);
     assert.equal(result.downloads, null);

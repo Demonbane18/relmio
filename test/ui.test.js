@@ -2188,6 +2188,7 @@ async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
       case "/api/siwc/vps/models/status": return { state: "unavailable" };
       case "/api/siwc/vps/inspect-stopped":
         connected = null;
+        installed = { ...installed, generation: "inspected_generation" };
         return { account: installed };
       case "/api/siwc/vps/manage":
         installed = { ...installed, generation: `${body.action}_generation`,
@@ -2300,7 +2301,7 @@ for (const action of ["enable-plan", "sign-out"]) {
 }
 
 test("an expired VPS pause can be inspected once and managed on the next non-default reconnect", async t => {
-  const { fire, element, connect } = await stoppedVpsOwnerPage(t, { pause: true, changed: "expired" });
+  const { fire, element, connect, requests } = await stoppedVpsOwnerPage(t, { pause: true, changed: "expired" });
   assert.equal(element("vps-owner-inspect").hidden, false);
   element("vps-owner-inspect-confirm").checked = true;
   await fire("vps-owner-inspect");
@@ -2308,6 +2309,12 @@ test("an expired VPS pause can be inspected once and managed on the next non-def
   assert.equal(element("vps-owner-inspect").hidden, true);
   assert.equal(element("vps-owner-enable").hidden, false);
   assert.equal(element("vps-owner-logout").hidden, false);
+  await fire("vps-owner-confirm", "change", true);
+  await fire("vps-owner-logout");
+  assert.deepEqual(requests.filter(r => r.path === "/api/siwc/vps/manage").at(-1).input, {
+    containerName: "chosen", networkName: "private", action: "sign-out", confirmed: true,
+    registrationId: installedId, expectedGeneration: "inspected_generation",
+  });
 });
 
 test("VPS replacement survives Back, fresh sign-in and reconnect to the same non-default n8n and network", async t => {

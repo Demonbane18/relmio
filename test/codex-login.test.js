@@ -149,8 +149,8 @@ test("Codex host provisioning creates the three owned volumes before accepting t
   }
 });
 
-test("Codex maintenance cannot build or pull after a platform mismatch or image disappearance", async () => {
-  for (const fault of ["platform-mismatch", "tag-vanished", "image-vanished"]) {
+test("Codex maintenance pins the tagged or retained image ID without building or pulling", async () => {
+  for (const fault of ["tagged", "tag-vanished", "image-vanished"]) {
     for (const target of ["codex-chatgpt", "codex-chat"]) {
       const service = target === "codex-chatgpt" ? "codex" : "codex-chat";
       const original = { ...composeConfig, services: { [service]: serviceConfig } };
@@ -158,15 +158,28 @@ test("Codex maintenance cannot build or pull after a platform mismatch or image 
       let temporaryFile;
       let builds = 0;
       let pulls = 0;
-      let inspected = false;
+      const tag = service === "codex" ? `${projectName}-codex` : `${projectName}:local`;
+      const container = `${projectName}-${service}-1`;
+      const labels = { "com.docker.compose.project": projectName, "com.docker.compose.service": service };
+      const inspected = [];
       const runProcess = async spec => {
-        if (spec.args[0] === "image") { inspected = true; return { code: 0, stdout: imageId }; }
+        if (spec.args[0] === "image" || spec.args[0] === "container") {
+          const name = spec.args.at(-1);
+          inspected.push(name);
+          if (name === tag) return fault === "tag-vanished" ? { code: 1, stdout: "" } : { code: 0, stdout: imageId };
+          if (name === container) return { code: 0, stdout: JSON.stringify({
+            Name: `/${container}`, Image: imageId, Config: { Image: tag, Labels: {
+              ...labels, "io.relmio.managed": "true", "io.relmio.target": target, "io.relmio.install": projectName.slice(-32),
+            } },
+          }) };
+          assert.equal(name, imageId);
+          return { code: 0, stdout: JSON.stringify({ Id: imageId, Labels: labels }) };
+        }
         if (spec.args.includes("config")) return { code: 0, stdout: JSON.stringify(original) };
-        assert.equal(inspected, true);
+        assert.deepEqual(inspected, fault === "tag-vanished" ? [tag, container, imageId] : [tag]);
         const path = spec.args[spec.args.indexOf("--file") + 1];
         const config = path === "docker-compose.yml" ? original : JSON.parse(await readFile(path, "utf8"));
         const selected = config.services[service];
-        // Docker treats a mismatched platform or a missing tag as an unavailable service image.
         if (selected.build) builds++;
         if (selected.pull_policy !== "never") pulls++;
         if (builds || pulls) return { code: 1, stdout: "" };

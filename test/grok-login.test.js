@@ -39,47 +39,41 @@ test("Grok Build device login runs the exact managed Compose service with a priv
     shell: false, stdio: "inherit", windowsHide: true });
 });
 
-test("Grok maintenance cannot build or pull after a platform mismatch or image disappearance", async () => {
+test("Grok maintenance pins the attested image without building or pulling even when Compose fails", async () => {
   for (const target of ["xai-grok-build", "n8n-supergrok-oauth"]) {
-    for (const fault of ["platform-mismatch", "tag-vanished", "image-vanished"]) {
+    for (const exitCode of [0, 1]) {
       const service = target === "xai-grok-build" ? "grok-build" : "supergrok-oauth";
       const projectName = `relmio-${target}-${"d".repeat(32)}`;
       const installDirectory = `/private/relmio/local/${target}`;
-      let builds = 0;
-      let pulls = 0;
       const operation = () => runGrokBuildLogin({ ...request, target, action: "logout", installDirectory,
         environment: { ...request.environment, DOCKER_DEFAULT_PLATFORM: "linux/s390x" },
         resolveInstallRoot: async () => installDirectory, acquireLock: async () => async () => {},
         attestInstallation: async () => ({ installDirectory, projectName, dockerHost: request.dockerHost,
           serviceName: service, imageId: attestation.imageId, networkName: "reviewed-shared" }),
-        spawnProcess(_file, args) {
+        spawnProcess(_file, args, options) {
+          assert.equal(options.env.DOCKER_DEFAULT_PLATFORM, "linux/s390x");
           const path = args[args.indexOf("--file") + 1];
-          const config = path === "docker-compose.yml"
-            ? { services: { [service]: { build: {} } } } : JSON.parse(readFileSync(path, "utf8"));
+          const config = JSON.parse(readFileSync(path, "utf8"));
           const selected = config.services[service];
-          if (selected.build) builds++;
-          if (selected.pull_policy !== "never") pulls++;
-          if (!builds && !pulls) {
-            assert.equal(selected.image, attestation.imageId);
-            assert.equal(selected.user, "node");
-            assert.equal(selected.read_only, true);
-            assert.equal(selected.mem_limit, "2g");
-            assert.equal(config.volumes["grok-home"].name, `${projectName}_grok-home`);
-            assert.equal(selected.environment, undefined);
-            assert.deepEqual(selected.volumes, [{ type: "volume", source: "grok-home", target: "/home/node/.grok" }]);
-            if (target === "n8n-supergrok-oauth") {
-              assert.deepEqual(config.networks, { "n8n-shared": { external: true, name: "reviewed-shared" } });
-            } else assert.equal(config.networks.default.name, `${projectName}_default`);
-          }
+          assert.equal(selected.build, undefined);
+          assert.equal(selected.pull_policy, "never");
+          assert.equal(selected.image, attestation.imageId);
+          assert.equal(selected.user, "node");
+          assert.equal(selected.read_only, true);
+          assert.equal(selected.mem_limit, "2g");
+          assert.equal(config.volumes["grok-home"].name, `${projectName}_grok-home`);
+          assert.equal(selected.environment, undefined);
+          assert.deepEqual(selected.volumes, [{ type: "volume", source: "grok-home", target: "/home/node/.grok" }]);
+          if (target === "n8n-supergrok-oauth") {
+            assert.deepEqual(config.networks, { "n8n-shared": { external: true, name: "reviewed-shared" } });
+          } else assert.equal(config.networks.default.name, `${projectName}_default`);
           const child = new EventEmitter(); child.kill = () => true;
-          queueMicrotask(() => child.emit("close", builds || pulls || fault === "image-vanished" ? 1 : 0));
+          queueMicrotask(() => child.emit("close", exitCode));
           return child;
         },
       });
-      if (fault === "image-vanished") await assert.rejects(operation);
+      if (exitCode) await assert.rejects(operation, /not completed/u);
       else assert.equal((await operation()).success, true);
-      assert.equal(builds, 0, `${target}: ${fault}`);
-      assert.equal(pulls, 0, `${target}: ${fault}`);
     }
   }
 });

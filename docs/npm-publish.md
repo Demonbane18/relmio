@@ -160,7 +160,8 @@ Merging does not deploy the site. When the website changed, use a clean
 checkout of the reviewed `main` commit after CI passes. From `web/`, run
 `npm ci --ignore-scripts`, `npm run build`, then `npx wrangler deploy`.
 Check that the `relmio-web` Worker serves <https://relmio.jpfusin.tech>.
-See the [deployment and rollback steps](../web/README.md#deployment).
+See the [deployment and rollback steps](../web/README.md#deployment). Return to
+the repository root before you continue.
 
 ## Tag and publish the exact merged commit
 

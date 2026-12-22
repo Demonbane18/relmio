@@ -358,7 +358,9 @@ separately billed API access. A usage limit on either text route returns
 `429` with `manage-usage`. Open [Manage usage](https://chatgpt.com/settings/usage)
 to check the limit. If OpenAI temporarily cannot check usage or account
 details, the status is `503` with `retry-later`. Once streaming has started,
-the status and recovery appear in the error event.
+the response stays `200`, and the status and recovery appear in the error
+event. On `/v1/responses`, an interrupted stream (`stream_interrupted`) has
+neither.
 
 A successful identity sign-in, installed container, health response, or model
 list is not proof that a model request will be admitted or complete. ChatGPT
