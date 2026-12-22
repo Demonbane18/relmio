@@ -7,6 +7,149 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+## [0.25.2] - 2026-12-22
+
+Relmio 0.25.2 contains fixes only. It moves to patched releases of Node.js,
+n8n, Ollama and `ws`, keeps companions on this computer manageable after you
+update Relmio or n8n, and repairs key rotation, account replacement and local
+model setup. Installed companions keep running, but most use the older parts
+until you replace them. **Security** lists the steps.
+
+### Changed
+
+- New local n8n stacks use n8n 2.50.17 instead of 2.42.5. Existing stacks keep
+  their version, and the dashboard now says when that version is older. Relmio
+  cannot upgrade a stack in place. The guide explains how to back it up and
+  replace it.
+- The Claude, Grok and OpenAI disclosures follow new source checks. Anthropic's
+  Usage Policy, in force since November 12, 2026, prohibits providing access
+  to Claude through unauthorized means, including services that route requests
+  through consumer subscriptions. Anthropic has not said whether an owner-only
+  adapter like Relmio's is authorized. SpaceXSI has not approved the Grok
+  route, and how it bills these requests is unconfirmed. The checks are
+  `docs/claude-source-check-2026-12-11.md`,
+  `docs/xai-source-check-2026-12-11.md` and
+  `docs/openai-source-check-2026-12-22.md`.
+- The Claude guide recommends your own Anthropic API key in n8n's built-in
+  Anthropic credential. It needs no Relmio companion and works with the AI
+  Agent's tools, Chat Hub and the n8n AI Assistant.
+- The Grok cards in the wizard ask for a Grok account instead of a SuperGrok
+  subscription, because SpaceXSI says Grok Build needs no subscription.
+- The n8n setup docs say which node and credential to use for each n8n
+  version. The n8n node checks also run against n8n 2.50.9, 2.50.17 and 3.5.6.
+- The website runs on Cloudflare Workers. It redirects HTTP to HTTPS, also for
+  the three installers, and sends its security headers on the home page again.
+- The repository has a security policy with private reporting, a code of
+  conduct and issue forms.
+
+### Fixed
+
+- Rotating a local key from the dashboard shows the new key before the old one
+  stops working. Before, the new key was never shown and the old one had
+  already been replaced.
+- After you sign out of an installed ChatGPT connection, you can sign in with a
+  fresh account and replace it, on this computer and on a VPS. Before, the new
+  sign-in discarded the review, so the wizard kept asking you to check the old
+  owner again. Pausing plan use no longer blocks resuming it or signing out.
+- After a Relmio update, the companions an earlier version set up on this
+  computer stay manageable. Before, Codex endpoints showed as unavailable, and
+  SuperGrok sign-in and key rotation failed. Relmio accepts the exact files
+  any release from 0.20.0 on generated and still refuses files edited after
+  setup.
+- After an n8n update, the ChatGPT, SuperGrok, Claude, local model and Assistant
+  companions on this computer stay manageable, although n8n's container has a
+  new ID. Removal also works when their Docker network is gone. Setup,
+  replacement and model retries still need the n8n container you reviewed.
+- Setting up a self-hosted model on a VPS works again. Since 0.22.0, Relmio
+  refused the model container it had just started.
+- Qwen3.5 2B, 4B and 9B install again. Ollama had replaced the downloads that
+  Relmio approved, so setup failed after the download. An interrupted Qwen3.5
+  download from an earlier version cannot finish; remove the model and set it
+  up again.
+- The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
+  developer messages. Before, n8n's AI Agent failed with model IDs such as
+  `gpt-6-astra` whenever it had a system message, as did the Assistant's
+  self-hosted model from n8n 2.43.2 and the OpenAI node's System messages.
+- When a ChatGPT request fails partway, for example at a plan limit, n8n gets
+  the actual error once, with OpenAI's status for it, instead of
+  `stream_interrupted`. The sidecar refuses audio, video and the history of
+  unsupported hosted tools before sending anything to OpenAI.
+- Local ChatGPT setup prepares its helper before it freezes your sign-in, so a
+  missing image or a file error no longer leaves the sign-in frozen. A Codex
+  key rotation that cannot check the stopped connection starts it again with
+  the old key. A cleanup problem no longer hides a sign-out warning.
+- After a VPS install, the one-time key stays on screen if Relmio cannot check
+  the SSH connection again.
+- If a later Relmio pins a newer Claude Code release, a local Claude companion
+  built with the earlier one keeps its status, sign-out and removal.
+- The curl, PowerShell and Command Prompt installers keep the wizard's result
+  when temporary files are still busy. If files remain, they print the folder
+  you can delete.
+- The Codex CLI examples export the key variable, which Codex needs to read it.
+  The docs also correct how to reopen the wizard, when model checks retry, and
+  what the chat tester leaves in Docker.
+
+### Security
+
+- Relmio follows the Node.js security releases of October 21, November 11 and
+  December 9, 2026. The hosted installers and the Start Wizard launchers reuse
+  an installed Node.js only if it is Node.js 24 (24.24.0 or newer) or Node.js
+  26 (26.15.0 or newer). Otherwise the installers say why and use a
+  checksum-verified temporary runtime, and the launchers ask you to update.
+  The installers check the `node` your shell runs and use only the `npx` in
+  its folder. `relmio` warns on any other Node.js version and still starts.
+  `engines.node` is `^24.24.0 || ^26.15.0`. The macOS/Linux installer now
+  refuses download redirects, as the Windows installers do.
+- `ws` moves from 8.23.1 to 8.23.4, which fixes four high-severity
+  denial-of-service advisories:
+  [GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr),
+  [GHSA-25qv-j4h4-x525](https://github.com/websockets/ws/security/advisories/GHSA-25qv-j4h4-x525)
+  and
+  [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w).
+  Relmio uses `ws` in the local Codex relay and installs it in the ChatGPT
+  sidecar.
+- Local n8n stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5, which
+  misses later security fixes, several of them for high-severity advisories.
+  New stacks use 2.50.17.
+- Local models run on Ollama 0.40.25 instead of 0.34.4, which is affected by
+  [CVE-2026-103663](https://nvd.nist.gov/vuln/detail/CVE-2026-103663). An
+  existing model keeps its runtime, with a warning. To update it, remove the
+  model and set it up again, which downloads it again.
+- Generated images pin their Node.js base by digest. Before, a floating tag
+  could reuse an old base from the Docker cache. To move an installed companion
+  to the patched base and `ws`:
+  - ChatGPT sidecar on a VPS: **Review sidecar update**. The sign-in and key
+    stay.
+  - ChatGPT sidecar, Codex or Codex Chat Adapter on this computer: **Sign out
+    and revoke**, then **Review replacement with a fresh account**, or remove
+    it and set it up again. n8n or the client needs the new key.
+  - SuperGrok on this computer: set it up again. The Grok sign-in stays;
+    clients need the new key.
+  - SuperGrok for n8n, on this computer or a VPS: remove it and set it up
+    again, sign in to Grok and give n8n the new key.
+  - Claude on a VPS: **Replace companion and key**. The login stays.
+  - Claude on this computer: remove it with **Keep my Claude sign-in for a
+    reinstall**, then set it up again. A bundle from
+    `relmio claude companion prepare`: prepare and build it again.
+
+  Relmio never stops a companion on its own. On this computer the dashboard
+  shows Codex, Codex Chat Adapter, ChatGPT sidecar and SuperGrok companions
+  that still need this as **Replace with this version**. Sign-out, key rotation
+  and removal keep working, but a paused ChatGPT connection does not resume
+  until it is replaced.
+- Sign-in, sign-out, plan changes and key rotation on this computer no longer
+  build or pull an image. They use the image of the installed companion and
+  refuse with `local_image_missing` if it is gone.
+- Native Claude (`relmio claude`) no longer looks for Anthropic profiles in
+  your home folder, which could have used another account. Existing logins and
+  keys stay.
+- The website's server components move to a release that fixes a high-severity
+  denial-of-service advisory
+  ([GHSA-p2vf-5cpm-vww4](https://github.com/vitejs/vite-plugin-react/security/advisories/GHSA-p2vf-5cpm-vww4)),
+  and CI now blocks high-severity advisories in everything the website is
+  built from.
+
 ## [0.25.1] - 2026-12-02
 
 Relmio 0.25.1 fixes problems found in an audit of 0.25.0: one-time keys that

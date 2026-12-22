@@ -1,6 +1,7 @@
 # Owner-only Relmio Claude companion: official Claude Code CLI + Relmio adapter.
 # Build context: the bundle written by `relmio claude companion prepare`, including its `app/` copy. No published ports.
-FROM node:24-bookworm-slim
+# Node.js 24.24.0 (security release of 2026-12-09), pinned to its multi-arch index digest.
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 ARG TARGETARCH
 ARG CLAUDE_VERSION=2.1.317

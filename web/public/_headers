@@ -1,0 +1,11 @@
+/*
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  X-Content-Type-Options: nosniff
+
+# Keep vinext's default cache policy for hashed build assets.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The Worker serves fonts as files, so next.config.ts cannot set this for them.
+/fonts/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=31536000
