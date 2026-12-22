@@ -29,7 +29,8 @@ function emptyRemote({ collision = false, running = true } = {}) {
     if (command.includes("printf absent")) return { code: 0, stdout: "absent" };
     if (command.includes("json .Id")) return { code: 0, stdout: `${JSON.stringify(containerId)}|${running}|${JSON.stringify({ [selected.networkName]: { NetworkID: networkId } })}` };
     // The foreign container has its own ID; the selected n8n container's networks come from the first read.
-    if (command.startsWith("docker network inspect")) return { code: 0, stdout: JSON.stringify({ Id: networkId, Containers: collision ? { ["f".repeat(64)]: { Name: "foreign" } } : {} }) };
+    if (command.startsWith("docker network inspect")) return { code: 0, stdout: JSON.stringify({ Id: networkId, Driver: "bridge", Internal: false,
+      Containers: collision ? { ["f".repeat(64)]: { Name: "foreign" } } : {} }) };
     if (command.includes("json .NetworkSettings.Networks")) return { code: 0, stdout: JSON.stringify({ [selected.networkName]: { Aliases: ["n8n-supergrok"] } }) };
     throw new Error("Unexpected operation in read-only fixture");
   } };

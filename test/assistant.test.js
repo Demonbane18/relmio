@@ -1140,7 +1140,7 @@ async function assistantWizard(t, remote) {
         return { dockerVersion: "28", composeVersion: "2", containers: [{ name: "n8n", id: "1", image: "n8nio/n8n", state: "running" }] };
       },
       async discoverNetworks() {
-        return { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "enabled" } };
+        return { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "enabled" }, support: { proxy: { supported: true } } };
       },
     },
   });

@@ -5,6 +5,7 @@ import { connect as connectSocket } from "node:net";
 import { posix as path } from "node:path";
 import ssh2 from "ssh2";
 
+import { connectError } from "../domain/connect-codes.js";
 import { INSTALL_ROOT } from "../domain/safety.js";
 import {
   validateHostname,
@@ -12,7 +13,7 @@ import {
   validateUsername,
 } from "../domain/validation.js";
 import {
-  ADMIN_PROBE, LOGIN_PROBE, MAX_UPLOAD_BYTES, administrativeCommand, describeAdministrativeHost,
+  ADMIN_PROBE, LOGIN_PROBE, MAX_UPLOAD_BYTES, SUDO_PROBE, administrativeCommand, describeAdministrativeHost,
   parseAdministrativeProbe, parseLoginUid, modelUploadCommand, quoteShell, validateModelUpload,
 } from "./ssh-administration.js";
 
@@ -46,6 +47,18 @@ const isRegular = attrs => (attrs?.mode & constants.S_IFMT) === constants.S_IFRE
 const protectedOwner = attrs => attrs?.uid === 0 && Number.isInteger(attrs.mode) &&
   (attrs.mode & 0o022) === 0;
 const unknownRemoteOutcome = message => Object.assign(new Error(message), { remoteOutcomeUnknown: true });
+
+// ssh2 marks where a connection failed with `level` and keeps Node's socket
+// `code`. Only these values pick a code; ssh2's own text is never shown.
+const HOST_NOT_FOUND = new Set(["ENOTFOUND", "EAI_AGAIN"]);
+const UNREACHABLE = new Set(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"]);
+function transportFailureCode(error, fallback) {
+  const code = error?.code;
+  return error?.level === "client-dns" || HOST_NOT_FOUND.has(code) ? "ssh_host_not_found"
+    : code === "ECONNREFUSED" ? "ssh_port_refused"
+      : error?.level === "client-timeout" || UNREACHABLE.has(code) ? "ssh_unreachable"
+        : fallback;
+}
 
 function fingerprintsMatch(left, right) {
   const leftBuffer = Buffer.from(left);
@@ -149,7 +162,7 @@ export async function getSshCapabilities(options) {
   return (await resolveSshAgent(options)).capability;
 }
 
-export function buildVerifiedConnectionConfig(options, { agent } = {}) {
+export function buildVerifiedConnectionConfig(options, { agent, onKeyboardOnly } = {}) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new TypeError("SSH connection options are invalid.");
   }
@@ -170,7 +183,8 @@ export function buildVerifiedConnectionConfig(options, { agent } = {}) {
       ? { agent }
       : null
     : { password: validatePassword(options.password) };
-  if (!auth) throw new TypeError("No local SSH agent is configured. Load a key before starting Relmio.");
+  if (!auth) throw connectError("ssh_agent_unavailable");
+  let attempted = false;
   return {
     host: validateHostname(host), port: validatePort(port),
     username: validateUsername(username), ...auth,
@@ -179,9 +193,16 @@ export function buildVerifiedConnectionConfig(options, { agent } = {}) {
       try { return fingerprintsMatch(formatSha256Fingerprint(hexDigest), fingerprint); }
       catch { return false; }
     },
-    // Restrict ssh2's authentication sequence, rather than relying only on
-    // missing credential properties to suppress implicit authentication.
-    authHandler: [useAgent ? "agent" : "password"],
+    // ssh2 supplies remaining methods on refusal, when available. Report a
+    // challenge but never try a second method, even if the list is missing.
+    authHandler(methods) {
+      if (attempted) {
+        if (methods?.length === 1 && methods[0] === "keyboard-interactive") onKeyboardOnly?.();
+        return false;
+      }
+      attempted = true;
+      return useAgent ? "agent" : "password";
+    },
     agentForward: false,
     readyTimeout: 15_000, keepaliveInterval: 10_000, keepaliveCountMax: 3,
     tryKeyboard: false,
@@ -201,17 +222,16 @@ class SshConnection {
 
   async prepare(options, config, timeoutMs) {
     let timer;
+    const timedOut = () => connectError("vps_prereq_timeout", { noRemoteWrites: true });
     try {
       return await Promise.race([
         this.#attest(options, config, Date.now() + timeoutMs),
         new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("The read-only VPS administrative probes timed out. No remote files were written.")), timeoutMs);
+          timer = setTimeout(() => reject(timedOut()), timeoutMs);
         }),
       ]);
     } catch (error) {
-      if (error?.timedOut === true) throw Object.assign(
-        new Error("The read-only VPS administrative probes timed out. No remote files were written."),
-        { code: "vps_prereq_probe" });
+      if (error?.timedOut === true) throw timedOut();
       error.code ??= "vps_prereq_probe";
       throw error;
     } finally { clearTimeout(timer); }
@@ -224,6 +244,12 @@ class SshConnection {
       throw Object.assign(new Error("This account is not the root user, so the root sign-in was refused. Sign in as root, or use the self-hosted model setup, which also accepts passwordless sudo. No remote files were written."), { code: "ssh_not_root" });
     }
     const probe = await this.#run(administrativeCommand(ADMIN_PROBE, this.#privilege), undefined, remaining());
+    // sudo exits 1 when it would ask for a password. Ask sudo itself on that
+    // failure only, so a host that passes runs no extra command.
+    if (this.#privilege === "sudo-n" && probe.code === 1 &&
+        (await this.#run(SUDO_PROBE, undefined, remaining())).code !== 0) {
+      throw connectError("vps_prereq_sudo", { noRemoteWrites: true });
+    }
     this.#engine = parseAdministrativeProbe(probe);
     Object.defineProperties(this, {
       identity: { enumerable: true, value: Object.freeze({
@@ -524,9 +550,22 @@ export async function connectVerified(
   let agent;
   if (needsAgent) {
     try { agent = (await resolveAgent()).agent; }
-    catch { throw new Error("The local SSH agent is unavailable."); }
+    catch { throw connectError("ssh_agent_unavailable"); }
   }
-  const config = buildVerifiedConnectionConfig(options, { agent: agent ?? undefined });
+  let challenge;
+  const config = buildVerifiedConnectionConfig(options, {
+    agent: agent ?? undefined,
+    onKeyboardOnly: () => { challenge = "ssh_keyboard_interactive_required"; },
+  });
+  // Remember a refused host key: the pinned verifier answers false, then ssh2
+  // reports only a generic handshake error.
+  const pinned = config.hostVerifier;
+  let identityChanged = false;
+  config.hostVerifier = hexDigest => {
+    const trusted = pinned(hexDigest);
+    if (!trusted) identityChanged = true;
+    return trusted;
+  };
   const client = createClient();
   try {
     await new Promise((resolve, reject) => {
@@ -535,14 +574,23 @@ export async function connectVerified(
         if (settled) return;
         settled = true;
         client.end();
+        if (identityChanged || challenge) {
+          reject(connectError(identityChanged ? "ssh_host_key_changed" : challenge));
+          return;
+        }
         // ssh2 marks a sign-in the server refused; its own text is never shown.
         reject(error?.level === "client-authentication"
           ? Object.assign(new Error(needsAgent
             ? "The server refused every key in your SSH agent for this username. Check the username, add the right key with ssh-add, then try again."
             : "The server refused this username and password. Check both. Many cloud servers turn off password or root sign-in; there, choose the SSH agent option and sign in with your key."),
           { code: "ssh_auth_refused" })
-          : new Error("SSH connection failed. Check the address, selected authentication, firewall, and confirmed fingerprint."));
+          : connectError(error?.level === "agent" ? "ssh_agent_unavailable"
+            : transportFailureCode(error, "ssh_connect_failed")));
       };
+      client.once("change password", () => {
+        challenge = "ssh_password_change_required";
+        fail();
+      });
       client.once("ready", () => { if (!settled) { settled = true; resolve(); } });
       client.on("error", fail);
       client.once("close", () => fail());
@@ -569,16 +617,15 @@ export function scanHostFingerprint(
   return new Promise((resolve, reject) => {
     const client = createClient();
     let settled = false;
-
-    const fail = () => {
+    const fail = error => {
       if (settled) return;
       settled = true;
       client.end();
-      reject(new Error("The VPS did not provide an SSH host key. Check its address, SSH port and firewall."));
+      reject(connectError(transportFailureCode(error, "ssh_scan_failed")));
     };
     client.on("error", fail);
-    client.once("end", fail);
-    client.once("close", fail);
+    client.once("end", () => fail());
+    client.once("close", () => fail());
 
     client.connect({
       host: safeHost,

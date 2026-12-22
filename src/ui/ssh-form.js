@@ -103,7 +103,7 @@ export function renderHostReport(report, flow) {
 let hostReportRead = 0;
 export async function showHostReport(token, { flow, container, network }) {
   const read = ++hostReportRead;
-  const query = container && network ? `?${new URLSearchParams({ container, network })}` : "";
+  const query = container ? `?${new URLSearchParams(network ? { container, network } : { container })}` : "";
   let report = null;
   try { report = await sshRead(token, `/api/ssh/host-report${query}`); } catch { /* Shown as no report. */ }
   if (read === hostReportRead) renderHostReport(report, flow);

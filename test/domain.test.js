@@ -12,6 +12,7 @@ import { attestVpsSiwcCompose, attestVpsSiwcContainer, attestVpsSiwcImage,
   createComposeFile } from "../src/domain/templates.js";
 import { assertVpsNetworkSupported, describeVpsNetworkSupport } from "../src/domain/vps-network.js";
 import { VPS_FLOWS, buildVpsHostReport } from "../src/domain/vps-host-report.js";
+import { finding } from "../src/domain/connect-codes.js";
 import { assertLocalModelNetworkEligibility } from "../src/domain/local-model-network.js";
 
 const binding = {
@@ -193,7 +194,7 @@ const networkFixtures = {
   none: { Name: "none", Driver: "null", Scope: "local", Internal: false, Options: {} },
   internal: { Name: "backend", Driver: "bridge", Scope: "local", Internal: true, Options: {} },
   userBridge: { Name: "n8n_default", Driver: "bridge", Scope: "local", Internal: false, Options: {} },
-  overlay: { Name: "swarm_net", Driver: "overlay", Scope: "swarm", Internal: false, Options: null },
+  overlay: { Name: "swarm_net", Driver: "overlay", Scope: "swarm", Internal: false, Attachable: true, Ingress: false, Options: null },
   macvlan: { Name: "lan", Driver: "macvlan", Scope: "local", Internal: false, Options: { parent: "eth0" } },
 };
 
@@ -223,9 +224,11 @@ test("the shared network check refuses only networks that certainly cannot work"
   // The default bridge is recognised by either its reserved name or Docker's own option.
   assert.equal(describeVpsNetworkSupport({ Name: "bridge" }).reason, "default-bridge");
   assert.equal(describeVpsNetworkSupport({ ...networkFixtures.defaultBridge, Name: "docker0-renamed" }).reason, "default-bridge");
-  // Missing or unreadable facts never refuse a network.
-  for (const unknown of [undefined, null, {}, { Name: "custom" }, { Name: "custom", Internal: "true" }, { Name: "custom", Driver: "bridge", Options: "unreadable" }]) {
-    assert.equal(describeVpsNetworkSupport(unknown).supported, true);
+  // Discovery may list an unknown network, but it is not live authorization.
+  for (const unknown of [undefined, null, {}, { Name: "custom" }, { Name: "custom", Internal: "true" },
+    { Name: "custom", Driver: "bridge", Options: "unreadable" }, { Name: "custom", Driver: "overlay", Internal: false }]) {
+    assert.equal(describeVpsNetworkSupport(unknown).supported, null);
+    assert.throws(() => assertVpsNetworkSupported(unknown), { code: "vps_docker_read_failed" });
   }
   // The model's own stricter rule is unchanged: it still wants a local user-defined bridge.
   assert.doesNotThrow(() => assertLocalModelNetworkEligibility(networkFixtures.userBridge));
@@ -340,4 +343,46 @@ test("long security option lists stay bounded without hiding SELinux or userns w
   assert.ok(rows.security.text.length <= 240);
   assert.equal(rows["security-selinux"].level, "warn");
   assert.equal(rows["security-userns"].level, "warn");
+});
+
+test("a discovery and network answer without probe facts keeps the original checks and affected flows", () => {
+  const container = { id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n", state: "running", composeProject: "n8n", n8nSandboxPresent: false };
+  const support = Object.fromEntries([networkFixtures.defaultBridge, networkFixtures.userBridge, networkFixtures.internal]
+    .map(network => [network.Name, describeVpsNetworkSupport(network)]));
+  const networks = { networks: Object.keys(support), recommended: "n8n_default", instanceAi: { status: "enabled" }, support };
+  const login = { id: "login", level: "pass", text: "Signed in as root (UID 0) with a password.", flows: [] };
+  const { rows } = buildVpsHostReport({ identity: rootIdentity, discovery: { dockerVersion: "28.3.2", composeVersion: "2.38.2", containers: [container] },
+    networks, containerName: "n8n-n8n-1", networkName: "backend" });
+  assert.deepEqual(rows.map(({ id, level, flows }) => [id, level, flows]), [
+    ["login", "pass", []], ["n8n", "pass", []],
+    ["network", "fail", ["chatgpt", "supergrok", "claude", "local-model"]],
+    ["network-search", "warn", ["assistant"]],
+  ]);
+  assert.equal(rows[2].text, support.backend.message);
+  const noneFoundMessage = "No running container from the official n8n image (n8nio/n8n) was found. Relmio looks at running Docker containers only. Start n8n in Docker on this server, then check again.";
+  assert.deepEqual(buildVpsHostReport({ identity: rootIdentity, discovery: { containers: [], noneFoundMessage } }).rows,
+    [login, { id: "n8n", level: "warn", text: noneFoundMessage, flows: [] }]);
+});
+
+test("a queue whose workers could not all be read warns instead of passing", () => {
+  const networks = {
+    networks: ["n8n_default"],
+    probe: { schema: 1, n8n: { version: "2.50.9" },
+      topology: { mode: "queue", selectedRole: "main", workers: { found: 2, offRecommendedNetwork: [] }, sharedNetworks: ["n8n_default"] } },
+    findings: [finding("n8n_queue_unverified")],
+  };
+  const queue = buildVpsHostReport({ identity: rootIdentity, networks, networkName: "n8n_default" }).rows.find(row => row.id === "queue");
+  assert.deepEqual([queue.level, queue.code, queue.flows], ["warn", "n8n_queue_unverified", []]);
+});
+
+test("a stopped or custom-image n8n with the longest valid name keeps a row the page can show", () => {
+  // validateDockerName allows 128 characters; a 78-character image is still shown.
+  const name = "n".repeat(128);
+  const image = `ghcr.io/${"a".repeat(64)}/n8n:1`;
+  for (const [reason, state, code] of [["stopped", "exited", "n8n_stopped"], ["derived-image", "running", "n8n_derived_image"]]) {
+    const row = buildVpsHostReport({ identity: rootIdentity, discovery: { containers: [], candidates: [{ name, image, state, reason }] } })
+      .rows.find(item => item.id === "n8n");
+    assert.deepEqual([row.level, row.code], ["warn", code], reason);
+    assert.ok(row.text.length > 0 && row.text.length <= 240, `${reason} is ${row.text.length} characters`);
+  }
 });

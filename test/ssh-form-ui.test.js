@@ -517,6 +517,19 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
   }
   assert.deepEqual(shared.body.children.slice(1), ["static text"], "the step's own text stays under the report");
 
+  // A worker can have no selectable network. Its warning still belongs in the report.
+  selection.container = "worker";
+  const workerReport = buildVpsHostReport({ identity: rootSession, containerName: selection.container,
+    networks: { networks: [], probe: { schema: 1, topology: { selectedRole: "worker" }, n8n: { version: "2.40.7" } } } });
+  const fetched = globalThis.fetch;
+  globalThis.fetch = async path => path === "/api/ssh/host-report?container=worker"
+    ? { ok: true, json: async () => workerReport } : fetched(path);
+  guard.refreshHostReport();
+  await settle();
+  const worker = workerReport.rows.find(row => row.code === "n8n_selected_is_worker");
+  assert.ok(own.body.children[0].children[1].children.some(entry => entry.textContent.includes(worker.text)));
+  globalThis.fetch = fetched;
+
   // The selected n8n and network are sent, so the server can add the network row.
   Object.assign(selection, { container: "n8n", network: "n8n_default" });
   report = buildVpsHostReport({ identity: rootSession, host: { ...hostFacts, os: "Ubuntu 24.04.4 LTS", arch: "x86_64", security: [] } });

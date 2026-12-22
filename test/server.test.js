@@ -7,6 +7,9 @@ import vm from "node:vm";
 
 import { ASSISTANT_COMPANION_IMAGES } from "../src/domain/assistant-templates.js";
 import { describeVpsNetworkSupport } from "../src/domain/vps-network.js";
+import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+import { discoverN8n, discoverNetworks } from "../src/services/discovery.js";
+import { fakeDockerHost } from "./helpers/fake-docker.js";
 import { createVerificationCommands } from "../src/domain/safety.js";
 import { getVpsSiwcInstallationStatus, reviewVpsSiwcTarget } from "../src/services/installer.js";
 import { startIsolatedWizard as startWizardServer, siwcAccount, siwcInstallResult } from "./helpers/siwc-wizard.js";
@@ -91,6 +94,7 @@ function createServices() {
           networks: ["proxy"],
           recommended: "proxy",
           instanceAi: { status: "enabled" },
+          support: { proxy: { supported: true } },
         };
       },
       async installSidecar() {
@@ -2343,6 +2347,7 @@ test("assistant plan requires a fresh enabled instance-ai prerequisite", async (
     networks: ["proxy"],
     recommended: "proxy",
     instanceAi: { status: prerequisiteStatus },
+    support: { proxy: { supported: true } },
   });
   const installs = [];
   services.installAssistant = async (input) => {
@@ -2441,17 +2446,17 @@ test("assistant installation rechecks live network and prerequisite state after 
     {
       label: "instance-ai availability is no longer confirmed",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "configured" } },
-      expected: /prerequisite/i,
+      code: "n8n_assistant_module_unverified",
     },
     {
       label: "instance-ai is explicitly disabled after review",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "disabled" } },
-      expected: /N8N_DISABLED_MODULES/i,
+      code: "n8n_assistant_module_disabled",
     },
     {
       label: "instance-ai cannot be verified from live settings",
       live: { networks: ["proxy"], recommended: "proxy", instanceAi: { status: "unknown" } },
-      expected: /prerequisite/i,
+      code: "n8n_assistant_module_unverified",
     },
   ];
 
@@ -2487,7 +2492,11 @@ test("assistant installation rechecks live network and prerequisite state after 
       });
 
       assert.equal(response.status, 400);
-      assert.match((await response.json()).error, scenario.expected);
+      const failure = await response.json();
+      if (scenario.code) {
+        assert.equal(failure.code, scenario.code);
+        if (scenario.code.endsWith("disabled")) assert.match(failure.error, /N8N_DISABLED_MODULES/u);
+      } else assert.match(failure.error, scenario.expected);
       assert.equal(discoveryCalls, 2);
       assert.equal(installCalls, 0);
     });
@@ -2596,6 +2605,116 @@ test("pending VPS discovery invalidates an assistant plan before it can mutate t
   } finally {
     discoveryReady.resolve({ containers: [] });
     await wizard.close();
+  }
+});
+
+for (const outcome of ["success", "failure"]) {
+  test(`a second container cannot supersede another network refresh (${outcome})`, async t => {
+    const { services } = createServices();
+    const inventory = services.discoverN8n;
+    services.discoverN8n = async () => {
+      const result = await inventory();
+      result.containers.push({ ...result.containers[0], id: "def", name: "other" });
+      return result;
+    };
+    const started = deferred();
+    const release = deferred();
+    const read = services.discoverNetworks;
+    let pending = false;
+    services.discoverNetworks = async (_, name) => {
+      if (pending && name !== "other") {
+        started.resolve();
+        await release.promise;
+        if (outcome === "failure") throw Object.assign(new Error("Inspection failed."), { code: "vps_docker_read_failed" });
+      }
+      return read();
+    };
+    const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+    t.after(() => { release.resolve(); return wizard.close(); });
+    const setup = await prepareVpsNetwork(wizard.origin);
+    const post = (path, body) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body: JSON.stringify(body) });
+    const review = containerName => post("/api/assistant/plan", { containerName, networkName: "proxy", includeSearxng: false });
+    const first = "n8n-n8n-1";
+    pending = true;
+    const refresh = post("/api/networks", { containerName: first });
+    await started.promise;
+    assert.equal((await post("/api/networks", { containerName: "other" })).status, 200);
+    const during = await review(first);
+    release.resolve();
+    const result = await refresh;
+    assert.equal((await review(first)).status, outcome === "success" ? 200 : 400);
+    assert.equal((await review("other")).status, 200);
+    assert.equal(during.status, 400);
+    assert.equal(result.status, outcome === "success" ? 200 : 400);
+  });
+}
+
+test("inventory refresh revokes all previous selections and owns pending container checks", async t => {
+  const { services } = createServices();
+  const started = deferred();
+  const inventory = deferred();
+  const original = services.discoverN8n;
+  let hold = false;
+  services.discoverN8n = async () => {
+    if (hold) { started.resolve(); await inventory.promise; }
+    return original();
+  };
+  const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+  t.after(() => { inventory.resolve(); return wizard.close(); });
+  const post = (path, body = "{}") => api(wizard.origin, path, { method: "POST", headers: { Origin: wizard.origin }, body });
+  const setup = await prepareVpsNetwork(wizard.origin);
+  hold = true;
+  const pending = post("/api/discover");
+  await started.promise;
+  const review = await post("/api/assistant/plan", setup.planBody);
+  const refresh = await post("/api/networks", JSON.stringify({ containerName: "n8n-n8n-1" }));
+  inventory.resolve();
+  assert.equal((await pending).status, 200);
+  assert.equal(refresh.status, 400);
+  assert.equal(review.status, 400);
+});
+
+test("failed network refresh evicts Assistant eligibility only for the current discovery", async t => {
+  const { services } = createServices();
+  const started = deferred();
+  const release = deferred();
+  let failure;
+  for (const name of ["discoverN8n", "discoverNetworks"]) {
+    const read = services[name];
+    services[name] = async () => {
+      if (!failure) return read();
+      const code = failure;
+      started.resolve();
+      await release.promise;
+      throw Object.assign(new Error("Inspection failed."), { code });
+    };
+  }
+  const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+  t.after(() => { release.resolve(); return wizard.close(); });
+  const setup = await prepareVpsNetwork(wizard.origin);
+  const post = (path, body) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body });
+  const refresh = () => post("/api/networks", JSON.stringify({ containerName: "n8n-n8n-1" }));
+  const discover = () => post("/api/discover", "{}");
+  const review = () => post("/api/assistant/plan", setup.planBody);
+  failure = "vps_selection_stale";
+  const late = refresh();
+  await started.promise;
+  failure = null;
+  assert.equal((await refresh()).status, 200);
+  release.resolve();
+  assert.ok(!(await late).ok);
+  assert.equal((await review()).status, 200);
+  for (const [request, code] of [[refresh, "vps_selection_stale"], [refresh, "vps_docker_read_failed"], [discover, "vps_docker_read_failed"]]) {
+    failure = code;
+    const response = await request();
+    assert.equal((await response.json()).code, code);
+    const refused = await review();
+    assert.equal(refused.status, 400);
+    assert.equal((await refused.json()).code, "vps_selection_stale");
+    failure = null;
+    if (request === discover) assert.equal((await discover()).status, 200);
+    assert.equal((await refresh()).status, 200);
+    assert.equal((await review()).status, 200);
   }
 });
 
@@ -4381,18 +4500,119 @@ test("Assistant plan warns only for the selected n8n sandbox without refusing", 
   t.after(() => wizard.close());
   const setup = await prepareVpsNetwork(wizard.origin);
   const post = (path, body = {}) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body: JSON.stringify(body) });
-  for (const value of [undefined, false, true]) {
+  for (const value of [undefined, false, true, null]) {
     present = value;
     await post("/api/discover");
     await post("/api/networks", { containerName: "n8n-n8n-1" });
     const response = await post("/api/assistant/plan", { containerName: "n8n-n8n-1", networkName: "proxy", includeSearxng: false });
     assert.equal(response.status, 200);
     const plan = await response.json();
-    assert.equal(plan.warnings.length, value === true ? 1 : 0);
+    assert.equal(plan.warnings.length, value === true || value === null ? 1 : 0);
     if (value === true) assert.match(plan.warnings[0], /already runs its own sandbox.*second privileged runner/u);
     assert.equal(plan.privilegedRunner, true);
   }
 });
+
+test("the Assistant review warns when n8n's agents module is off and refuses module settings it cannot read, in the code table's words", async t => {
+  // The real discovery and probe read a stand-in Docker; only the module settings change.
+  const imageId = `sha256:${"a".repeat(64)}`;
+  const n8n = { id: "a1b2c3d4e5f6", name: "n8n-n8n-1", image: "docker.n8n.io/n8nio/n8n:2.50.9", imageId, project: "n8n", service: "n8n",
+    networks: ["proxy"], env: [] };
+  const remote = Object.assign(fakeDockerHost({ containers: [n8n], versions: { [imageId]: "2.50.9" } }), { close() {} });
+  const { services } = createServices();
+  Object.assign(services, { connectVerified: async request => verifiedSshFixture(request, remote), discoverN8n, discoverNetworks });
+  const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+  t.after(() => wizard.close());
+  const setup = await prepareVpsNetwork(wizard.origin);
+  const post = (path, body) => api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body: JSON.stringify(body) });
+  const agentsOff = CONNECT_CODES.n8n_agents_module_off;
+  for (const [setting, env, status, outcome] of [
+    ["on", ["N8N_ENABLED_MODULES=agents"], "enabled", []],
+    ["off", ["N8N_DISABLED_MODULES=agents"], "enabled", [`${agentsOff.say} ${agentsOff.next.text}`]],
+    ["not set", [], "enabled", []],
+    ["read from a file", ["N8N_DISABLED_MODULES_FILE=/run/secrets/private-modules"], "unknown", "n8n_assistant_module_unverified"],
+    ["given twice", ["N8N_DISABLED_MODULES=agents", "N8N_DISABLED_MODULES=mcp"], "unknown", "n8n_assistant_module_unverified"],
+    ["off along with the Assistant module", ["N8N_DISABLED_MODULES=agents,instance-ai"], "disabled", "n8n_assistant_module_disabled"],
+  ]) {
+    n8n.env = env;
+    const probed = await post("/api/networks", { containerName: "n8n-n8n-1" });
+    assert.equal(probed.status, 200, `${setting}: the network check still answers`);
+    const networks = await probed.json();
+    assert.deepEqual([networks.recommended, networks.instanceAi], ["proxy", { status }], setting);
+    assert.equal(networks.findings.some(({ code }) => code === "n8n_agents_module_off"), setting.startsWith("off"), setting);
+    const reviewed = await post("/api/assistant/plan", { containerName: "n8n-n8n-1", networkName: "proxy", includeSearxng: false });
+    const plan = await reviewed.json();
+    if (Array.isArray(outcome)) {
+      assert.equal(reviewed.status, 200, setting);
+      assert.deepEqual([plan.instanceAi, plan.warnings], [{ status: "enabled" }, outcome], setting);
+      assert.ok(plan.warnings.every(warning => warning.length <= 240), `${setting}: the page shows every warning`);
+    } else {
+      assert.equal(reviewed.status, 400, setting);
+      assert.deepEqual([plan.code, plan.error], [outcome, CONNECT_CODES[outcome].say], setting);
+    }
+    assert.doesNotMatch(JSON.stringify([networks, plan]), /\/run\/secrets|private-/u, setting);
+  }
+});
+
+test("a running container that discovery could not identify leaves the worker and address checks unverified", async t => {
+  const n8n = { image: "docker.n8n.io/n8nio/n8n:2.50.9", project: "n8n", networks: ["proxy"] };
+  const main = { ...n8n, id: "a1b2c3d4e5f6", name: "n8n-n8n-1", service: "n8n", env: [] };
+  const worker = { ...n8n, id: "b1c2d3e4f5a6", name: "n8n-worker-1", service: "n8n-worker", cmd: ["worker"],
+    env: ["N8N_SSRF_PROTECTION_ENABLED=true"] };
+  // Docker accepts names longer than Relmio reads, so this worker's row is dropped from the list.
+  const longName = { ...worker, name: "w".repeat(129) };
+  // Docker lists an image ID once its tag moved, and Relmio then looks up the image name.
+  const moved = { ...worker, image: "9f8e7d6c5b4a", configImage: n8n.image };
+  const lookupFails = { "docker container inspect --format '{{.Id}}|{{.Config.Image}}'": { code: 1, stdout: "" } };
+  for (const [containers, fail, protection, unverified] of [
+    [[main], {}, "off", false],
+    [[main, longName], {}, "unknown", true],
+    [[main, moved], {}, "on", false],
+    [[main, moved], lookupFails, "unknown", true],
+  ]) {
+    const remote = Object.assign(fakeDockerHost({ containers, fail }), { close() {} });
+    const { services } = createServices();
+    Object.assign(services, { connectVerified: async request => verifiedSshFixture(request, remote), discoverN8n, discoverNetworks });
+    const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+    t.after(() => wizard.close());
+    const setup = await prepareVpsNetwork(wizard.origin);
+    const networks = await (await api(wizard.origin, "/api/networks", {
+      method: "POST", headers: setup.originHeader, body: JSON.stringify({ containerName: "n8n-n8n-1" }),
+    })).json();
+    assert.equal(networks.probe.ssrf.protection, protection);
+    assert.equal(networks.findings.some(({ code }) => code === "n8n_queue_unverified"), unverified);
+  }
+});
+
+for (const recovered of [false, true]) {
+  test(`Assistant writes only after unknown discovery details are verified live (recovered: ${recovered})`, async t => {
+    const source = {
+      containers: [{ id: "a".repeat(12), name: "n8n-n8n-1", image: "n8nio/n8n", networks: ["proxy"],
+        env: ["N8N_ENABLED_MODULES=instance-ai"] }],
+      fail: { "docker network inspect": "timeout" },
+    };
+    const remote = Object.assign(fakeDockerHost(source), { close() {} });
+    const { services } = createServices();
+    let writes = 0;
+    Object.assign(services, {
+      connectVerified: async request => verifiedSshFixture(request, remote), discoverN8n, discoverNetworks,
+      installAssistant: async () => { writes++; return createAssistantInstallResult(); },
+    });
+    const wizard = await startWizardServer({ sessionToken, services, uiFiles: { "/": "fixture" } });
+    t.after(() => wizard.close());
+    const setup = await prepareVpsNetwork(wizard.origin, { assistantPlan: true });
+    assert.ok(setup.assistantPlanId);
+    const report = await (await api(wizard.origin, "/api/ssh/host-report?container=n8n-n8n-1&network=proxy")).json();
+    if (recovered) source.fail = {};
+    const response = await api(wizard.origin, "/api/assistant/install", {
+      method: "POST", headers: setup.originHeader, body: createVpsInstallBody(setup, { assistant: true }),
+    });
+    assert.equal(writes, recovered ? 1 : 0);
+    assert.equal(response.status, recovered ? 200 : 400);
+    if (!recovered) assert.equal((await response.json()).code, "vps_docker_read_failed");
+    assert.equal(report.rows.find(row => row.id === "network").level, "warn");
+  });
+}
 
 test("Assistant checks network support at review and again before install, with outbound needed only for SearXNG", async t => {
   const { services } = createServices();

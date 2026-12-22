@@ -46,6 +46,7 @@ import {
 } from "../domain/validation.js";
 import { SIDECAR_HOSTNAME } from "../domain/templates.js";
 import { VPS_NETWORK_UNSUPPORTED } from "../domain/vps-network.js";
+import { CONNECT_CODES, connectError } from "../domain/connect-codes.js";
 import {
   ASSISTANT_ROOT,
   validateAssistantSearxngSelection,
@@ -102,6 +103,7 @@ import {
 } from "../services/local-installer.js";
 import { copySiwcAccountView, copySiwcStaging, getLocalDashboardStatus } from "../services/local-dashboard.js";
 import {
+  MAX_EXPLAINED_CONTAINERS,
   discoverLocalN8nSidecarTargets,
   getLocalN8nSidecarStatus,
   getLocalN8nSidecarUsage,
@@ -1166,9 +1168,20 @@ function invalidateLocalModelVpsPlan(state) {
 }
 
 
-function beginVpsDiscoveryRefresh(state) {
+function clearVpsDiscovery(state) {
+  state.discovery = null;
+  state.networksByContainer.clear();
+  state.vpsRefreshGenerations.clear();
+}
+
+function beginVpsDiscoveryRefresh(state, key) {
   invalidateVpsPlans(state);
+  // Plans depend on any discovery change. Reads compete only with a newer
+  // inventory or another refresh of the same container.
+  if (key === null) clearVpsDiscovery(state);
+  else state.networksByContainer.delete(key);
   state.vpsDiscoveryGeneration += 1;
+  state.vpsRefreshGenerations.set(key, state.vpsDiscoveryGeneration);
   return state.vpsDiscoveryGeneration;
 }
 
@@ -1280,8 +1293,7 @@ function detachVpsConnection(
     state.connection = null;
     state.connectionIdentity = null;
     advanceVpsLifecycleGeneration(state);
-    state.discovery = null;
-    state.networksByContainer.clear();
+    clearVpsDiscovery(state);
     invalidateVpsPlans(state);
     if (clearScannedHost) {
       state.scannedHost = null;
@@ -1329,7 +1341,9 @@ function requireUnchangedVpsSession(
     state.vpsLifecycleGeneration !== snapshot.lifecycleGeneration ||
     (
       snapshot.discoveryGeneration !== undefined &&
-      state.vpsDiscoveryGeneration !== snapshot.discoveryGeneration
+      (snapshot.refreshKey === undefined
+        ? state.vpsDiscoveryGeneration
+        : state.vpsRefreshGenerations.get(snapshot.refreshKey)) !== snapshot.discoveryGeneration
     )
   ) {
     throw Object.assign(
@@ -1525,9 +1539,7 @@ function assistantRotation(body, applying = false) {
 }
 
 function assistantPrerequisiteError(instanceAi) {
-  return new Error(instanceAi?.status === "disabled"
-    ? "The AI Assistant module is disabled. Remove instance-ai from N8N_DISABLED_MODULES in your n8n deployment, then redeploy or restart it yourself."
-    : "The selected n8n container's AI Assistant prerequisite could not be verified. Check the n8n version and module settings. Relmio does not read file-backed module settings.");
+  return connectError(instanceAi?.status === "disabled" ? "n8n_assistant_module_disabled" : "n8n_assistant_module_unverified");
 }
 
 function requireEnabledInstanceAi(state, containerName) {
@@ -1561,6 +1573,7 @@ function requireFreshAssistantInstallState(plan, networks, body) {
   if (plan.instanceAi?.status !== instanceAi.status) {
     throw new Error("Review a fresh AI Assistant plan after prerequisite discovery.");
   }
+  if (typeof networks.support?.[body.networkName]?.supported !== "boolean") throw connectError("vps_docker_read_failed");
 }
 
 // Only SearXNG needs the n8n network for internet access.
@@ -1573,10 +1586,17 @@ function requireAssistantNetworkSupport(networks, networkName, includeSearxng) {
 }
 
 // Plain review warnings. They inform the owner and never refuse the plan.
-function assistantPlanWarnings(container) {
-  return container?.n8nSandboxPresent === true
-    ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
-    : [];
+function assistantPlanWarnings(container, networks) {
+  return [
+    ...(container?.n8nSandboxPresent === true
+      ? ["This n8n already runs its own sandbox. Installing the Assistant companion adds a second privileged runner on this server."]
+      : container?.n8nSandboxPresent === null
+        ? ["Relmio could not check for a stopped n8n sandbox. Check before adding another privileged runner."]
+        : []),
+    ...(networks?.probe?.modules?.agents === "off"
+      ? [`${CONNECT_CODES.n8n_agents_module_off.say} ${CONNECT_CODES.n8n_agents_module_off.next.text}`]
+      : []),
+  ];
 }
 
 function describeAssistantPlan(target) {
@@ -1600,26 +1620,36 @@ function describeAssistantPlan(target) {
   };
 }
 
+// A choice discovery did not return, or no longer returns, means the page holds
+// an older answer than the server.
+const staleSelection = () => Object.assign(connectError("vps_selection_stale"), { recovery: "review-again" });
 function requireDiscoveredContainer(state, containerName) {
   const container = state.discovery?.containers.find(
     (candidate) => candidate.name === containerName,
   );
-  if (!container) {
-    throw new Error("Select an n8n container found by this wizard.");
-  }
+  if (!container) throw staleSelection();
   return container;
 }
 
 function requireDiscoveredNetwork(state, containerName, networkName) {
   requireDiscoveredContainer(state, containerName);
   const networks = state.networksByContainer.get(containerName)?.networks ?? [];
-  if (!networks.includes(networkName)) {
-    throw new Error("Select a Docker network found by this wizard.");
-  }
+  if (!networks.includes(networkName)) throw staleSelection();
   return networkName;
 }
 
-function safeErrorMessage(error) {
+// The discovered n8n containers that share the selected one's deployment: its
+// Compose project, or every container without one.
+function discoveredGroup(state, containerName) {
+  const containers = state.discovery?.containers ?? [];
+  const project = containers.find((candidate) => candidate.name === containerName)?.composeProject ?? null;
+  return {
+    group: containers.filter((candidate) => (candidate.composeProject ?? null) === project),
+    incomplete: state.discovery?.incomplete === true,
+  };
+}
+
+export function safeErrorMessage(error) {
   const message =
     typeof error?.safeMessage === "string"
       ? error.safeMessage
@@ -2581,7 +2611,8 @@ function createSafeLocalN8nDiscovery(discovery, previewMode, managedTarget = nul
   if (discovery?.dockerAvailable !== true) {
     return { dockerAvailable: false, containers: [] };
   }
-  if (!Array.isArray(discovery.containers)) {
+  if (!Array.isArray(discovery.containers) ||
+      (Array.isArray(discovery.candidates) && discovery.candidates.length > MAX_EXPLAINED_CONTAINERS)) {
     throw Object.assign(
       new Error("The local n8n discovery response is invalid."),
       { statusCode: 502 },
@@ -2643,9 +2674,36 @@ function createSafeLocalN8nDiscovery(discovery, previewMode, managedTarget = nul
           ),
           disposable: network?.disposable === true,
         })),
+        ...(Array.isArray(container.rejectedNetworks) ? {
+          rejectedNetworks: container.rejectedNetworks.map((network) => ({
+            name: requireSafeDockerName(network?.name, "Docker network name"),
+            reason: requireLocalChoice(network?.reason, LOCAL_NETWORK_REJECTIONS, "network reason"),
+          })),
+        } : {}),
+        ...(container.n8nVersion === undefined ? {} : {
+          n8nVersion: container.n8nVersion === null ? null : requireSafeDisplayValue(container.n8nVersion, "n8n version", 64),
+        }),
       };
     }),
+    ...(Array.isArray(discovery.candidates) ? {
+      candidates: discovery.candidates.map((candidate) => ({
+        name: requireSafeDockerName(candidate?.name, "n8n container name"),
+        image: requireSafeDisplayValue(candidate?.image, "n8n image", 255),
+        state: requireLocalChoice(candidate?.state, DOCKER_STATES, "container state"),
+        reason: requireLocalChoice(candidate?.reason, LOCAL_CANDIDATE_REASONS, "candidate reason"),
+      })),
+    } : {}),
   };
+}
+
+const LOCAL_NETWORK_REJECTIONS = new Set(["default-bridge", "host", "none", "internal", "not-local-bridge", "unverified"]);
+const LOCAL_CANDIDATE_REASONS = new Set(["stopped", "derived-image"]);
+const DOCKER_STATES = new Set(["created", "restarting", "running", "removing", "paused", "exited", "dead"]);
+function requireLocalChoice(value, choices, label) {
+  if (!choices.has(value)) {
+    throw Object.assign(new Error(`The discovered ${label} is invalid.`), { statusCode: 502 });
+  }
+  return value;
 }
 
 function createSafeLocalN8nPlan(plan) {
@@ -6017,8 +6075,7 @@ async function handleApi(request, response, path, state) {
       state.connectionIdentity = null;
       connectionOperation.operation.lifecycleGeneration =
         advanceVpsLifecycleGeneration(state);
-      state.discovery = null;
-      state.networksByContainer.clear();
+      clearVpsDiscovery(state);
       invalidateVpsPlans(state);
       closeVpsConnectionBestEffort(previousConnection);
 
@@ -6049,47 +6106,24 @@ async function handleApi(request, response, path, state) {
     return;
   }
 
-  if (path === "/api/discover") {
+  if (path === "/api/discover" || path === "/api/networks") {
     rejectActiveVpsMutation(state);
     const connectionUse = acquireVpsConnectionUse(state);
     const { connection } = connectionUse;
-    const sessionSnapshot = {
-      connection,
-      lifecycleGeneration: state.vpsLifecycleGeneration,
-      discoveryGeneration: beginVpsDiscoveryRefresh(state),
-    };
     try {
-      const discovery = await state.services.discoverN8n(connection);
-      requireUnchangedVpsSession(state, sessionSnapshot);
-      state.discovery = discovery;
-      state.networksByContainer.clear();
-      invalidateVpsPlans(state);
-      sendJson(response, 200, state.discovery);
-    } finally {
-      connectionUse.release();
-    }
-    return;
-  }
-
-  if (path === "/api/networks") {
-    rejectActiveVpsMutation(state);
-    const connectionUse = acquireVpsConnectionUse(state);
-    const { connection } = connectionUse;
-    const sessionSnapshot = {
-      connection,
-      lifecycleGeneration: state.vpsLifecycleGeneration,
-      discoveryGeneration: beginVpsDiscoveryRefresh(state),
-    };
-    try {
-      requireDiscoveredContainer(state, body.containerName);
-      const networks = await state.services.discoverNetworks(
-        connection,
-        body.containerName,
-      );
-      requireUnchangedVpsSession(state, sessionSnapshot);
-      state.networksByContainer.set(body.containerName, networks);
-      invalidateVpsPlans(state);
-      sendJson(response, 200, networks);
+      const refreshKey = path === "/api/discover" ? null : requireDiscoveredContainer(state, body.containerName).name;
+      const snapshot = {
+        connection, refreshKey,
+        lifecycleGeneration: state.vpsLifecycleGeneration,
+        discoveryGeneration: beginVpsDiscoveryRefresh(state, refreshKey),
+      };
+      const result = refreshKey === null
+        ? await state.services.discoverN8n(connection)
+        : await state.services.discoverNetworks(connection, refreshKey, discoveredGroup(state, refreshKey));
+      requireUnchangedVpsSession(state, snapshot);
+      if (refreshKey === null) state.discovery = result;
+      else state.networksByContainer.set(refreshKey, result);
+      sendJson(response, 200, result);
     } finally {
       connectionUse.release();
     }
@@ -6843,7 +6877,7 @@ async function handleApi(request, response, path, state) {
         existingN8nRestarts: 0,
         publishedPorts: [],
         privilegedRunner: true,
-        warnings: existing ? [] : assistantPlanWarnings(container),
+        warnings: existing ? [] : assistantPlanWarnings(container, networks),
         preview: true,
       });
     } finally {
@@ -6873,6 +6907,7 @@ async function handleApi(request, response, path, state) {
       const freshNetworks = await state.services.discoverNetworks(
         connection,
         body.containerName,
+        discoveredGroup(state, body.containerName),
       );
       requireFreshAssistantInstallState(reviewedPlan, freshNetworks, body);
       requireAssistantNetworkSupport(freshNetworks, body.networkName, includeSearxng);
@@ -7379,6 +7414,7 @@ export async function startWizardServer({
     vpsConnectionOperation: null,
     vpsLifecycleGeneration: 0,
     vpsDiscoveryGeneration: 0,
+    vpsRefreshGenerations: new Map(),
     discovery: null,
     networksByContainer: new Map(),
     sidecarPlan: null,

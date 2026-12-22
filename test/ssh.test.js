@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { constants, lstatSync } from "node:fs";
+import { constants, existsSync, lstatSync } from "node:fs";
 import { mkdtemp, mkdir, lstat, link, open, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -14,7 +14,7 @@ import {
   getSshCapabilities, resolveSshAgent, scanHostFingerprint,
 } from "../src/infrastructure/ssh.js";
 import {
-  ADMIN_PROBE, BUILDER_STATE_PROBE, LOGIN_PROBE, administrativeCommand, describeAdministrativeHost,
+  ADMIN_PROBE, BUILDER_STATE_PROBE, LOGIN_PROBE, SUDO_PROBE, administrativeCommand, describeAdministrativeHost,
   parseAdministrativeProbe, parseLoginUid, quoteShell, validateModelUpload,
 } from "../src/infrastructure/ssh-administration.js";
 import { withVpsOperationLock } from "../src/services/vps-operation-lock.js";
@@ -191,7 +191,7 @@ test("fingerprint comparison pins the SSH host before commands", async () => {
   assert.equal(config.hostVerifier("cd".repeat(32)), false);
   assert.equal(config.hostVerifier("not-a-digest"), false);
   const client = new BoundaryClient({ hostDigest: "cd".repeat(32) });
-  await assert.rejects(() => connect(client), /confirmed fingerprint/u);
+  await assert.rejects(() => connect(client), error => error.code === "ssh_host_key_changed" && !/untrusted host/u.test(error.message));
   assert.deepEqual(client.calls, []);
   assert.equal(client.ended, true);
 });
@@ -205,11 +205,14 @@ test("authentication is explicit and exclusive with no forwarding or fallback", 
   assert.throws(() => buildVerifiedConnectionConfig({ ...options, useAgent: undefined }), /explicit/u);
   assert.throws(() => buildVerifiedConnectionConfig(options, { agent: "/fixture/agent" }), /exclusive/u);
   const agent = buildVerifiedConnectionConfig({ ...base, useAgent: true }, { agent: "/fixture/agent" });
-  assert.deepEqual(agent.authHandler, ["agent"]);
+  assert.equal(agent.authHandler(null), "agent");
+  assert.equal(agent.authHandler(null), false);
   assert.equal(Object.hasOwn(agent, "password"), false);
   assert.equal(agent.agentForward, false);
   assert.equal(agent.tryKeyboard, false);
-  assert.deepEqual(buildVerifiedConnectionConfig(options).authHandler, ["password"]);
+  const password = buildVerifiedConnectionConfig(options);
+  assert.equal(password.authHandler(null), "password");
+  assert.equal(password.authHandler(["publickey"]), false);
 });
 
 test("mixed authentication is rejected before agent resolution", async () => {
@@ -277,9 +280,26 @@ test("prepared identity records attested UID instead of trusting the username", 
   await assert.rejects(() => connect(nonroot), error => error.code === "ssh_not_root" && !/\bselect\b/iu.test(error.message));
   assert.equal(nonroot.calls.length, 1);
   assert.equal(nonroot.ended, true);
-  const denied = new BoundaryClient({ uid: 1000, admin: { code: 1, stdout: "", stderr: "fixture-sensitive-sudo-policy" } });
-  await assert.rejects(() => connect(denied, { privilege: "sudo-n" }), error => /passwordless/u.test(error.message) && !error.message.includes("fixture-sensitive"));
+  // sudo -n exits 1 when it wants a password; only then does Relmio ask sudo itself, raw.
+  const sudo = code => command => {
+    assert.equal(command, SUDO_PROBE);
+    return resultChannel({ code, stdout: "", stderr: "fixture-sensitive-sudo-policy" });
+  };
+  const denied = new BoundaryClient({ uid: 1000, admin: { code: 1, stdout: "", stderr: "fixture-sensitive-sudo-policy" }, execute: sudo(1) });
+  await assert.rejects(() => connect(denied, { privilege: "sudo-n" }),
+    error => error.code === "vps_prereq_sudo" && !error.message.includes("fixture-sensitive"));
+  assert.deepEqual(denied.calls.slice(2), [SUDO_PROBE]);
   assert.equal(denied.ended, true);
+  // Sudo works, so exit 1 came from elsewhere in the probe.
+  const failed = new BoundaryClient({ uid: 1000, admin: { code: 1, stdout: "" }, execute: sudo(0) });
+  await assert.rejects(() => connect(failed, { privilege: "sudo-n" }),
+    error => error.code === "vps_prereq_probe" && /passwordless/u.test(error.message));
+  // A root sign-in, or any other exit, never runs the extra command.
+  for (const [changes, admin] of [[{}, { code: 1, stdout: "" }], [{ privilege: "sudo-n" }, { code: 74, stdout: "" }]]) {
+    const client = new BoundaryClient({ uid: changes.privilege ? 1000 : 0, admin, execute: () => assert.fail("no extra command") });
+    await assert.rejects(() => connect(client, changes), error => error.code !== "vps_prereq_sudo");
+    assert.equal(client.calls.length, 2);
+  }
 });
 
 test("root command stdin is byte bounded and consumed by a real hash process", async () => {
@@ -761,6 +781,78 @@ test("fingerprint scanning never configures an authentication method", async () 
   assert.deepEqual(client.calls, []);
 });
 
+// Errors shaped the way ssh2 reports them: a `level`, Node's socket `code`, and
+// ssh2's own text, which must never reach a message.
+const TRANSPORT_FAILURES = [
+  [{ level: "client-socket", code: "ENOTFOUND" }, "ssh_host_not_found"],
+  [{ level: "client-socket", code: "EAI_AGAIN" }, "ssh_host_not_found"],
+  [{ level: "client-dns" }, "ssh_host_not_found"],
+  [{ level: "client-socket", code: "ECONNREFUSED" }, "ssh_port_refused"],
+  [{ level: "client-timeout" }, "ssh_unreachable"],
+  [{ level: "client-socket", code: "ETIMEDOUT" }, "ssh_unreachable"],
+  [{ level: "client-socket", code: "EHOSTUNREACH" }, "ssh_unreachable"],
+  [{ level: "client-socket", code: "ENETUNREACH" }, "ssh_unreachable"],
+];
+const ssh2Error = fields => Object.assign(new Error("private-ssh2-detail 203.0.113.9:22"), fields);
+
+test("a failed fingerprint scan names the cause from ssh2's level and socket code only", async () => {
+  const scanFailure = async failure => {
+    const client = new BoundaryClient();
+    client.connect = () => queueMicrotask(() => {
+      if (failure) client.emit("error", failure);
+      client.emit("close");
+    });
+    try { await scanHostFingerprint(options, { createClient: () => client }); } catch (error) {
+      assert.equal(client.ended, true);
+      assert.doesNotMatch(error.message, /private-ssh2-detail|203\.0\.113/u);
+      return error.code;
+    }
+    return assert.fail("Expected the scan to fail.");
+  };
+  for (const [fields, code] of TRANSPORT_FAILURES) assert.equal(await scanFailure(ssh2Error(fields)), code, JSON.stringify(fields));
+  for (const failure of [ssh2Error({ level: "client-socket", code: "EPIPE" }), ssh2Error({ level: "handshake" }), ssh2Error({}), undefined]) {
+    assert.equal(await scanFailure(failure), "ssh_scan_failed");
+  }
+});
+
+test("a failed connection after the identity check names its cause, and a changed host key has its own code", async () => {
+  class FailingClient extends BoundaryClient {
+    constructor(failure) { super(); this.failure = failure; }
+    connect(config) { this.config = config; queueMicrotask(() => this.emit("error", this.failure)); }
+  }
+  const failure = async (error, changes = {}) => {
+    const client = new FailingClient(error);
+    const request = { ...options, ...changes };
+    if (request.useAgent) delete request.password;
+    try {
+      await connectVerified(request, { createClient: () => client, resolveAgent: async () => ({ agent: "/fixture/agent" }) });
+    } catch (caught) {
+      assert.equal(client.ended, true);
+      assert.deepEqual(client.calls, []);
+      assert.doesNotMatch(caught.message, /private-ssh2-detail|203\.0\.113/u);
+      return caught.code;
+    }
+    return assert.fail("Expected the connection to fail.");
+  };
+  for (const [fields, code] of TRANSPORT_FAILURES) assert.equal(await failure(ssh2Error(fields)), code, JSON.stringify(fields));
+  assert.equal(await failure(ssh2Error({ level: "agent" }), { useAgent: true }), "ssh_agent_unavailable");
+  for (const level of ["handshake", "client-socket", undefined]) assert.equal(await failure(ssh2Error({ level })), "ssh_connect_failed");
+  assert.equal(await failure(ssh2Error({ level: "client-authentication" })), "ssh_auth_refused");
+  // The pinned verifier refused the key; ssh2 then reports only a generic handshake error.
+  const changed = new BoundaryClient({ hostDigest: "cd".repeat(32) });
+  await assert.rejects(() => connect(changed), error => error.code === "ssh_host_key_changed");
+});
+
+test("a missing or failing local agent has its own code before any connection", async () => {
+  const { password: _password, ...agentOptions } = { ...options, useAgent: true };
+  for (const resolveAgent of [async () => ({ agent: null }), async () => { throw new Error("private-agent-detail"); }]) {
+    let created = false;
+    await assert.rejects(() => connectVerified(agentOptions, { resolveAgent, createClient: () => { created = true; return new BoundaryClient(); } }),
+      error => error.code === "ssh_agent_unavailable" && !/private-agent-detail/u.test(error.message));
+    assert.equal(created, false);
+  }
+});
+
 test("Podman migration host metadata does not impersonate the engine implementation", () => {
   const engine = parseAdministrativeProbe(adminResult({ Name: "podman-migration", Labels: ["migrated-from=podman"] }));
   assert.equal(engine.endpoint, "unix:///var/run/docker.sock");
@@ -821,7 +913,7 @@ test("a fingerprint scan rejects clean disconnects before a host key", { timeout
   for (const event of ["end", "close"]) {
     const client = new BoundaryClient();
     client.connect = () => queueMicrotask(() => client.emit(event));
-    await assert.rejects(() => scanHostFingerprint(options, { createClient: () => client }), /host key/u);
+    await assert.rejects(() => scanHostFingerprint(options, { createClient: () => client }), error => error.code === "ssh_scan_failed");
     assert.equal(client.ended, true);
   }
 });
@@ -834,7 +926,7 @@ test("read-only preparation has a finite deadline even when SSH remains responsi
     callback(null, channel);
   };
   await assert.rejects(() => connectVerified(options, { createClient: () => client, prepareTimeoutMs: 10 }),
-    error => error.code === "vps_prereq_probe" && /probes timed out/u.test(error.message));
+    error => error.code === "vps_prereq_timeout" && /30 seconds/u.test(error.message) && /No remote files were written\.$/u.test(error.message));
   assert.equal(client.ended, true);
 });
 
@@ -992,6 +1084,8 @@ const PREREQUISITE_CODES = {
   70: "vps_prereq_linux", 71: "vps_prereq_uid", 72: "vps_prereq_tools", 73: "vps_prereq_docker_dir",
   74: "vps_prereq_docker_cli", 75: "vps_prereq_docker_context", 76: "vps_prereq_docker_engine",
   77: "vps_prereq_compose", 78: "vps_prereq_builder_config", 79: "vps_prereq_default_builder",
+  80: "vps_prereq_docker_snap", 81: "vps_prereq_podman", 82: "vps_prereq_kubernetes",
+  83: "vps_prereq_docker_dir_missing", 84: "vps_prereq_rootless", 85: "n8n_native",
 };
 const refusal = action => { try { action(); } catch (error) { return error; } return assert.fail("Expected a refusal."); };
 
@@ -1001,13 +1095,15 @@ test("every probe refusal carries its own code and fits the browser limit", () =
     const error = refusal(() => parseAdministrativeProbe({ code: Number(exit), stdout: "", stderr: "" }));
     assert.equal(error.code, code);
     assert.ok(error.message.length <= 240, `${code} is ${error.message.length} characters`);
-    assert.doesNotMatch(error.message, /(?:^|\s)\/[A-Za-z]|\w:\/\/\//u);
+    // The /docker folder is the only path a refusal may name.
+    assert.doesNotMatch(error.message.replaceAll(" /docker ", " "), /(?:^|\s)\/[A-Za-z]|\w:\/\/\//u);
+    assert.match(error.message, /No remote files were written\.$/u);
     seen.add(error.message);
   }
-  assert.equal(seen.size, 10, "each exit keeps its own sentence");
+  assert.equal(seen.size, 16, "each exit keeps its own sentence");
   for (const [result, code] of [
     [{ code: 1, stdout: "" }, "vps_prereq_probe"],
-    [{ code: 80, stdout: "" }, "vps_prereq_probe"],
+    [{ code: 86, stdout: "" }, "vps_prereq_probe"],
     [{ ...adminResult(), stdout: "unexpected" }, "vps_prereq_probe"],
     [adminResult({ SecurityOptions: ["name=rootless"] }), "vps_prereq_rootless"],
     [{ ...adminResult(), stdout: adminResult().stdout.replace(/default\n$/u, "other\n") }, "vps_prereq_default_builder"],
@@ -1017,6 +1113,81 @@ test("every probe refusal carries its own code and fits the browser limit", () =
     assert.ok(error.message.length <= 240);
   }
   assert.equal(refusal(() => parseLoginUid({ code: 1, stdout: "" })).code, "vps_prereq_probe");
+});
+
+test("a passing admin probe reads the default Docker context without running failure hints", { skip: posixExecutionSkip }, () => {
+  // Only the filesystem predicates and absolute stat need redirecting. The
+  // real shell chooses branches, with an empty PATH and a fake root account.
+  const probe = ADMIN_PROBE.replaceAll("[ ", "check ").replaceAll(" ]", "").replaceAll("/usr/bin/stat", "stat");
+  const fakes = `
+    exec 3>&2
+    record() { echo "$*" >&3; }
+    command() { record "lookup $2"; echo "/usr/bin/$2"; }
+    uname() { record uname; echo Linux; }
+    id() { record id; echo 0; }
+    dd() { record "dd $*"; }
+    stat() { record "stat $*"; case "\${2:-}" in %u) echo 0;; %a) echo 755;; esac; }
+    check() {
+      case "$1" in
+        -d|-r|-S) return 0;;
+        -x) record "hint $*"; return 0;;
+        '!') case "$2" in -L|-e) return 0;; esac;;
+        -e) return 1;;
+      esac
+      test "$@"
+    }
+    ls() { record "ls $*"; }
+    systemctl() { record "systemctl $*"; }
+    docker() {
+      record "docker $*"
+      case "$1 $2" in
+        'context show') echo default;;
+        'context inspect') echo unix:///var/run/docker.sock;;
+        'info --format') echo '{"OSType":"linux","ServerVersion":"28.0.1","SecurityOptions":[]}';;
+        'compose version') echo 2.39.2;;
+        *) exit 1;;
+      esac
+    }
+  `;
+  const result = spawnSync(posixShell, ["-c", fakes + probe], { encoding: "utf8", env: { PATH: "/nonexistent", HOME: "/" } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(parseAdministrativeProbe({ code: result.status, stdout: result.stdout }).binary, "/usr/bin/docker");
+  assert.deepEqual(result.stderr.trim().split("\n"), [
+    "uname", "id", ...["stat", "dd", "sha256sum", "chmod", "cat", "dirname", "find", "awk", "rm", "rmdir", "mkdir"].map(name => `lookup ${name}`),
+    "dd --version", "stat --version", "stat -c %u /docker", "stat -c %a /docker", "lookup docker",
+    "stat -Lc %u /usr/bin/docker", "stat -Lc %a /usr/bin/docker", "docker context inspect --format {{.Endpoints.docker.Host}}",
+    "docker context show", "docker context inspect default --format {{.Endpoints.docker.Host}}", "stat -c %u /", "stat -c %a /",
+    "stat -Lc %u /var/run/docker.sock", "docker info --format {{json .}}", "docker compose version --short",
+  ]);
+});
+
+test("the admin probe parses as a shell script and its hints pick the exit for what the server has", { skip: posixExecutionSkip }, async t => {
+  assert.equal(spawnSync(posixShell, ["-n", "-c", ADMIN_PROBE]).status, 0);
+  const statement = (start, end) => {
+    const from = ADMIN_PROBE.indexOf(start);
+    const to = ADMIN_PROBE.indexOf(end, from);
+    assert.ok(from >= 0 && to > from, start);
+    return ADMIN_PROBE.slice(from, to + end.length);
+  };
+  const dockerCli = statement("binary=$(command -v docker) ||", "exit 74; }");
+  const root = await mkdtemp(join(tmpdir(), "relmio-probe-path-"));
+  t.after(async () => (await import("node:fs/promises")).rm(root, { recursive: true, force: true }));
+  // Each case is a PATH holding only these stand-in programs.
+  const run = async (programs, script) => {
+    const bin = await mkdtemp(join(root, "bin-"));
+    for (const name of programs) await writeFile(join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    return spawnSync(posixShell, ["-c", `set -eu; ${script}; echo passed`], { env: { PATH: bin }, encoding: "utf8" });
+  };
+  if (!existsSync("/snap/bin/docker") && !existsSync("/snap/bin/microk8s")) {
+    for (const [programs, exit] of [[[], 74], [["podman"], 81], [["podman", "k3s"], 81], [["k3s"], 82], [["kubectl"], 82], [["systemctl"], 85]]) {
+      assert.equal((await run(programs, dockerCli)).status, exit, programs.join(","));
+    }
+  }
+  const found = await run(["docker", "podman"], dockerCli);
+  assert.deepEqual([found.status, found.stdout], [0, "passed\n"], "a Docker CLI on PATH runs no hint");
+  if (!existsSync("/docker")) {
+    assert.equal((await run([], statement("[ -d /docker ]", "exit 73; }"))).status, 83);
+  }
 });
 
 test("Compose versions with a distribution revision pass the probe", () => {
@@ -1060,6 +1231,57 @@ test("only the exact cloud-init sentence becomes root sign-in guidance", async (
   assert.equal(client.ended, true);
 });
 
+test("a forced password change ends sign-in without answering the prompt or retrying", async () => {
+  const client = new BoundaryClient();
+  let answered = false;
+  client.connect = config => {
+    client.config = config;
+    assert.ok(config.hostVerifier(digest));
+    client.emit("change password", "private-server-prompt", () => { answered = true; });
+    client.emit("error", ssh2Error({ level: "client-timeout" }));
+  };
+  await assert.rejects(() => connect(client), error =>
+    error.code === "ssh_password_change_required" && !error.message.includes("private-"));
+  assert.equal(answered, false);
+  assert.equal(client.ended, true);
+  assert.equal(Object.hasOwn(client.config, "password"), false);
+  assert.deepEqual(client.calls, []);
+});
+
+test("a password change that needs a terminal can also block the login UID command", async () => {
+  const stderr = "WARNING: Your password has expired.\nPassword change required but no TTY available.\n";
+  const client = new BoundaryClient({ login: { code: 1, stdout: "", stderr } });
+  await assert.rejects(() => connect(client), { code: "ssh_password_change_required" });
+  assert.deepEqual(client.calls, [LOGIN_PROBE]);
+  assert.equal(client.ended, true);
+  assert.equal(parseLoginUid({ code: 0, stdout: "0\n", stderr }), 0);
+  assert.throws(() => parseLoginUid({ code: 1, stdout: "", stderr: "Password change required? private-message" }),
+    { code: "vps_prereq_probe" });
+});
+
+test("only a keyboard-interactive-only offer gets terminal advice, with no second sign-in method", async () => {
+  for (const [offered, code] of [
+    [["keyboard-interactive"], "ssh_keyboard_interactive_required"],
+    [["password", "keyboard-interactive"], "ssh_auth_refused"],
+    [["publickey"], "ssh_auth_refused"],
+    [null, "ssh_auth_refused"],
+  ]) {
+    const client = new BoundaryClient();
+    const attempts = [];
+    client.connect = config => {
+      client.config = config;
+      assert.ok(config.hostVerifier(digest));
+      attempts.push(config.authHandler(null), config.authHandler(offered));
+      client.emit("error", ssh2Error({ level: "client-authentication" }));
+    };
+    await assert.rejects(() => connect(client), { code });
+    assert.deepEqual(attempts, ["password", false]);
+    assert.equal(client.config.tryKeyboard, false);
+    assert.equal(client.ended, true);
+    assert.deepEqual(client.calls, []);
+  }
+});
+
 test("a sign-in the server refuses has its own code and never ssh2's text", async () => {
   class RefusingClient extends BoundaryClient {
     constructor(failure) { super(); this.failure = failure; }
@@ -1077,11 +1299,10 @@ test("a sign-in the server refuses has its own code and never ssh2's text", asyn
     assert.equal(client.ended, true);
     assert.deepEqual(client.calls, []);
   }
-  for (const level of ["client-timeout", "client-socket", "agent", undefined]) {
-    const client = new RefusingClient(Object.assign(new Error("private-transport-detail"), { level }));
-    await assert.rejects(() => connect(client),
-      error => error.code === undefined && /confirmed fingerprint/u.test(error.message) && !/private-transport-detail/u.test(error.message));
-  }
+  // Other transport failures get their own codes; see the transport failure test.
+  const client = new RefusingClient(Object.assign(new Error("private-transport-detail"), { level: "client-socket" }));
+  await assert.rejects(() => connect(client),
+    error => error.code === "ssh_connect_failed" && !/private-transport-detail/u.test(error.message));
 });
 
 test("host facts repeat what the probe reported and keep unknown values apart", async () => {
@@ -1150,7 +1371,7 @@ test("the SSH password does not outlive authentication and commands still run", 
   remote.close();
 
   const rejected = new CopyingClient({ hostDigest: "cd".repeat(32) });
-  await assert.rejects(() => connect(rejected), /confirmed fingerprint/u);
+  await assert.rejects(() => connect(rejected), error => error.code === "ssh_host_key_changed");
   assert.equal(Object.hasOwn(rejected.received, "password"), false);
   assert.equal(Object.hasOwn(rejected.config, "password"), false);
 });

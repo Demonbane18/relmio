@@ -6,6 +6,9 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
+import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+import { createSidecarHandler } from "../src/gateway/openai-oauth-sidecar.mjs";
+import { readCodexImagesCliResult } from "../src/domain/codex-images.js";
 import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
 import { wizardApiError } from "../src/ui/session.js";
 import { formatLocalDateTime } from "../src/ui/time.js";
@@ -199,6 +202,23 @@ const TYPED_REFUSALS = [
   "vps_step_compose_config", "vps_step_build", "vps_step_start", "vps_step_image_check", "vps_host_unsupported_cpu",
   "install_unconfirmed", "RELMIO_LOCK_UNVERIFIED",
 ];
+// The same rules hold for every connection and discovery outcome in the shared code table.
+const ONE_SENTENCE_CODES = [...new Set([...TYPED_REFUSALS, ...Object.keys(CONNECT_CODES)])];
+// Codes that reach the wizard from installers, sign-in and the companion endpoints.
+const RUNTIME_CODES = [
+  "access_denied", "siwc_lock_deadline", "owner_status_unavailable", "model_check_failed",
+  "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable",
+  "invalid_command", "invalid_configuration", "store_unsafe", "store_busy", "discovery_failed",
+  "images_off", "images_reauthorize", "images_unavailable", "images_login_failed", "images_device_login_disabled", "images_failed",
+  "vps_sidecar_unknown", "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE", "LOCAL_N8N_STACK_RETRYABLE_STARTUP", "invalid_client", "invalid_grant",
+  "unauthorized", "forbidden", "host_rejected", "origin_rejected", "busy", "not_found", "body_too_large", "body_limit",
+  "content_type_required", "content_type", "stream_required", "invalid_json", "invalid_request", "invalid_tool_history",
+  "unknown_model", "model_not_found", "model_unavailable", "unsupported_parameter", "bad_request", "stopping", "timeout",
+  "request_timeout", "stream_interrupted", "turn_interrupted", "upstream_failed", "invalid_upstream", "provider_error",
+  "provider_quota", "login_required", "billing_required", "runtime_mismatch", "unexpected_tools", "cleanup_failed",
+  "launch_config_invalid", "runtime_unqualified", "unsafe_runtime_path", "binary_pin_mismatch", "account_locked",
+  "runtime_changed", "launch_cancelled", "launch_failed",
+];
 
 test("error help covers every recovery code and the codes pages branch on", async () => {
   const server = await readFile(new URL("../src/web/server.js", import.meta.url), "utf8");
@@ -219,6 +239,7 @@ test("error help covers every recovery code and the codes pages branch on", asyn
     // /api/plan refuses a second VPS install with vps_sidecar_<state>.
     "vps_sidecar_owned", "vps_sidecar_updating", "vps_sidecar_staged", "vps_sidecar_partial",
     ...TYPED_REFUSALS,
+    ...RUNTIME_CODES,
   ];
   const acquisition = await readFile(new URL("../src/local-model/acquisition.mjs", import.meta.url), "utf8");
   const modelErrors = /const ERROR_CODES = new Set\(\[([^\]]+)\]\)/u.exec(acquisition);
@@ -235,7 +256,7 @@ test("error help covers every recovery code and the codes pages branch on", asyn
 
 test("every typed refusal has one entry: a title, one sentence and at most three steps", async () => {
   const troubleshooting = await readFile(new URL("../docs/troubleshooting.md", import.meta.url), "utf8");
-  for (const code of TYPED_REFUSALS) {
+  for (const code of ONE_SENTENCE_CODES) {
     const entry = GUIDE_ERRORS.codes[code];
     assert.ok(entry, `codes.${code} is missing`);
     assert.ok(entry.title?.trim(), `codes.${code} has a title`);
@@ -246,8 +267,8 @@ test("every typed refusal has one entry: a title, one sentence and at most three
 
   // The facts the entries must carry.
   const steps = (code) => GUIDE_ERRORS.codes[code].steps.join(" ");
-  assert.ok(steps("vps_prereq_docker_dir").includes("sudo install -d -o root -g root -m 0755 /docker"));
-  assert.match(GUIDE_ERRORS.codes.vps_prereq_docker_dir.say, /does not create that folder/u);
+  assert.ok(steps("vps_prereq_docker_dir_missing").includes("sudo install -d -o root -g root -m 0755 /docker"));
+  assert.match(GUIDE_ERRORS.codes.vps_prereq_docker_dir_missing.say, /does not create that folder/u);
   for (const code of ["ssh_root_login_disabled", "ssh_auth_refused", "ssh_not_root"]) {
     assert.match(steps(code), /ChatGPT, Assistant, SuperGrok and Claude setups need a direct root sign-in/u, code);
     assert.match(steps(code), /Only the Local model setup also accepts another account, with passwordless sudo -n/u, code);
@@ -600,12 +621,20 @@ async function unconfirmedInstall(failure = new Error("Synthetic Docker failure"
   return shown;
 }
 
-function refusedSsh({ authentication = false } = {}) {
+function refusedSsh({ authentication = false, changePassword = false, keyboardOnly = false } = {}) {
   const client = new EventEmitter();
   client.end = () => {};
-  client.connect = () => queueMicrotask(() => authentication
-    ? client.emit("error", Object.assign(new Error("synthetic refusal"), { level: "client-authentication" }))
-    : client.emit("ready"));
+  client.connect = config => {
+    assert.equal(config.hostVerifier("ab".repeat(32)), true);
+    if (changePassword) client.emit("change password", "private-prompt", () => assert.fail("must not answer"));
+    if (keyboardOnly) {
+      config.authHandler(null);
+      config.authHandler(["keyboard-interactive"]);
+    }
+    if (authentication || changePassword || keyboardOnly) {
+      client.emit("error", Object.assign(new Error("synthetic refusal"), { level: "client-authentication" }));
+    } else client.emit("ready");
+  };
   client.exec = (_command, callback) => {
     const stream = new EventEmitter();
     stream.stderr = new EventEmitter();
@@ -676,6 +705,56 @@ function failingInstallRemote(product, failure) {
     },
   };
 }
+
+test("first sign-in challenges select their own Help instead of generic request advice", async () => {
+  for (const [options, code] of [
+    [{ changePassword: true }, "ssh_password_change_required"],
+    [{ keyboardOnly: true }, "ssh_keyboard_interactive_required"],
+  ]) {
+    await assert.rejects(refusedSsh(options), error => {
+      assert.equal(error.code, code);
+      const shown = wizardApiError({ code: error.code, error: error.message }, 400);
+      assert.equal(lookupError(GUIDE_ERRORS, shown), GUIDE_ERRORS.codes[code]);
+      return true;
+    });
+  }
+});
+
+test("every code a page can receive opens its own Help, ahead of the recovery and HTTP status beside it", () => {
+  for (const code of new Set([...ONE_SENTENCE_CODES, ...RUNTIME_CODES])) {
+    for (const recovery of ["retry-later", "reauthorize", "fix-request"]) {
+      const shown = wizardApiError({ code, error: "fixture", recovery }, 400);
+      assert.equal(lookupError(GUIDE_ERRORS, shown), GUIDE_ERRORS.codes[code], `${code} beside ${recovery}`);
+    }
+  }
+});
+
+test("image failures route to image Help before generic ChatGPT recovery or HTTP status", async () => {
+  const credential = "synthetic-local-client-credential";
+  for (const [leaseError, expected, recovery] of [
+    ["images_reauthorize", "images_reauthorize", "reauthorize"],
+    ["unclassified", "images_unavailable", "retry-later"],
+  ]) {
+    const handler = createSidecarHandler({
+      registration: { storageRoot: "unused", registrationId: "fixture" }, runtimeId: "fixture",
+      tokenVerifier: createHash("sha256").update(credential).digest(), discovery: {},
+      getImagesLease: async () => { throw Object.assign(new Error("fixture"), { code: leaseError }); },
+      fetchImpl: () => assert.fail("no provider request"),
+    });
+    const response = await handler(new Request("http://local.test/v1/images/generations", {
+      method: "POST", headers: { host: "n8n-openai-oauth:10531", authorization: `Bearer ${credential}` },
+    }));
+    const result = await response.json();
+    assert.deepEqual([result.error.code, result.recovery], [expected, recovery]);
+    const failure = { ...result.error, recovery: result.recovery, status: response.status };
+    assert.equal(lookupError(GUIDE_ERRORS, failure), GUIDE_ERRORS.codes[expected]);
+    assert.equal(lookupError(GUIDE_ERRORS, { ...failure, code: undefined }), GUIDE_ERRORS.recovery[recovery]);
+  }
+  assert.throws(() => readCodexImagesCliResult({ code: 1, stdout: '{"error":"images_device_login_disabled"}' }), error => {
+    assert.equal(lookupError(GUIDE_ERRORS, error), GUIDE_ERRORS.codes.images_device_login_disabled);
+    return true;
+  });
+});
 
 test("typed refusals produced by real failures select their own guide entries", async t => {
   const producers = [

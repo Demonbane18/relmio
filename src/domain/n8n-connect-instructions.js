@@ -9,7 +9,7 @@ const CUSTOM_ENDPOINT_LINES = new Set(["2.50", "3"]);
 // Exact workflow checks only. The ChatGPT harness uses the real sidecar with a mock upstream
 // (test/integration/n8n-nodes/README.md). Claude's Basic LLM Chain is in docs/claude-subscription.md.
 // SuperGrok's Instance AI check and Ollama's inference probe do not test these node recipes.
-const CHATGPT_CUSTOM_VERSIONS = ["2.50.9", "2.50.17", "3.5.6"];
+const CHATGPT_CUSTOM_VERSIONS = ["2.50.9", "2.50.17", "3.5.6", "3.6.8"];
 const TESTED_OPENAI_VERSIONS = {
   chatgpt: ["2.40.7", "2.42.5", ...CHATGPT_CUSTOM_VERSIONS],
   claude: ["2.46.4"],

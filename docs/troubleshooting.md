@@ -416,6 +416,68 @@ bypassed.
 | The Chat Adapter returns `unauthorized` | The App Server request could not use the selected SIWC registration. | Follow the reauthorization shown for that same registration. The adapter does not fall back to another account or API key. |
 | The Chat Adapter reports `stream_interrupted` or `upstream_failed` | The App Server turn did not complete; earlier deltas are partial output. | Use the shown recovery before starting another turn. It does not replay the failed turn automatically. |
 
+## Connection and discovery codes
+
+Server pages show these codes when a connection, the read-only server check
+or n8n discovery stops, or when discovery explains its choice. **Help** shows
+the same next step. Discovery reads Docker metadata. If no official n8n or
+custom image that looks like n8n is running, it also checks host tools,
+Docker sockets, the n8n service and processes, and CasaOS and Umbrel
+directories. Only fixed hints return from that check. Discovery never reads
+files or runs commands inside n8n, changes n8n or its networks, or runs a
+fix for you.
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `ssh_host_not_found` | This computer could not resolve the server address. | Check **Server address**, then check the server again. |
+| `ssh_port_refused` | The server answered, but nothing accepts SSH on that port. | Check **Connection port** and the provider firewall. |
+| `ssh_unreachable` | The server did not answer on that port in time. | Check the address, firewall rules that allow only some IP addresses, and IPv6-only servers. |
+| `ssh_scan_failed` | The server closed the connection before it showed an SSH host key. | Check the address and port, then check the server again. |
+| `ssh_host_key_changed` | The server showed a different host key from the one you confirmed. | Stop. Check the server again and compare the fingerprint through your provider console before you sign in. |
+| `ssh_connect_failed` | The SSH connection failed after the identity check, for another reason. | Check the server again, then sign in. |
+| `ssh_agent_unavailable` | No local SSH agent with a loaded key was available, or the agent failed while signing. | Load your key with `ssh-add`, start Relmio from that terminal, or choose **Password**. |
+| `ssh_password_change_required` | The server requires a password change before it will let Relmio continue. | Finish the first sign-in in your own terminal and change the password there. Then check the server identity and connect again. |
+| `ssh_keyboard_interactive_required` | The server offers only keyboard-interactive prompts. Relmio cannot answer them or switch methods automatically. | Finish the first sign-in in your own terminal. Ask your administrator whether this account can use an approved password or SSH agent key without extra prompts. Do not weaken SSH settings. |
+| `vps_prereq_sudo` | The sudo check ran after a `sudo -n` probe failed, and sudo asked for a password. | Ask the administrator about passwordless sudo, or set up on this computer. Relmio never edits sudoers. |
+| `vps_prereq_timeout` | The read-only server checks took longer than 30 seconds. Nothing was written. | Connect again. |
+| `vps_prereq_docker_dir_missing` | The server has no `/docker` folder. Relmio does not create it. | Run `sudo install -d -o root -g root -m 0755 /docker` on your server, then connect again. |
+| `vps_prereq_docker_snap` | Docker is the snap package, which sits outside the administrative PATH. | Back up n8n, then use Docker Engine from Docker's own packages. |
+| `vps_prereq_podman` | The server has Podman and no Docker CLI. | Use the standard Docker Engine, or set up on this computer. |
+| `vps_prereq_kubernetes` | Relmio found Kubernetes tools but no Docker command. | Check where n8n runs. If it uses Kubernetes, open **Hosting options**. |
+| `n8n_native` | n8n runs as a system service or process outside Docker. | Move n8n to Docker with n8n's Compose guide; n8n 3 no longer supports npm installs. |
+| `vps_docker_read_failed` | A required read failed, a record was unreadable or a Docker listing exceeded its limit. Running lists over 200 containers get a second, shorter check for up to 2,048 containers. Each list must fit in 256 KiB. | Check `docker ps` on the server, then retry discovery. Running and stopped containers have separate limits. |
+| `n8n_not_found` | Docker runs no n8n container, and the server shows no other place n8n runs. | Start n8n in Docker from the official image, then check again. |
+| `n8n_stopped` | An official n8n container exists but is stopped. | Start it yourself, for example with `docker start` and its name. Relmio never starts n8n. |
+| `n8n_not_running` | Docker reports a state such as paused or restarting. | Check the container in Docker or your hosting panel. Retry discovery when it is running. |
+| `n8n_derived_image` | A running container looks like n8n but uses another image. Relmio lists official images only. | Nothing to fix for Relmio; that container cannot be selected. |
+| `n8n_other_runtime` | The server shows signs of Podman, Kubernetes tools, rootless Docker or snap Docker. | Check where n8n runs. Use **Hosting options** for Kubernetes; otherwise use the standard Docker Engine. |
+| `vps_selection_stale` | The selected container or network is no longer what discovery found, for example after n8n was recreated. | Look for n8n again, choose again, then review. |
+| `n8n_main_auto_selected` | Docker service names suggest which container is the main n8n. | Check which container serves the editor and choose it. |
+| `n8n_selected_is_worker` | The container command or service name suggests a queue worker. | Check that you chose the main n8n container. |
+| `n8n_panel_managed` | Docker details for this n8n suggest a panel manages it. Relmio is untested there. | Check the network again after a panel redeploy. |
+| `n8n_network_auto_selected` | Discovery prefers a network shared by the workers it found. It does not test internet access. | Check that your workers can reach the network and that it allows the outbound connections you need. |
+| `n8n_network_unverified` | Docker did not return enough information to check this network. | Retry discovery or choose another network. Assistant setup must verify the network before writing. |
+| `n8n_network_default_bridge` | n8n is only on Docker's default bridge. | Run `docker network create relmio-n8n` and `docker network connect relmio-n8n <n8n container>` yourself, keep that network in your Compose file or panel, then check again. |
+| `n8n_network_host` | n8n uses the host network. | Move n8n to a user-defined network in your own deployment. Relmio publishes no host port. |
+| `n8n_network_internal_only` | n8n is only on internal networks. | Attach n8n to a network with outbound access. |
+| `n8n_network_swarm_only` | n8n is only on Swarm overlays that are not attachable or are ingress. | Provide an attachable network n8n already uses. |
+| `n8n_no_usable_network` | None of n8n's networks can carry a companion, for mixed reasons. | Attach n8n to a user-defined network. |
+| `n8n_network_not_local_bridge` | On this computer, the selected network is not a local bridge network. | Choose another network. |
+| `n8n_network_shared_overlay` | Other services on this Docker overlay network may be able to reach the companion. | Use it only if you trust every service on it. |
+| `n8n_queue_worker_off_network` | Some workers do not share all of this n8n's networks. | Keep your selection if every worker shares it. Otherwise choose a shared network or attach the workers yourself. |
+| `n8n_queue_workers_elsewhere` | `EXECUTIONS_MODE=queue`, but Relmio found no workers for this n8n on the server. | Check where your workers run and whether they can reach the selected network. |
+| `n8n_queue_unverified` | Another n8n container was missing, stopped, replaced or unreadable, or the check reached its limit of 15 peers or 64 KiB. | Check that every worker shares the chosen network. |
+| `n8n_ssrf_blocks_relmio` | `N8N_SSRF_PROTECTION_ENABLED=true` and the companion hostname is not in `N8N_SSRF_ALLOWED_HOSTNAMES`. | Add the hostname, for example `n8n-openai-oauth`, in your own n8n deployment and redeploy it yourself. |
+| `n8n_ssrf_unverified` | Relmio could not verify address filtering or its allow list. A container may be missing or unreadable, or settings may use files, wildcards or IP ranges. | Check filtering on the main n8n and each worker. Where it is on, check that the allow list includes the Relmio hostname. |
+| `n8n_version_untested` | The n8n image reports a version outside Relmio's tested 2.36 to 2.50 and 3.5 to 3.6. | Send a test request after setup. |
+| `n8n_version_unknown` | The n8n image has no readable version label. | The connection steps show both n8n setups. |
+| `n8n_agent_reroute` | On n8n 2.43 and later, AI Agent nodes before version 3 can send Chat Completions to a custom Base URL. | If an AI Agent request fails, compare it with [Configure n8n nodes](n8n-configuration.md). |
+| `n8n_assistant_module_disabled` | `N8N_DISABLED_MODULES` lists `instance-ai`. | Remove it there and redeploy n8n yourself. Do not also add it to `N8N_ENABLED_MODULES`. |
+| `n8n_assistant_module_unverified` | The Assistant module could not be confirmed, for example from a module settings file. | Check the n8n version and module settings. |
+| `n8n_agents_module_off` | `N8N_DISABLED_MODULES` lists `agents`, which the n8n Assistant needs. | Remove it there and redeploy n8n yourself. |
+| `local_docker_env_override` | `DOCKER_HOST`, `DOCKER_CONTEXT` or another Docker setting overrides the selected local context. | Unset it and restart Relmio. |
+| `local_docker_context_unsupported` | The selected Docker context is not a local engine, or on Windows not `desktop-linux`. | Switch to the local context. |
+
 ## Local n8n stack
 
 Choose **Recover update** if the dashboard offers it. Work done in n8n since

@@ -177,8 +177,25 @@ A refusal carries a code, and **Help** states what to do. The
   direct root login for ChatGPT, Assistant, SuperGrok and Claude. Only the
   self-hosted model accepts passwordless `sudo -n`. Relmio does not ask you
   to enable root login or edit sudoers.
-- `vps_prereq_docker_dir`: create `/docker` yourself with the command above,
-  then check again.
+- `ssh_password_change_required` or `ssh_keyboard_interactive_required`:
+  finish the first sign-in in your own terminal. Change your password there
+  if required. Relmio cannot answer keyboard-interactive prompts. Ask your
+  administrator which approved password or SSH agent sign-in you can use
+  without extra prompts. Relmio never switches methods automatically.
+- `vps_prereq_docker_dir_missing`: create `/docker` yourself with the command
+  above, then check again. `vps_prereq_docker_dir` now means the folder exists
+  but is a link, is not owned by root, or others can write to it.
+- `vps_prereq_docker_snap`, `vps_prereq_podman`, `vps_prereq_kubernetes`,
+  `n8n_native` and `vps_prereq_rootless`: the server has no usable Docker CLI
+  or socket, and the check names the likely reason. Kubernetes tools alone
+  do not show where n8n runs. `vps_prereq_sudo` means a
+  `sudo -n` account asked for a password. `vps_prereq_timeout` means the
+  read-only checks took longer than 30 seconds.
+- `ssh_host_not_found`, `ssh_port_refused`, `ssh_unreachable`,
+  `ssh_scan_failed`, `ssh_host_key_changed`, `ssh_connect_failed` and
+  `ssh_agent_unavailable`: the identity check or connection stopped before
+  sign-in finished. Relmio picks the code from the SSH library's failure type
+  only and never shows its text.
 - `vps_prereq_linux`, `vps_prereq_uid`, `vps_prereq_tools`,
   `vps_prereq_probe`, `vps_prereq_docker_cli`, `vps_prereq_docker_context`,
   `vps_prereq_docker_engine`, `vps_prereq_compose` and `vps_prereq_rootless`:
@@ -200,6 +217,90 @@ A refusal carries a code, and **Help** states what to do. The
   changed.
 - `vps_host_unsupported_cpu`: use an `x86_64` or `aarch64` server for that
   setup. Nothing was written.
+
+### What discovery detects
+
+Discovery reads Docker metadata and, in the cases below, checks the host
+for signs of other installations. It never reads files or runs a command
+inside n8n, calls its API or reads Compose or `.env` files. Running
+containers come first so stopped containers cannot crowd them out. Each list
+includes the ID, state, image, name and up to five labels read by name.
+Discovery does not request proxy labels, full command lines or mounts.
+
+Each read has a 20-second deadline. A list can hold 200 containers or
+256 KiB. If the running list exceeds either limit, Relmio tries once more
+with only two labels, the Compose project and service. That list can hold
+2,048 containers within the same 256 KiB. If it still exceeds the limit,
+a required read times out or incomplete data leaves Relmio unable to rule
+out n8n, discovery reports `vps_docker_read_failed`. Optional reads that
+fail leave those details unknown.
+
+- **Which n8n:** running containers from the official image can be selected.
+  Service names can suggest which one is the main n8n
+  (`n8n_main_auto_selected`). Check which one serves the editor before
+  choosing. Only an exited n8n gets a `docker start` suggestion
+  (`n8n_stopped`). For a paused or restarting container, check its state
+  (`n8n_not_running`). A custom image that looks like n8n
+  (`n8n_derived_image`) is not selectable.
+- **Host checks:** if neither an official n8n nor a custom image that looks
+  like n8n is running, one optional command checks for other container
+  tools, Docker sockets, an active n8n service or process, and CasaOS or
+  Umbrel directories. This still runs when an official n8n is stopped.
+  Only fixed hints return over SSH, not process listings or file contents.
+  A stopped n8n takes priority. Otherwise the hints can explain an empty
+  list with `n8n_other_runtime` or `n8n_native` instead of `n8n_not_found`.
+- **Hosting shape:** the Hostinger n8n template, n8n's own Compose setup,
+  DigitalOcean's 1-Click app, Coolify, Dokploy, EasyPanel, CapRover,
+  Portainer, CasaOS, Umbrel, plain `docker run`, and images such as
+  Traefik or Caddy that may serve as reverse proxies. A panel image is a
+  host hint. Only details tied to
+  this n8n, such as a Coolify label or a panel's Compose directory, can
+  trigger `n8n_panel_managed`.
+- **The selected n8n:** one required Docker inspection checks this n8n and
+  up to 15 other running official n8n containers from its Compose project.
+  If it has no project, the check includes other n8n containers without one.
+  It reads IDs, names, running state, networks, the command words `worker`,
+  `webhook` or `start`, and six settings:
+  `EXECUTIONS_MODE`, `N8N_ENABLED_MODULES`, `N8N_DISABLED_MODULES`,
+  `N8N_SSRF_PROTECTION_ENABLED`, `N8N_SSRF_ALLOWED_HOSTNAMES` and
+  `N8N_UNVERIFIED_PACKAGES_ENABLED`. For their `_FILE` forms,
+  `N8N_CONFIG_FILES` and `N8N_SSRF_ALLOWED_IP_RANGES` it notes only that they
+  are set. Discovery returns a summary to the browser, not the raw settings.
+  This limit applies to discovery, not the separate installed-sidecar check.
+  Relmio keeps complete records within the first 64 KiB. A missing, stopped,
+  replaced or unreadable peer, or one beyond the limit, leaves worker
+  coverage and the address allow list unverified. Relmio still reports
+  filtering it saw but cannot confirm that filtering is off everywhere.
+  Network names share the same byte limit. If the
+  selected n8n is gone, no longer running or replaced,
+  `vps_selection_stale` asks you to choose again. An unreadable selection
+  reports `vps_docker_read_failed` instead.
+- **Recommended network:** Relmio prefers a network shared by the workers
+  it checked. If none was found, it suggests a network on the selected
+  n8n. It prefers `proxy` within each group and avoids networks known to
+  be unsuitable when there is another choice. Missing network details
+  trigger a warning (`n8n_network_unverified`). Assistant setup checks
+  again before writing and stops if the details are still unknown.
+  Relmio does not test internet access or confirm
+  that every worker can connect. Warnings cover a selected worker,
+  workers on another network, address filtering that blocks the
+  companion hostname, an untested n8n version, a possible AI Agent reroute on n8n
+  2.43 and later, or the agents module turned off for the Assistant. n8n on
+  only the default bridge, the host network or an internal network gets the
+  owner-run steps; Relmio does not change n8n or its networks.
+
+Discovery normally uses the Docker version from the current SSH connection's
+server check and runs two commands to read the Compose version and running
+containers. If the Docker version is missing, it reads that too. When no
+official n8n runs, a separate list checks stopped containers. For running
+Compose projects without a visible sandbox, that extra check looks only for
+stopped `sandbox-api` services. If that optional list fails or exceeds its
+limit, the running n8n stays selectable and Assistant review warns you to
+check for an existing sandbox. Each list that needs image names adds one
+inspection, covering at most 16 stopped containers. After the required
+container inspection, Relmio runs up to two optional inspections: network
+details if Docker lists any networks, and the image's version label if
+Docker supplies a valid image ID.
 
 **Hosting options** shows root-sign-in guidance beside Managed for the
 root-only components. Choosing a provider does not change the sign-in name,

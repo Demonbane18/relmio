@@ -92,6 +92,42 @@ checks the registry separately after publication.
 - The changelog page shows the newest three releases and folds older release
   notes under their headings. Every release link still lands on its heading
   and opens its notes.
+- Server connections now say why they stopped, each with its own code and
+  Help entry: an address that does not resolve, a closed SSH port, a server
+  that does not answer, a changed host key, a missing SSH agent, a sudo that
+  asks for a password, a server check that times out, a missing `/docker`
+  folder (now apart from an unsafe one), Docker installed as a snap, Podman,
+  Kubernetes tools, and signs of n8n outside Docker. These extra checks run only on
+  the failure path; a server that passes runs the same commands as before.
+- If SSH requires a password change or offers only keyboard-interactive
+  prompts, Help explains how to finish the first sign-in in your own
+  terminal. Relmio does not answer prompts or switch sign-in methods.
+- The server check looks for running containers first, so stopped containers
+  cannot hide a running n8n. An incomplete listing is not proof that n8n is
+  missing. The wizard asks you to check Docker and try again. It explains a
+  stopped n8n with the command to start it yourself, names a container that
+  looks like n8n but uses another image, recognises common hosting shapes
+  (the Hostinger n8n template, n8n's own Compose setup, DigitalOcean,
+  Coolify, Dokploy, EasyPanel, CapRover, Portainer, CasaOS, Umbrel) and
+  possible reverse proxies. Docker service names suggest which container runs the
+  main n8n. Check the selection before continuing.
+- The n8n check reads the version from the n8n image and, from Docker
+  metadata only, queue mode and its workers, address filtering
+  (`N8N_SSRF_PROTECTION_ENABLED` and the allow list), module settings and the
+  unverified community packages setting. It reads only those named settings
+  and never returns their raw values. It prefers a network shared by the
+  workers it found, without testing internet access. A hosting panel on the
+  same server is not enough to say it manages n8n.
+- Each discovery read has a 20-second deadline. A required read that times
+  out reports a Docker read failure. Optional host hints, network details or
+  image versions stay unknown if the read fails. Nothing was written.
+- On this computer, discovery says why it left a network out (Docker's
+  default bridge, host or none, an internal network or a network that is not
+  a local bridge), reports the n8n version label and explains a stopped or
+  custom-image n8n.
+- Help covers more codes that pages already showed: sign-in declines, model
+  check and image sign-in errors, local stack startup and lock errors, and the
+  errors the Codex Chat Adapter, SuperGrok and Claude endpoints return.
 
 ### Fixed
 
@@ -122,6 +158,26 @@ checks the registry separately after publication.
   connection and shows saved copies separately when it cannot confirm the
   previous update result. Recovery warns that newer n8n work may only be in
   the failed update copy.
+- Servers with more than 200 running containers get a shorter Docker listing
+  before discovery gives up. n8n can have more than 32 networks within the
+  same 64 KiB limit. Paused and restarting containers are not treated as
+  running, and only an exited n8n gets a start command.
+- A network with missing details now shows a warning instead of passing.
+  Assistant setup checks again before writing. A refresh clears the old
+  selection for that container even if another check starts in the meantime.
+- The server check warns if you choose a worker or if Relmio cannot check
+  every container for workers. A missing, stopped or replaced worker no
+  longer counts toward network coverage. A large worker record no longer
+  hides a complete result for the n8n you selected.
+- An incomplete worker check no longer reports private address filtering
+  as off or treats the allow list as verified. Help explains when you can
+  keep a network that the workers share.
+- A failed check for stopped sandboxes no longer hides a running n8n.
+  Assistant review warns if the sandbox check was incomplete. Duplicate
+  container or network records cannot override earlier inspection results.
+- A failed Docker inspection no longer implies that n8n was replaced. After
+  a failed discovery refresh, the wizard requires a fresh network check
+  before you can review a plan for that selection.
 
 ### Security
 
