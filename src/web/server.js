@@ -445,12 +445,32 @@ async function requireRecoveryBinding(state, binding, options) {
   return account;
 }
 
-function invalidateSiwcWork(state) {
+// A replacement can take the full ten-minute OAuth window in addition to the
+// five-minute owner review. This never extends permission to manage a session.
+function matchesSignedOutOwner(review, installedId, selectedId) {
+  const account = review?.account;
+  return account?.session === "signed-out" && account.planEnabled === false &&
+    account.ownership === "owned" && account.registrationId === installedId &&
+    installedId !== selectedId && review.expiresAt + 10 * 60_000 > Date.now();
+}
+
+function confirmedStoppedOwner(action, account, registrationId) {
+  return account.registrationId === registrationId && account.ownership === "owned" &&
+    account.planEnabled === false && (action === "sign-out" ? account.session === "signed-out"
+      : action === "disable-plan" && account.session !== "signed-out");
+}
+
+function invalidateSiwcWork(state, { keepSignedOutOwners = false } = {}) {
   state.sidecarPlan = null;
   state.localPlan = null;
-  state.localStoppedOwnerReview = null;
+  // A new source registration invalidates plans, not the stopped destination's sign-out.
+  if (!keepSignedOutOwners || state.localStoppedOwnerReview?.account.session !== "signed-out") {
+    state.localStoppedOwnerReview = null;
+  }
   state.vpsOwnerTargetReview = null;
-  state.vpsStoppedOwnerReview = null;
+  if (!keepSignedOutOwners || state.vpsStoppedOwnerReview?.account.session !== "signed-out") {
+    state.vpsStoppedOwnerReview = null;
+  }
   state.localDashboardGeneration += 1;
   state.siwcRecoveryReview = null;
   state.vpsRuntimeUpdateReview = null;
@@ -4143,7 +4163,7 @@ async function handleApi(request, response, path, state) {
               storageRoot: state.storageRoot, registrationId: account.registrationId,
             });
             if (state.oauthLogin === login && login.status === "pending" && !state.closing) {
-              invalidateSiwcWork(state);
+              invalidateSiwcWork(state, { keepSignedOutOwners: true });
               login.account = account;
               login.status = "success";
             }
@@ -4234,7 +4254,7 @@ async function handleApi(request, response, path, state) {
         }
       }
       await state.services.selectRegistration(registration);
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       sendJson(response, 200, { account: copySiwcAccountView(account), selectedRegistrationId: registrationId });
       return;
     }
@@ -4248,7 +4268,7 @@ async function handleApi(request, response, path, state) {
       const updated = await state.services.setPlanEnabled(registration, {
         enabled: body.enabled, expectedGeneration: body.expectedGeneration,
       });
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       sendJson(response, 200, { account: copySiwcAccountView(updated) });
       return;
     }
@@ -4263,7 +4283,7 @@ async function handleApi(request, response, path, state) {
       const updated = await state.services.acknowledgePlanUse(registration, {
         expectedGeneration: body.expectedGeneration,
       });
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       sendJson(response, 200, { account: copySiwcAccountView(updated) });
       return;
     }
@@ -4537,8 +4557,7 @@ async function handleApi(request, response, path, state) {
         throw Object.assign(new Error("The installed owner result was not confirmed."), { statusCode: 502 });
       }
       const updated = copySiwcAccountView(result.account);
-      if (body.action === "sign-out" && updated.session === "signed-out" &&
-          updated.planEnabled === false) {
+      if (confirmedStoppedOwner(body.action, updated, registrationId)) {
         state.localStoppedOwnerReview = { target, account: updated, expiresAt: Date.now() + 5 * 60_000 };
       }
       sendJson(response, 200, {
@@ -4904,15 +4923,13 @@ async function handleApi(request, response, path, state) {
         } else if (installed?.state === "stopped" && installed.managed === true) {
           const prior = state.localStoppedOwnerReview;
           if (prior?.target !== LOCAL_N8N_SIDECAR_TARGET ||
-              installed.snapshot?.registrationId !== prior.account?.registrationId ||
-              prior.account.session !== "signed-out" || prior.account.planEnabled !== false ||
-              prior.account.registrationId === account.registrationId || prior.expiresAt <= Date.now()) {
+              !matchesSignedOutOwner(prior, installed.snapshot?.registrationId, account.registrationId)) {
             throw Object.assign(new Error("Inspect the signed-out old sidecar owner before reviewing replacement."),
               { statusCode: 409, recovery: "review-again" });
           }
           const bound = await state.services.reviewLocalN8nSiwcReplacement({ plan });
-          if (bound.registrationId !== prior.account.registrationId ||
-              bound.ownerHostId !== prior.account.ownerHostId) {
+          if (bound.running !== false || bound.registrationId !== prior.account.registrationId ||
+              bound.ownerHostId !== prior.account.ownerHostId || bound.installId !== prior.account.ownerRuntimeId) {
             throw Object.assign(new Error("The old n8n sidecar owner changed."), { statusCode: 409 });
           }
           existingBinding = Object.freeze({ ...bound, expectedGeneration: prior.account.generation });
@@ -4944,15 +4961,13 @@ async function handleApi(request, response, path, state) {
         } else if (installed?.state === "stopped" && installed.managed === true) {
           const prior = state.localStoppedOwnerReview;
           if (prior?.target !== target ||
-              installed.snapshot?.registrationId !== prior.account?.registrationId ||
-              prior.account.session !== "signed-out" || prior.account.planEnabled !== false ||
-              prior.account.registrationId === account.registrationId || prior.expiresAt <= Date.now()) {
+              !matchesSignedOutOwner(prior, installed.snapshot?.registrationId, account.registrationId)) {
             throw Object.assign(new Error("Inspect the signed-out Codex owner before reviewing replacement."),
               { statusCode: 409, recovery: "review-again" });
           }
           const bound = await state.services.reviewLocalCodexSiwcReplacement({ target });
-          if (bound.registrationId !== prior.account.registrationId ||
-              bound.ownerHostId !== prior.account.ownerHostId) {
+          if (bound.running !== false || bound.registrationId !== prior.account.registrationId ||
+              bound.ownerHostId !== prior.account.ownerHostId || bound.installId !== prior.account.ownerRuntimeId) {
             throw Object.assign(new Error("The old Codex owner changed."), { statusCode: 409 });
           }
           existingBinding = Object.freeze({ ...bound, expectedGeneration: prior.account.generation });
@@ -6152,7 +6167,7 @@ async function handleApi(request, response, path, state) {
         throw Object.assign(new Error("The VPS owner result was not confirmed."), { statusCode: 502 });
       }
       const updated = copySiwcAccountView(result.account);
-      if (body.action === "sign-out" && updated.session === "signed-out" && updated.planEnabled === false) {
+      if (confirmedStoppedOwner(body.action, updated, body.registrationId)) {
         state.vpsStoppedOwnerReview = { account: updated, reviewedTarget,
           expiresAt: Date.now() + 5 * 60_000 };
       }
@@ -6427,9 +6442,7 @@ async function handleApi(request, response, path, state) {
         });
       } else if (installed?.state === "stopped") {
         const previous = state.vpsStoppedOwnerReview;
-        if (installed.registrationId !== previous?.account?.registrationId ||
-            previous.account.session !== "signed-out" || previous.account.planEnabled !== false ||
-            previous.expiresAt <= Date.now() ||
+        if (!matchesSignedOutOwner(previous, installed.registrationId, account.registrationId) ||
             !["host", "port", "fingerprint", "username", "authentication", "privilege",
               "loginUid", "effectiveUid", "containerName", "networkName", "n8nContainerId", "networkId"].every(
               (key) => previous.reviewedTarget[key] === reviewedTarget[key])) {
@@ -6439,8 +6452,7 @@ async function handleApi(request, response, path, state) {
         const bound = await state.services.reviewVpsSiwcReplacement({
           remote: connectionUse.connection, networkName: body.networkName, reviewedTarget,
         });
-        if (bound.registrationId !== previous.account.registrationId ||
-            bound.registrationId === account.registrationId) {
+        if (bound.running !== false || bound.registrationId !== previous.account.registrationId) {
           throw Object.assign(new Error("The installed owner or selected new account changed."), { statusCode: 409 });
         }
         existingBinding = Object.freeze({ ...bound, ownerHostId: previous.account.ownerHostId,

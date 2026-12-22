@@ -102,6 +102,12 @@ re-attests the owned installation and stops the exact service before changing
 the selected registration. If the process cannot be confirmed stopped, the
 account operation does not proceed.
 
+After **Pause plan use**, you have five minutes to confirm **Use ChatGPT
+plan** or **Sign out and revoke** without another stopped-owner inspection.
+On a VPS, reconnect and check the same destination first. Resuming an n8n
+sidecar still requires approval for background use. A runtime marked
+**Replace with this version** must be replaced before plan use can resume.
+
 Sign-out attempts provider revocation and clears local access, refresh, and ID
 tokens. The account mapping remains. The result distinguishes confirmed,
 unconfirmed, and not-applicable revocation. A refresh-uncertain session remains
@@ -112,12 +118,16 @@ provider-side deletion.
 
 ## Replace the account on an installed target
 
-Relmio does not silently swap an installed target to another account. First
-sign out or disable plan use through **Manage account**; Relmio attests and
-stops only that owned service. A replacement plan is available only after the
-old target is confirmed signed out and stopped. Select a new independently
-authorized SIWC registration, review the exact replacement, and confirm it
-separately.
+Choose **Sign out and revoke** on the installed account. Pausing plan use
+alone does not allow replacement. On this computer, choose **Review
+replacement with a fresh account**. Sign in with a new SIWC registration,
+allow plan use and acknowledge the plan notice if asked.
+
+Relmio keeps the sign-out review for 15 minutes so you can finish sign-in.
+It checks that the same installation is still stopped before showing the
+replacement plan. On a VPS, reconnect to the same server, container and
+network. If the review expires, inspect the stopped owner again. Review the
+replacement plan and confirm it separately.
 
 The old registration mapping and any Codex history or credential volumes remain
 preserved separately and offline; only the new registration is activated after
