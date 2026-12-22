@@ -32,7 +32,7 @@ It needs no Relmio companion.
 ## Install
 
 On macOS, Linux, or WSL with Node.js 24 (24.24.0 or newer) or Node.js 26
-(26.15.0 or newer):
+(26.15.1 or newer):
 
 ```bash
 npx --yes --ignore-scripts relmio@latest
@@ -46,7 +46,8 @@ a VPS or **Set up on this computer** for local setup.
 Run `relmio local` to open local setup directly. If you use NPX, run
 `npx --yes --ignore-scripts relmio@latest local` instead.
 
-These are the versions with the Node.js security fixes of 2026-12-09. The
+These are the versions with the Node.js security fixes of 2026-12-09 and, for
+Node.js 26, 2026-12-17. The
 `relmio` command warns on any other Node.js version and still starts. The
 hosted curl, PowerShell, and Command Prompt installers reuse an installed
 Node.js only at these versions and only with the `npx` in its folder;
@@ -184,7 +185,7 @@ internal DNS; it is not a Relmio-managed deployment. Read
 ## Keep the dashboard available
 
 Install a persistent command with Node.js 24 (24.24.0 or newer) or Node.js 26
-(26.15.0 or newer), then use its explicit
+(26.15.1 or newer), then use its explicit
 lifecycle commands:
 
 ```bash

@@ -4300,7 +4300,7 @@ async function handleApi(request, response, path, state) {
         throw Object.assign(new Error("The selected account changed. Choose it again."), { statusCode: 409 });
       }
       const result = await state.services.signOut(registration, { runtimeId: state.runtimeId });
-      invalidateSiwcWork(state);
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
       if (!["confirmed", "unconfirmed", "not-applicable"].includes(result?.revocation)) {
         throw Object.assign(new Error("Provider revocation could not be verified."), { statusCode: 502 });
       }

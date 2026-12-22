@@ -150,9 +150,9 @@ export async function verifyLiveN8n(fetchImpl = fetch, { sandboxReadyMs = SANDBO
   // after the stack is healthy, so early attempts can fail until that is done.
   const deadline = Date.now() + sandboxReadyMs;
   for (;;) {
-    const result = await request("/rest/assistant/settings/verify/sandbox", {}, 310_000);
+    const result = await request("/rest/assistant/settings/verify/sandbox", {}, Math.max(deadline - Date.now(), 1));
     if (result?.data?.ok === true) return;
-    if (Date.now() >= deadline) {
+    if (Date.now() + retryMs >= deadline) {
       const { failure, error } = result?.data ?? {};
       throw new Error(`n8n Assistant sandbox execution failed: ${JSON.stringify({ failure, error }).slice(0, 500)}`);
     }

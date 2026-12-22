@@ -56,8 +56,8 @@ cleanup() {
   return "$cleanup_status"
 }
 
-# Node.js floors from the security release of 2026-12-09
-# (https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
+# Node.js floors from the security release of 2026-12-09 and, for 26, the JSON.parse fix of
+# 2026-12-17 (https://nodejs.org/en/blog/vulnerability).
 # Only lines 24 and 26 are reused. Raise both floors with each Node.js security release.
 # Prints why a Node.js version cannot be reused, or nothing when it can.
 node_version_problem() {
@@ -78,7 +78,7 @@ node_version_problem() {
   done
   case "$major" in
     24) floor_minor=24 floor_patch=0 ;;
-    26) floor_minor=15 floor_patch=0 ;;
+    26) floor_minor=15 floor_patch=1 ;;
     *)
       printf 'Installed Node.js %s is not Node.js 24 or 26, the release lines Relmio reuses\n' "$1"
       return 0
