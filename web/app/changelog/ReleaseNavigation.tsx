@@ -49,7 +49,10 @@ export function ReleaseNavigation({ groups, track }: ReleaseNavigationProps) {
                   <a
                     className={styles.releaseChip}
                     href={`#${release.id}`}
-                    onClick={() => openReleaseNotes(release.id)}
+                    onClick={(event) => {
+                      // A modified click opens another tab or window, so this page stays as it is.
+                      if (!event.metaKey && !event.ctrlKey && !event.shiftKey) openReleaseNotes(release.id);
+                    }}
                     title={release.date ? `${release.version}, ${release.date}` : release.version}
                     aria-current={release.id === activeId ? "true" : undefined}
                   >

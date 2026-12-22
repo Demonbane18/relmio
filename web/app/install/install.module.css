@@ -399,7 +399,8 @@
 }
 
 @media (forced-colors: active) {
-  .toolbox::before {
+  .toolbox::before,
+  .frame {
     display: none;
   }
 

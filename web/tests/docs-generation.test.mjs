@@ -16,6 +16,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   changelogReleases,
   guideSummary,
@@ -187,8 +188,13 @@ test("points guide images at the site: shared figures by name, other images copi
       ["[![Linked][d]](/docs)\n\n[d]: ../src/ui/figures/connect.svg", /standalone/u],
       ["![Missing](images/missing.png)", /must be a file under docs\//u],
       ["![Outside](../README.md)", /must be a file under docs\//u],
+      ["![Outside](%2e%2e/README.md)", /must be a file under docs\//u],
+      ["![Active](images/active.svg)", /use a PNG/u],
     ]) {
-      await writeFixture(fixtureRoot, guide(body));
+      await writeFixture(fixtureRoot, {
+        ...guide(body),
+        "docs/images/active.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script></svg>',
+      });
       await assert.rejects(generate(generatorPath), (error) => message.test(error.stderr), body);
     }
   } finally {
@@ -249,6 +255,7 @@ test("resolves reference images and sorts copied sizes without changing Markdown
     const generator = await writeFixture(root, {
       "docs/getting-started.md": [
         "![Last][Z]", "", "![First][]", "", "![First]", "", "[Link][z]", "",
+        "| Image | Note |", "| --- | --- |", "| ![A\\|B](images/a%20b.png) | Kept |", "",
         "![Diagram][fig]", "", "[fig]: ../src/ui/figures/connect.svg",
         '[z]: images/z.png "Last"', "[first]: <images/a b.png>", "", examples,
       ].join("\n"),
@@ -261,11 +268,13 @@ test("resolves reference images and sorts copied sizes without changing Markdown
       pathToFileURL(join(root, "web/app/docs/generated-content.ts")).href
     );
     const { content } = documentationBySlug.get("getting-started");
-    const html = renderToStaticMarkup(createElement(ReactMarkdown, null, content));
+    const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, content));
     const sources = Array.from(html.matchAll(/<img [^>]*src="([^"]+)"/gu), ([, src]) => src);
     assert.deepEqual(sources, [
-      "/docs-images/images/z.png", "/docs-images/images/a%20b.png", "/docs-images/images/a%20b.png", "/figures/connect.svg",
+      "/docs-images/images/z.png", "/docs-images/images/a%20b.png", "/docs-images/images/a%20b.png",
+      "/docs-images/images/a%20b.png", "/figures/connect.svg",
     ]);
+    assert.match(html, /<td><img [^>]*alt="A\|B"[^>]*\/?><\/td>\s*<td>Kept<\/td>/u, "a pipe in alt text stays in its table cell");
     assert.ok(html.includes('title="Last"'));
     assert.ok(html.includes('href="images/z.png"'), "ordinary links still use the original definition");
     assert.ok(content.includes(examples), "code samples remain unchanged");

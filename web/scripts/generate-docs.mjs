@@ -133,19 +133,13 @@ function normalizeLineEndings(markdown) {
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 
-/** Width and height of a PNG or SVG, so the rendered image reserves its space. */
+/** Width and height of a PNG, so the rendered image reserves its space. An SVG
+    opened on its own can run scripts on this site, so it is never copied. */
 function imageSize(path, contents) {
   if (extname(path) === ".png" && contents.toString("latin1", 12, 16) === "IHDR") {
     return { width: contents.readUInt32BE(16), height: contents.readUInt32BE(20) };
   }
-  if (extname(path) === ".svg") {
-    const root = contents.toString("utf8").match(/<svg\b[^>]*>/u)?.[0] ?? "";
-    const [width, height] = ["width", "height"].map((name) =>
-      Number(root.match(new RegExp(`\\s${name}="(\\d+(?:\\.\\d+)?)"`, "u"))?.[1]),
-    );
-    if (width > 0 && height > 0) return { width, height };
-  }
-  throw new Error(`${relative(repositoryRoot, path)}: use a PNG, or an SVG with width and height.`);
+  throw new Error(`${relative(repositoryRoot, path)}: use a PNG, or a shared figure from src/ui/figures/.`);
 }
 
 function imageSource(root, file) {
@@ -159,7 +153,7 @@ function imageSource(root, file) {
 
 /** Points each image in a guide at the site. A shared figure from src/ui/figures
     becomes /figures/<name>.svg, which the renderer inlines so it follows the
-    theme. Any other image must be a PNG or SVG under docs/; it is copied to
+    theme. Any other image must be a PNG under docs/; it is copied to
     public/docs-images and its size recorded. Every image needs alt text. The
     Markdown keeps relative paths, so GitHub and the npm package show the same
     files. Code blocks are left alone. */
@@ -187,7 +181,7 @@ function rewriteGuide(markdown, sourcePath, images, copies) {
     if (/^[a-z][a-z0-9+.-]*:|^\//iu.test(target)) {
       throw new Error(`${sourcePath}: the image ${target} must use a relative path in the repository.`);
     }
-    const file = resolve(repositoryRoot, dirname(sourcePath), target.split("#", 1)[0]);
+    const file = resolve(repositoryRoot, dirname(sourcePath), decodeURIComponent(target.split("#", 1)[0]));
     let url;
     if (dirname(file) === figuresRoot) {
       const name = basename(file, ".svg");
@@ -210,7 +204,8 @@ function rewriteGuide(markdown, sourcePath, images, copies) {
         copies.set(resolve(imagesRoot, local), contents);
       }
     }
-    result += toMarkdown({ type: "image", alt: node.alt, url, title }).trimEnd();
+    // An escaped pipe reads the same everywhere, and only an escaped one survives in a table cell.
+    result += toMarkdown({ type: "image", alt: node.alt, url, title }).trimEnd().replaceAll("|", "\\|");
   });
   return result + rewriteRepositoryLinks(markdown.slice(cursor));
 }

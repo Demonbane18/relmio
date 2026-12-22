@@ -445,7 +445,9 @@ test("activating the current release again reopens its closed notes without a ha
   }
   const chip = findChip(render());
   assert.ok(chip);
-  chip.props.onClick?.();
+  for (const key of ["metaKey", "ctrlKey", "shiftKey"]) chip.props.onClick({ [key]: true });
+  assert.equal(notes.open, false, "a click that opens another tab leaves this page alone");
+  chip.props.onClick({});
   assert.equal(notes.open, true);
 });
 

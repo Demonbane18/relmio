@@ -772,7 +772,7 @@ How they work:
   `![What it shows](../src/ui/figures/connect.svg)`. GitHub and the npm package
   display the file. `web/scripts/generate-docs.mjs` points the image at the
   figure, and the docs renderer inlines it with the alt text as its label.
-  Other guide images must be PNG or SVG files under `docs/`; the generator
+  Other guide images must be PNG files under `docs/`; the generator
   copies them to `web/public/docs-images` and records their size, and images
   after the first section heading load lazily. Every image needs alt text.
 
