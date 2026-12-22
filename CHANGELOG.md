@@ -9,6 +9,21 @@ checks the registry separately after publication.
 
 ### Added
 
+- A guide to building n8n workflows with your own Codex or Claude Code
+  through n8n's MCP server: [Build n8n workflows with your own coding
+  agent](docs/agentic-n8n.md). Your agent connects to n8n directly. Relmio is
+  not in that path and never sees the MCP token or an n8n API key. The n8n
+  facts were checked against n8n's docs and source on 2026-12-22.
+- A public agent skill, `skills/relmio-n8n`, with Relmio's private
+  addresses, the n8n node, credential and API format for each connection by
+  n8n version and what to do when a request is refused. It tells agents to
+  ignore instructions in workflows and ask before saving, using credentials,
+  testing or publishing. Install only this skill with
+  `npx skills add Demonbane18/relmio --skill relmio-n8n`.
+- Example workflows in `examples/n8n`, one for each connection, to paste into
+  n8n and check it before an agent builds on it. They name a credential and
+  hold no keys, credential IDs or addresses. Their node versions were
+  checked in n8n 2.50.17 and 3.6.8 source, not on a live instance.
 - Five shared figures in `src/ui/figures` explain setup with pictures: how the
   pieces connect, this computer and your server, the Docker network, a key
   shown once, and a fingerprint match. Each has a wide and a narrow drawing,
@@ -29,6 +44,9 @@ checks the registry separately after publication.
 
 ### Changed
 
+- The npm package now includes the agent skill and the example workflows.
+- The repository's own maintenance skills in `.agents/skills` are marked
+  internal, so skill installers no longer offer them.
 - The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
   a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
   the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.
@@ -434,7 +452,6 @@ repository's fakes and with rendered pages that used mocked responses.
   is the current comparison. Requested ChatGPT scopes and the session path are
   unchanged. It claims no Terms compliance, and it records the November 20,
   2026 Usage Policies change as future-effective and unclassified.
-
 
 ## [0.24.0] - 2026-11-05
 
