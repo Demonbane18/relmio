@@ -54,7 +54,7 @@ test("the n8n AI Assistant model check and a two-step tool turn work through the
   assert.ok(JSON.stringify(output.output).includes(TOOL_RESULT));
 });
 
-// From n8n 2.43.7 the Assistant's "Self-hosted or OpenAI-compatible endpoint" option is built as a `custom/` model
+// From n8n 2.43.2 the Assistant's "Self-hosted or OpenAI-compatible endpoint" option is built as a `custom/` model
 // (instance-ai-settings.service.ts:1448-1464): the AI SDK's OpenAI-compatible provider on Chat Completions
 // (model-factory.ts:203-232, 505-509). It sends the instructions as a system message.
 test("the n8n 2.50.9 and 3.5.6 Assistant's self-hosted model check and tool turn work over Chat Completions", async (t) => {

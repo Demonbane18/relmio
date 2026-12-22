@@ -19,7 +19,7 @@ npm run test:n8n-nodes
 node --test test/integration/n8n-nodes/*.test.js
 ```
 
-`run.mjs` needs Linux and a running Docker daemon. It tests the owner's `n8nio/n8n:2.40.7` baseline, the image shipped by the local stack (`LOCAL_N8N_STACK_IMAGES.n8n`), `n8nio/n8n:2.50.9` (the last 2.x release) and `n8nio/n8n:3.5.6` (3.x stable on 2026-12-10), each pinned by digest. The workflows in `n8n/workflows-2.50` run only on 2.50.9 and 3.5.6. For each pinned image, it creates a private network, volume and container named `relmio-n8n-nodes-<random>`, and removes all three when the run ends, even after a failure or Ctrl-C. It reports results by image and digest. It never touches other containers or publishes a port. The 2.50.9 and 3.5.6 runs were added without a local Docker run.
+`run.mjs` needs Linux and a running Docker daemon. It tests the owner's `n8nio/n8n:2.40.7` baseline, `n8nio/n8n:2.42.5` (still run by stacks from earlier releases), the image new local stacks use (`LOCAL_N8N_STACK_IMAGES.n8n`, 2.50.17), `n8nio/n8n:2.50.9` and `n8nio/n8n:3.5.6` (3.x stable on 2026-12-10), each pinned by digest. The workflows in `n8n/workflows-2.50` run only on 2.50 and 3.x. For each pinned image, it creates a private network, volume and container named `relmio-n8n-nodes-<random>`, and removes all three when the run ends, even after a failure or Ctrl-C. It reports results by image and digest. It never touches other containers or publishes a port.
 
 ## What it checks
 
@@ -32,8 +32,8 @@ node --test test/integration/n8n-nodes/*.test.js
 | OpenAI node, Message a model | `n8n/workflows/openai-message.json` | The node returns the answer. |
 | n8n AI Assistant model check and a two-step tool turn | `assistant.test.js` | The AI SDK gets the answer. The second step reaches upstream with the full reasoning item instead of an `item_reference`. |
 | AI Agent 3.1 with the OpenAI Chat Model, Responses API on, the catalog id `gpt-6-astra` and a system message | `n8n/workflows/agent-catalog.json` | As for the Responses agent above. LangChain sends this id's system message with role `system`. |
-| AI Agent 2.2 with the OpenAI Chat Model, Responses API on (2.50.9 and 3.5.6) | `n8n/workflows-2.50/agent-v2-chat.json` | As above. n8n sends it to `/v1/chat/completions`. |
-| AI Agent 3.1 with the Custom Endpoint Chat Model in Chat Completions and in Responses format (2.50.9 and 3.5.6) | `n8n/workflows-2.50/custom-endpoint-*.json` | As above, with the Custom Model Endpoint credential's Bearer token. |
+| AI Agent 2.2 with the OpenAI Chat Model, Responses API on (2.50 and 3.x) | `n8n/workflows-2.50/agent-v2-chat.json` | As above. n8n sends it to `/v1/chat/completions`. |
+| AI Agent 3.1 with the Custom Endpoint Chat Model in Chat Completions and in Responses format (2.50 and 3.x) | `n8n/workflows-2.50/custom-endpoint-*.json` | As above, with the Custom Model Endpoint credential's Bearer token. |
 | The LangChain clients of n8n 2.50.9 and 3.5.6, streaming on and off | `langchain.test.js` | The agent gets the answer and the system prompt reaches upstream as a developer message. A separate `bindTools` call simulates a forced first tool call and checks that neither route sends a named `tool_choice`. |
 | The n8n 2.50.9 and 3.5.6 Assistant: the self-hosted `custom/` model on Chat Completions and an `openai/` model on Responses | `assistant.test.js` | Both tool turns return the answer. The calculator result and developer instructions reach upstream. The self-hosted model check also returns the answer. |
 

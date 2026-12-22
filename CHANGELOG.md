@@ -26,8 +26,8 @@ until you replace them. **Security** lists the steps.
   to Claude through unauthorized means, including services that route requests
   through consumer subscriptions. Anthropic has not said whether an owner-only
   adapter like Relmio's is authorized. SpaceXSI has not approved the Grok
-  route; requests count against your Grok plan and can draw prepaid credit. The
-  checks are `docs/claude-source-check-2026-12-11.md`,
+  route, and how it bills these requests is unconfirmed. The checks are
+  `docs/claude-source-check-2026-12-11.md`,
   `docs/xai-source-check-2026-12-11.md` and
   `docs/openai-source-check-2026-12-22.md`.
 - The Claude guide recommends your own Anthropic API key in n8n's built-in
@@ -60,23 +60,24 @@ until you replace them. **Security** lists the steps.
   companions on this computer stay manageable, although n8n's container has a
   new ID. Removal also works when their Docker network is gone. Setup,
   replacement and model retries still need the n8n container you reviewed.
-- Setting up a self-hosted model on a VPS works again. Since 0.24.0, Relmio
+- Setting up a self-hosted model on a VPS works again. Since 0.22.0, Relmio
   refused the model container it had just started.
 - Qwen3.5 2B, 4B and 9B install again. Ollama had replaced the downloads that
   Relmio approved, so setup failed after the download. An interrupted Qwen3.5
-  setup from an earlier version cannot finish; remove the model and set it up
-  again.
+  download from an earlier version cannot finish; remove the model and set it
+  up again.
 - The ChatGPT plan sidecar accepts system messages and sends them to OpenAI as
   developer messages. Before, n8n's AI Agent failed with model IDs such as
   `gpt-6-astra` whenever it had a system message, as did the Assistant's
-  self-hosted model from n8n 2.43.7 and the OpenAI node's System messages.
+  self-hosted model from n8n 2.43.2 and the OpenAI node's System messages.
 - When a ChatGPT request fails partway, for example at a plan limit, n8n gets
-  the actual error once, with the right recovery, instead of
-  `stream_interrupted`. The sidecar refuses audio, video and hosted-tool
-  history before sending anything to OpenAI.
+  the actual error once, with OpenAI's status for it, instead of
+  `stream_interrupted`. The sidecar refuses audio, video and the history of
+  unsupported hosted tools before sending anything to OpenAI.
 - Local ChatGPT setup prepares its helper before it freezes your sign-in, so a
-  missing image or a file error no longer leaves the sign-in frozen. A cleanup
-  problem no longer hides a sign-out warning.
+  missing image or a file error no longer leaves the sign-in frozen. A Codex
+  key rotation that cannot check the stopped connection starts it again with
+  the old key. A cleanup problem no longer hides a sign-out warning.
 - After a VPS install, the one-time key stays on screen if Relmio cannot check
   the SSH connection again.
 - If a later Relmio pins a newer Claude Code release, a local Claude companion
@@ -108,8 +109,9 @@ until you replace them. **Security** lists the steps.
   [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w).
   Relmio uses `ws` in the local Codex relay and installs it in the ChatGPT
   sidecar.
-- n8n 2.42.5, which earlier local stacks run, is affected by 36 n8n advisories,
-  10 of them high. New stacks use 2.50.17.
+- Local n8n stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5, which
+  misses later security fixes, several of them for high-severity advisories.
+  New stacks use 2.50.17.
 - Local models run on Ollama 0.40.25 instead of 0.34.4, which is affected by
   [CVE-2026-103663](https://nvd.nist.gov/vuln/detail/CVE-2026-103663). An
   existing model keeps its runtime, with a warning. To update it, remove the

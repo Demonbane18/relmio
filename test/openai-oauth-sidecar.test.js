@@ -289,7 +289,8 @@ test("a top-level Responses error ends both text routes once and preserves recov
         assert.match(wire, /^event: error\n/u);
         assert.deepEqual([failure.type, failure.sequence_number, failure.message, failure.code, failure.param],
           ["error", 7, failure.error.message, code ?? null, "tools"]);
-      } else assert.equal(failure.error.param, "tools");
+      }
+      assert.equal(failure.error.param, "tools");
       assert.deepEqual(discovery.entries, [{ model: body.model, accepted: false, outcome: "failed", usage: undefined, code }]);
       assert.deepEqual(discovery.outcomes, []);
     }

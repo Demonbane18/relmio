@@ -458,7 +458,7 @@ const validChatPhase = (item) => finalChatPhase(item) || item.phase === "comment
 
 // openai-node needs a nested error; the AI SDK reads the top-level Responses fields.
 function responseErrorEvent(sequence_number, { code = null, message, param = null }) {
-  return { type: "error", sequence_number, code, message, param, error: { code, message } };
+  return { type: "error", sequence_number, code, message, param, error: { code, message, ...(param && { param }) } };
 }
 // onEnd(outcome, event) reports each terminal point as it is reached; the caller keeps the first.
 function streamResponse(upstream, chat, secrets, onCompleted, onEnd = () => {}) {
