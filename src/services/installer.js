@@ -1467,7 +1467,9 @@ export async function manageVpsSiwcInstallation({
     if (action === "sign-out") {
       // Use the stopped owner's mounted store without starting its services.
       try {
-        const result = await remote.exec(verification.imagesSignOutStopped, { timeoutMs: 90_000 });
+        const result = await remote.exec(verification.imagesSignOutStopped, {
+          timeoutMs: 90_000, input: imageActionInput({ registrationId, action, confirmed }),
+        });
         const missingModule = result.code === 1 && result.stdout.trim() === "" &&
           /^Error: Cannot find module '\/app\/services\/codex-images\.mjs'\r?$/mu.test(result.stderr ?? "");
         const { state, revocation } = readCodexImagesCliResult(result, { allowUnavailable: missingModule });
@@ -1553,7 +1555,8 @@ export async function getVpsCodexImagesStatus({ remote, networkName, reviewedTar
   if (owner.registrationId !== registrationId || !owner.running) {
     throw new Error("The installed SIWC sidecar is not running for the reviewed account.");
   }
-  return { ...await runCodexImagesCommand(remote, verification.imagesStatus, { allowUnavailable: true }),
+  const input = imageActionInput({ registrationId, action: "status" });
+  return { ...await runCodexImagesCommand(remote, verification.imagesStatus, { input, allowUnavailable: true }),
     containerId: owner.containerId };
 }
 
@@ -1562,8 +1565,7 @@ export async function changeVpsCodexImages({
 }) {
   if (!Object.hasOwn(CODEX_IMAGES_COMMANDS, action)) throw new TypeError("The image sign-in action is invalid.");
   const fullReview = action !== "login-poll" && action !== "login-cancel";
-  const input = imageActionInput({ action, attemptId, revocationId, confirmed });
-  validateSiwcRegistrationId(registrationId);
+  const input = imageActionInput({ registrationId, action, attemptId, revocationId, confirmed });
   if (!DOCKER_ID.test(expectedContainerId)) throw new TypeError("The reviewed sidecar container is invalid.");
   validateReviewedTarget(remote, reviewedTarget, networkName);
   const verification = createVerificationCommands();

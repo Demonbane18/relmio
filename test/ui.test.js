@@ -379,7 +379,7 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
   const images = vm.runInNewContext(`${script.slice(start, end)}; ({ renderVpsInstallImages, pollVpsOwnerImages, changeVpsOwnerImages });`,
     context, { filename: "vps-ready-images.vm.js", timeout: 1_000 });
   element("result-key").textContent = "one-time-client-key";
-  const pending = { state: "pending", pending: { userCode: "ABCD-1234",
+  const pending = { state: "pending", targetId: "image-review-one", pending: { userCode: "ABCD-1234",
     attemptId: "bca71292-ef76-4098-8524-76955ef274c7",
     verificationUrl: "https://auth.openai.com/codex/device", expiresAt: "2026-10-08T12:15:00.000Z" } };
   images.renderVpsInstallImages({ images: { state: "pending", pending: { ...pending.pending, polling: false } } });
@@ -403,6 +403,7 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(statusReads(), 1, "one tick per return to the tab");
   assert.equal(calls.find(([path]) => path === "/api/siwc/vps/images/login-status")[1].body.attemptId, pending.pending.attemptId);
+  assert.equal(calls.find(([path]) => path === "/api/siwc/vps/images/login-status")[1].body.targetId, pending.targetId);
   assert.equal(element("result-images-pending").hidden, true);
   assert.match(element("result-images-status").textContent, /Codex image sign-in complete for images@example\.test \(plus\).*gpt-image-2.*not been tested/u);
   assert.equal(element("result-key").textContent, "one-time-client-key");
@@ -417,6 +418,7 @@ test("VPS Ready shows image code, polls to completion, and keeps one-time key vi
   const cancel = calls.find(([path]) => path === "/api/siwc/vps/images/action")[1].body;
   assert.equal(cancel.confirmed, true);
   assert.equal(cancel.attemptId, pending.pending.attemptId);
+  assert.equal(cancel.targetId, pending.targetId);
   assert.match(element("result-images-status").textContent, /Sidecar installed\. Image generation is off/u);
   assert.equal(element("result-images-pending").hidden, true);
   assert.equal(element("result-key").textContent, "one-time-client-key");

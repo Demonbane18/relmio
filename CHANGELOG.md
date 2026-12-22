@@ -32,9 +32,12 @@ checks the registry separately after publication.
   image sign-in. Update the installed sidecar to get this protection. If
   Relmio cannot tell which connection owns an older sign-in, images stay off
   until you sign in again. A failed image revocation leaves only a refresh
-  token for a retry. You can delete it without confirming revocation.
-- Checking image status no longer changes saved sign-ins. Cancelling now
-  needs confirmation and only affects the code you reviewed.
+  token for a retry, with no automatic deletion date. Relmio keeps it until
+  OpenAI returns HTTP 200 or you delete it.
+- Checking image status no longer changes saved sign-ins. A review in
+  another tab invalidates older approvals. Cancelling needs confirmation
+  and only affects the code you reviewed. A clock change cannot interrupt
+  a live refresh, and temporary read errors no longer erase the sign-in.
 
 ## [0.25.2] - 2026-12-22
 

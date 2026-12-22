@@ -443,7 +443,7 @@
                         <p id="vps-owner-refresh-next" class="rm-small" hidden></p>
                         <label class="rm-check">
                           <input id="vps-owner-confirm" type="checkbox" />
-                          <span>I approve stopping only this owned sidecar to change its ChatGPT session. Sign-out also tries to revoke image access. If that fails, Relmio may keep the image refresh token for a retry. Check both results. n8n will not be stopped or restarted.</span>
+                          <span>I approve stopping only this owned sidecar to change its ChatGPT session. Sign-out also tries to revoke image access. If that fails, the image refresh token may stay until OpenAI confirms a retry or I delete it. No automatic deletion date. Check both results. n8n will not be stopped or restarted.</span>
                         </label>
                         <label id="vps-owner-background-row" class="rm-check" hidden>
                           <input id="vps-owner-background-confirm" type="checkbox" />
@@ -486,7 +486,7 @@
                           <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route.</li>
                           <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
                           <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
-                          <li>Sign in with the same ChatGPT account as this sidecar. In n8n, choose the model gpt-image-2.</li>
+                          <li>Sign in with the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match. In n8n, choose gpt-image-2.</li>
                         </ul>
                         <div id="vps-owner-images-off" hidden>
                           <label class="rm-check">
@@ -507,14 +507,15 @@
                         <div id="vps-owner-images-on" hidden>
                           <label class="rm-check">
                             <input id="vps-owner-images-signout-confirm" type="checkbox" />
-                            <span>I approve signing out of images on this server. If revocation fails, Relmio keeps the refresh token only so I can retry.</span>
+                            <span>I approve signing out of images on this server. If revocation fails, Relmio keeps the refresh token only for a retry, with no automatic deletion date. It stays until OpenAI confirms (HTTP 200) or I choose Delete retry token.</span>
                           </label>
                           <button id="vps-owner-images-signout" class="rm-button rm-button--sm" type="button" disabled>Sign out of images</button>
                           <div id="vps-owner-images-forget-row" hidden>
                             <label class="rm-check">
                               <input id="vps-owner-images-forget-confirm" type="checkbox" />
-                              <span>Delete the saved retry token without revoking it. The sign-in may stay valid at OpenAI until it expires or I end it in ChatGPT settings.</span>
+                              <span>Delete the saved retry token without revoking it. The image sign-in may remain valid at OpenAI.</span>
                             </label>
+                            <p class="rm-small">Retry before deleting. ChatGPT's Active sessions does not manage Codex CLI sessions. If you can no longer retry, contact <a class="rm-link" href="https://help.openai.com/en/articles/6614161-how-can-i-contact-support" target="_blank" rel="noopener noreferrer">OpenAI Support<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
                             <button id="vps-owner-images-forget" class="rm-button rm-button--danger" type="button" disabled>Delete retry token</button>
                           </div>
                         </div>
@@ -625,7 +626,7 @@
                       <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
                       <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
                       <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
-                      <li>Use the same ChatGPT account as this sidecar. Relmio does not verify that the accounts match.</li>
+                      <li>Use the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match.</li>
                       <li>Image requests send your prompt and any reference images to OpenAI.</li>
                     </ul>
                     <label class="rm-check setup-approval">

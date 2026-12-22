@@ -1,3 +1,5 @@
+import { validateSiwcRegistrationId } from "./safety.js";
+
 // Reads the sidecar's Codex image CLI result for both the VPS and the local sidecar. The CLI
 // prints one JSON line; only known fields leave here, never its message or stderr.
 const STATES = new Set(["off", "pending", "signed-in", "reauthorize"]);
@@ -5,6 +7,7 @@ const MAX_OUTPUT_BYTES = 4096;
 const VERIFICATION_URL = "https://auth.openai.com/codex/device";
 // Local text for CLI codes a person can act on.
 const ERRORS = new Map([
+  ["images_registration_changed", "The installed ChatGPT connection changed. Check image generation again."],
   ["images_attempt_changed", "The pending image sign-in changed. Check image generation again."],
   ["images_revocation_pending", "Sign out of images to retry revocation before signing in again."],
   ["images_device_login_disabled", "Codex device code sign-in is off for this account. Turn it on in ChatGPT security settings, or ask your workspace admin, then try again."],
@@ -14,15 +17,16 @@ const ERRORS = new Map([
 export const validImageAttempt = value => typeof value === "string" &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value);
 
-export function imageActionInput({ action, attemptId, revocationId, confirmed }) {
-  if (action !== "login-poll" && confirmed !== true) throw new Error("Confirm the Codex image sign-in change first.");
+export function imageActionInput({ registrationId, action, attemptId, revocationId, confirmed }) {
+  validateSiwcRegistrationId(registrationId);
+  if (action !== "status" && action !== "login-poll" && confirmed !== true) throw new Error("Confirm the Codex image sign-in change first.");
   if (action === "forget-revocation" || action === "sign-out" && revocationId !== undefined) {
     if (!validImageAttempt(revocationId)) throw new TypeError("The image sign-out selection is invalid.");
-    return JSON.stringify({ revocationId, confirmed });
+    return JSON.stringify({ registrationId, revocationId, confirmed });
   }
-  if (action !== "login-cancel" && action !== "login-poll") return undefined;
+  if (action !== "login-cancel" && action !== "login-poll") return JSON.stringify({ registrationId });
   if (!validImageAttempt(attemptId)) throw new TypeError("The pending image sign-in is invalid.");
-  return JSON.stringify({ attemptId, confirmed: action === "login-cancel" });
+  return JSON.stringify({ registrationId, attemptId, confirmed: action === "login-cancel" });
 }
 
 export function readCodexImagesCliResult(result, { allowUnavailable = false } = {}) {

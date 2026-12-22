@@ -1303,7 +1303,8 @@ test("VPS install opt-in starts image sign-in on reviewed target and keeps SSH f
   assert.equal(installed.status, 200);
   const result = await installed.json();
   assert.equal(result.clientCredential, "k".repeat(43));
-  assert.deepEqual(result.images, { state: "pending", pending: {
+  assert.ok(result.images.targetId);
+  assert.deepEqual(result.images, { state: "pending", targetId: result.images.targetId, pending: {
     userCode: "ABCD-1234", verificationUrl: "https://auth.openai.com/codex/device",
     expiresAt: imagesPending.expiresAt, attemptId: imagesPending.attemptId } });
   assert.equal(calls[0][1].reviewedTarget.host, exampleHost);
@@ -1314,11 +1315,28 @@ test("VPS install opt-in starts image sign-in on reviewed target and keeps SSH f
   assert.equal(calls[1][1].confirmed, true);
   assert.equal(remote.closed, false);
   const poll = await api(wizard.origin, "/api/siwc/vps/images/login-status", {
-    method: "POST", headers: setup.originHeader, body: JSON.stringify({ attemptId: imagesPending.attemptId }) });
+    method: "POST", headers: setup.originHeader, body: JSON.stringify({ targetId: result.images.targetId, attemptId: imagesPending.attemptId }) });
   assert.equal(poll.status, 200);
   assert.equal((await poll.json()).state, "signed-in");
   assert.equal(calls[2][0], "login-poll");
   assert.equal(remote.closed, true);
+});
+
+test("VPS installation cannot replace or adopt a different pending image sign-in", async t => {
+  const { services, remote } = createServices();
+  let changes = 0;
+  services.getVpsCodexImagesStatus = async () => ({ ...imagesSecrets, state: "pending", pending: imagesPending });
+  services.changeVpsCodexImages = async () => { changes++; return { ...imagesSecrets, state: "pending", pending: imagesPending }; };
+  const wizard = await startWizardServer({ sessionToken, services });
+  t.after(() => wizard.close());
+  const setup = await prepareVpsNetwork(wizard.origin, { sidecarPlan: true });
+  const installed = await api(wizard.origin, "/api/install", { method: "POST",
+    headers: setup.originHeader, body: createVpsInstallBody(setup, { imagesConsent: true }) });
+  const result = await installed.json();
+  assert.equal(changes, 0);
+  assert.equal(remote.closed, true);
+  assert.equal(result.images, undefined);
+  assert.equal(result.clientCredential, "k".repeat(43));
 });
 
 test("VPS image polling failure releases the kept install connection", async (t) => {
@@ -1331,11 +1349,13 @@ test("VPS image polling failure releases the kept install connection", async (t)
   const wizard = await startWizardServer({ sessionToken, services });
   t.after(() => wizard.close());
   const setup = await prepareVpsNetwork(wizard.origin, { sidecarPlan: true });
-  assert.equal((await api(wizard.origin, "/api/install", { method: "POST",
-    headers: setup.originHeader, body: createVpsInstallBody(setup, { imagesConsent: true }) })).status, 200);
+  const installed = await api(wizard.origin, "/api/install", { method: "POST",
+    headers: setup.originHeader, body: createVpsInstallBody(setup, { imagesConsent: true }) });
+  assert.equal(installed.status, 200);
+  const { images } = await installed.json();
   assert.equal(remote.closed, false);
   const poll = await api(wizard.origin, "/api/siwc/vps/images/login-status", {
-    method: "POST", headers: setup.originHeader, body: JSON.stringify({ attemptId: imagesPending.attemptId }) });
+    method: "POST", headers: setup.originHeader, body: JSON.stringify({ targetId: images.targetId, attemptId: imagesPending.attemptId }) });
   assert.equal(poll.ok, false);
   assert.equal((await poll.text()).includes("must-not-leak"), false);
   assert.equal(remote.closed, true);
@@ -3730,8 +3750,9 @@ test("VPS image status needs the reviewed owner and returns only validated add-o
   assert.equal(signedIn.status, 200);
   const signedInText = await signedIn.text();
   assert.equal(signedInText.includes("must-not-leak"), false);
-  assert.deepEqual(JSON.parse(signedInText), { state: "signed-in",
-    account: { email: "images@example.test", planType: "plus" } });
+  const { targetId, ...signedInView } = JSON.parse(signedInText);
+  assert.ok(targetId);
+  assert.deepEqual(signedInView, { state: "signed-in", account: { email: "images@example.test", planType: "plus" } });
   assert.equal(calls[0].registrationId, siwcAccount.registrationId);
   assert.equal(calls[0].networkName, "proxy");
   assert.equal(calls[0].reviewedTarget.n8nContainerId, "a".repeat(64));
@@ -3741,7 +3762,9 @@ test("VPS image status needs the reviewed owner and returns only validated add-o
   assert.equal(pending.status, 200);
   const pendingText = await pending.text();
   assert.equal(pendingText.includes("must-not-leak"), false);
-  assert.deepEqual(JSON.parse(pendingText), { state: "pending", pending: { userCode: "ABCD-1234",
+  const { targetId: pendingId, ...pendingView } = JSON.parse(pendingText);
+  assert.notEqual(pendingId, targetId);
+  assert.deepEqual(pendingView, { state: "pending", pending: { userCode: "ABCD-1234",
     attemptId: imagesPending.attemptId, polling: false,
     verificationUrl: "https://auth.openai.com/codex/device", expiresAt: "2026-10-06T12:15:00.000Z" } });
 
@@ -3759,7 +3782,27 @@ test("VPS image status needs the reviewed owner and returns only validated add-o
     assert.equal((await response.text()).includes("must-not-leak"), false);
   }
   // A rejected status leaves no target an image action could use.
-  assert.equal((await images.post("/api/siwc/vps/images/action", { action: "login-start", confirmed: true })).status, 409);
+  assert.equal((await images.post("/api/siwc/vps/images/action", { action: "login-start", confirmed: true, targetId: pendingId })).status, 409);
+});
+
+test("VPS image approvals from another tab never follow the latest reviewed registration", async t => {
+  const mutations = [];
+  const images = await startOwnerAddonWizard(t, {
+    async getVpsCodexImagesStatus() { return { ...imagesSecrets, state: "off" }; },
+    async changeVpsCodexImages(input) { mutations.push(input); return { ...imagesSecrets, state: "off" }; },
+  });
+  await images.reviewOwner();
+  const first = await (await images.checkImages()).json();
+  const other = await (await images.post("/api/siwc/vps/images/status", { ...imagesTarget, registrationId: "another_registration" })).json();
+  for (const action of ["login-start", "sign-out"]) {
+    const stale = await images.post("/api/siwc/vps/images/action", { action, confirmed: true, targetId: first.targetId });
+    assert.equal(stale.status, 409);
+  }
+  assert.equal(mutations.length, 0);
+  assert.notEqual(first.targetId, other.targetId);
+  assert.equal((await images.post("/api/siwc/vps/images/action",
+    { action: "login-start", confirmed: true, targetId: other.targetId })).status, 200);
+  assert.equal(mutations[0].registrationId, "another_registration");
 });
 
 test("VPS image cancellation refuses false consent, stale tabs and a status-only poll", async t => {
@@ -3773,12 +3816,13 @@ test("VPS image cancellation refuses false consent, stale tabs and a status-only
     },
   });
   await images.reviewOwner();
-  assert.equal((await images.checkImages()).status, 200);
-  const cancel = (confirmed, attemptId) => images.post("/api/siwc/vps/images/action", { action: "login-cancel", confirmed, attemptId });
+  const { targetId } = await (await images.checkImages()).json();
+  const cancel = (confirmed, attemptId) => images.post("/api/siwc/vps/images/action", { action: "login-cancel", confirmed, attemptId, targetId });
+  assert.equal((await images.post("/api/siwc/vps/images/action", { action: "sign-out", confirmed: true, targetId })).status, 409);
   assert.equal((await cancel(false)).status, 400);
   assert.equal((await cancel(false, imagesPending.attemptId)).status, 400);
   assert.equal((await cancel(true, "2a0f1499-c9c0-45ca-bfd3-80f9683bd229")).status, 409);
-  assert.equal((await images.post("/api/siwc/vps/images/login-status", { attemptId: imagesPending.attemptId })).status, 409);
+  assert.equal((await images.post("/api/siwc/vps/images/login-status", { targetId, attemptId: imagesPending.attemptId })).status, 409);
   assert.equal(changes, 0);
   assert.equal((await cancel(true, imagesPending.attemptId)).status, 200);
   assert.equal(changes, 1);
@@ -3796,12 +3840,13 @@ test("VPS image actions need confirmation and a live target; a finished sign-in 
       return { ...imagesSecrets, ...result };
     },
   });
-  const act = (body) => images.post("/api/siwc/vps/images/action", body);
-  const poll = () => images.post("/api/siwc/vps/images/login-status", { attemptId: imagesPending.attemptId });
+  let targetId = "unreviewed";
+  const act = (body) => images.post("/api/siwc/vps/images/action", { targetId, ...body });
+  const poll = () => images.post("/api/siwc/vps/images/login-status", { targetId, attemptId: imagesPending.attemptId });
 
   assert.equal((await act({ action: "login-start", confirmed: true })).status, 409);
   await images.reviewOwner();
-  assert.equal((await images.checkImages()).status, 200);
+  targetId = (await (await images.checkImages()).json()).targetId;
   for (const body of [{ action: "login-start", confirmed: false }, { action: "login-start" },
     { action: "login-poll", confirmed: true }, { action: "sign-out", confirmed: "true" }]) {
     assert.equal((await act(body)).status, 400, JSON.stringify(body));
@@ -3837,7 +3882,7 @@ test("VPS image actions need confirmation and a live target; a finished sign-in 
   images.remote.closed = false;
   await images.connect();
   await images.reviewOwner();
-  assert.equal((await images.checkImages()).status, 200);
+  targetId = (await (await images.checkImages()).json()).targetId;
   const cancel = () => act({ action: "login-cancel", confirmed: true, attemptId: imagesPending.attemptId });
   assert.equal((await cancel()).status, 409);
   assert.equal((await act({ action: "login-start", confirmed: true })).status, 200);
@@ -3862,9 +3907,9 @@ test("VPS retry credential deletion needs explicit consent and the reviewed retr
   });
   await images.reviewOwner();
   const view = await (await images.checkImages()).json();
-  assert.deepEqual(view, { state: "reauthorize", revocation: "unconfirmed", revocationId });
+  assert.deepEqual(view, { state: "reauthorize", revocation: "unconfirmed", revocationId, targetId: view.targetId });
   const forget = (confirmed, id) => images.post("/api/siwc/vps/images/action",
-    { action: "forget-revocation", confirmed, revocationId: id });
+    { action: "forget-revocation", confirmed, revocationId: id, targetId: view.targetId });
   assert.equal((await forget(false, revocationId)).status, 400);
   assert.equal((await forget(true, imagesPending.attemptId)).status, 409);
   assert.equal(changes.length, 0);
@@ -3885,11 +3930,12 @@ test("VPS image sign-out is confirmed, always detaches SSH and needs a target fr
       return { ...imagesSecrets, state: "off", revocation: "unconfirmed" };
     },
   });
-  const signOut = (confirmed) => images.post("/api/siwc/vps/images/action", { action: "sign-out", confirmed });
+  let targetId;
+  const signOut = (confirmed) => images.post("/api/siwc/vps/images/action", { action: "sign-out", confirmed, targetId });
 
   await images.reviewOwner();
-  assert.equal((await images.checkImages()).status, 200);
-  assert.equal((await images.post("/api/siwc/vps/images/login-status", { attemptId: imagesPending.attemptId })).status, 409);
+  targetId = (await (await images.checkImages()).json()).targetId;
+  assert.equal((await images.post("/api/siwc/vps/images/login-status", { targetId, attemptId: imagesPending.attemptId })).status, 409);
   assert.equal((await signOut(false)).status, 400);
   assert.equal((await images.post("/api/disconnect", {})).status, 200);
   images.remote.closed = false;
@@ -3898,7 +3944,7 @@ test("VPS image sign-out is confirmed, always detaches SSH and needs a target fr
   assert.equal(changes.length, 0);
 
   await images.reviewOwner();
-  assert.equal((await images.checkImages()).status, 200);
+  targetId = (await (await images.checkImages()).json()).targetId;
   const signedOut = await signOut(true);
   assert.equal(signedOut.status, 200);
   const text = await signedOut.text();
@@ -3910,7 +3956,7 @@ test("VPS image sign-out is confirmed, always detaches SSH and needs a target fr
   images.remote.closed = false;
   await images.connect();
   await images.reviewOwner();
-  assert.equal((await images.checkImages()).status, 200);
+  targetId = (await (await images.checkImages()).json()).targetId;
   failSignOut = true;
   assert.equal((await signOut(true)).ok, false);
   assert.equal(changes.length, 2);
@@ -4036,7 +4082,7 @@ test("VPS model checks need confirmation, a live stored target and a confirmed r
     enabled: true, expectedContainerId: imagesContainerId, confirmed: true });
   assert.equal(changes[0].reviewedTarget.n8nContainerId, "a".repeat(64));
   // The change is a remote write under the mutation lock, so other reviewed targets need a fresh check.
-  assert.equal((await models.post("/api/siwc/vps/images/action", { action: "login-start", confirmed: true })).status, 409);
+  assert.equal((await models.post("/api/siwc/vps/images/action", { action: "login-start", confirmed: true, targetId: "expired" })).status, 409);
 
   // A confirmed change keeps a fresh target; one the sidecar did not apply fails and drops it.
   assert.equal((await change({ enabled: false, confirmed: true })).status, 200);

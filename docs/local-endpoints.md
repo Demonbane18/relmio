@@ -331,7 +331,8 @@ the same opt-in add-on as on a VPS. Read these points first:
   Turn this on only if nobody else uses it.
 - Device code sign-in must be on in ChatGPT security settings, or allowed by
   your workspace admin.
-- Sign in with the same ChatGPT account as this sidecar.
+- Sign in with the same ChatGPT account as this sidecar. Relmio cannot
+  verify that the two accounts match.
 
 The easiest time to turn it on is while you set up the sidecar. On the review
 step, open **Image generation (optional)**, read the notes and select **I
@@ -373,13 +374,18 @@ images on this computer**, then choose **Sign out of images**. Relmio turns
 off images and asks OpenAI to revoke the sign-in. If the request fails,
 the sidecar keeps only the refresh token for **Retry image sign-out**.
 It cannot renew the sign-in or make images with that token.
+There is no automatic deletion date. The token stays until OpenAI returns
+HTTP 200 or you choose **Remove bridge**. Retry before removing the bridge.
 
 **Sign out and revoke** and **Remove bridge** try image sign-out first and
 report the result. If the helper cannot run, **Remove bridge** keeps the
 volume so you can try again. If the helper runs but OpenAI does not confirm
 revocation, removal still deletes the bridge and its volume, including any
-retry token. The sign-in may stay valid at OpenAI until it expires or you
-end it in ChatGPT settings. **Pause plan use** keeps the image sign-in.
+retry token. The image sign-in may remain valid at OpenAI. ChatGPT's
+[Active sessions](https://help.openai.com/articles/20001257) does not manage
+Codex CLI sessions. If no retry remains, contact
+[OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
+**Pause plan use** keeps the image sign-in.
 
 ## SuperGrok OAuth for n8n
 
