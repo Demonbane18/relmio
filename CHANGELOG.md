@@ -39,6 +39,23 @@ checks the registry separately after publication.
   limits.
   Relmio runs nothing for these routes and never sees the key. The guide also
   says why Relmio offers no Google plan sign-in.
+- Five shared figures in `src/ui/figures` explain setup with pictures: how the
+  pieces connect, this computer and your server, the Docker network, a key
+  shown once, and a fingerprint match. Each has a wide and a narrow drawing,
+  so labels stay readable from a 240 px help panel to a docs page. They follow
+  the Light and Dark theme choice, keep their labels as text, and work under
+  the wizard's strict content policy through the new `/figures.js` loader.
+- The site's guides show images and figures. Getting started, VPS and n8n, and
+  Configure n8n each gain a figure for the step they explain. On GitHub and in
+  the npm package the same Markdown shows the figure as an image.
+- The home page's How it works section now lists every route in two groups,
+  For n8n and For developers, adds SuperGrok for n8n, and describes the
+  ChatGPT route as SIWC plan use. A connect figure shows how the pieces join,
+  with one short packet trip when it first comes into view.
+- Home and install explain which setups need n8n in Docker, root SSH access
+  or a provider plan. Install flags the policy risks of experimental Claude and
+  SuperGrok connections. You can jump to your terminal choice and see what
+  happens after you run the command.
 - **Update n8n** upgrades a verified local one-click stack after you confirm
   a few minutes of downtime. Relmio uses a checked copy of your data, keeps
   the original and its encryption key, and offers recovery after interruption.
@@ -69,6 +86,12 @@ checks the registry separately after publication.
 - Claude setup on a VPS now asks you to review Claude Code settings and use
   only your own plan. Anthropic has not confirmed this use is allowed, and
   access may stop. All four checks and final confirmation are still required.
+- The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
+  a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
+  the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.
+- The changelog page shows the newest three releases and folds older release
+  notes under their headings. Every release link still lands on its heading
+  and opens its notes.
 
 ### Fixed
 
@@ -92,6 +115,8 @@ checks the registry separately after publication.
   previous companion instead of removing it.
   The server wizard now shows a new sandbox key only once, in the settings
   you can copy into n8n.
+- Links to subsections in the guides now reach their headings. Selecting the
+  same release again reopens its notes after you close them.
 - Local n8n recovery can finish after a reboot or an interruption during
   container creation. The dashboard keeps checking progress after a lost
   connection and shows saved copies separately when it cannot confirm the

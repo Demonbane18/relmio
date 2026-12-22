@@ -50,6 +50,10 @@
   --rm-brand-pine: #12211f;
   /* The mascot's blue sleep cap from the night scene. Illustration only. */
   --rm-brand-cap: oklch(58% 0.08 230);
+  /* Line colors for the shared figures (src/ui/figures). Illustration only,
+     never UI state. */
+  --rm-figure-sage: #46704f;
+  --rm-figure-gold: #7d6200;
 
   /* Surfaces: pastel green. Panels are a lighter green than the page. */
   --rm-canvas: #e5f4ce;
@@ -245,6 +249,8 @@
   --rm-shadow-sm: 0 1px 2px rgb(0 0 0 / 50%);
   --rm-shadow-md: 0 1px 2px rgb(0 0 0 / 45%), 0 14px 36px -16px rgb(0 0 0 / 80%);
   --rm-shadow-lg: 0 2px 8px rgb(0 0 0 / 50%), 0 30px 70px -30px rgb(0 0 0 / 90%);
+  --rm-figure-sage: #8fa58b;
+  --rm-figure-gold: #e3c15f;
   --rm-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b4a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
@@ -283,6 +289,8 @@
     --rm-shadow-sm: 0 1px 2px rgb(0 0 0 / 50%);
     --rm-shadow-md: 0 1px 2px rgb(0 0 0 / 45%), 0 14px 36px -16px rgb(0 0 0 / 80%);
     --rm-shadow-lg: 0 2px 8px rgb(0 0 0 / 50%), 0 30px 70px -30px rgb(0 0 0 / 90%);
+    --rm-figure-sage: #8fa58b;
+    --rm-figure-gold: #e3c15f;
     --rm-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b4a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 }
@@ -2735,6 +2743,89 @@ a.rm-chip:hover {
   --rm-icon: var(--rm-icon-github);
 }
 
+/* Figures ----------------------------------------------------------------- */
+
+/* Shared drawings from src/ui/figures, inlined into the page so they follow the
+   theme. Each figure has a wide and a narrow drawing; the figure's own width
+   picks one, so labels stay readable from 240 px up. The files carry the light
+   colors for standalone viewing; these rules repaint them from theme tokens.
+   See DESIGN.md, Figures. */
+.rm-figure {
+  container-type: inline-size;
+  margin: 0;
+}
+
+.rm-figure__art {
+  display: grid;
+  justify-items: center;
+}
+
+.rm-fig {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--rm-font-sans);
+}
+
+.rm-fig--wide {
+  max-width: var(--rm-figure-max, 45rem);
+}
+
+.rm-fig--narrow {
+  display: none;
+  max-width: 20rem;
+}
+
+@container (max-width: 32.49rem) {
+  .rm-fig--wide {
+    display: none;
+  }
+
+  .rm-fig--narrow {
+    display: block;
+  }
+}
+
+.rm-fig .rm-fig-bg {
+  fill: none;
+}
+
+.rm-fig .rm-fig-tile {
+  fill: var(--rm-surface);
+}
+
+.rm-fig .rm-fig-zone {
+  fill: var(--rm-surface-muted);
+}
+
+.rm-fig .rm-fig-line {
+  stroke: var(--rm-ink-muted);
+}
+
+.rm-fig .rm-fig-sage {
+  stroke: var(--rm-figure-sage);
+}
+
+.rm-fig .rm-fig-gold {
+  stroke: var(--rm-figure-gold);
+}
+
+.rm-fig .rm-fig-dot {
+  fill: var(--rm-figure-gold);
+}
+
+.rm-fig .rm-fig-ink {
+  fill: var(--rm-ink);
+}
+
+.rm-fig .rm-fig-muted {
+  fill: var(--rm-ink-muted);
+}
+
+.rm-fig .rm-fig-caption {
+  fill: var(--rm-figure-sage);
+}
+
 /* Forced colors, print --------------------------------------------------- */
 
 @media (forced-colors: active) {
@@ -2803,6 +2894,24 @@ a.rm-chip:hover {
   .rm-stepper__item:not(:last-child)::after {
     background: CanvasText;
     forced-color-adjust: none;
+  }
+
+  /* Figures keep their labels and outlines in system colors. The doorway,
+     the mascot and terminal panels keep their own colors. */
+  .rm-fig {
+    forced-color-adjust: none;
+  }
+
+  .rm-fig :is(.rm-fig-tile, .rm-fig-zone) {
+    fill: Canvas;
+  }
+
+  .rm-fig :is(.rm-fig-line, .rm-fig-sage, .rm-fig-gold) {
+    stroke: CanvasText;
+  }
+
+  .rm-fig :is(.rm-fig-ink, .rm-fig-muted, .rm-fig-caption, .rm-fig-dot) {
+    fill: CanvasText;
   }
 }
 

@@ -4,12 +4,13 @@ import { CopyCommand } from "../components/CopyCommand";
 import { classNames } from "../components/ui/classNames";
 import { CopyButton } from "../components/ui/CopyButton";
 import { Icon } from "../components/ui/Icon";
+import { WhatYouNeed } from "../components/WhatYouNeed";
 import site from "../site.module.css";
 import styles from "./install.module.css";
 
 export const metadata = pageMetadata(
   "Install Relmio for self-hosted n8n",
-  "Install the local Relmio wizard with Homebrew, macOS/Linux, PowerShell, Command Prompt, or NPX. It changes nothing until you approve the exact plan.",
+  "Install the local Relmio wizard with Homebrew, macOS/Linux, PowerShell, Command Prompt, or NPX. Review the plan before Relmio writes to your server.",
   "/install",
 );
 
@@ -39,10 +40,18 @@ export default function InstallPage() {
             </h1>
             <p className={styles.lede}>
               Connect a compatible self-hosted n8n setup from your own computer. Relmio
-              inspects the target first and changes nothing until you approve the exact plan.
+              inspects the target first. You approve the exact plan before it writes to your server.
             </p>
           </div>
+          <div className="rm-cluster">
+            <a className="rm-button rm-button--primary" href="#install-command">
+              Choose your terminal
+              <Icon name="terminal" size="sm" />
+            </a>
+          </div>
         </section>
+
+        <WhatYouNeed headingLevel={2} showProviderRisks />
 
         <section
           className={styles.toolbox}
@@ -64,6 +73,52 @@ export default function InstallPage() {
                 <span>{text}</span>
               </li>
             ))}
+          </ol>
+        </section>
+
+        <section className={classNames(styles.afterRun, site.reveal)} aria-labelledby="after-run-title">
+          <h2 className={styles.referenceTitle} id="after-run-title">
+            After you run the command
+          </h2>
+          {/* Drawn frames, not screenshots, so they stay true to the current
+              release. The step text carries the meaning. */}
+          <ol className={styles.frames}>
+            <li>
+              <div className={classNames(styles.frame, styles.frameTerminal)} aria-hidden="true">
+                <span className={styles.frameDots} />
+                <strong>Relmio</strong>
+                <span className={styles.frameMuted}>Keep this Terminal window open</span>
+                <span className={classNames(styles.frameBar, styles.frameBarShort)} />
+              </div>
+              <strong>Relmio starts in your terminal</strong>
+              <span>With Homebrew, run <code>relmio</code> after installation. Keep the terminal open while you use the wizard.</span>
+            </li>
+            <li>
+              <div className={styles.frame} aria-hidden="true">
+                <span className={styles.frameChrome}>
+                  <span className={styles.frameDots} />
+                  <span className={styles.frameAddress}>127.0.0.1</span>
+                </span>
+                <span className={styles.frameBar} />
+                <span className={classNames(styles.frameBar, styles.frameBarShort)} />
+                <span className={styles.frameBlock} />
+              </div>
+              <strong>Your browser opens the wizard</strong>
+              <span>It runs at 127.0.0.1, only on this computer.</span>
+            </li>
+            <li>
+              <div className={styles.frame} aria-hidden="true">
+                <strong className={styles.frameTitle}>Choose your setup</strong>
+                {[true, false, false].map((selected, index) => (
+                  <span key={index} className={classNames(styles.frameChoice, selected && styles.frameChoiceSelected)}>
+                    <span className={styles.frameChoiceIcon} />
+                    <span className={classNames(styles.frameBar, index === 1 && styles.frameBarShort)} />
+                  </span>
+                ))}
+              </div>
+              <strong>Choose your setup</strong>
+              <span>Pick where n8n runs. Review the plan and confirm before Relmio writes to your server.</span>
+            </li>
           </ol>
         </section>
 
@@ -154,8 +209,8 @@ export default function InstallPage() {
                   credential.
                 </p>
                 <p>
-                  ChatGPT/Codex sign-in tokens expire. The Codex authentication guide describes automatic
-                  refresh but gives no fixed lifetime, and Relmio&apos;s bridge refreshes its own copy.{" "}
+                  Signing in with ChatGPT and allowing plan use are separate steps. Tokens expire.
+                  Relmio refreshes its own registration and does not import your personal Codex login.{" "}
                   <a
                     className="rm-link"
                     href="https://learn.chatgpt.com/docs/auth"

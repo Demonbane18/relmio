@@ -1,6 +1,12 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { toMarkdown } from "mdast-util-to-markdown";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { visit } from "unist-util-visit";
 import { markdownSections } from "../app/docs/markdownText.ts";
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -8,6 +14,10 @@ const repositoryRoot = resolve(webRoot, "..");
 const outputPath = resolve(webRoot, "app/docs/generated-content.ts");
 // The docs search loads this index on first use, so it stays out of the pages.
 const sectionsPath = resolve(webRoot, "app/docs/generated-sections.json");
+// Images a guide shows are copied here; shared figures are inlined instead.
+const imagesRoot = resolve(webRoot, "public/docs-images");
+const docsRoot = resolve(repositoryRoot, "docs");
+const figuresRoot = resolve(repositoryRoot, "src/ui/figures");
 
 const pages = [
   {
@@ -121,7 +131,87 @@ function normalizeLineEndings(markdown) {
   return markdown.replace(/\r\n?/gu, "\n");
 }
 
-function renderGeneratedModule(entries, changelogContent) {
+const parser = unified().use(remarkParse).use(remarkGfm);
+
+/** Width and height of a PNG, so the rendered image reserves its space. An SVG
+    opened on its own can run scripts on this site, so it is never copied. */
+function imageSize(path, contents) {
+  if (extname(path) === ".png" && contents.toString("latin1", 12, 16) === "IHDR") {
+    return { width: contents.readUInt32BE(16), height: contents.readUInt32BE(20) };
+  }
+  throw new Error(`${relative(repositoryRoot, path)}: use a PNG, or a shared figure from src/ui/figures/.`);
+}
+
+function imageSource(root, file) {
+  const local = relative(root, file);
+  if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`) || !existsSync(file)) return false;
+  if (!realpathSync(file).startsWith(root + sep)) {
+    throw new Error(`${relative(repositoryRoot, file)} points outside ${relative(repositoryRoot, root)}/.`);
+  }
+  return true;
+}
+
+/** Points each image in a guide at the site. A shared figure from src/ui/figures
+    becomes /figures/<name>.svg, which the renderer inlines so it follows the
+    theme. Any other image must be a PNG under docs/; it is copied to
+    public/docs-images and its size recorded. Every image needs alt text. The
+    Markdown keeps relative paths, so GitHub and the npm package show the same
+    files. Code blocks are left alone. */
+function rewriteGuide(markdown, sourcePath, images, copies) {
+  const tree = parser.parse(markdown);
+  const definitions = new Map();
+  visit(tree, "definition", (node) => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
+  });
+
+  // Replace only the image spans. A reference definition can also serve a
+  // regular link, and code samples must remain byte-for-byte unchanged.
+  let result = "";
+  let cursor = 0;
+  visit(tree, ["image", "imageReference", "inlineCode", "code"], (node, _index, parent) => {
+    const { start, end } = node.position;
+    result += rewriteRepositoryLinks(markdown.slice(cursor, start.offset));
+    cursor = end.offset;
+    if (node.type === "inlineCode" || node.type === "code") {
+      result += markdown.slice(start.offset, end.offset);
+      return;
+    }
+    const { url: target, title } = node.type === "image" ? node : definitions.get(node.identifier);
+    if (!node.alt?.trim()) throw new Error(`${sourcePath}: the image ${target} needs alt text.`);
+    if (/^[a-z][a-z0-9+.-]*:|^\//iu.test(target)) {
+      throw new Error(`${sourcePath}: the image ${target} must use a relative path in the repository.`);
+    }
+    const file = resolve(repositoryRoot, dirname(sourcePath), decodeURIComponent(target.split("#", 1)[0]));
+    let url;
+    if (dirname(file) === figuresRoot) {
+      const name = basename(file, ".svg");
+      if (parent.type !== "paragraph" || parent.children.length !== 1) {
+        throw new Error(`${sourcePath}: ${target} must be a standalone figure in its own paragraph.`);
+      }
+      if (extname(file) !== ".svg" || name.endsWith("-narrow") || !imageSource(figuresRoot, file)) {
+        throw new Error(`${sourcePath}: ${target} is not a shared figure. Point at src/ui/figures/<name>.svg.`);
+      }
+      url = `/figures/${name}.svg`;
+    } else {
+      const local = relative(docsRoot, file);
+      if (!imageSource(docsRoot, file)) {
+        throw new Error(`${sourcePath}: the image ${target} must be a file under docs/.`);
+      }
+      url = `/docs-images/${local.split(sep).map(encodeURIComponent).join("/")}`;
+      if (!images.has(url)) {
+        const contents = readFileSync(file);
+        images.set(url, imageSize(file, contents));
+        copies.set(resolve(imagesRoot, local), contents);
+      }
+    }
+    // An escaped pipe reads the same everywhere, and only an escaped one survives in a table cell.
+    result += toMarkdown({ type: "image", alt: node.alt, url, title }).trimEnd().replaceAll("|", "\\|");
+  });
+  return result + rewriteRepositoryLinks(markdown.slice(cursor));
+}
+
+function renderGeneratedModule(entries, changelogContent, images) {
+  const sizes = Object.fromEntries([...images.keys()].sort().map((url) => [url, images.get(url)]));
   return `/*
  * @generated from repository Markdown by web/scripts/generate-docs.mjs.
  * DO NOT EDIT. Edit the listed docs/*.md source and run npm run docs:generate.
@@ -130,6 +220,9 @@ function renderGeneratedModule(entries, changelogContent) {
 export const documentationPages = ${JSON.stringify(entries, null, 2)} as const;
 
 export const changelogContent = ${JSON.stringify(changelogContent)};
+
+/** Size of each copied image, by its site path. Shared figures are not listed. */
+export const documentationImages: Readonly<Record<string, { width: number; height: number }>> = ${JSON.stringify(sizes, null, 2)};
 
 export type DocumentationSlug = (typeof documentationPages)[number]["slug"];
 
@@ -148,14 +241,17 @@ function renderSectionIndex(entries) {
 }
 
 async function generate() {
+  const images = new Map();
+  const copies = new Map();
   const [entries, changelogContent] = await Promise.all([
     Promise.all(
       pages.map(async (page) => ({
         ...page,
-        content: rewriteRepositoryLinks(
-          normalizeLineEndings(
-            await readFile(resolve(repositoryRoot, page.sourcePath), "utf8"),
-          ),
+        content: rewriteGuide(
+          normalizeLineEndings(await readFile(resolve(repositoryRoot, page.sourcePath), "utf8")),
+          page.sourcePath,
+          images,
+          copies,
         ),
       })),
     ),
@@ -164,21 +260,56 @@ async function generate() {
     ),
   ]);
   return new Map([
-    [outputPath, renderGeneratedModule(entries, changelogContent)],
+    [outputPath, renderGeneratedModule(entries, changelogContent, images)],
     [sectionsPath, renderSectionIndex(entries)],
+    ...copies,
   ]);
 }
 
+// Check every existing path before creating directories or following a link
+// during a read, write or cleanup. Missing directories are created only on write.
+async function* publicImages() {
+  for (const dir of [dirname(imagesRoot), imagesRoot]) {
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (!stat.isDirectory() || realpathSync(dir) !== dir) {
+      throw new Error(`${relative(webRoot, dir)} must be a directory, not a symlink.`);
+    }
+  }
+  for (const entry of await readdir(imagesRoot, { recursive: true, withFileTypes: true })) {
+    const path = resolve(entry.parentPath, entry.name);
+    if (entry.isSymbolicLink() || realpathSync(path) !== path) {
+      throw new Error(`${relative(webRoot, path)}: symlinks are not allowed in generated images.`);
+    }
+    if (entry.isDirectory()) continue;
+    if (!entry.isFile() || ![".png", ".svg"].includes(extname(path))) {
+      throw new Error(`Unexpected file in generated images: ${relative(webRoot, path)}`);
+    }
+    yield path;
+  }
+}
+
 const outputs = await generate();
+const orphans = [];
+for await (const path of publicImages()) {
+  if (!outputs.has(path)) orphans.push(path);
+}
 if (process.argv.includes("--check")) {
+  for (const path of orphans) {
+    process.stderr.write(`Unreferenced guide image: ${relative(webRoot, path)}\n`);
+    process.exitCode = 1;
+  }
   for (const [path, output] of outputs) {
-    let checkedIn = "";
+    let checkedIn = null;
     try {
-      checkedIn = await readFile(path, "utf8");
+      checkedIn = await readFile(path);
     } catch {
       // The comparison below reports the same clear generated-output drift.
     }
-    if (normalizeLineEndings(checkedIn) !== output) {
+    const current = checkedIn !== null && (typeof output === "string"
+      ? normalizeLineEndings(checkedIn.toString("utf8")) === output
+      : output.equals(checkedIn));
+    if (!current) {
       process.exitCode = 1;
     }
   }
@@ -188,6 +319,7 @@ if (process.argv.includes("--check")) {
     );
   }
 } else {
-  await mkdir(dirname(outputPath), { recursive: true });
-  await Promise.all([...outputs].map(([path, output]) => writeFile(path, output, "utf8")));
+  for (const path of outputs.keys()) await mkdir(dirname(path), { recursive: true });
+  await Promise.all([...outputs].map(([path, output]) => writeFile(path, output)));
+  await Promise.all(orphans.map((path) => unlink(path)));
 }

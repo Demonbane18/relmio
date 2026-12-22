@@ -50,7 +50,7 @@ outside it.
 - The animated banner (`docs/images/brand/relmio-banner-animated.svg`) and the
   home page scene are original vector drawings that follow the art direction
   study in `design-system/relmio/assets/relmio-banner-imagegen-source.png`.
-- Scenes use the doorway, a VPS cloud and a local workshop. Keep shapes soft
+- Scenes use the doorway, a cloud and a workshop. Keep shapes soft
   and rounded, with a dark pine outline.
 - Scene backdrops follow the interface: a pastel green sky over darker green
   hills by day, a black sky with charcoal hills by night. Keep the day greens
@@ -60,6 +60,10 @@ outside it.
   closed eyes. Day scenes use open, blinking eyes.
 - Illustration is decoration. Hide it from assistive technology and put any
   meaning in nearby text.
+- The shared figures in `src/ui/figures` explain setup steps in the same style:
+  soft rounded tiles with muted ink outlines, sage and gold line icons, the
+  cream doorway with the teal mascot, and labels in real text. They follow the
+  theme; see [DESIGN.md](DESIGN.md#figures).
 
 ## Color
 
@@ -107,6 +111,8 @@ the logo and mascot.
 | `--rm-warning` / soft | `#9a4a00` / `#ffdfc0` | `#ffb36b` / `#2e1f10` |
 | `--rm-danger` / soft | `#b42318` / `#fde0dc` | `#ff9a8f` / `#2e1615` |
 | `--rm-terminal-bg` / fg / prompt | `#141413` / `#f5f1e3` / `#bdec74` | same |
+| `--rm-figure-sage` | `#46704f` | `#8fa58b` |
+| `--rm-figure-gold` | `#7d6200` | `#e3c15f` |
 
 Measured contrast (WCAG 2.2 ratio):
 
@@ -124,6 +130,8 @@ Measured contrast (WCAG 2.2 ratio):
 | Success on success soft | 5.99 | 9.11 |
 | Warning on warning soft | 4.94 | 9.03 |
 | Danger on danger soft | 5.28 | 8.27 |
+| Figure caption (sage) on figure zone | 4.58 | 6.15 |
+| Figure gold line on canvas | 5.02 | 11.24 |
 | Terminal text on terminal | 16.30 | 16.30 |
 
 Recheck these pairs when a token changes. Text needs 4.5:1; large text, icons
@@ -186,4 +194,5 @@ Relmio speaks like a careful friend who knows servers: direct, warm and exact.
 | Doorway scene study | `design-system/relmio/assets/doorway-source.png` |
 | Social image | `web/public/og.png` |
 | UI kit | `src/ui/relmio-ui.css` |
+| Shared figures | `src/ui/figures/` |
 | Fonts | `src/ui/fonts/` |

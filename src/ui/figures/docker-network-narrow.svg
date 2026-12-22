@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="rm-fig rm-fig--narrow" viewBox="0 0 280 432" width="280" height="432" aria-hidden="true" font-family="Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <rect class="rm-fig-bg" width="280" height="432" rx="16" fill="#e5f4ce"/>
+  <!-- n8n and the companion share one private Docker network; nothing is published to the internet -->
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 7">
+    <path d="M56 96V108"/>
+  </g>
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="12" y="156" width="256" height="216" rx="20"/>
+  </g>
+  <g class="rm-fig-zone rm-fig-sage" fill="#dcedc0" stroke="#46704f" stroke-width="2" stroke-dasharray="6 6">
+    <rect x="24" y="168" width="232" height="192" rx="16"/>
+  </g>
+  <g class="rm-fig-line" fill="none" stroke="#515242" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M140 258V288"/>
+    <path d="M134 283l6 6 6-6"/>
+  </g>
+  <g class="rm-fig-tile rm-fig-line" fill="#f4fbe3" stroke="#515242" stroke-width="2">
+    <rect x="20" y="16" width="72" height="72" rx="18"/>
+    <rect x="40" y="202" width="200" height="56" rx="14"/>
+    <rect x="40" y="292" width="200" height="56" rx="14"/>
+    <circle cx="56" cy="124" r="15"/>
+  </g>
+  <g transform="translate(50 302) scale(0.16)">
+    <path fill="#f6f0e9" stroke="#12211f" stroke-width="15.63" stroke-linejoin="round" d="M0 220V102C0 39 42 0 112 0s112 39 112 102v118h-46V108c0-40-22-63-66-63s-66 23-66 63v112z"/>
+    <path fill="#087f7b" d="M64 220v-79c0-30 18-47 48-47s48 17 48 47v79z"/>
+    <circle fill="#f6f0e9" cx="94" cy="141" r="10"/>
+    <circle fill="#f6f0e9" cx="130" cy="141" r="10"/>
+  </g>
+  <g class="rm-fig-sage" fill="none" stroke="#46704f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(40 36) scale(1.33)" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></g>
+    <g transform="translate(56 218) scale(1)" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></g>
+  </g>
+  <g class="rm-fig-gold" fill="none" stroke="#7d6200" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(47 115) scale(0.75)" stroke-width="2.67"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></g>
+  </g>
+  <g class="rm-fig-caption" fill="#46704f" font-size="12" font-weight="600" text-anchor="start">
+    <text x="40" y="190">Private Docker network</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="12" font-weight="600" text-anchor="start">
+    <text x="82" y="129">No public port</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="13" font-weight="600" text-anchor="start">
+    <text x="96" y="235">n8n</text>
+    <text x="96" y="325">Relmio companion</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="12" text-anchor="start">
+    <text x="152" y="278">Private address</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" font-weight="600" text-anchor="start">
+    <text x="110" y="46">Internet</text>
+  </g>
+  <g class="rm-fig-ink" fill="#1d1b16" font-size="15" font-weight="600" text-anchor="middle">
+    <text x="140" y="396">Your server</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="13" text-anchor="start">
+    <text x="110" y="64">Nothing published</text>
+  </g>
+  <g class="rm-fig-muted" fill="#515242" font-size="13" text-anchor="middle">
+    <text x="140" y="415">Reachable only on this network</text>
+  </g>
+</svg>
