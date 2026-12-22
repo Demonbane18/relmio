@@ -76,6 +76,7 @@ const claudeAdapterFiles = [
   "docs/claude-native-prompt-source-check-2026-11-04.md",
   "docs/claude-subscription-n8n-research-2026-11-03.md",
   "docs/claude-subscription.md",
+  "docs/claude-source-check-2026-12-11.md",
 ];
 const forbiddenContent = [
   {

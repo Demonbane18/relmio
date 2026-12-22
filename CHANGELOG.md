@@ -114,6 +114,25 @@ checks the registry separately after publication.
 - The n8n setup docs say which node and credential to use for each n8n
   version, and that the Custom Endpoint Chat Model sends workflow and
   execution headers.
+### Changed
+
+- The Claude disclosures now say that Anthropic's Usage Policy, in force since
+  November 12, 2026, prohibits providing access to Claude through
+  unauthorized means, including services that route requests through consumer
+  subscriptions. Anthropic has not said publicly whether an owner-only,
+  self-hosted adapter like Relmio's companion is authorized, and it says it
+  may bill third-party tool use to usage credits or enforce its rules without
+  prior notice. The Claude notices in the wizard and on the website's home
+  page carry this in one added sentence that links to the guide's policy
+  section. The dated check is `docs/claude-source-check-2026-12-11.md`; the
+  2026-11-04 wizard check is now historical. The companion, its routes and the
+  wizard's options are unchanged.
+- The Claude guide now recommends your own Anthropic API key in n8n's built-in
+  Anthropic credential. It needs no Relmio companion and works with the AI
+  Agent's tools, Chat Hub and the n8n AI Assistant. The guide also describes
+  running Claude Code yourself and connecting it to n8n's own MCP server to
+  build workflows; Relmio is not part of that setup. The Relmio companion stays
+  text only.
 
 ## [0.25.1] - 2026-12-02
 
