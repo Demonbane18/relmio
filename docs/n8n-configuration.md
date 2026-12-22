@@ -49,7 +49,7 @@ Which node and credential to use depends on the n8n version:
   **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
 
 These request shapes were checked against the sidecar with the client
-libraries that n8n 2.50.9 and 3.5.6 use, not with a live n8n.
+libraries that n8n 2.50.9, 3.5.6 and 3.6.8 use, not with a live n8n.
 
 ## Supported request paths
 
@@ -89,17 +89,16 @@ Example body:
 The sidecar reads the selected account's catalog from
 `https://api.openai.com/v1/models`. OpenAI documents `client_version` for
 Codex-compatible gateways, but not how it filters the public SIWC catalog
-by version. On the
-owner's account on 2026-10-06, version 0.150.0 listed 3 models, 0.160.0 and
-newer listed 7, and no version listed 4. The sidecar therefore asks as the
-newest stable Codex release:
+by version. On the owner's account on 2026-10-06, version 0.150.0 listed
+3 models, 0.160.0 listed 7 and no version listed 4. That check did not test
+0.179.0. The sidecar asks as the newest stable Codex release:
 
 - It reads `https://registry.npmjs.org/@openai/codex/latest` when it next
   fetches the catalog for n8n or for turning checks on, about every 12 hours.
   Failed attempts count too. The wizard's status check never contacts npm; it
   uses the last version the sidecar read, or the pin. The request carries no
   credentials or account data. npm sees the sidecar host's IP address.
-- It never asks as a version below Relmio's pin (0.160.0) and ignores
+- It never asks as a version below Relmio's pin (0.179.0) and ignores
   prerelease versions. If npm can't be reached, it keeps the last version it
   read, or the pin.
 
@@ -226,22 +225,24 @@ Responses reference documents its shape.
 
 ## AI Assistant requests
 
-n8n's AI Assistant reaches the sidecar's Responses route through the AI SDK.
-Setup and a 2026-10-07 live test are in
-[AI Assistant](ai-assistant.md#optional-chatgpt-plan-sidecar). The rules below
-come from the requests n8n 2.40.7 sends and apply to every client. The sidecar
-adds no logs, so the live test doesn't show whether earlier items were filled
-in from memory.
+For a custom OpenAI-compatible URL and a GPT model, n8n 2.50.9 and 3.5.6
+use Chat Completions. In n8n 3.6, **Automatic** tries Responses first and
+falls back to Chat Completions if the route is missing. Selecting either
+format explicitly disables fallback. The Responses client sends `store:false`
+and full items. See [Assistant setup](ai-assistant.md#optional-chatgpt-plan-sidecar)
+and n8n's [routing](https://github.com/n8n-io/n8n/pull/45703) and
+[format](https://github.com/n8n-io/n8n/pull/46544) changes.
 
-Output-token caps are dropped. n8n's model check sends `max_output_tokens: 16`.
+Output-token caps are dropped. The n8n 2.40.7 model check sends
+`max_output_tokens: 16`. The n8n 3.6 check no longer sets a cap.
 SIWC lists `max_output_tokens` as unsupported
 ([source check](openai-source-check-2026-10-05.md#check-3-model-and-inference-capability-no-tts)),
 so no cap can be honored: the sidecar removes the field and the reply is not
 capped. The Chat Completions route drops `max_completion_tokens` and
 `max_tokens` the same way. Other unsupported fields are still refused.
 
-Earlier output is filled in from memory. In tool steps and follow-up
-messages, the AI SDK sends an `item_reference` that holds only an item ID in
+Earlier output can be filled in from memory. In tool steps and follow-up
+messages, older clients can send an `item_reference` that holds only an item ID in
 place of earlier reasoning and assistant text. A Responses request that sets
 `reasoning`, as the Assistant's do, asks OpenAI for
 `reasoning.encrypted_content`, added to any valid `include` values the client

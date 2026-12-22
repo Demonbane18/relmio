@@ -255,7 +255,7 @@ The n8n bearer authorizes the local sidecar; it is not an OpenAI credential.
 The provider access token stays in the sidecar's protected SIWC registration.
 Requests use `GET /v1/models` and `POST /v1/responses`. For the n8n sidecar,
 the catalog `client_version` follows the newest stable Codex release from npm,
-checked about every 12 hours and never below Relmio's pin (0.160.0). The registry
+checked about every 12 hours and never below Relmio's pin (0.179.0). The registry
 sees the server's IP address but receives no credentials. The sidecar caches
 the catalog for 5 minutes. OpenAI documents `client_version` for Codex-compatible
 gateways, but not how it filters the public SIWC catalog by version.
@@ -473,16 +473,25 @@ It does not start Codex's native device-code login or expose provider tokens to
 the browser. The raw App Server target is high trust and intended only for a
 trusted native client owned by the same account holder.
 
+The client needs no separate OpenAI sign-in. The endpoint still sends requests
+to OpenAI with your selected ChatGPT plan, which can use up your allowance or
+eligible credits.
 The generated runtime disables agent spawning, and the relay rejects deferred
-tool loading (`tool_search`), hosted connectors/MCP OAuth, account/auth
-operations, and marketplace/plugin/configuration mutations. This is not full
-App Server, agent, or MCP feature parity. Inline function/custom tools remain
-within the high-trust native-client boundary. The relay forwards every client
-JSON-RPC call except a short deny-list to the official App Server, which runs
-as the same user that owns the SIWC store. Connect only trusted local clients.
+tool loading (`tool_search`), hosted connectors/MCP OAuth, account changes,
+and marketplace/plugin/configuration mutations. This is not full App Server,
+agent, or MCP feature parity. Inline function/custom tools remain within the
+high-trust native-client boundary. The relay blocks a short list of JSON-RPC
+calls. The official App Server runs as the same user that owns the SIWC
+store. Connect only trusted local clients.
 After install, Relmio checks the selected account's live model catalog inside
 the running container with `docker compose exec`, not in a one-off helper
 container.
+
+New relays filter thread lists, read receipts and notifications by account.
+Use named parameters. The relay refuses skill changes and does not save
+read markers from the 0.179.0 client. Existing 0.160.0 installations keep
+their old relay. To get the new checks, choose **Sign out and revoke**, then
+**Review replacement with a fresh account**. Give your client the new key.
 
 The RPC gate also rejects per-thread provider/model configuration and
 provider fallback overrides, plus path/history/rollout selectors on thread
@@ -1084,7 +1093,7 @@ confirmation and affects only the attested companion resources.
 The experimental **Claude for n8n** connection (badges **Official sign-in** and
 **Experimental**) installs a separate owned companion, `relmio-claude`, on one
 selected local n8n Docker network. It runs the pinned official Claude Code
-`2.1.317` with your own Claude Pro or Max plan, answers text-only Chat
+`2.1.352` with your own Claude Pro or Max plan, answers text-only Chat
 Completions at `http://relmio-claude:14502/v1`, publishes no host port and does
 not change or restart n8n. Native n8n uses the `relmio claude` commands
 instead; this wizard has no loopback Claude endpoint for apps on this
@@ -1117,6 +1126,10 @@ Unhealthy or Stopped. Starting is normal for about the first minute.
 **Keep my Claude sign-in for a reinstall** leaves the login volume, including
 any account lock in it. That option does not clear the lock. n8n and its
 network stay.
+
+If the dashboard says **Replace with this version**, remove and reinstall
+the companion for the Claude Code security fix. You can keep the sign-in.
+Give n8n the new key. Renewing approval does not update Claude Code.
 
 A companion made with `relmio claude companion prepare` is not adopted. The
 wizard refuses, changes nothing and asks you to remove it first; removing its

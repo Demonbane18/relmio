@@ -238,6 +238,7 @@ const SIGNALS = ["user", "tool_progress", "tool_use_summary", "permission_denied
   "local_command_subtype", "files_persisted", "memory_recall", "agent_id", "tool_use_result", "deferred_tool_use",
   "local_command", "auth_status_output", "second_command"];
 for (const scenario of ["agent-execution", "parent-tool", "unknown-tool-signal", "builtin-plus-installed", "builtin-duplicate",
+  "builtin-path", "builtin-source", "builtin-unknown",
   ...SIGNALS.map((name) => `signal:${name}`), "late-signal:hook", "late-signal:second_command"]) {
   test(`${scenario} is rejected as unexpected native tool activity`, async (t) => {
     const { gateway } = await setup(t, scenario);
@@ -684,6 +685,7 @@ test("operator configuration rejects unsafe paths, unqualified pins and invalid 
     { runtime: { ...fixture.runtime, home: "/tmp/../private" } },
     { runtime: { ...fixture.runtime, configDir: "/tmp/\u0000bad" } },
     { runtime: { ...fixture.runtime, version: "2.1.316" } },
+    { runtime: { ...fixture.runtime, version: "2.1.317" } },
     ...[
       [], Array.from({ length: 9 }, (_, index) => `claude-model-${index}`), [model, model],
       [model, "claude-fable-5-5"], ["claude-sonnet-fable-5"], ["claude-unfabled-5"],

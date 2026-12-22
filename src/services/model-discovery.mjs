@@ -12,7 +12,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 // Pins the local Codex installs (local-endpoints.js). The catalog is never asked as an older client.
-export const CODEX_CLI_VERSION = '0.160.0';
+export const CODEX_CLI_VERSION = '0.179.0';
 // The model-check disclosure the owner approves. Changing what checks send needs a new version.
 export const MODEL_CHECKS_NOTICE = 'model-checks-2026-10-06';
 export const MODEL_CHECKS_DIR = 'model-checks';

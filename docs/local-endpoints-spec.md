@@ -30,9 +30,9 @@ This specification does not describe or implement hosted chat.
 The two Codex targets are local protocols, not general OpenAI `/v1` endpoints.
 The Chat Adapter does not expose App Server WebSocket or read/write tools. The
 raw App Server target is high trust even though the relay is loopback-bound and
-requires its local bearer. The relay forwards every client JSON-RPC call except
-a short deny-list to the official App Server, which runs as the same user that
-owns the SIWC store. Connect only trusted local clients.
+requires its local bearer. The relay blocks a short list of JSON-RPC calls.
+The official App Server runs as the same user that owns the SIWC store.
+Connect only trusted local clients.
 
 ## Registration and plan use
 
@@ -89,7 +89,7 @@ Streamed Responses events pass through unchanged. When OpenAI's final event
 has an empty `output`, non-streaming and Chat responses are rebuilt from the
 `response.output_item.done` events. The sidecar's catalog `client_version`
 uses the newest stable Codex release from npm, checked about every 12 hours, with
-Relmio's pin (0.160.0) as the floor. This sends no credentials to
+Relmio's pin (0.179.0) as the floor. This sends no credentials to
 `registry.npmjs.org`, which sees the server's IP address. The catalog cache
 lasts 5 minutes. OpenAI's version filter is undocumented and could change.
 The wizard's pre-install picker and local Codex gateways keep the pinned
@@ -137,10 +137,12 @@ selected SIWC access token in `ACCESS_TOKEN`, a public Responses provider, and
 `supports_websockets=false`. It is not a web app, general OpenAI gateway, or
 OS sandbox. Requests are tied to the selected identity and model catalog; the
 relay does not switch accounts.
+For `account/read` with `refreshToken` false or omitted, the relay returns
+`account: null` and `requiresOpenaiAuth: false` without querying the child.
 
 The generated configuration disables agent spawning and sets native request
 and stream retries to zero. The RPC gate rejects deferred/dynamic `tool_search`,
-hosted connector/MCP OAuth, account/auth RPCs, marketplace/plugin/configuration
+hosted connector/MCP OAuth, other account/auth RPCs, marketplace/plugin/configuration
 mutations, per-thread provider/model/fallback overrides, and path/history/
 rollout selectors on thread resume/fork. Inline function/custom tools and local
 direct tools remain within the high-trust boundary; this is not full App Server,

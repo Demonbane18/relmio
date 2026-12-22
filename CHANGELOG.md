@@ -47,6 +47,15 @@ checks the registry separately after publication.
 - The npm package now includes the agent skill and the example workflows.
 - The repository's own maintenance skills in `.agents/skills` are marked
   internal, so skill installers no longer offer them.
+- New local Codex endpoints use Codex CLI 0.179.0. Existing 0.160.0
+  endpoints keep their version and account controls. Model lists now use
+  0.179.0 as the minimum client version. Which models appear still depends
+  on your account.
+- New public n8n stacks use ngrok 3.39.17 with optional telemetry off.
+  Existing stacks keep their image.
+- The n8n compatibility checks now include 3.6.8 alongside 3.5.6. The
+  Assistant guide explains when a custom endpoint uses Responses or Chat
+  Completions.
 - The home hero names the plans and the target: ChatGPT, Claude, SuperGrok or
   a local model in self-hosted n8n. Its scene labels the cloud, the doorway and
   the workshop as Your AI plan, Relmio and Your n8n instead of VPS and Local.
@@ -56,8 +65,26 @@ checks the registry separately after publication.
 
 ### Fixed
 
+- The native Codex 0.179.0 client can start a session through the relay
+  without a second sign-in. Account changes and provider overrides remain
+  blocked.
 - Links to subsections in the guides now reach their headings. Selecting the
   same release again reopens its notes after you close them.
+
+### Security
+
+- New Codex App Server endpoints filter thread receipts and notifications by
+  account and refuse positional parameters, skill changes and new commands
+  that write files or settings. Existing 0.160.0 endpoints keep the old
+  relay. [Replace the endpoint](docs/local-endpoints.md#codex-app-server-relay)
+  to get these checks.
+- New Claude companions use Claude Code 2.1.352, which includes Anthropic's
+  [security fix for compressed responses](https://github.com/anthropics/claude-code/releases/tag/v2.1.325).
+  The dashboard and VPS page flag older companions for replacement. You can
+  still check status, sign out and remove them. On a VPS, choose **Replace
+  companion and key**. On this computer, remove and reinstall the companion.
+  You can keep your Claude sign-in. Give n8n the new key. For native n8n,
+  install 2.1.352 and repeat the review with `relmio claude local prepare`.
 
 ## [0.25.2] - 2026-12-22
 
