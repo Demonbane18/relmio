@@ -37,8 +37,7 @@ function measure(p) {
 
 export const HELPER_PROBE = `console.log(JSON.stringify({sqlite: !!require('node:sqlite').DatabaseSync}))`;
 
-export const STACK_COPY = common + String.raw`
-const {DatabaseSync} = require('node:sqlite');
+const inventoryProgram = common + String.raw`
 function inventory(root, copy) {
   const hash = crypto.createHash('sha256');
   let bytes = 0;
@@ -79,6 +78,15 @@ function inventory(root, copy) {
   return {bytes, digest: hash.digest('hex')};
 }
 const buffer = Buffer.allocUnsafe(128 * 1024);
+`;
+
+export const STACK_INVENTORY = inventoryProgram + String.raw`
+try { console.log(JSON.stringify(inventory('/source', false))); }
+catch { process.exitCode = 1; }
+`;
+
+export const STACK_COPY = inventoryProgram + String.raw`
+const {DatabaseSync} = require('node:sqlite');
 try {
   check(fs.readdirSync('/copy').length === 0);
   const source = inventory('/source', true);

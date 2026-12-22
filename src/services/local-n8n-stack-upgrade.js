@@ -8,13 +8,13 @@ import {
   validStackOperationId, validateLocalN8nStackMarker, validateStackInspector,
 } from "../domain/local-n8n-stack.js";
 import { lockDownLocalPath, runLocalProcess } from "../infrastructure/local-process.js";
-import { HELPER_PROBE, STACK_COPY, STACK_PROBE } from "../templates/local-n8n-stack/backup.js";
+import { HELPER_PROBE, STACK_COPY, STACK_INVENTORY, STACK_PROBE } from "../templates/local-n8n-stack/backup.js";
 import {
   createLocalN8nStackEnv, createNgrokConfig, createNgrokTrafficPolicy, createSearxngSettings,
   renderStackCompose,
 } from "../templates/local-n8n-stack/index.js";
 import {
-  assertNoStackUpgrade, attestOwnedResources, LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS,
+  assertNoStackUpgrade, attestOwnedResources, checkRetainedBackups, LOCAL_N8N_STACK_COMPOSE_PULL_TIMEOUT_MS,
   resolveAttestedDockerHost, resolveLocalN8nStackInstallRoot, validateManagedLocalRootOwnership,
   stackOperationActive, verifyRunningStack, verifySearxngSearch, waitForResumedStackReadiness, withStackLock,
 } from "./local-n8n-stack-installer.js";
@@ -195,6 +195,7 @@ async function preflight(base, pending = false) {
   if (spec.version.localeCompare(LOCAL_N8N_VERSION, "en", { numeric: true }) >= 0) throw new UpgradeError("UNSUPPORTED_STACK");
   const { key, filesHash } = await configuration(ctx, spec);
   await attestOwnedResources(ctx);
+  await checkRetainedBackups(ctx, { upgrading: pending });
   const binding = { raw, spec, filesHash, keyHash: digest(key), ...await imageBinding(ctx, spec),
     network: await networkIdentity(ctx, spec), volume: await volumeIdentity(ctx, spec.operationId ?? null) };
   const c = await attestContainer(ctx, spec, binding);
@@ -415,6 +416,11 @@ async function apply(ctx, j, key, compose) {
   await checkBindings(ctx, j);
   await assertExclusive(ctx, stackDataVolume(ctx.marker));
   await attestContainer(ctx, next.spec, next, j.candidateId);
+  const original = stackDataVolume(ctx.marker);
+  const inventory = JSON.parse(await docker(ctx, [...helperArgs, "--user", "0:0", "--cap-add", "DAC_OVERRIDE",
+    "--mount", `type=volume,src=${original},dst=/source,readonly,volume-nocopy`, helper, "-"], STACK_INVENTORY, 600000));
+  requireEvidence(inventory.digest === j.verified.digest && inventory.bytes === j.verified.bytes);
+  await assertExclusive(ctx, original);
   await docker(ctx, ["start", j.candidateId]);
   const updated = upgraded(ctx, j);
   await ready(updated, next, j.candidateId);
@@ -599,14 +605,26 @@ export async function deleteLocalN8nStackBackup(options = {}) {
       const active = validateLocalN8nStackMarker(JSON.parse(await readPrivate(ctx, join(ctx.installRoot, MARKER))));
       requireEvidence(stackDataVolume(active) !== summary.volume);
     }
-    const previous = JSON.parse(await readPrivate(ctx, join(dir, "previous.json")));
-    requireEvidence(digest(previous.key) === record.keyHash && fingerprint(JSON.parse(previous.marker)) === fingerprint(record.marker));
-    const volumeId = record.failed ? id : marker.upgrade?.operationId ?? null;
-    requireEvidence(await volumeIdentity(ctx, volumeId) === record.volumeFingerprint);
-    await assertExclusive(ctx, summary.volume);
-    await docker(ctx, ["volume", "rm", summary.volume]);
-    await ctx.fileSystem.unlink(join(dir, "previous.json"));
-    await ctx.fileSystem.unlink(join(dir, "backup.json"));
+    const previousPath = join(dir, "previous.json");
+    const recordPath = join(dir, "backup.json");
+    const hasKey = await exists(ctx.fileSystem, previousPath);
+    if (hasKey) {
+      const previous = JSON.parse(await readPrivate(ctx, previousPath));
+      requireEvidence(digest(previous.key) === record.keyHash && fingerprint(JSON.parse(previous.marker)) === fingerprint(record.marker));
+    }
+    const lookup = ["volume", "ls", "--quiet", "--filter", `name=^${summary.volume}$`];
+    const name = await docker(ctx, lookup);
+    if (name) {
+      requireEvidence(hasKey && name === summary.volume);
+      const volumeId = record.failed ? id : marker.upgrade?.operationId ?? null;
+      requireEvidence(await volumeIdentity(ctx, volumeId) === record.volumeFingerprint);
+      await assertExclusive(ctx, summary.volume);
+      if (record.deleting !== true) await publish(ctx, recordPath, json({ ...record, deleting: true }));
+      await docker(ctx, ["volume", "rm", summary.volume]);
+      requireEvidence(await docker(ctx, lookup) === "");
+    } else requireEvidence(record.deleting === true);
+    if (hasKey) await ctx.fileSystem.unlink(previousPath);
+    await ctx.fileSystem.unlink(recordPath);
     await ctx.fileSystem.rmdir(dir);
     await syncDirectory(ctx, backupRoot(ctx.installRoot));
     return { operationId: id, deleted: true };

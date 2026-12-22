@@ -154,6 +154,7 @@ async function fixture(t, version = "0.22.0") {
     if (op === "context") return out(sub === "show" ? "desktop-linux" : JSON.stringify(host));
     if (op === "ps") {
       const filter = a[a.indexOf("--filter") + 1];
+      if (a.includes("label=io.relmio.upgrade")) return out("");
       if (filter.startsWith("volume=")) {
         const mounted = filter.slice(7);
         return out([...(c?.Mounts[0].Name === mounted ? [c.Id] : []), ...(f.otherMount === mounted ? ["e".repeat(64)] : [])].join("\n"));
@@ -163,6 +164,9 @@ async function fixture(t, version = "0.22.0") {
     }
     if (op === "network") return sub === "ls" ? rows(f.removed ? [] : [{ Name: edge, Labels: labels }]) : out(network);
     if (op === "volume") {
+      if (sub === "ls" && a.includes("label=io.relmio.upgrade")) {
+        return rows([...volumes.values()].filter(v => v.Labels["io.relmio.upgrade"]));
+      }
       if (sub === "ls") return a.includes("--quiet") ? out([...volumes.keys()].filter(v => a.some(s => s.includes(v))).join("\n")) : rows(volumes.has(original) ? [{ Name: original, Labels: labels }] : []);
       if (sub === "inspect") return volumes.has(last) ? out(volumes.get(last)) : { code: 1, stderr: "missing" };
       if (sub === "create") {
@@ -173,6 +177,7 @@ async function fixture(t, version = "0.22.0") {
       }
       if (sub === "rm") { volumes.delete(last); return out(last); }
     }
+    if (op === "container" && sub === "ls" && a.includes("label=io.relmio.upgrade")) return out("");
     if (op === "container" && sub === "inspect") return c && [name, c.Id].includes(last) ? out(c) : { code: 1, stderr: "missing" };
     if (op === "image") return out({ Id: `sha256:${hash(last)}`, Config: { Env: [] }, RepoDigests: [`n8nio/n8n@${last.split("@")[1]}`] });
     if (op === "pull") return out("");
@@ -184,6 +189,10 @@ async function fixture(t, version = "0.22.0") {
     if (op === "run") {
       if (!a.includes("--read-only") || !a.includes("none") || !a.includes("ALL") || !a.includes(target)) f.violations.push("unsafe helper");
       if (a.includes("--mount")) {
+        if (!a.some(arg => arg.includes("dst=/copy"))) {
+          if (c?.State.Running || c?.Config.Image === source || !a.some(arg => arg.includes("dst=/source,readonly"))) f.violations.push("unprotected verification");
+          return out({ digest: hash(f.extraWrite ? "other" : "copy"), bytes: 120 });
+        }
         if (c.State.Running || !a.some(arg => arg.includes(`src=${c.Mounts[0].Name},dst=/source,readonly`))) f.violations.push("live source");
         if (f.corrupt) return { code: 1, stderr: key };
         return out({ bytes: 120, digest: hash("copy"), keyHash: hash(key), quickCheck: "ok" });
@@ -568,6 +577,73 @@ test("a lock release failure does not erase a verified outcome", async t => {
     assert.equal(result.outcome, outcome);
     assert.equal(result.code, "LOCAL_N8N_LIFECYCLE_LOCK_RELEASE");
   }
+});
+
+test("restoring the entire pre-upgrade local folder never makes Docker backups removable", async t => {
+  const f = await fixture(t);
+  const path = join(f.root, markerFile);
+  const raw = await fs.readFile(path);
+  await f.apply();
+  await fs.rename(join(f.local, "n8n-backups"), join(f.homeDirectory, "post-update-backups"));
+  await fs.rename(join(f.local, "n8n-stack-upgrade-result.json"), join(f.homeDirectory, "post-update-result"));
+  f.network.Containers = {};
+  await fs.writeFile(path, raw);
+  await fs.writeFile(join(f.root, "docker-compose.yml"), f.compose);
+  f.setState("exited");
+  const remove = () => removeLocalN8nStack({ ...f.deps, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION });
+  await assert.rejects(remove, /restore|files/iu);
+  await assert.rejects(() => resumeLocalN8nStack({ ...f.deps, confirmed: true }));
+  f.current = null;
+  await assert.rejects(remove);
+  assert.equal(f.calls.some(args => args.includes("down")), false);
+  assert.deepEqual([...f.volumes.keys()], [original, f.working]);
+  f.volumes.delete(f.working);
+  await assert.rejects(remove);
+  assert.equal(f.calls.some(args => args.includes("down")), false);
+});
+
+test("legacy resume and removal require the original image, mount and container labels", async t => {
+  const f = await fixture(t);
+  f.network.Containers = {};
+  f.setState("exited");
+  const expected = structuredClone(f.current);
+  for (const edit of [() => { f.current.Image = `sha256:${hash(target)}`; },
+    () => { f.current.Mounts[0].Name = "different"; },
+    () => { f.current.Config.Labels["io.relmio.install"] = "3".repeat(32); }]) {
+    f.current = structuredClone(expected);
+    edit();
+    await assert.rejects(() => resumeLocalN8nStack({ ...f.deps, confirmed: true }));
+    await assert.rejects(() => removeLocalN8nStack({ ...f.deps, confirmation: LOCAL_N8N_STACK_REMOVE_CONFIRMATION }));
+  }
+  assert.equal(f.calls.some(args => args.includes("down") || args.includes("start")), false);
+});
+
+test("confirmed deletion resumes safely after Docker removed the backup but the key is still present", async t => {
+  const f = await fixture(t);
+  const { operationId } = await f.apply();
+  const run = f.deps.runProcess;
+  f.deps.runProcess = async spec => {
+    const result = await run(spec);
+    if (spec.args[0] === "volume" && spec.args[1] === "rm") throw new Error("lost reply");
+    return result;
+  };
+  const remove = () => retire({ ...f.deps, operationId, confirmed: true });
+  await assert.rejects(remove);
+  assert.ok(!f.volumes.has(original));
+  const dir = join(f.local, "n8n-backups", operationId);
+  await fs.stat(join(dir, "previous.json"));
+  assert.equal((await remove()).deleted, true);
+  await assert.rejects(() => fs.stat(dir), { code: "ENOENT" });
+  assert.equal(f.calls.filter(args => args[0] === "volume" && args[1] === "rm").length, 1);
+});
+
+test("a short-lived writer after the copy forces restoration before the candidate starts", async t => {
+  const f = await fixture(t);
+  const result = await f.apply({ onProgress({ phase }) { if (phase === "starting") f.extraWrite = true; } });
+  assert.equal(result.outcome, "restored");
+  assert.equal(f.current.Mounts[0].Name, original);
+  assert.equal(f.calls.some(args => args[0] === "start" && args[1] === "b".repeat(64)), false);
+  assert.deepEqual(f.violations, []);
 });
 
 test("power loss around every publication and Docker effect never starts the wrong writer", async t => {

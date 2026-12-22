@@ -30,7 +30,7 @@ import {
 } from "../templates/local-n8n-stack/index.js";
 import { lockDownLocalPath, runLocalProcess, validateLocalDockerHost } from "../infrastructure/local-process.js";
 import { getLocalProcessIdentity } from "../infrastructure/process-identity.js";
-import { assertExclusive, attestActiveVolume, docker, listBackups, readPrivate, volumeIdentity } from "./local-n8n-stack-storage.js";
+import { assertExclusive, attestActiveVolume, attestLegacyContainer, docker, listBackups, readPrivate, volumeIdentity } from "./local-n8n-stack-storage.js";
 
 const MANAGED_ROOT = ".relmio";
 const LOCAL_DIRECTORY = "local";
@@ -389,6 +389,8 @@ export async function attestOwnedResources({ runProcess, cwd, marker, resourcePo
   }, "Local n8n container ownership check");
   const containerRows = parseJsonLines(containers.stdout, "Local n8n container ownership check");
   let ownedResourceCount = containerRows.length;
+  const hasN8n = containerRows.some(row => row.Name === `${marker.projectName}-n8n-1`);
+  let unattachedData = false;
   assertExactOrOwnedSubset({
     rows: containerRows,
     expectedNames: new Set(expected.containers),
@@ -401,12 +403,14 @@ export async function attestOwnedResources({ runProcess, cwd, marker, resourcePo
       file: "docker", args: [commandKind, "ls", "--filter", projectFilter, "--format", NAMED_RESOURCE_OWNERSHIP_FORMAT], cwd, dockerHost: marker.dockerHost,
     }, `Local n8n ${kind} ownership check`);
     const rows = parseJsonLines(result.stdout, `Local n8n ${kind} ownership check`);
+    if (kind === "volume" && !marker.upgrade && !hasN8n) {
+      unattachedData = rows.some(row => row.Name === stackDataVolume(marker));
+    }
     if (kind === "volume" && marker.upgrade) {
       // The original project volume is a retained backup until separately retired.
       const original = rows.findIndex(row => row.Name === stackDataVolume(marker, null));
       if (original !== -1 && labelsAreOwned(rows[original].Labels, marker)) rows.splice(original, 1);
-      if (await attestActiveVolume({ runProcess, cwd, marker },
-        containerRows.some(row => row.Name === `${marker.projectName}-n8n-1`))) ownedResourceCount++;
+      if (await attestActiveVolume({ runProcess, cwd, marker }, hasN8n)) ownedResourceCount++;
     }
     ownedResourceCount += rows.length;
     assertExactOrOwnedSubset({
@@ -417,7 +421,7 @@ export async function attestOwnedResources({ runProcess, cwd, marker, resourcePo
       resourcePolicy,
     });
   }
-  return Object.freeze({ hasOwnedResources: ownedResourceCount > 0 });
+  return Object.freeze({ hasOwnedResources: ownedResourceCount > 0, hasN8n, unattachedData });
 }
 
 const ATTACHED_ADDON_NAMES = Object.freeze({
@@ -477,20 +481,29 @@ async function refuseAttachedContainers({ runProcess, cwd, marker }) {
   }
 }
 
-async function checkRetainedBackups(ctx) {
-  await assertNoStackUpgrade(ctx);
+export async function checkRetainedBackups(ctx, { hasN8n = false, unattachedData = false, upgrading = false } = {}) {
+  if (!upgrading) await assertNoStackUpgrade(ctx);
   const backups = await listBackups(ctx, ctx.marker.installId);
-  if (backups.some(item => item.volume === stackDataVolume(ctx.marker))) {
-    throw new Error("The active n8n volume is also a retained backup. Check the installed stack files.");
+  const active = stackDataVolume(ctx.marker);
+  // Restoring an old home directory can erase every disk record of an upgrade.
+  // Check Docker independently, including when only volumes remain.
+  const filters = ["--filter", `label=io.relmio.install=${ctx.marker.installId}`, "--filter", "label=io.relmio.upgrade"];
+  const rows = parseJsonLines(await docker(ctx, ["volume", "ls", ...filters, "--format", NAMED_RESOURCE_OWNERSHIP_FORMAT]),
+    "n8n upgrade volume inventory");
+  const orphan = rows.some(row => row.Name !== active && !backups.some(item => item.volume === row.Name));
+  const unexpected = await docker(ctx, ["container", "ls", "--all", "--quiet", ...filters]);
+  if (unattachedData || unexpected || orphan || backups.some(item => item.volume === active)) {
+    throw new Error("Docker and the saved n8n files disagree. Restore the latest Relmio folder before continuing.");
   }
+  if (hasN8n && !ctx.marker.upgrade) await attestLegacyContainer(ctx);
   return backups;
 }
 
 async function attemptOwnershipAttestedCleanup(options) {
   const { runProcess, cwd, marker } = options;
   try {
-    await attestOwnedResources({ runProcess, cwd, marker, resourcePolicy: "subset" });
-    await checkRetainedBackups(options);
+    const inventory = await attestOwnedResources({ runProcess, cwd, marker, resourcePolicy: "subset" });
+    await checkRetainedBackups(options, inventory);
   } catch {
     return "ownership-unconfirmed";
   }
@@ -2367,7 +2380,7 @@ export async function resumeLocalN8nStack({
         platform,
         lockDownPath,
       });
-      await checkRetainedBackups({ fileSystem, installRoot, lockDownPath, platform, now, marker });
+      await checkRetainedBackups({ fileSystem, installRoot, lockDownPath, platform, now, marker, runProcess, cwd: installRoot }, { hasN8n: true });
       if (marker.upgrade) await attestActiveVolume({ runProcess, cwd: installRoot, marker }, true, true);
       await runOrThrow(runProcess, {
         file: "docker",

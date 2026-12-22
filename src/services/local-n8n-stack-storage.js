@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { getLocalN8nStackLabels, localN8nPin, stackDataVolume, validStackOperationId, validateLocalN8nStackMarker } from "../domain/local-n8n-stack.js";
+import { getLocalN8nStackLabels, LOCAL_N8N_PINS, localN8nPin, stackDataVolume, validStackOperationId, validateLocalN8nStackMarker } from "../domain/local-n8n-stack.js";
 import { isolatedN8nCompose, renderStackCompose } from "../templates/local-n8n-stack/index.js";
 
 export const digest = data => createHash("sha256").update(data).digest("hex");
@@ -124,6 +124,27 @@ export async function volumeIdentity(ctx, operationId, tls = false, container) {
 export async function assertExclusive(ctx, volume, id = "") {
   const ids = await docker(ctx, ["ps", "--all", "--no-trunc", "--quiet", "--filter", `volume=${volume}`]);
   requireEvidence(ids === id);
+}
+
+export async function attestLegacyContainer(ctx) {
+  const { marker } = ctx;
+  const name = `${marker.projectName}-n8n-1`;
+  const c = await inspect(ctx, "container", name);
+  const mount = c.Mounts[0];
+  requireEvidence(validDigest(c.Id) && c.Name === `/${name}` && ownedLabels(marker, c.Config.Labels) &&
+    c.Config.Labels["com.docker.compose.service"] === "n8n" && !c.Config.Labels["io.relmio.upgrade"] &&
+    c.Mounts.length === 1 && mount.Type === "volume" && mount.Name === stackDataVolume(marker) &&
+    mount.Destination === "/home/node/.n8n" && mount.RW === true);
+  await volumeIdentity(ctx, null, false, c);
+  const versions = marker.schemaVersion === 1 ? ["2.36.8"] : marker.schemaVersion === 2 ? ["2.42.5"] :
+    Object.keys(LOCAL_N8N_PINS).filter(version => version !== "2.36.8");
+  const version = versions.find(v => {
+    const pin = localN8nPin(v).slice("docker.io/".length);
+    const image = c.Config.Image?.replace(/^docker\.io\//u, "");
+    return image === pin || image === pin.replace(`:${v}@`, "@");
+  });
+  requireEvidence(version && /^sha256:[a-f0-9]{64}$/u.test(c.Image) &&
+    (await inspect(ctx, "image", localN8nPin(version))).Id === c.Image);
 }
 
 export async function attestActiveVolume(ctx, containerPresent, resume = false) {
