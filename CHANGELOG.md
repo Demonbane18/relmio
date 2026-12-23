@@ -7,6 +7,12 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+## [0.26.1] - 2026-12-23
+
+Relmio 0.26.1 fixes installers that hung or gave up when a connection stalled.
+The program itself works as in 0.26.0. Installed connections keep running and
+need no update.
+
 ### Changed
 
 - The website's home page has new artwork. A request leaves n8n, has its key
@@ -2708,6 +2714,7 @@ local or VPS n8n deployments without requiring a ChatGPT sign-in.
 [0.11.0]: https://github.com/Demonbane18/relmio/compare/v0.10.0...v0.11.0
 [0.9.0]: https://github.com/Demonbane18/relmio/compare/v0.8.1...v0.9.0
 
+[0.26.1]: https://github.com/Demonbane18/relmio/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/Demonbane18/relmio/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/Demonbane18/relmio/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/Demonbane18/relmio/compare/v0.25.0...v0.25.1

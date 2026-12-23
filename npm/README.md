@@ -79,7 +79,7 @@ npx --yes --ignore-scripts relmio@latest
 
 Run this from your home directory or another trusted folder.
 
-This command selects stable Relmio 0.26.0, including the setup guide.
+This command selects stable Relmio 0.26.1, including the setup guide.
 Hosted installers use the same stable default.
 
 
