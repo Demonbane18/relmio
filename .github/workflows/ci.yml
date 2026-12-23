@@ -2,9 +2,11 @@ name: CI
 
 on:
   pull_request:
+  # A branch is tested through its pull request. A push trigger for every branch
+  # would run each of those commits a second time.
   push:
     branches:
-      - "**"
+      - main
     tags:
       - "v*"
   workflow_call:
