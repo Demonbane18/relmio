@@ -16,6 +16,9 @@
     "ai-sdk-openai-4.0.126": "npm:@ai-sdk/openai@4.0.126",
     "ai-sdk-openai-compatible-3.0.97": "npm:@ai-sdk/openai-compatible@3.0.97",
     "openai": "6.46.0",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "uuid": "13.0.1"
   }
 }
