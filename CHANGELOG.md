@@ -7,6 +7,22 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+## [0.26.2] - 2026-12-23
+
+Relmio 0.26.2 makes `npx` start faster on networks where connections stall. The
+program itself works as in 0.26.0. Installed connections keep running and need
+no update.
+
+### Changed
+
+- **One npm connection.** The `npx` and `npm install` commands for Relmio now
+  include `--maxsockets=1`, in the READMEs, the guides, the website and the
+  wizard. By default npm opens up to 15 connections at once, and on some
+  networks part of them stall for half a minute. On one such network, 7 of 8
+  starts with `npx` took more than 20 seconds before, and none of 8 with one
+  connection. A single connection can still stall now and then. npm recovers
+  from that by itself. Commands you copied earlier keep working.
+
 ## [0.26.1] - 2026-12-23
 
 Relmio 0.26.1 fixes installers that hung or gave up when a connection stalled.
@@ -2714,6 +2730,7 @@ local or VPS n8n deployments without requiring a ChatGPT sign-in.
 [0.11.0]: https://github.com/Demonbane18/relmio/compare/v0.10.0...v0.11.0
 [0.9.0]: https://github.com/Demonbane18/relmio/compare/v0.8.1...v0.9.0
 
+[0.26.2]: https://github.com/Demonbane18/relmio/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/Demonbane18/relmio/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/Demonbane18/relmio/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/Demonbane18/relmio/compare/v0.25.1...v0.25.2

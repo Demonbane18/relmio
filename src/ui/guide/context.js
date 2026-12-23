@@ -2,9 +2,9 @@
 // lookup, model calls or saved question history enter this module.
 export const HELP_METADATA = Object.freeze({
   schema: 1,
-  revision: 4,
-  sourceVersion: "0.26.1",
-  sourceCommit: "a7d3b837e97956210039d4acbb32bc2f4cff2eba",
+  revision: 5,
+  sourceVersion: "0.26.2",
+  sourceCommit: "641c61595b44c0bde2be16aa762155a89d81eace",
   reviewedOn: "2026-12-23",
   sources: Object.freeze([
     "docs/getting-started.md", "docs/faq.md", "docs/security.md",

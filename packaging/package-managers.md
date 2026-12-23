@@ -7,7 +7,7 @@ catalog repositories.
 
 ## Stable and experimental channels
 
-This repository's package version is 0.26.1. Hosted installers invoke
+This repository's package version is 0.26.2. Hosted installers invoke
 `relmio@latest`. A future prerelease uses npm's `experimental` dist-tag and
 does not move `latest`. The candidate generator rejects a prerelease Homebrew
 formula and WinGet manifests. Generate the Homebrew candidate only for a
