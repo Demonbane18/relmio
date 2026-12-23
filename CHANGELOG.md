@@ -48,6 +48,8 @@ n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
 
 ### Fixed
 
+- **The wizard works in Safari.** Safari hid the page's address in the wizard's
+  first request, and Relmio refused it, so the page opened without a session.
 - **Sign-in on networks that drop connections.** During a sign-in or a token
   refresh, Relmio tries again when it could not open a connection to OpenAI, or
   when a request that can be repeated timed out. It repeats a token refresh only

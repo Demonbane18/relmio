@@ -201,9 +201,11 @@ test("private hosting launch exchanges its browser transfer into an authenticate
       assert.equal(browserWindow.name, "");
       const url = new URL(path, fixture.wizard.origin);
       visitedUrls.push(url.href);
+      // As Safari does: under this page's no-referrer policy only a request in the default mode names its origin.
+      const { mode = "cors", ...request } = options;
       return fetch(url, {
-        ...options,
-        headers: { ...options.headers, Origin: fixture.wizard.origin },
+        ...request,
+        headers: { ...options.headers, Origin: mode === "cors" ? fixture.wizard.origin : "null" },
       });
     },
     JSON,

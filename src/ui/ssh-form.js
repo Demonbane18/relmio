@@ -288,7 +288,7 @@ export function bindSshAuthentication({ token, trustId, onChange, allowSudo = fa
   element("ssh-disconnect").addEventListener("click", async () => {
     element("ssh-disconnect").disabled = true;
     try {
-      const response = await fetch("/api/disconnect", { method: "POST", headers: { "X-Setup-Token": token, "Content-Type": "application/json" }, body: "{}", credentials: "omit", mode: "same-origin", redirect: "error" });
+      const response = await fetch("/api/disconnect", { method: "POST", headers: { "X-Setup-Token": token, "Content-Type": "application/json" }, body: "{}", credentials: "omit", redirect: "error" });
       const result = await response.json();
       if (!response.ok) throw wizardApiError(result, response.status, "Disconnect failed.");
       window.location.reload();
