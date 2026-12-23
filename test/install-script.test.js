@@ -928,44 +928,53 @@ test(
   },
 );
 
-test(
-  "the published curl command leaves a connection that never answers and tries again",
-  { skip: !pseudoTerminal },
-  async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "relmio-stalled-download-test-"));
-    const sockets = [];
-    const { promise: retried, resolve: retry } = Promise.withResolvers();
-    // Accepts connections and stays silent. Without a limit curl waits minutes and prints nothing.
-    const server = createServer((socket) => {
-      socket.on("error", () => {});
-      if (sockets.push(socket) === 2) retry("tried again");
-    });
-    await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
-    await writeFile(
-      join(root, ".curlrc"),
-      `connect-to = "relmio.jpfusin.tech:443:127.0.0.1:${server.address().port}"\n`,
-    );
-    const child = spawn("/bin/sh", ["-c", pipedInstallerCommand], {
-      env: { PATH: process.env.PATH, HOME: root, CURL_HOME: root },
-      stdio: "ignore",
-      detached: true,
-    });
-    let limit;
-    t.after(async () => {
-      clearTimeout(limit);
-      try { process.kill(-child.pid, "SIGKILL"); } catch { /* It already ended. */ }
-      for (const socket of sockets) socket.destroy();
-      server.close();
-      await rm(root, { recursive: true, force: true });
-    });
+for (const [name, host, command] of [
+  ["the published curl command", "relmio.jpfusin.tech", pipedInstallerCommand],
+  ["the curl installer's Node.js download", "nodejs.org", installScript],
+]) {
+  test(
+    `${name} leaves a connection that never answers and tries again`,
+    { skip: !pseudoTerminal },
+    async (t) => {
+      const root = await mkdtemp(join(tmpdir(), "relmio-stalled-download-test-"));
+      const sockets = [];
+      const { promise: retried, resolve: retry } = Promise.withResolvers();
+      // Accepts connections and stays silent. Without a limit curl waits minutes and prints nothing.
+      const server = createServer((socket) => {
+        socket.on("error", () => {});
+        if (sockets.push(socket) === 2) retry("tried again");
+      });
+      await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+      await writeFile(
+        join(root, ".curlrc"),
+        `connect-to = "${host}:443:127.0.0.1:${server.address().port}"\n`,
+      );
+      // Too old to reuse, so the installer downloads Node.js.
+      await mkdir(join(root, "bin"));
+      await writeExecutable(join(root, "bin", "node"), '#!/bin/sh\nprintf "v18.20.0\\n"\n');
+      const child = spawn(pseudoTerminal, ["-c", pseudoTerminalProgram, "/bin/sh", command], {
+        env: { PATH: `${root}/bin:${process.env.PATH}`, HOME: root, CURL_HOME: root, TMPDIR: root },
+        stdio: "ignore",
+        detached: true,
+      });
+      let limit;
+      t.after(async () => {
+        clearTimeout(limit);
+        // Ends the terminal, which hangs up on everything that runs in it.
+        try { process.kill(-child.pid, "SIGKILL"); } catch { /* It already ended. */ }
+        for (const socket of sockets) socket.destroy();
+        server.close();
+        await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      });
 
-    const outcome = await Promise.race([
-      retried,
-      new Promise((expired) => { limit = setTimeout(expired, 25_000, "still waiting"); }),
-    ]);
-    assert.equal(outcome, "tried again");
-  },
-);
+      const outcome = await Promise.race([
+        retried,
+        new Promise((expired) => { limit = setTimeout(expired, 25_000, "still waiting"); }),
+      ]);
+      assert.equal(outcome, "tried again");
+    },
+  );
+}
 
 test(
   "curl installer gives an installed runtime its controlling terminal after a piped shell handoff",

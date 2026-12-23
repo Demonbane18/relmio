@@ -28,14 +28,15 @@ if ! ( : < "$terminal_input" ) 2>/dev/null; then
   fail "An interactive terminal is required to start Relmio. Run this command from a local terminal."
 fi
 
+# On some networks part of all new connections never open. Waiting does not help, a new one does.
 download() {
   curl -fsSL \
     --proto '=https' \
     --proto-redir '=https' \
     --max-redirs 0 \
-    --connect-timeout 15 \
+    --connect-timeout 10 \
     --max-time 600 \
-    --retry 2 \
+    --retry 8 \
     --retry-delay 1 \
     "$1" -o "$2"
 }

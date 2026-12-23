@@ -28,6 +28,10 @@ checks the registry separately after publication.
 - **Slow start after the download.** The hosted installers now get Relmio over
   one npm connection. npm's default of up to 15 at once stalled for half a
   minute or longer on some networks.
+- **Installers that gave up on the Node.js download.** Without a usable Node.js,
+  the hosted installers fetch it from nodejs.org. On some networks they stopped
+  after three stalled connections, or after one in PowerShell. They now drop a
+  stalled connection sooner and try up to nine times.
 - On the website, some page styles lost to the shared ones after the move to
   Cloudflare. The home headline was too small, the Pause button stretched
   across the scene and a few cards had no spacing.

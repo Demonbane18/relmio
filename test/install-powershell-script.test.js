@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -478,6 +479,96 @@ test("PowerShell installer refuses a latest-v24.x manifest older than the patche
   assert.deepEqual((await readFile(downloadLog, "utf8")).trim().split(/\r?\n/u), [
     "https://nodejs.org/download/release/latest-v24.x/SHASUMS256.txt",
   ]);
+});
+
+// Runs PowerShell's own Invoke-WebRequest with a local server in place of nodejs.org.
+async function downloadManifestFrom(powershell, t, answer, scheme = "http") {
+  const root = await mkdtemp(join(tmpdir(), "relmio-powershell-stall-"));
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests += 1;
+    answer(requests, response);
+  });
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const wrapper = join(root, "invoke-installer.ps1");
+  await writeFile(
+    wrapper,
+    [
+      "function Get-Command {",
+      "  param([string]$Name,[object]$CommandType,[object]$ErrorAction)",
+      '  if ($Name -in @("node", "npx", "npx.cmd")) { return $null }',
+      "  Microsoft.PowerShell.Core\\Get-Command @PSBoundParameters",
+      "}",
+      "function Start-Sleep { }",
+      "function Invoke-WebRequest {",
+      "  param([string]$Uri,[string]$OutFile,[switch]$UseBasicParsing,[int]$MaximumRedirection,[int]$TimeoutSec,[object]$ErrorAction)",
+      '  $PSBoundParameters["Uri"] = $Uri.Replace("https://nodejs.org", $env:RELMIO_TEST_SERVER)',
+      '  if ($TimeoutSec -notin 1..30) { throw "The installer waits $TimeoutSec seconds for a stalled connection." }',
+      '  $PSBoundParameters["TimeoutSec"] = 2',
+      "  Microsoft.PowerShell.Utility\\Invoke-WebRequest @PSBoundParameters",
+      "}",
+      'try { Invoke-Expression (Get-Content -LiteralPath $env:RELMIO_INSTALL_SCRIPT -Raw) } catch { Write-Output "ERROR:$($_.Exception.Message)" }',
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const { stdout } = await execFileAsync(
+    powershell,
+    ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper],
+    {
+      env: {
+        ...process.env,
+        ...(process.platform === "win32" ? {} : { PROCESSOR_ARCHITECTURE: "AMD64" }),
+        RELMIO_INSTALL_SCRIPT: resolve(installScript),
+        RELMIO_TEST_SERVER: `${scheme}://127.0.0.1:${server.address().port}`,
+      },
+    },
+  );
+  return { requests, stdout };
+}
+
+test("PowerShell installer replaces a stalled connection, and only that", async (t) => {
+  const shells = [nativeWindowsPowerShell(), await findPowerShell()].filter(Boolean);
+  if (shells.length === 0) {
+    t.skip("PowerShell is not installed");
+    return;
+  }
+  // The installer refuses this old version, which shows that it read the whole file.
+  const manifest = `${"a".repeat(64)}  node-v24.22.1-win-x64.zip\n${"b".repeat(64)}  node-v24.22.1-win-arm64.zip\n`;
+
+  for (const powershell of new Set(shells)) {
+    await t.test(`${powershell}: two stalled connections, then a download slower than the timeout`, async (subtest) => {
+      const { requests, stdout } = await downloadManifestFrom(powershell, subtest, (request, response) => {
+        if (request <= 2) return;
+        response.writeHead(200, { "content-length": manifest.length });
+        response.write(manifest.slice(0, 40));
+        setTimeout(() => response.end(manifest.slice(40)), 3_000);
+      });
+      assert.match(stdout, /ERROR:Relmio installer: The Node\.js manifest offered v24\.22\.1/u);
+      assert.equal(stdout.match(/The connection stalled\. Trying again/gu)?.length, 2, stdout);
+      assert.equal(requests, 3);
+    });
+
+    await t.test(`${powershell}: an error page`, async (subtest) => {
+      const { requests, stdout } = await downloadManifestFrom(powershell, subtest, (_request, response) => {
+        response.writeHead(404).end("not here");
+      });
+      assert.match(stdout, /ERROR:Relmio installer: .*404/u);
+      assert.equal(requests, 1);
+    });
+
+    await t.test(`${powershell}: a secure connection that is refused`, async (subtest) => {
+      // The server speaks plain HTTP, so TLS fails as it does for a rejected certificate.
+      const { stdout } = await downloadManifestFrom(powershell, subtest, () => {}, "https");
+      assert.match(stdout, /ERROR:Relmio installer: /u);
+      assert.doesNotMatch(stdout, /Trying again/u);
+    });
+  }
 });
 
 test("PowerShell installer launches npx from the home directory and restores the caller", async (t) => {
