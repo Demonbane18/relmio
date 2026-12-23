@@ -7,6 +7,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import packageManifest from "../../package.json" with { type: "json" };
 import { isOpenAiAuthorizationUrl } from "../browser.js";
 
@@ -15,8 +16,9 @@ import { discoverN8n, discoverNetworks } from "../services/discovery.js";
 import {
   changeVpsCodexImages, changeVpsModelChecks, getVpsCodexImagesStatus, getVpsModelDiscovery, getVpsSiwcInstallationStatus,
   inspectStoppedVpsSiwcInstallation, getVpsUsageStatus,
-  installSidecar, manageVpsSiwcInstallation, reviewVpsLegacyMigration, reviewVpsSiwcReplacement, reviewVpsSiwcTarget,
-  reviewVpsSiwcResume, reconcileVpsSiwcHandoff, reviewVpsSiwcRuntimeUpdate, updateVpsSiwcRuntime,
+  installSidecar, manageVpsSiwcInstallation, readVpsSiwcConnection, renewVpsSiwcSignIn,
+  reviewVpsLegacyMigration, reviewVpsSiwcReplacement, reviewVpsSiwcTarget,
+  reviewVpsSiwcResume, reconcileVpsSiwcHandoff, reviewVpsSiwcRuntimeUpdate, staysStopped, updateVpsSiwcRuntime,
 } from "../services/installer.js";
 import { imageStatusView, validImageAttempt } from "../domain/codex-images.js";
 import { usageView } from "../services/model-discovery.mjs";
@@ -28,7 +30,7 @@ import { inspectVpsLocalModel, reviewVpsLocalModel, installVpsLocalModel, change
 import { installAssistant, reviewAssistant } from "../services/assistant-installer.js";
 import { getAuthStatus, listAuthRegistrations, startOAuthLogin } from "../services/oauth.js";
 import {
-  acknowledgePlanUse, getSelectedRegistration, readRegistration, resolveSiwcStorageRoot,
+  acknowledgePlanUse, getSelectedRegistration, readRegistration, requireNewDestination, resolveSiwcStorageRoot,
   selectRegistration, setPlanEnabled, signOut,
 } from "../services/siwc-session.mjs";
 import { readUiPreferences, writeUiPreferences } from "../services/ui-preferences.js";
@@ -97,6 +99,9 @@ import {
   reviewLocalCodexSiwcReplacement,
   inspectStoppedLocalSiwcInstallation,
   manageLocalSiwcInstallation,
+  readLocalSiwcConnection,
+  renewLocalSiwcSignIn,
+  updateLocalSiwcRuntime,
   reviewLocalSiwcResume,
   reconcileLocalSiwcHandoff,
   prepareLocalClientCredentialRotation,
@@ -112,6 +117,9 @@ import {
   inspectStoppedLocalN8nSiwcInstallation,
   installLocalN8nSidecar,
   manageLocalN8nSiwcInstallation,
+  readLocalN8nSiwcConnection,
+  renewLocalN8nSiwcSignIn,
+  updateLocalN8nSiwcRuntime,
   getLocalN8nCodexImagesStatus,
   changeLocalN8nCodexImages,
   reviewLocalN8nSiwcResume,
@@ -198,6 +206,8 @@ const defaultServices = {
   getVpsSiwcInstallationStatus,
   inspectStoppedVpsSiwcInstallation,
   manageVpsSiwcInstallation,
+  readVpsSiwcConnection,
+  renewVpsSiwcSignIn,
   reviewVpsLegacyMigration,
   reviewVpsSiwcReplacement,
   reviewVpsSiwcTarget,
@@ -232,9 +242,15 @@ const defaultServices = {
   inspectStoppedLocalN8nSiwcInstallation,
   inspectStoppedLocalSiwcInstallation,
   manageLocalN8nSiwcInstallation,
+  readLocalN8nSiwcConnection,
+  renewLocalN8nSiwcSignIn,
+  updateLocalN8nSiwcRuntime,
   getLocalN8nCodexImagesStatus,
   changeLocalN8nCodexImages,
   manageLocalSiwcInstallation,
+  readLocalSiwcConnection,
+  renewLocalSiwcSignIn,
+  updateLocalSiwcRuntime,
   getLocalN8nModelStatus,
   inspectLocalN8nModelResources,
   getProjectMeta,
@@ -1023,7 +1039,7 @@ function copyVpsModelsStatus(result) {
 
 function credentialBearingVpsRoute(path) {
   return path === "/api/plan" || path === "/api/install" ||
-    path === "/api/siwc/vps/status" || path === "/api/siwc/vps/manage" ||
+    path === "/api/siwc/vps/status" || path === "/api/siwc/vps/manage" || path === "/api/siwc/vps/refresh" ||
     path === "/api/siwc/vps/inspect-stopped" || path.startsWith("/api/siwc/vps/recovery/") ||
     path === "/api/siwc/vps/runtime-update/review" || path === "/api/siwc/vps/runtime-update/apply" ||
     path.startsWith("/api/siwc/vps/images/") || path.startsWith("/api/siwc/vps/models/") || path === "/api/siwc/vps/usage/status" ||
@@ -1482,8 +1498,11 @@ function requireCurrentVpsCredentialOperation(state, operation) {
   }
 }
 
-function acquireVpsMutationLock(state) {
-  const credentialOperation = acquireVpsCredentialOperation(
+// `held` is a credential operation this caller already owns, such as a sign-in refresh that has
+// waited for the browser and now writes to the server.
+function acquireVpsMutationLock(state, held = null) {
+  if (held) requireCurrentVpsCredentialOperation(state, held.operation);
+  const credentialOperation = held ?? acquireVpsCredentialOperation(
     state,
     "remote-mutation",
   );
@@ -1503,7 +1522,7 @@ function acquireVpsMutationLock(state) {
       state.vpsMutationCompletion = null;
       resolveCompletion();
     }
-    credentialOperation.release();
+    if (!held) credentialOperation.release();
   };
 }
 
@@ -1773,6 +1792,171 @@ async function cancelOAuthLogin(state, login) {
     login.status = "cancelled";
   }
   releaseOAuthCredentialOperation(state, login.credentialOperation);
+}
+
+// One browser sign-in at a time. `accept` receives the finished account before the status turns to
+// success. `settled` ends with the attempt, whatever its outcome.
+async function startTrackedOAuthLogin(state, path, options, accept) {
+  if (state.closing) {
+    throw Object.assign(new Error("The local wizard is closing."), {
+      statusCode: 409,
+    });
+  }
+  if (state.oauthRetryBlocked || state.oauthLogin?.retryBlocked === true) {
+    throw Object.assign(
+      new Error(
+        "ChatGPT sign-in could not be stopped safely. Close the sign-in helper, then restart Relmio.",
+      ),
+      { retryBlocked: true, statusCode: 409 },
+    );
+  }
+  if (state.oauthLoginStartInFlight) {
+    throw Object.assign(
+      new Error("A ChatGPT sign-in start is already in progress."),
+      { statusCode: 409 },
+    );
+  }
+  enforceRateLimit(state, path);
+  state.oauthLoginStartInFlight = true;
+  state.oauthStartupError = null;
+  let startAttempted = false;
+  let startPromise;
+  let credentialOperation;
+  let operationTransferred = false;
+  try {
+    const previousLogin = state.oauthLogin;
+    if (previousLogin?.status === "pending") {
+      setOAuthCredentialOperationPhase(
+        state,
+        previousLogin.credentialOperation,
+        "cancelling-for-replacement",
+      );
+      await cancelOAuthLogin(state, previousLogin);
+    }
+
+    if (state.closing) {
+      throw Object.assign(new Error("The local wizard is closing."), {
+        statusCode: 409,
+      });
+    }
+    if (
+      state.oauthLogin === previousLogin &&
+      previousLogin?.status !== "pending" &&
+      previousLogin?.retryBlocked !== true
+    ) {
+      state.oauthLogin = null;
+    }
+    credentialOperation = beginOAuthCredentialOperation(state);
+    startAttempted = true;
+    startPromise = Promise.resolve(state.services.startOAuthLogin(options));
+    state.oauthLoginStartPromise = startPromise;
+    const attempt = await startPromise;
+    if (
+      (attempt?.launchMode !== "system-browser" &&
+        !(options.launchMode === "same-browser" && attempt?.launchMode === "same-browser" &&
+          typeof attempt?.consumeBrowserAuthorization === "function")) ||
+      typeof attempt?.completion?.then !== "function" ||
+      typeof attempt?.cancel !== "function"
+    ) {
+      try {
+        await attempt?.cancel?.();
+      } catch {
+        // The invalid helper result is already unusable; keep its details private.
+      }
+      throw Object.assign(
+        new Error("The ChatGPT sign-in helper returned an invalid result."),
+        { statusCode: 500 },
+      );
+    }
+    const login = {
+      attempt,
+      attemptId: randomUUID(),
+      error: null,
+      retryBlocked: false,
+      status: "pending",
+      credentialOperation,
+    };
+    state.oauthLogin = login;
+    operationTransferred = true;
+    setOAuthCredentialOperationPhase(
+      state,
+      credentialOperation,
+      "pending-or-committing",
+    );
+    const settled = Promise.resolve(attempt.completion)
+      .then(
+        async (account) => {
+          if (state.oauthLogin !== login || login.status !== "pending" || state.closing) return;
+          await accept(account);
+          if (state.oauthLogin === login && login.status === "pending" && !state.closing) {
+            login.account = account;
+            login.status = "success";
+          }
+        },
+      )
+      .catch((error) => {
+        if (state.oauthLogin === login && login.status === "pending" && !state.closing) {
+          login.status = error?.cancelled === true ? "cancelled" : "error";
+          login.failure = { ...safeFailure(error), phase: "authorize",
+            ...(typeof error?.registrationId === "string" &&
+              /^[A-Za-z0-9_-]{8,128}$/u.test(error.registrationId)
+              ? { registrationId: error.registrationId } : {}) };
+          login.error = login.failure.error;
+          if (error?.retryBlocked === true) {
+            login.retryBlocked = true;
+            state.oauthRetryBlocked = true;
+            state.oauthStartupError = login.error;
+          }
+        }
+      })
+      .finally(() => {
+        releaseOAuthCredentialOperation(state, credentialOperation);
+      });
+    if (state.closing) {
+      try {
+        await cancelOAuthLogin(state, login);
+      } catch {
+        // The server is already closing and must not restart this helper.
+      }
+      throw Object.assign(new Error("The local wizard is closing."), {
+        statusCode: 409,
+      });
+    }
+    return { view: { launchMode: attempt.launchMode, attemptId: login.attemptId }, settled };
+  } catch (error) {
+    const message = safeErrorMessage(error);
+    if (startAttempted) {
+      state.oauthStartupError = message;
+    }
+    if (error?.retryBlocked === true) {
+      state.oauthRetryBlocked = true;
+      state.oauthStartupError = message;
+    }
+    if (!operationTransferred) {
+      releaseOAuthCredentialOperation(state, credentialOperation);
+    }
+    throw error;
+  } finally {
+    if (state.oauthLoginStartPromise === startPromise) {
+      state.oauthLoginStartPromise = null;
+    }
+    state.oauthLoginStartInFlight = false;
+  }
+}
+
+// Repeats the sign-in of an installed companion with the app ID and host ID it already has. The
+// browser runs here; `save` hands the verified tokens to the companion and returns its account.
+async function startInstalledSignInRefresh(state, path, { launchMode, connection, save }) {
+  // A returning sign-in skips ChatGPT's consent page. Ask for it when the last try came back without plan use.
+  const purpose = state.oauthLogin?.failure?.recovery === "enable-plan" ? "enable-plan" : "sign-in";
+  return await startTrackedOAuthLogin(state, path, {
+    launchMode, purpose, registrationId: connection.registrationId, installed: { connection, save },
+  }, (account) => {
+    if (copySiwcAccountView(account).registrationId !== connection.registrationId) {
+      throw new Error("The installed ChatGPT connection changed. Check its status again.");
+    }
+    invalidateSiwcWork(state);
+  });
 }
 
 // Wizard pages and assets served from src/ui, keyed by request path. Entries
@@ -2183,6 +2367,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
           legacyResourcesPreserved: true } : {}) } : {}),
       canRotateCredential: snapshot.canRotateCredential,
       ...copySecurityRebuild(snapshot.securityRebuild),
+      ...(snapshot.runtimeUpdateAvailable === true ? { runtimeUpdateAvailable: true } : {}),
     };
   }
   if (target === "n8n-openai-oauth") {
@@ -2217,6 +2402,7 @@ function createSafeDashboardSnapshot(target, snapshot) {
         legacyResourcesPreserved: true } : {}),
       canRefreshCredential: false, canRemove: snapshot.canRemove,
       ...copySecurityRebuild(snapshot.securityRebuild),
+      ...(snapshot.runtimeUpdateAvailable === true ? { runtimeUpdateAvailable: true } : {}),
       ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
     };
   }
@@ -4357,8 +4543,9 @@ async function handleApi(request, response, path, state) {
       if (registrationId !== selected.registrationId) throw invalidSiwcRequest();
     } else if (registrationId !== undefined) {
       const accounts = await state.services.listAuthRegistrations({ storageRoot: state.storageRoot });
+      // A connection that moved to a server can sign in here again without adding an app in ChatGPT.
       if (!accounts.some((account) => account.registrationId === registrationId &&
-          account.ownership === "owned")) throw invalidSiwcRequest();
+          account.ownership !== "handoff-pending")) throw invalidSiwcRequest();
     }
     if (state.previewMode) {
       throw Object.assign(
@@ -4367,11 +4554,6 @@ async function handleApi(request, response, path, state) {
         ),
         { statusCode: 403 },
       );
-    }
-    if (state.closing) {
-      throw Object.assign(new Error("The local wizard is closing."), {
-        statusCode: 409,
-      });
     }
     if (
       state.localInstallInFlight ||
@@ -4392,161 +4574,22 @@ async function handleApi(request, response, path, state) {
         statusCode: 409,
       });
     }
-    if (state.oauthRetryBlocked || state.oauthLogin?.retryBlocked === true) {
-      throw Object.assign(
-        new Error(
-          "ChatGPT sign-in could not be stopped safely. Close the sign-in helper, then restart Relmio.",
-        ),
-        { retryBlocked: true, statusCode: 409 },
-      );
-    }
-    if (state.oauthLoginStartInFlight) {
-      throw Object.assign(
-        new Error("A ChatGPT sign-in start is already in progress."),
-        { statusCode: 409 },
-      );
-    }
-    enforceRateLimit(state, path);
-    state.oauthLoginStartInFlight = true;
-    state.oauthStartupError = null;
-    let startAttempted = false;
-    let startPromise;
-    let credentialOperation;
-    let operationTransferred = false;
-    try {
-      const previousLogin = state.oauthLogin;
-      if (previousLogin?.status === "pending") {
-        setOAuthCredentialOperationPhase(
-          state,
-          previousLogin.credentialOperation,
-          "cancelling-for-replacement",
-        );
-        await cancelOAuthLogin(state, previousLogin);
+    const { view } = await startTrackedOAuthLogin(state, path, {
+      storageRoot: state.storageRoot, registrationId, purpose: loginBody.purpose,
+      runtimeId: state.runtimeId,
+      ...(loginBody.launchMode === undefined ? {} : { launchMode: loginBody.launchMode }),
+    }, async (account) => {
+      if (account?.identity !== "verified" || typeof account.registrationId !== "string" ||
+          (registrationId !== undefined && account.registrationId !== registrationId)) {
+        throw new Error("ChatGPT identity could not be verified.");
       }
-
-      if (state.closing) {
-        throw Object.assign(new Error("The local wizard is closing."), {
-          statusCode: 409,
-        });
-      }
-      if (
-        state.oauthLogin === previousLogin &&
-        previousLogin?.status !== "pending" &&
-        previousLogin?.retryBlocked !== true
-      ) {
-        state.oauthLogin = null;
-      }
-      credentialOperation = beginOAuthCredentialOperation(state);
-      startAttempted = true;
-      startPromise = Promise.resolve(state.services.startOAuthLogin({
-        storageRoot: state.storageRoot, registrationId, purpose: loginBody.purpose,
-        runtimeId: state.runtimeId,
-        ...(loginBody.launchMode === undefined ? {} : { launchMode: loginBody.launchMode }),
-      }));
-      state.oauthLoginStartPromise = startPromise;
-      const attempt = await startPromise;
-      if (
-        (attempt?.launchMode !== "system-browser" &&
-          !(loginBody.launchMode === "same-browser" && attempt?.launchMode === "same-browser" &&
-            typeof attempt?.consumeBrowserAuthorization === "function")) ||
-        typeof attempt?.completion?.then !== "function" ||
-        typeof attempt?.cancel !== "function"
-      ) {
-        try {
-          await attempt?.cancel?.();
-        } catch {
-          // The invalid helper result is already unusable; keep its details private.
-        }
-        throw Object.assign(
-          new Error("The ChatGPT sign-in helper returned an invalid result."),
-          { statusCode: 500 },
-        );
-      }
-      const login = {
-        attempt,
-        attemptId: randomUUID(),
-        error: null,
-        retryBlocked: false,
-        status: "pending",
-        credentialOperation,
-      };
-      state.oauthLogin = login;
-      operationTransferred = true;
-      setOAuthCredentialOperationPhase(
-        state,
-        credentialOperation,
-        "pending-or-committing",
-      );
-      void Promise.resolve(attempt.completion)
-        .then(
-          async (account) => {
-            if (state.oauthLogin !== login || login.status !== "pending" || state.closing) return;
-            if (account?.identity !== "verified" || typeof account.registrationId !== "string" ||
-                (registrationId !== undefined && account.registrationId !== registrationId)) {
-              throw new Error("ChatGPT identity could not be verified.");
-            }
-            await state.services.selectRegistration({
-              storageRoot: state.storageRoot, registrationId: account.registrationId,
-            });
-            if (state.oauthLogin === login && login.status === "pending" && !state.closing) {
-              invalidateSiwcWork(state, { keepSignedOutOwners: true });
-              login.account = account;
-              login.status = "success";
-            }
-          },
-        )
-        .catch((error) => {
-          if (state.oauthLogin === login && login.status === "pending" && !state.closing) {
-            login.status = "error";
-            login.failure = { ...safeFailure(error), phase: "authorize",
-              ...(typeof error?.registrationId === "string" &&
-                /^[A-Za-z0-9_-]{8,128}$/u.test(error.registrationId)
-                ? { registrationId: error.registrationId } : {}) };
-            login.error = login.failure.error;
-            if (error?.retryBlocked === true) {
-              login.retryBlocked = true;
-              state.oauthRetryBlocked = true;
-              state.oauthStartupError = login.error;
-            }
-          }
-        })
-        .finally(() => {
-          releaseOAuthCredentialOperation(state, credentialOperation);
-        });
-      if (state.closing) {
-        try {
-          await cancelOAuthLogin(state, login);
-        } catch {
-          // The server is already closing and must not restart this helper.
-        }
-        throw Object.assign(new Error("The local wizard is closing."), {
-          statusCode: 409,
-        });
-      }
-      sendJson(response, 200, {
-        launchMode: attempt.launchMode,
-        attemptId: login.attemptId,
+      await state.services.selectRegistration({
+        storageRoot: state.storageRoot, registrationId: account.registrationId,
       });
-      return;
-    } catch (error) {
-      const message = safeErrorMessage(error);
-      if (startAttempted) {
-        state.oauthStartupError = message;
-      }
-      if (error?.retryBlocked === true) {
-        state.oauthRetryBlocked = true;
-        state.oauthStartupError = message;
-      }
-      if (!operationTransferred) {
-        releaseOAuthCredentialOperation(state, credentialOperation);
-      }
-      throw error;
-    } finally {
-      if (state.oauthLoginStartPromise === startPromise) {
-        state.oauthLoginStartPromise = null;
-      }
-      state.oauthLoginStartInFlight = false;
-    }
+      invalidateSiwcWork(state, { keepSignedOutOwners: true });
+    });
+    sendJson(response, 200, view);
+    return;
   }
 
   const body = await readJsonBody(request);
@@ -4568,7 +4611,9 @@ async function handleApi(request, response, path, state) {
     const registration = { storageRoot: state.storageRoot, registrationId };
     const accounts = await state.services.listAuthRegistrations({ storageRoot: state.storageRoot });
     const account = accounts.find((item) => item.registrationId === registrationId);
-    if (!account || account.identity !== "verified" || account.ownership !== "owned") throw invalidSiwcRequest();
+    // A moved connection can be selected to sign in here again. It has no session to change.
+    if (!account || account.identity !== "verified" || (account.ownership !== "owned" &&
+        !(path === "/api/siwc/select" && account.ownership === "transferred"))) throw invalidSiwcRequest();
     if (path === "/api/siwc/select") {
       requireExactRequestBody(body, ["registrationId"], "Select one ChatGPT account.");
       if (account.session === "connected" && account.ownership === "owned") {
@@ -4907,6 +4952,65 @@ async function handleApi(request, response, path, state) {
     } finally {
       state.localInstallInFlight = false;
     }
+    return;
+  }
+
+  if (["/api/local/siwc/refresh", "/api/local/n8n/siwc/refresh",
+      "/api/local/siwc/update", "/api/local/n8n/siwc/update"].includes(path)) {
+    const refreshing = path.endsWith("/refresh");
+    const sidecar = path.startsWith("/api/local/n8n/");
+    requireLiveLocalAction(state, refreshing ? "Installed ChatGPT sign-in refresh" : "Installed connection update");
+    requireExactRequestBody(body, [...(sidecar ? [] : ["target"]), "registrationId", "confirmed",
+      ...(refreshing ? ["launchMode"] : [])], "Choose the installed account and confirm this action.");
+    const registrationId = requireSiwcId(body.registrationId);
+    if (body.confirmed !== true || (!sidecar && !["codex-chatgpt", "codex-chat"].includes(body.target)) ||
+        (refreshing && !["system-browser", "same-browser"].includes(body.launchMode))) throw invalidSiwcRequest();
+    const installation = { registrationId, ...(sidecar ? {} : { target: body.target }) };
+    const requireIdle = () => {
+      if (state.closing || state.localInstallInFlight || state.localCredentialRotationInFlight ||
+          getPendingLocalCredentialRotation(state)) {
+        throw Object.assign(new Error("An installation or account change is in progress."), { statusCode: 409 });
+      }
+    };
+    const exclusively = async (operation) => {
+      requireIdle();
+      state.localInstallInFlight = true;
+      try { return await operation(); } finally { state.localInstallInFlight = false; }
+    };
+    requireIdle();
+    if (oauthCredentialChangeInFlight(state)) {
+      throw Object.assign(new Error("Finish or cancel the current ChatGPT sign-in first."), { statusCode: 409 });
+    }
+    if (!refreshing) {
+      enforceRateLimit(state, path);
+      const result = await exclusively(() => (sidecar
+        ? state.services.updateLocalN8nSiwcRuntime : state.services.updateLocalSiwcRuntime)({ ...installation, confirmed: true }));
+      invalidateSiwcWork(state);
+      const account = copySiwcAccountView(result?.account);
+      if (account.registrationId !== registrationId || account.ownership !== "owned" ||
+          !["running", "stopped"].includes(result.runtimeState) || result.keyChanged !== false) {
+        throw Object.assign(new Error("The update result was not confirmed."), { statusCode: 502 });
+      }
+      sendJson(response, 200, { account, runtimeState: result.runtimeState, keyChanged: false });
+      return;
+    }
+    const connection = await exclusively(() => (sidecar
+      ? state.services.readLocalN8nSiwcConnection : state.services.readLocalSiwcConnection)(installation));
+    const { view } = await startInstalledSignInRefresh(state, path, {
+      launchMode: body.launchMode, connection,
+      save: async ({ identity, tokens, signal }) => {
+        // The person has already signed in, so a short check such as an image poll is waited for.
+        for (const until = Date.now() + 90_000; state.localInstallInFlight && !state.closing && Date.now() < until;) {
+          await delay(250);
+          signal?.throwIfAborted();
+        }
+        return (await exclusively(() => (sidecar
+          ? state.services.renewLocalN8nSiwcSignIn : state.services.renewLocalSiwcSignIn)({
+          ...(sidecar ? {} : { target: body.target }), connection, identity, tokens, confirmed: true,
+        }))).account;
+      },
+    });
+    sendJson(response, 200, view);
     return;
   }
 
@@ -6417,6 +6521,7 @@ async function handleApi(request, response, path, state) {
     const { connection } = connectionUse;
     let releaseMutation;
     let credentialOperation;
+    let confirmed = false;
     try {
       requireFullVpsScope(connection);
       const reviewedTarget = managing || inspecting
@@ -6444,6 +6549,7 @@ async function handleApi(request, response, path, state) {
           ...(["staged", "updating"].includes(status.state) ? { staging: copySiwcStaging(status.staging) } : {}),
           ...(status.state === "owned" && typeof status.runtimeUpdateAvailable === "boolean"
             ? { runtimeUpdateAvailable: status.runtimeUpdateAvailable } : {}),
+          ...(status.rebuilt === true ? { rebuilt: true } : {}),
         });
         return;
       }
@@ -6457,6 +6563,7 @@ async function handleApi(request, response, path, state) {
         });
         const account = copySiwcAccountView(result.account);
         state.vpsStoppedOwnerReview = { account, reviewedTarget, expiresAt: Date.now() + 5 * 60_000 };
+        confirmed = true;
         sendJson(response, 200, { account });
         return;
       }
@@ -6492,6 +6599,7 @@ async function handleApi(request, response, path, state) {
         state.vpsStoppedOwnerReview = { account: updated, reviewedTarget,
           expiresAt: Date.now() + 5 * 60_000 };
       }
+      confirmed = true;
       sendJson(response, 200, {
         account: updated, revocation: result.revocation, runtimeStopped: result.runtimeStopped,
         ...(body.action === "sign-out" &&
@@ -6501,10 +6609,55 @@ async function handleApi(request, response, path, state) {
     } finally {
       credentialOperation?.release();
       if (releaseMutation) {
-        detachVpsConnection(state, connection);
+        // A confirmed result leaves the verified connection open for the next step.
+        if (!confirmed) detachVpsConnection(state, connection);
         releaseMutation();
       }
       connectionUse.release();
+    }
+    return;
+  }
+
+  if (path === "/api/siwc/vps/refresh") {
+    requireLiveLocalAction(state, "VPS ChatGPT sign-in refresh");
+    requireExactRequestBody(body, ["containerName", "networkName", "registrationId", "launchMode", "confirmed"],
+      "Choose the installed account and confirm this server.");
+    const registrationId = requireSiwcId(body.registrationId);
+    if (body.confirmed !== true || !["system-browser", "same-browser"].includes(body.launchMode)) throw invalidSiwcRequest();
+    requireDiscoveredNetwork(state, body.containerName, body.networkName);
+    const credentialOperation = acquireVpsCredentialOperation(state, "sign-in-refresh");
+    const connectionUse = acquireVpsConnectionUse(state);
+    const { connection } = connectionUse;
+    const release = () => { credentialOperation.release(); connectionUse.release(); };
+    let settled;
+    try {
+      const target = { remote: connection, networkName: body.networkName };
+      const reviewedTarget = Object.freeze({ ...state.connectionIdentity,
+        containerName: body.containerName, networkName: body.networkName,
+        ...await state.services.reviewVpsSiwcTarget({ ...target, containerName: body.containerName }) });
+      const installed = await state.services.readVpsSiwcConnection({ ...target, reviewedTarget, registrationId });
+      const started = await startInstalledSignInRefresh(state, path, {
+        launchMode: body.launchMode, connection: installed,
+        save: async ({ identity, tokens }) => {
+          const releaseMutation = acquireVpsMutationLock(state, credentialOperation);
+          try {
+            const { account } = await state.services.renewVpsSiwcSignIn({
+              ...target, reviewedTarget, connection: installed, identity, tokens, confirmed: true,
+            });
+            return account;
+          } catch (error) {
+            if (error?.remoteOutcomeUnknown === true) detachVpsConnection(state, connection);
+            throw error;
+          } finally {
+            releaseMutation();
+          }
+        },
+      });
+      ({ settled } = started);
+      sendJson(response, 200, started.view);
+    } finally {
+      if (settled) void settled.finally(release);
+      else release();
     }
     return;
   }
@@ -6541,6 +6694,7 @@ async function handleApi(request, response, path, state) {
     const { connection } = connectionUse;
     let operation;
     let releaseMutation;
+    let confirmed = false;
     try {
       requireFullVpsScope(connection);
       if (!applying) {
@@ -6576,15 +6730,17 @@ async function handleApi(request, response, path, state) {
       });
       invalidateSiwcWork(state);
       const account = copySiwcAccountView(result?.account);
+      const runtimeState = staysStopped(account) ? "stopped" : "running";
       if (result.registrationId !== registrationId || account.registrationId !== registrationId ||
-          account.ownership !== "owned" || result.runtimeState !== "running" || result.keyChanged !== false) {
+          account.ownership !== "owned" || result.runtimeState !== runtimeState || result.keyChanged !== false) {
         throw Object.assign(new Error("The sidecar update result was not confirmed."), { statusCode: 502 });
       }
-      sendJson(response, 200, { account, runtimeState: "running", keyChanged: false });
+      confirmed = true;
+      sendJson(response, 200, { account, runtimeState, keyChanged: false });
     } finally {
       operation?.release();
       if (releaseMutation) {
-        detachVpsConnection(state, connection);
+        if (!confirmed) detachVpsConnection(state, connection);
         releaseMutation();
       }
       connectionUse.release();
@@ -6774,6 +6930,10 @@ async function handleApi(request, response, path, state) {
         if (bound.running !== false || bound.registrationId !== previous.account.registrationId) {
           throw Object.assign(new Error("The installed owner or selected new account changed."), { statusCode: 409 });
         }
+        // A replacement keeps this server's store, unlike a local one. Refused here, before anything changes.
+        requireNewDestination(await state.services.readRegistration({
+          storageRoot: state.storageRoot, registrationId: account.registrationId,
+        }), previous.account.ownerHostId);
         existingBinding = Object.freeze({ ...bound, ownerHostId: previous.account.ownerHostId,
           expectedGeneration: previous.account.generation });
       } else if (installed?.state !== "absent") {

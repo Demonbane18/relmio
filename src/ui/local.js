@@ -1,4 +1,4 @@
-import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
+import { accountUiState, createSiwcControls, createSiwcRecovery, createSiwcRefresh, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
 import { bindWizardNavigation, flashCopied, readWizardSession, takeWizardIntent } from "./session.js";
 import { clearFieldError, setFieldError } from "./ssh-form.js";
 import {
@@ -116,6 +116,7 @@ const DASHBOARD_STATES = Object.freeze([
 ]);
 const DASHBOARD_ACTIONS = Object.freeze([
   "setup", "resume", "remove", "sign-out-chatgpt", "disable-chatgpt-plan", "inspect-stopped-chatgpt",
+  "refresh-chatgpt", "update-chatgpt",
   "sign-in-grok-build", "sign-out-grok-build", "remove-owned-supergrok",
   "rotate-local-capability", "retry-model",
   "upgrade", "upgrade-status", "recover-upgrade",
@@ -781,6 +782,8 @@ const siwc = createSiwcControls({
   onError: showError,
 });
 
+const siwcRefresh = createSiwcRefresh({ root: element("siwc-refresh"), api });
+
 const siwcRecovery = createSiwcRecovery({
   root: element("local-siwc-recovery"), api,
   getTarget({ target, action }) {
@@ -918,13 +921,10 @@ function normalizeInstalledSiwc(snapshot, interruptedReplacement = false) {
 }
 
 // An owned runtime that an earlier Relmio built without later security fixes, and how to replace it.
-// docs/maintenance.md has the full steps. More than about 105 characters scroll the panel at 1024 x 768.
+// A ChatGPT connection is updated in place instead, so it has no steps here. docs/maintenance.md has
+// the full steps. More than about 105 characters scroll the panel at 1024 x 768.
 const SECURITY_REBUILD_TEXT = Object.freeze({ "node-base": "Node.js", "codex-ws": "ws", "claude-code": "Claude Code" });
-const CODEX_REPLACEMENT_STEPS = "Sign out and revoke, then replace it with a fresh account.";
 const SECURITY_REBUILD_STEPS = Object.freeze({
-  "codex-chatgpt": CODEX_REPLACEMENT_STEPS,
-  "codex-chat": CODEX_REPLACEMENT_STEPS,
-  "n8n-openai-oauth": CODEX_REPLACEMENT_STEPS,
   "xai-grok-build": "Set it up again. The Grok sign-in stays; clients need the new key.",
   "n8n-supergrok-oauth": "Remove it, set it up again, sign in to Grok and give n8n the new key.",
   "n8n-claude-oauth": "Remove it, reinstall it and give n8n the new key.",
@@ -937,10 +937,18 @@ function normalizeSecurityRebuild(value) {
   return { securityRebuild: [...value] };
 }
 
+// A ChatGPT runtime that misses security fixes needs the update too, so its views check one flag.
+function normalizeRuntimeUpdate(snapshot) {
+  const security = normalizeSecurityRebuild(snapshot.securityRebuild);
+  return { ...security, ...(security.securityRebuild || snapshot.runtimeUpdateAvailable
+    ? { runtimeUpdateAvailable: true } : {}) };
+}
+
 function normalizeEndpointDashboardSnapshot(snapshot, definition) {
   const chatgpt = ["codex-chatgpt", "codex-chat"].includes(definition.target);
   assertDashboardKeys(snapshot, [...(chatgpt
     ? ["target", "endpoint", "auth", "canRotateCredential", "migrationRequired",
+      ...(snapshot.runtimeUpdateAvailable === true ? ["runtimeUpdateAvailable"] : []),
       ...(snapshot.registrationId !== undefined ? ["registrationId"] : []),
       ...(snapshot.migrationState !== undefined ? ["migrationState", "legacyResourcesPreserved"] : [])]
     : ["target", "endpoint", "auth", "canRotateCredential"]),
@@ -962,7 +970,7 @@ function normalizeEndpointDashboardSnapshot(snapshot, definition) {
       ...(siwc.migrationState ? { migrationState: siwc.migrationState,
         legacyResourcesPreserved: true } : {}) } : {}),
     canRotateCredential: snapshot.canRotateCredential,
-    ...normalizeSecurityRebuild(snapshot.securityRebuild),
+    ...(chatgpt ? normalizeRuntimeUpdate(snapshot) : normalizeSecurityRebuild(snapshot.securityRebuild)),
   };
 }
 
@@ -1038,6 +1046,7 @@ function normalizeBridgeDashboardSnapshot(snapshot) {
   assertDashboardKeys(snapshot, ["target", "endpoint", "auth", "canRefreshCredential",
     "canRemove", "migrationRequired",
     ...(snapshot.securityRebuild !== undefined ? ["securityRebuild"] : []),
+    ...(snapshot.runtimeUpdateAvailable === true ? ["runtimeUpdateAvailable"] : []),
     ...(snapshot.canRemove === false ? ["removalBlockedReason"] : []),
     ...(snapshot.registrationId !== undefined ? ["registrationId"] : []),
     ...(snapshot.migrationState !== undefined ? ["migrationState", "legacyResourcesPreserved"] : [])]);
@@ -1059,7 +1068,7 @@ function normalizeBridgeDashboardSnapshot(snapshot) {
     migrationRequired: siwc.migrationRequired,
     ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}),
     canRefreshCredential: false, canRemove: snapshot.canRemove,
-    ...normalizeSecurityRebuild(snapshot.securityRebuild),
+    ...normalizeRuntimeUpdate(snapshot),
     ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }
@@ -1219,6 +1228,18 @@ function expectedDashboardActions(definition, serviceState, snapshot, provider) 
   return actions;
 }
 
+// The page adds a ChatGPT connection's own two actions from the snapshot the server verified. Set up
+// would only plan a second copy of an installed connection, which the server always refuses.
+function installedChatgptActions(snapshot, actions) {
+  if (!snapshot?.registrationId) return [...actions];
+  const { account } = snapshot.auth;
+  return [
+    ...(account && account.session !== "connected" ? ["refresh-chatgpt"] : []),
+    ...(snapshot.runtimeUpdateAvailable ? ["update-chatgpt"] : []),
+    ...actions.filter((action) => action !== "setup"),
+  ];
+}
+
 function normalizeDashboardProvider(value, definition) {
   assertDashboardKeys(value, ["target", "label", "authentication", "readiness"]);
   if (
@@ -1302,7 +1323,7 @@ function normalizeDashboardService(service, definition, provider) {
     snapshot,
     ...(service.state === "staged" ? { staging: service.staging } : {}),
     ...(service.update ? { update: service.update } : {}),
-    actions: [...service.actions],
+    actions: installedChatgptActions(snapshot, service.actions),
   };
 }
 
@@ -1388,13 +1409,18 @@ function dashboardStateLabel(serviceState) {
 // The dot, badge and word a service shows. The server reports a Claude companion that is
 // not running, or whose approval lapsed, as "partial". The page names the real reason and
 // never shows such a companion as healthy. "Starting" is a calm state: Docker reports it
-// for about a minute after every install, renewal or Docker restart. An owned runtime that
-// an earlier release built without later security fixes is never shown as healthy either.
+// for about a minute after every install, renewal or Docker restart. A ChatGPT connection
+// without a usable sign-in and an owned runtime that an earlier release built without later
+// security fixes are never shown as healthy either.
 function dashboardServiceStatus(service) {
   if (service.update === "running") return { tone: "starting", label: "Updating n8n" };
-  if (service.snapshot?.runtimeWarning) return { tone: "partial", label: "Security update needed" };
-  if (service.snapshot?.securityRebuild) return { tone: "partial", label: "Replace with this version" };
-  if (service.state === "healthy" && service.snapshot?.n8nUpdateAvailable) return { tone: "partial", label: "Update available", update: true };
+  const { auth, n8nUpdateAvailable, runtimeUpdateAvailable, runtimeWarning, securityRebuild } = service.snapshot ?? {};
+  if (runtimeWarning) return { tone: "partial", label: "Security update needed" };
+  if (auth?.account && auth.account.session !== "connected") return { tone: "partial", label: "Sign-in needed" };
+  if (securityRebuild && !runtimeUpdateAvailable) return { tone: "partial", label: "Replace with this version" };
+  if (service.state === "healthy" && (n8nUpdateAvailable || runtimeUpdateAvailable)) {
+    return { tone: "partial", label: securityRebuild ? "Security update needed" : "Update available", update: true };
+  }
   const claude = service.kind === "n8n-claude" ? service.snapshot : null;
   if (!claude || (service.state === "healthy" && claude.runtime === "running" && !claude.approvalExpired)) {
     return { tone: service.state, label: dashboardStateLabel(service.state) };
@@ -1429,9 +1455,17 @@ function dashboardServiceDescription(service) {
     if (service.snapshot.approvalExpired) return "The approval has expired. Renew it before use.";
   }
   if (service.snapshot?.runtimeWarning) return service.snapshot.runtimeWarning;
-  if (service.snapshot?.securityRebuild) {
-    const reasons = service.snapshot.securityRebuild.map(reason => SECURITY_REBUILD_TEXT[reason]).join(" and ");
-    return `Misses ${reasons} security fixes. ${SECURITY_REBUILD_STEPS[service.target]}`;
+  const { auth, runtimeUpdateAvailable, securityRebuild } = service.snapshot ?? {};
+  if (auth?.account && auth.account.session !== "connected") {
+    return auth.account.session === "reauthorize" ? "Needs a fresh ChatGPT sign-in." : "Signed out of ChatGPT.";
+  }
+  const missing = securityRebuild
+    ? `Misses ${securityRebuild.map(reason => SECURITY_REBUILD_TEXT[reason]).join(" and ")} security fixes.` : null;
+  if (missing && !runtimeUpdateAvailable) return `${missing} ${SECURITY_REBUILD_STEPS[service.target]}`;
+  if (runtimeUpdateAvailable && service.state === "healthy") return missing ?? "An update is ready.";
+  // An interrupted update leaves a connection Relmio cannot verify. Updating it again finishes it.
+  if (runtimeUpdateAvailable && service.state === "partial") {
+    return "Relmio could not verify this connection. Update it before you use it.";
   }
   const update = service.kind === "n8n-stack" && service.snapshot?.n8nUpdateAvailable
     ? " A newer n8n with security fixes is ready to install." : "";
@@ -1661,21 +1695,33 @@ function resetDashboardActionReview() {
 function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, reviewedStopped = false, listed = null }) {
   const ownerPanel = element("local-siwc-owner");
   const account = snapshot?.auth?.account ?? null;
+  const registrationId = account?.registrationId ?? snapshot?.registrationId;
   state.installedTarget = target;
-  state.installedOwner = account ? { target, account, serviceState, reviewedStopped } :
-    snapshot?.registrationId ? { target, registrationId: snapshot.registrationId, serviceState } : null;
+  // The snapshot keeps what a session change does not touch, such as an update that is still due.
+  state.installedOwner = registrationId
+    ? { target, registrationId, account, serviceState, reviewedStopped, snapshot } : null;
   ownerPanel.hidden = !state.installedOwner;
-  const needsInspection = serviceState === "stopped" && snapshot?.registrationId && !account;
+  const needsInspection = serviceState === "stopped" && Boolean(registrationId) && !reviewedStopped;
   element("local-siwc-inspect-row").hidden = !needsInspection;
   element("local-siwc-inspect").hidden = !needsInspection;
   element("local-siwc-inspect-confirm").checked = false;
   element("local-siwc-owner-confirm").checked = false;
   element("local-siwc-background-confirm").checked = false;
+  element("local-siwc-update").hidden = !snapshot?.runtimeUpdateAvailable;
+  element("local-siwc-update-confirm").checked = false;
+  element("local-siwc-update-start").disabled = true;
+  // A paused plan resumes with its own button. Any other known account can sign in again, first
+  // when its sign-in or plan permission is gone and as a small extra while the plan works.
+  const mode = accountUiState(account);
+  const refresh = element("local-siwc-refresh");
+  refresh.hidden = account?.ownership !== "owned" || serviceState === "partial" || mode === "plan-paused";
+  refresh.className = mode === "plan-active" ? "rm-button rm-button--sm" : "rm-button";
   const mutable = account?.ownership === "owned" && account.session !== "signed-out" &&
     (serviceState === "healthy" || reviewedStopped);
   element("local-siwc-owner-actions").hidden = !mutable;
-  element("local-siwc-enable").hidden = !mutable || account.planEnabled ||
-    account.planPermission !== "granted";
+  // A stopped service with plan use on starts again through the same approved action.
+  element("local-siwc-enable").hidden = !mutable || account.session !== "connected" ||
+    account.planPermission !== "granted" || (serviceState === "healthy" && account.planEnabled);
   element("local-siwc-background-row").hidden =
     target !== "n8n-openai-oauth" || element("local-siwc-enable").hidden;
   element("local-siwc-disable").hidden = !mutable || !account.planEnabled;
@@ -1688,12 +1734,15 @@ function renderInstalledSiwcOwner({ target, state: serviceState, snapshot, revie
   element("local-siwc-owner-status").textContent = snapshot?.migrationRequired
     ? "Legacy sign-in is not a Relmio SIWC registration. Review a fresh migration; old volumes stay offline."
     : serviceState === "partial"
-      ? "This installation owns the registration, but setup could not be verified. Do not send requests; inspect it manually."
+      ? snapshot?.runtimeUpdateAvailable
+        ? "Relmio could not verify this connection. Update it before you use it."
+        : "This installation owns the registration, but setup could not be verified. Do not send requests; inspect it manually."
       : account
         ? `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}. ${account.session === "connected"
           ? account.planEnabled ? `Using ChatGPT plan.${snapshot.securityRebuild
-            ? " This runtime misses security fixes. Once paused, it cannot resume until you replace it." : ""}`
-            : "Plan use paused." : "Signed out."}`
+            ? " Once paused, it cannot resume until you update it." : ""}`
+            : "Plan use paused."
+          : account.session === "reauthorize" ? "Needs a fresh ChatGPT sign-in." : "Signed out."}`
       : needsInspection
         ? "This owned service is stopped. Confirm the separate owner inspection before changing its session."
         : "The installed account could not be attested. No provider action is available.";
@@ -1724,28 +1773,32 @@ function clearUsageView(name) {
   refresh.removeAttribute("aria-busy");
 }
 
-function showDashboardSiwcOwner(service) {
-  if (!["codex-chatgpt", "codex-chat", "n8n-openai-oauth"].includes(service.target) ||
-      !["healthy", "stopped"].includes(service.state) || !service.snapshot) {
-    throw new Error("The installed ChatGPT service must be checked again.");
-  }
-  resetDashboardActionReview();
+// The installed account and its chat tester. A one-time key on the page stays.
+function showInstalledService(service) {
   clearChatTesterState();
   renderInstalledSiwcOwner(service);
   element("local-siwc-owner").open = true;
-  const codexChat = isCodexChat(service.target);
-  element("chat-tester").hidden = !codexChat || service.snapshot.auth?.configured !== true;
-  if (codexChat && service.snapshot.auth?.configured === true) {
+  const testable = isCodexChat(service.target) && service.snapshot.auth?.configured === true;
+  element("chat-tester").hidden = !testable;
+  if (testable) {
     element("chat-tester-endpoint").value = service.snapshot.endpoint;
     element("chat-tester-status").textContent =
       "Secure your saved Relmio key. The tester reads the installed account's current model list before sending.";
   }
-  element("credential-rotation-note").hidden =
+}
+
+function showDashboardSiwcOwner(service) {
+  if (!["codex-chatgpt", "codex-chat", "n8n-openai-oauth"].includes(service.target) ||
+      !["healthy", "stopped", "partial"].includes(service.state) || !service.snapshot) {
+    throw new Error("The installed ChatGPT service must be checked again.");
+  }
+  resetDashboardActionReview();
+  showInstalledService(service);
+  element("credential-rotation-note").hidden = service.state === "partial" ||
     !["codex-chatgpt", "codex-chat"].includes(service.target) ||
     service.snapshot.canRotateCredential !== true;
   element("done-title").textContent = `Manage ${service.label}`;
-  element("done-detail").textContent =
-    "Provider session changes run at this attested installation, not from the transferred source registration. A fresh sign-in for another installation needs its own reviewed transfer.";
+  element("done-detail").textContent = "Changes here affect only this Relmio companion.";
   showStep(4);
 }
 
@@ -2061,7 +2114,16 @@ async function runDashboardAction(service, action) {
     }
     return;
   }
-  if (["sign-out-chatgpt", "disable-chatgpt-plan", "inspect-stopped-chatgpt"].includes(action)) {
+  if (action === "refresh-chatgpt") {
+    const { target, state: serviceState, snapshot } = service;
+    if (!await openChatgptRefresh({ target, serviceState, account: snapshot.auth.account })) return;
+    state.dashboardSelectedTarget = target;
+    await enterDashboardView({ preserveFocus: true, preserveScroll: true }).catch(renderDashboardFailure);
+    element("dashboard-service-detail-copy").textContent = CHATGPT_REFRESHED;
+    element("dashboard-copy-status").textContent = CHATGPT_REFRESHED;
+    return;
+  }
+  if (["update-chatgpt", "sign-out-chatgpt", "disable-chatgpt-plan", "inspect-stopped-chatgpt"].includes(action)) {
     await enterSetupView(wizardTarget, { checkDocker: false });
     showDashboardSiwcOwner(service);
     return;
@@ -2115,6 +2177,8 @@ function renderDashboardAction(service, action, { compact = false, disabled = fa
     "sign-out-chatgpt": "Manage ChatGPT sign-out",
     "disable-chatgpt-plan": "Pause ChatGPT plan",
     "inspect-stopped-chatgpt": "Inspect stopped owner",
+    "refresh-chatgpt": "Refresh ChatGPT sign-in",
+    "update-chatgpt": "Update this connection",
     "sign-in-grok-build": "Grok Build sign-in guidance",
     "sign-out-grok-build": "Grok Build sign-out guidance",
     "rotate-local-capability": compact ? "Rotate" : "Rotate local capability",
@@ -2125,7 +2189,7 @@ function renderDashboardAction(service, action, { compact = false, disabled = fa
   button.type = "button";
   // Add connection is the view's one primary button. Setup, resume and sign-in
   // keep the standard 40 px size in the default style; the rest stay compact.
-  button.className = ["setup", "resume", "sign-in-grok-build"].includes(action)
+  button.className = ["setup", "resume", "sign-in-grok-build", "refresh-chatgpt"].includes(action)
     ? "rm-button"
     : "rm-button rm-button--sm";
   button.dataset.dashboardService = service.target;
@@ -2144,6 +2208,8 @@ function renderDashboardAction(service, action, { compact = false, disabled = fa
       "sign-out-chatgpt": `Manage ChatGPT sign-out for ${service.label}`,
       "disable-chatgpt-plan": `Pause ChatGPT plan for ${service.label}`,
       "inspect-stopped-chatgpt": `Inspect stopped ChatGPT owner for ${service.label}`,
+      "refresh-chatgpt": `Refresh ChatGPT sign-in for ${service.label}`,
+      "update-chatgpt": `Update this connection: ${service.label}`,
       "sign-in-grok-build": `Grok Build sign-in guidance for ${service.label}`,
       "sign-out-grok-build": `Grok Build sign-out guidance for ${service.label}`,
       "rotate-local-capability": `Rotate local capability for ${service.label}`,
@@ -2888,7 +2954,7 @@ function renderInstalledImages(images, visible = true) {
       : view === "pending" ? "Open the Codex sign-in page and enter the code below. Image generation turns on when you approve it."
         : view === "reauthorize" ? "Sign in again for images on this ChatGPT connection."
           : view === "unavailable"
-            ? "Update the sidecar first. Older sidecars can use a previous account’s image sign-in. Under Installed ChatGPT account, choose Sign out and revoke, then Review replacement with a fresh account."
+            ? "Update the sidecar first: choose Update this connection."
             : images?.outcome === "declined" ? "The Codex sign-in was declined. Image generation is off."
               : images?.outcome === "expired" ? "The sign-in code expired before it was used. Image generation is off."
                 : view === "off" ? "Image generation is off."
@@ -3143,6 +3209,7 @@ function resetPendingSetupState() {
     "codex-production-warning",
     "chat-tester",
     "local-siwc-owner",
+    "local-siwc-update",
     "installed-usage",
     "n8n-sidecar-removal",
     "n8n-supergrok-removal",
@@ -5346,7 +5413,7 @@ function renderInstallResult(result) {
     renderInstalledSiwcModels(result.models, account, result);
     renderInstalledSiwcOwner({ target: result.target, state: holdKey ? "partial" : "healthy",
       listed: result.readiness === "verified" ? result.models.length : null,
-      snapshot: { registrationId: account.registrationId,
+      snapshot: { endpoint, registrationId: account.registrationId,
         migrationRequired: false, auth: { configured: !holdKey && account.planEnabled, account } } });
     // Session changes are a secondary task on the Ready step.
     element("local-siwc-owner").open = false;
@@ -5994,8 +6061,7 @@ element("local-siwc-background-confirm").addEventListener("change", updateInstal
 
 element("local-siwc-inspect").addEventListener("click", async (event) => {
   const owner = state.installedOwner;
-  if (!owner || owner.serviceState !== "stopped" || !owner.registrationId ||
-      !element("local-siwc-inspect-confirm").checked) {
+  if (owner?.serviceState !== "stopped" || !element("local-siwc-inspect-confirm").checked) {
     showError(new Error("Confirm the stopped service inspection first."));
     return;
   }
@@ -6013,8 +6079,7 @@ element("local-siwc-inspect").addEventListener("click", async (event) => {
     const account = normalizeSiwcAccount(result.account);
     renderInstalledSiwcOwner({
       target: owner.target, state: "stopped", reviewedStopped: true,
-      snapshot: { migrationRequired: false, registrationId: account.registrationId,
-        auth: { configured: false, account } },
+      snapshot: { ...owner.snapshot, auth: { configured: false, account } },
     });
     setMessage("Stopped owner verified. Changing its session needs a separate confirmation.");
   } catch (error) {
@@ -6080,8 +6145,7 @@ async function manageInstalledSiwc(action, button) {
   }
   renderInstalledSiwcOwner({
     target: owner.target, state: resume ? "healthy" : "stopped", reviewedStopped: !resume,
-    snapshot: { migrationRequired: false, registrationId: account.registrationId,
-      auth: { configured: resume, account } },
+    snapshot: { ...owner.snapshot, auth: { configured: resume, account } },
   });
   element("chat-tester").hidden = owner.target !== "codex-chat" || !resume;
   if (!element("chat-tester").hidden) {
@@ -6105,11 +6169,93 @@ for (const [id, action] of [
 ]) {
   element(id).addEventListener("click", (event) => { void manageInstalledSiwc(action, event.currentTarget); });
 }
+
+const CHATGPT_REFRESHED = "ChatGPT sign-in refreshed. The Relmio key is unchanged.";
+
+// The shared dialog signs in again with the app the connection already has in ChatGPT.
+function openChatgptRefresh({ target, account, serviceState }) {
+  const sidecar = target === "n8n-openai-oauth";
+  return siwcRefresh.open({
+    path: sidecar ? "/api/local/n8n/siwc/refresh" : "/api/local/siwc/refresh",
+    body: { registrationId: account.registrationId, ...(sidecar ? {} : { target }) },
+    account, place: "this computer", stopped: serviceState === "stopped",
+  });
+}
+
+// Shows what the connection confirmed after a refresh or an update.
+function showInstalledChange({ target, snapshot }, account, running, message) {
+  const active = running && accountUiState(account) === "plan-active";
+  showInstalledService({ target, state: running ? "healthy" : "stopped",
+    snapshot: { ...snapshot, auth: { configured: active, account } } });
+  // Beside a one-time key, an earlier sign-out still says that the service is stopped.
+  if (element("result-credential").textContent) {
+    element("installed-siwc-plan-badge").hidden = !active;
+    element("done-detail").textContent = message;
+  }
+  element("local-siwc-owner-status").textContent = message;
+  setMessage(message);
+}
+
+element("local-siwc-refresh").addEventListener("click", async () => {
+  const owner = state.installedOwner;
+  if (!owner?.account || !await openChatgptRefresh(owner)) return;
+  clearError();
+  try {
+    // Pause and Sign out name the generation, which is new after a sign-in. A stopped service runs again.
+    const { account } = await api("/api/oauth/status");
+    if (state.installedOwner === owner) showInstalledChange(owner, normalizeSiwcAccount(account), true, CHATGPT_REFRESHED);
+  } catch (error) {
+    showError(error);
+  }
+});
+
+element("local-siwc-update-confirm").addEventListener("change", (event) => {
+  element("local-siwc-update-start").disabled = !event.currentTarget.checked;
+});
+
+async function updateInstalledConnection(button) {
+  const owner = state.installedOwner;
+  if (!owner || !element("local-siwc-update-confirm").checked) {
+    showError(new Error("Approve this update first."));
+    return;
+  }
+  if (setBusy(button, true, "Updating this connection…") === false) return;
+  clearError();
+  const sidecar = owner.target === "n8n-openai-oauth";
+  let account;
+  let running;
+  try {
+    const result = await api(sidecar ? "/api/local/n8n/siwc/update" : "/api/local/siwc/update", {
+      method: "POST",
+      body: { registrationId: owner.registrationId, confirmed: true, ...(sidecar ? {} : { target: owner.target }) },
+    });
+    if (state.installedOwner !== owner) return;
+    account = normalizeSiwcAccount(result.account);
+    running = result.runtimeState === "running";
+    if (account.registrationId !== owner.registrationId || result.keyChanged !== false ||
+        (!running && result.runtimeState !== "stopped")) {
+      throw new Error("The update was not confirmed. Check this connection on the dashboard.");
+    }
+  } catch (error) {
+    showError(error);
+    return;
+  } finally {
+    setBusy(button, false);
+  }
+  const signedIn = account.session === "connected";
+  showInstalledChange({ target: owner.target,
+    snapshot: { ...owner.snapshot, runtimeUpdateAvailable: false, securityRebuild: undefined } }, account, running,
+  `Connection updated. The Relmio key is unchanged.${signedIn ? "" : " Refresh the ChatGPT sign-in next."}`);
+  element(signedIn ? "done-title" : "local-siwc-refresh").focus();
+}
+element("local-siwc-update-start").addEventListener("click", (event) => { void updateInstalledConnection(event.currentTarget); });
+
 element("local-siwc-replace").addEventListener("click", async () => {
   const owner = state.installedOwner;
   if (!owner?.account || owner.account.session !== "signed-out" || owner.reviewedStopped !== true) return;
+  for (const id of ["local-siwc-owner", "local-siwc-update"]) element(id).hidden = true;
   await enterSetupView(owner.target);
-  setMessage("Choose a fresh, independently authorized ChatGPT account, then review this signed-out target's replacement. Old history stays offline.");
+  setMessage("Choose or add the other ChatGPT account, then review the replacement. It gets a new Relmio key.");
 });
 
 element("review-assistant-searxng-edit").addEventListener("click", async (event) => {

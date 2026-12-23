@@ -14,7 +14,7 @@ import {
 import { formatAuthUpdatedAt } from "../src/ui/time.js";
 import { bindSshAuthentication, clearFieldError, createCredentialSshGuard, markRejectedField, sameSshIdentity } from "../src/ui/ssh-form.js";
 import { siwcAccount, siwcInstallResult } from "./helpers/siwc-wizard.js";
-import { accountUiState, createSiwcControls, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "../src/ui/siwc-controls.js";
+import { accountUiState, createSiwcControls, createSiwcRefresh, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText, waitForSignIn } from "../src/ui/siwc-controls.js";
 import { startIsolatedWizard } from "./helpers/siwc-wizard.js";
 import { verifiedSshFixture } from "./helpers/ssh-session.js";
 
@@ -844,36 +844,55 @@ test("route selection exposes ChatGPT setup and restores chooser focus", async (
   assert.equal(element("chatgpt-setup").hidden, true);
 });
 
-test("ChatGPT header blocks the server check until the plan notice is confirmed and usage is available", async () => {
+test("Check the server works in every ChatGPT account state and leads once the account needs nothing more", async () => {
   const script = await readFile("src/ui/app.js", "utf8");
-  const start = script.indexOf("function renderAuthStatus(");
+  const start = script.indexOf("const planReady =");
   const end = script.indexOf("async function refreshAuthStatus(", start);
   assert.ok(start >= 0 && end > start);
   const nodes = new Map();
   const element = (id) => {
-    if (!nodes.has(id)) nodes.set(id, { textContent: "", hidden: true, disabled: false, classList: { toggle() {} } });
+    if (!nodes.has(id)) nodes.set(id, { textContent: "", hidden: true, disabled: true,
+      classList: { toggle(_name, on) { this.on = on; } } });
     return nodes.get(id);
   };
   let usageLimited = false;
+  let preview = false;
   const render = vm.runInNewContext(`${script.slice(start, end)}; renderAuthStatus`, {
-    element, accountUiState, siwc: { isPreview: () => false, isUsageLimited: () => usageLimited },
+    element, accountUiState, siwc: { isPreview: () => preview, isUsageLimited: () => usageLimited },
   });
-  render(siwcAccount);
-  assert.equal(element("signin-next").disabled, false);
-  const readyTitle = element("auth-title").textContent;
-  render({ ...siwcAccount, session: "signed-out" });
-  const signedOutTitle = element("auth-title").textContent;
+  const next = element("signin-next");
+  const title = (account) => { render(account); return element("auth-title").textContent; };
+  const readyTitle = title(siwcAccount);
+  assert.equal(next.disabled, false);
+  assert.equal(next.classList.on, true);
 
-  render({ ...siwcAccount, needsPlanWelcome: true });
-  assert.equal(element("signin-next").disabled, true);
+  const signedOutTitle = title(null);
+  for (const [name, account, leads] of [
+    ["no account", null, false],
+    ["signed out", { ...siwcAccount, session: "signed-out" }, false],
+    ["expired", { ...siwcAccount, session: "reauthorize" }, false],
+    ["no plan permission", { ...siwcAccount, planPermission: "not-granted", planEnabled: false }, false],
+    ["paused", { ...siwcAccount, planEnabled: false }, false],
+    ["unread plan notice", { ...siwcAccount, needsPlanWelcome: true }, false],
+    ["unfinished transfer", { ...siwcAccount, ownership: "handoff-pending" }, false],
+    ["used by an installation", { ...siwcAccount, ownership: "transferred" }, true],
+  ]) {
+    assert.notEqual(title(account), readyTitle, `${name} is not reported as plan ready`);
+    assert.equal(next.disabled, false, `an installed server can be checked with ${name}`);
+    assert.equal(next.classList.on, leads, name);
+  }
+  assert.notEqual(title({ ...siwcAccount, needsPlanWelcome: true }), signedOutTitle, "an unconfirmed plan is not reported as signed out");
   assert.match(element("auth-detail").textContent, /choose Got it/u);
-  assert.notEqual(element("auth-title").textContent, signedOutTitle, "an unconfirmed plan is not reported as signed out");
-  assert.notEqual(element("auth-title").textContent, readyTitle);
 
   usageLimited = true;
-  render(siwcAccount);
-  assert.equal(element("signin-next").disabled, true);
-  assert.notEqual(element("auth-title").textContent, readyTitle, "a usage limit is not reported as plan ready");
+  assert.notEqual(title(siwcAccount), readyTitle, "a usage limit is not reported as plan ready");
+  assert.equal(next.disabled, false);
+  assert.equal(next.classList.on, false);
+
+  usageLimited = false;
+  preview = true;
+  render(null);
+  assert.equal(next.disabled, true, "a preview without an account has no server to check");
 });
 
 test("fingerprint check validates address and port before unlocking authentication", async () => {
@@ -1618,7 +1637,7 @@ test("VPS reload rehydrates and completes the server-owned pending OAuth attempt
       calls.push(["validate-attempt", value]);
       return value;
     },
-    async waitForOAuthCompletion(attemptId) {
+    async waitForSignIn(_api, attemptId) {
       calls.push(["wait", attemptId]);
     },
     OPERATION_ALLOWED_SELECTOR: "#login-link, #stop-login-button",
@@ -2144,16 +2163,19 @@ const installedAccount = { ...siwcAccount, registrationId: installedId, ownerRun
 const freshAccount = { ...siwcAccount, registrationId: "fresh_registration_2" };
 
 // Runs step 3's router and the install review together, with the owner panel stubbed.
-async function sidecarRouter({ owner = null, selected = siwcAccount, refresh = null, checks = [], plan = null } = {}) {
+async function sidecarRouter({ owner = null, selected = siwcAccount, checks = [], plan = null } = {}) {
   const script = await readFile("src/ui/app.js", "utf8");
   const start = script.indexOf("const SIDECAR_ACTIONS");
   const end = script.indexOf("\nfunction sameVpsOwnerTarget(", start);
   const planStart = script.indexOf("async function reviewPlan(");
   const planEnd = script.indexOf('\nelement("network-select").addEventListener', planStart);
-  assert.ok(start >= 0 && end > start && planStart >= 0 && planEnd > planStart, "missing step 3 sidecar router");
+  const readyStart = script.indexOf("const planReady =");
+  const readyEnd = script.indexOf("\nfunction renderAuthStatus(", readyStart);
+  assert.ok(start >= 0 && end > start && planStart >= 0 && planEnd > planStart && readyStart >= 0 && readyEnd > readyStart,
+    "missing step 3 sidecar router");
   const calls = [];
   const nodes = new Map();
-  const state = { vpsOwner: owner, vpsSignInRefresh: refresh, catalogLabels: new Map() };
+  const state = { vpsOwner: owner, catalogLabels: new Map() };
   const element = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
       id, hidden: false, open: false, value: "",
@@ -2169,6 +2191,8 @@ async function sidecarRouter({ owner = null, selected = siwcAccount, refresh = n
   const context = {
     state, element, accountUiState, vpsOwnerUpdateReviewing: Promise.resolve(),
     siwc: { selected: () => selected, catalog: async () => [{ slug: "gpt-x", display_name: "GPT X" }] },
+    siwcRefresh: { async open({ body }) { calls.push(["refresh", body.registrationId]); return false; } },
+    sshSession: { adoptedIdentity: () => rootIdentity },
     isAssistantIntegration: () => false,
     clearError() {}, invalidateReviewedPlan() {}, dismissToast() {}, messageToast: {},
     setMessage(text) { calls.push(["message", text]); },
@@ -2192,7 +2216,7 @@ async function sidecarRouter({ owner = null, selected = siwcAccount, refresh = n
       return { planId: "reviewed-plan" };
     },
   };
-  const router = vm.runInNewContext(`${script.slice(start, end)}\n${script.slice(planStart, planEnd)}
+  const router = vm.runInNewContext(`${script.slice(readyStart, readyEnd)}\n${script.slice(start, end)}\n${script.slice(planStart, planEnd)}
     ({ SIDECAR_ACTIONS, sidecarRoute, reviewNextStep });`, context);
   return { ...router, calls, element, state, next: () => router.reviewNextStep({ id: "review-button" }) };
 }
@@ -2202,24 +2226,40 @@ const ownedOwner = (extra = {}) => ({ state: "owned", registrationId: installedI
 
 test("step 3's main button is labelled by the installed sidecar it leads to", async () => {
   const { SIDECAR_ACTIONS, sidecarRoute } = await sidecarRouter();
-  const label = (owner, selected = siwcAccount, refresh = null) => SIDECAR_ACTIONS[sidecarRoute(owner, selected, refresh)];
-  assert.equal(label(null), "Review the exact plan");
-  assert.equal(label({ state: "absent" }), "Review the exact plan");
-  assert.equal(label({ state: "legacy" }), "Review the exact plan", "a legacy bridge keeps the reviewed migration");
-  assert.equal(label(ownedOwner()), "Review sidecar update");
-  assert.equal(label({ state: "updating", registrationId: installedId }), "Finish sidecar update");
-  assert.equal(label({ state: "staged" }), "Open recovery");
-  assert.equal(label({ state: "partial" }), "Open recovery");
-  assert.equal(label({ state: "stopped", registrationId: installedId }), "Open installed sidecar");
-  assert.equal(label({ state: "stopped", registrationId: installedId, reviewedStopped: true,
-    account: { ...installedAccount, session: "signed-out", planEnabled: false } }), "Review replacement");
-  const refresh = { registrationId: installedId };
-  assert.equal(label(ownedOwner(), freshAccount, refresh), "Review sidecar update", "no new sign-in has finished yet");
-  const ready = { ...refresh, newRegistrationId: freshAccount.registrationId };
-  assert.equal(label(ownedOwner(), freshAccount, ready), "Continue sign-in refresh");
-  assert.equal(label(ownedOwner(), { ...freshAccount, needsPlanWelcome: true }, ready), "Review sidecar update");
-  assert.equal(label(ownedOwner(), siwcAccount, ready), "Review sidecar update", "another selected account is not the refresh");
-  assert.equal(label(ownedOwner({ account: { ...installedAccount, session: "reauthorize" } })), "Refresh ChatGPT sign-in");
+  const label = (owner, selected = siwcAccount) => SIDECAR_ACTIONS[sidecarRoute(owner, selected)];
+  // Nothing installed: a legacy bridge keeps the reviewed migration. Both need a usable account here.
+  for (const owner of [null, { state: "absent" }, { state: "legacy" }]) {
+    assert.equal(label(owner), "Review the exact plan");
+    for (const selected of [null, { ...siwcAccount, session: "signed-out" }, { ...siwcAccount, planEnabled: false },
+      { ...siwcAccount, needsPlanWelcome: true }, { ...siwcAccount, ownership: "transferred" }]) {
+      assert.equal(label(owner, selected), "Sign in with ChatGPT");
+    }
+  }
+  const expired = { ...installedAccount, session: "reauthorize" };
+  const signedOut = { ...installedAccount, session: "signed-out", planEnabled: false };
+  const inspected = (account) => ({ state: "stopped", registrationId: installedId, reviewedStopped: true, account });
+  // An installed sidecar never waits for an account on this computer.
+  for (const selected of [siwcAccount, null]) {
+    assert.equal(label(ownedOwner({ runtimeUpdateAvailable: true }), selected), "Review sidecar update");
+    assert.equal(label(ownedOwner(), selected), "Review sidecar update", "an older answer without the update check is reviewed");
+    assert.equal(label(ownedOwner({ runtimeUpdateAvailable: false }), selected), "Open installed sidecar");
+    assert.equal(label(ownedOwner({ account: expired, runtimeUpdateAvailable: true }), selected), "Refresh ChatGPT sign-in");
+    assert.equal(label(ownedOwner({ account: expired, runtimeUpdateAvailable: true, rebuilt: true }), selected), "Review sidecar update",
+      "a new sign-in goes to Relmio's own build");
+    assert.equal(label({ state: "updating", registrationId: installedId }, selected), "Finish sidecar update");
+    assert.equal(label({ state: "staged" }, selected), "Open recovery");
+    assert.equal(label({ state: "partial" }, selected), "Open recovery");
+    assert.equal(label({ state: "stopped", registrationId: installedId }, selected), "Open installed sidecar");
+    assert.equal(label(inspected(installedAccount), selected), "Open installed sidecar");
+    assert.equal(label(inspected(expired), selected), "Refresh ChatGPT sign-in");
+    assert.equal(label({ ...inspected(expired), rebuilt: true }, selected), "Refresh ChatGPT sign-in", "a stopped sidecar can't be updated yet");
+  }
+  assert.equal(label(inspected(signedOut)), "Review replacement");
+  for (const selected of [null, { ...siwcAccount, ownership: "transferred" }]) {
+    assert.equal(label(inspected(signedOut), selected), "Refresh ChatGPT sign-in", "without another usable account the same one signs in again");
+  }
+  // The installed account can be signed in here as well, for another connection. The server refuses it as its own replacement.
+  assert.equal(label(inspected(signedOut), { ...installedAccount, ownerRuntimeId: "wizard" }), "Refresh ChatGPT sign-in");
 });
 
 test("step 3 routes an owned sidecar to its update review instead of a refused install", async () => {
@@ -2243,6 +2283,17 @@ test("step 3 routes an owned sidecar to its update review instead of a refused i
   const unread = await sidecarRouter();
   await unread.next();
   assert.deepEqual(unread.calls, [["check", true], ["api", "/api/plan"], ["step", 4]], "a refused read falls back to the guarded plan");
+});
+
+test("step 3 asks for a ChatGPT sign-in only after the server says nothing is installed", async () => {
+  const fresh = await sidecarRouter({ selected: null, checks: [{ state: "absent" }] });
+  await fresh.next();
+  assert.deepEqual(fresh.calls.map(([name]) => name), ["check", "sign-in", "message"], "no plan and no disconnect");
+
+  // A lost connection or a refused read says nothing about what is installed there.
+  const unread = await sidecarRouter({ selected: null });
+  await unread.next();
+  assert.deepEqual(unread.calls, [["check", false]], "the read shows its error and step 3 stays");
 });
 
 test("a vps_sidecar_owned refusal reads the owner and continues to the update review", async () => {
@@ -2289,11 +2340,11 @@ async function ownerCheckPage(reply) {
     between("function showVpsRecovery()", "\nconst siwc = "),
     between("function queueVpsOwnerCheck()", '\nelement("login-button")'),
     between("element(\"vps-siwc\").querySelector('[data-siwc=\"recover\"]')", "\nfunction renderAuthStatus("),
-    between("function renderVpsOwner(", "\n// The sign-in refresh's next step"),
+    between("function renderVpsOwner(", "\nfunction renderVpsOwnerUpdate("),
     between("async function checkVpsOwner(", "\n// Read-only. The route allows"),
     between('element("network-select").addEventListener("change"', "\nfunction updateInstallApproval"),
     between('element("signin-next").addEventListener', '\nelement("fingerprint-button")'),
-    "({ resetVpsOwner, checkVpsOwner, showError });",
+    "({ resetVpsOwner, checkVpsOwner, renderVpsOwner, showError });",
   ].join("\n"), {
     state, element, normalizeSiwcAccount, siwcErrorText, queueMicrotask: (task) => microtasks.push(task),
     isAssistantIntegration: () => state.integrationKind === "assistant", sshSession: { adoptedIdentity: () => rootIdentity, refreshHostReport() {} },
@@ -2355,7 +2406,7 @@ test("the installed ChatGPT controls hide only after an absent answer nobody ask
   assert.deepEqual(page.reads, ["/api/siwc/vps/status"]);
 });
 
-test("step 3 opens recovery, the stopped owner or the refresh sign-out instead of a plan", async () => {
+test("step 3 opens recovery, the installed owner or its sign-in refresh instead of a plan", async () => {
   const staged = await sidecarRouter({ owner: { state: "staged", checkedAt: Date.now() } });
   await staged.next();
   assert.equal(staged.element("vps-siwc-recovery details").open, true);
@@ -2365,98 +2416,124 @@ test("step 3 opens recovery, the stopped owner or the refresh sign-out instead o
   await stopped.next();
   assert.deepEqual(stopped.calls, [["focus", "vps-owner-inspect-confirm"]]);
 
-  const signOut = await sidecarRouter({ owner: ownedOwner(), selected: freshAccount,
-    refresh: { registrationId: installedId, newRegistrationId: freshAccount.registrationId } });
-  await signOut.next();
-  assert.equal(signOut.element("vps-siwc-owner").open, true);
-  assert.deepEqual(signOut.calls, [["focus", "vps-owner-confirm"]], "signing out keeps its own approval");
+  const current = await sidecarRouter({ owner: ownedOwner({ runtimeUpdateAvailable: false }) });
+  current.element("vps-owner-inspect-confirm").hidden = true;
+  await current.next();
+  assert.equal(current.element("vps-siwc-owner").open, true);
+  assert.deepEqual(current.calls, [["focus", "vps-owner-confirm"]], "an up-to-date sidecar opens its account controls");
 
   const expiredSignIn = await sidecarRouter({ owner: ownedOwner({ account: { ...installedAccount, session: "reauthorize" } }) });
   await expiredSignIn.next();
-  assert.deepEqual(expiredSignIn.calls, [["click", "vps-owner-refresh"]], "a dead installed sign-in starts the refresh");
+  assert.deepEqual(expiredSignIn.calls, [["refresh", installedId], ["check", true]],
+    "a dead installed sign-in is renewed in place, and the server's own answer counts afterwards");
 
-  const replace = await sidecarRouter({ selected: freshAccount, owner: { state: "stopped", registrationId: installedId,
-    reviewedStopped: true, reviewedAt: Date.now(), checkedAt: Date.now(),
-    account: { ...installedAccount, session: "signed-out", planEnabled: false } } });
+  const signedOut = { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now(),
+    checkedAt: Date.now(), account: { ...installedAccount, session: "signed-out", planEnabled: false } };
+  const replace = await sidecarRouter({ selected: freshAccount, owner: signedOut });
   await replace.next();
   assert.deepEqual(replace.calls, [["api", "/api/plan"], ["step", 4]]);
+  const same = await sidecarRouter({ selected: null, owner: signedOut });
+  await same.next();
+  assert.deepEqual(same.calls, [["refresh", installedId], ["check", true]]);
 
   const expired = await sidecarRouter({ selected: freshAccount, checks: [{ state: "stopped", registrationId: installedId }],
-    owner: { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now() - 15 * 60_000,
-      checkedAt: Date.now(), account: { ...installedAccount, session: "signed-out", planEnabled: false } } });
+    owner: { ...signedOut, reviewedAt: Date.now() - 15 * 60_000 } });
   await expired.next();
   assert.deepEqual(expired.calls, [["check", false], ["focus", "vps-owner-inspect-confirm"]],
     "an expired sign-out review is inspected again before replacement");
 });
 
-// Run the page's own navigation, sign-in, SSH guard, destination checks and review handlers.
-async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
+// Runs the page's own navigation, sign-in, SSH guard, destination checks and review handlers, connected
+// to a server. `server` is what the page's next request finds; `server.refuse` fails one request.
+async function vpsOwnerPage(t, { installed = installedAccount, selected = siwcAccount, ...options } = {}) {
   const script = (await readFile("src/ui/app.js", "utf8")).replace(/^import .*;$/gmu, "");
   const nodes = new Map();
   const node = () => ({
-    value: "", hidden: false, disabled: false, checked: false, textContent: "", dataset: {},
+    value: "", hidden: false, disabled: false, checked: false, textContent: "", dataset: {}, children: [],
     listeners: new Map(), classList: { toggle() {} },
     addEventListener(type, handler) { this.listeners.set(type, handler); },
     fire(type) { return this.listeners.get(type)({ currentTarget: this, preventDefault() {} }); },
     click() { return this.fire("click"); },
-    checkValidity: () => true, focus() { document.activeElement = this; },
+    checkValidity: () => true, focus() { document.activeElement = this; }, scrollIntoView() {},
     closest(selector) { return selector === "[hidden]" && this.hidden ? this : null; },
     querySelector: selector => element(selector), setAttribute() {}, getAttribute: () => null, removeAttribute() {},
-    add() {}, append(option) { if (option.selected) this.value = option.value; },
-    replaceChildren() { this.value = ""; },
+    showModal() { this.open = true; }, close() { this.open = false; this.fire("close"); },
+    add() {}, append(...items) {
+      this.children.push(...items);
+      for (const item of items) if (item.selected) this.value = item.value;
+    },
+    replaceChildren(...items) { this.children = items; this.value = ""; },
   });
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, node());
     return nodes.get(id);
   };
-  element("setup-other-routes").children = [];
   element("back").dataset.back = "1";
   const document = { body: node(), getElementById: element, createElement: node, addEventListener() {},
     querySelector: () => null, querySelectorAll: selector => selector === ".back-button" ? [element("back")] : [] };
-  let connected = null;
   let generation = 0;
-  let selected = siwcAccount;
-  let installed = installedAccount;
-  let now = Date.now();
+  const server = { installed, selected, stopped: false, updateAvailable: true, connected: null, changed: null,
+    refuse: null, signIn: "idle", now: Date.now(), ...options };
   const requests = [];
   const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
   const reply = (path, body) => {
+    const { changed, refuse } = server;
+    if (refuse?.path === path) {
+      server.refuse = null;
+      if (refuse.detached) server.connected = null;
+      throw Object.assign(new Error(refuse.error), { refused: true });
+    }
     if (path.startsWith("/api/ssh/host-report")) return {};
     switch (path) {
       case "/api/ssh/capabilities": return { agent: { status: "configured" } };
-      case "/api/ssh/connection": return connected ?? { connected: false };
+      case "/api/ssh/connection": return server.connected ?? { connected: false };
       case "/api/ssh/fingerprint": return { fingerprint: rootIdentity.fingerprint };
       case "/api/ssh/connect":
-        connected = { ...rootIdentity, generation: ++generation, host: body.host };
-        return { connected: true, identity: connected };
+        server.connected = { ...rootIdentity, generation: ++generation, host: body.host };
+        return { connected: true, identity: server.connected };
       case "/api/discover": return { containers: ["default", "chosen", "other"].map(name => ({ name, image: "n8nio/n8n" })) };
       case "/api/networks": return { networks: ["default", "private", "other"], recommended: "default" };
       case "/api/siwc/vps/status":
-        if (body.containerName === "default") return { state: "absent", destination };
-        if (installed.planEnabled) return { state: "owned", account: installed, registrationId: installedId, destination };
+        if (body.containerName === "default" || !server.installed) return { state: "absent", destination };
+        if (server.removed) return { state: "updating", destination,
+          staging: { installId: "installed_fixture", registrationId: installedId, stage: "missing" } };
+        if (!server.stopped) return { state: "owned", account: server.installed, registrationId: installedId,
+          runtimeUpdateAvailable: server.updateAvailable, destination, ...(server.rebuilt && { rebuilt: true }) };
         return { state: "stopped", registrationId: changed === "registration" ? "other_registration" : installedId,
           destination: { ...destination, ...(["n8nContainerId", "networkId"].includes(changed) ? { [changed]: "c".repeat(64) } : {}) } };
       case "/api/siwc/vps/images/status": return { state: "off" };
       case "/api/siwc/vps/models/status": return { state: "unavailable" };
       case "/api/siwc/vps/inspect-stopped":
-        connected = null;
-        installed = { ...installed, generation: "inspected_generation" };
-        return { account: installed };
+        server.installed = { ...server.installed, generation: "inspected_generation" };
+        return { account: server.installed };
       case "/api/siwc/vps/manage":
-        installed = { ...installed, generation: `${body.action}_generation`,
+        server.installed = { ...server.installed, generation: `${body.action}_generation`,
           session: body.action === "sign-out" ? "signed-out" : "connected",
           planEnabled: body.action === "enable-plan" };
-        connected = null;
-        return { account: installed, runtimeStopped: !installed.planEnabled, revocation: "confirmed" };
-      case "/api/disconnect": connected = null; return { disconnected: true };
+        server.stopped = !server.installed.planEnabled;
+        return { account: server.installed, runtimeStopped: server.stopped, revocation: "confirmed" };
+      case "/api/siwc/vps/refresh":
+        server.installed = { ...server.installed, session: "connected", planEnabled: true };
+        server.stopped = false;
+        server.signIn = "success";
+        return { launchMode: body.launchMode, attemptId: VPS_OAUTH_ATTEMPT_ID };
+      case "/api/siwc/vps/runtime-update/review": return { reviewId: "reviewed-update", rebuildRequired: true,
+        changedFiles: ["server.mjs"], imageId: "image", containerId: "container" };
+      case "/api/siwc/vps/runtime-update/apply":
+        server.updateAvailable = server.rebuilt = server.removed = false;
+        server.stopped = server.installed.session === "signed-out";
+        return { account: server.installed, runtimeState: server.stopped ? "stopped" : "running" };
+      case "/api/disconnect": server.connected = null; return { disconnected: true };
       case "/api/oauth/login":
-        selected = freshAccount;
-        now += (changed === "expired" ? 15 : 10) * 60_000;
+        server.selected = freshAccount;
+        server.signIn = "success";
+        server.now += (changed === "expired" ? 15 : 10) * 60_000;
         return { launchMode: "system-browser", attemptId: VPS_OAUTH_ATTEMPT_ID };
-      case "/api/oauth/status": return { status: selected === freshAccount ? "success" : "idle", attemptId: VPS_OAUTH_ATTEMPT_ID };
-      case "/api/siwc/accounts": return { accounts: [selected], pendingRegistrations: [], selectedRegistrationId: selected.registrationId };
-      case "/api/siwc/models": return { account: selected, models: [{ slug: "listed-model" }] };
-      case "/api/plan": return { ...body, ...destination, account: selected, planId: "replacement",
+      case "/api/oauth/status": return { status: server.signIn, attemptId: VPS_OAUTH_ATTEMPT_ID };
+      case "/api/siwc/accounts": return { accounts: server.selected ? [server.selected] : [], pendingRegistrations: [],
+        selectedRegistrationId: server.selected?.registrationId ?? null };
+      case "/api/siwc/models": return { account: server.selected, models: [{ slug: "listed-model" }] };
+      case "/api/plan": return { ...body, ...destination, account: server.selected, planId: "replacement",
         replacementRequired: true, oldSessionSignedOut: true, oldHistoryRetained: true, requiresReplacementConsent: true,
         operationLockPath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock",
         temporaryBuildStatePath: "/docker/n8n-openai-oauth/.openai-oauth-operation.lock/buildx" };
@@ -2466,8 +2543,13 @@ async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
   const fetch = async (path, { body } = {}) => {
     const input = body && JSON.parse(body);
     requests.push({ path, input });
-    const result = reply(path, input);
-    return { ok: true, json: async () => result };
+    try {
+      const result = reply(path, input);
+      return { ok: true, status: 200, json: async () => result };
+    } catch (error) {
+      if (!error.refused) throw error;
+      return { ok: false, status: 409, json: async () => ({ error: error.message }) };
+    }
   };
   const previous = { document: globalThis.document, fetch: globalThis.fetch, Option: globalThis.Option };
   Object.assign(globalThis, { document, fetch, Option: class {} });
@@ -2477,27 +2559,39 @@ async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
     }
   });
   vm.runInNewContext(`${script}\nasync function renderVpsUsage() {}`, {
-    document, fetch, queueMicrotask, Date: class extends Date { static now() { return now; } },
+    document, fetch, queueMicrotask, Date: class extends Date { static now() { return server.now; } },
     window: { addEventListener() {}, setInterval() {}, clearInterval() {}, clearTimeout() {} },
     readWizardSession: () => "fixture", bindWizardNavigation() {}, initWizardTopbar() {}, createSiwcRecovery() {},
     renderConnectRecipe() {}, bindHostingReadiness() {}, bindFingerprintHelper() {}, supportsServerHosting: () => true, showConnectFindings: () => null, clearConnectFindings() {}, renderNextStep() {},
     flashCopied, bindSshAuthentication, createCredentialSshGuard, clearFieldError, markRejectedField, sameSshIdentity,
-    createSiwcControls, accountUiState, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText,
+    createSiwcControls, createSiwcRefresh, accountUiState, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText, waitForSignIn,
   });
+  const errorText = () => element("global-error-text").textContent;
+  const [start, cancel] = element("siwc-refresh").children.at(-1).children;
+  // The refresh dialog's own controls, next to the page's elements.
+  const dialog = { root: element("siwc-refresh"), start, cancel };
   // Handlers that start a task with void finish in microtasks with this transport.
-  const settle = async () => {
+  const press = async (control, type = "click") => {
+    await control.fire(type);
     await new Promise(setImmediate);
-    assert.equal(element("global-error-text").textContent, "");
   };
-  const fire = async (id, type = "click", value) => {
-    const control = element(id);
+  const fire = async (id, type, value) => {
+    const control = typeof id === "string" ? element(id) : id;
     assert.equal(control.disabled, false, id);
     if (value === true) control.checked = true;
     else if (value) control.value = value;
-    await control.fire(type);
-    await settle();
+    await press(control, type);
+    assert.equal(errorText(), "");
   };
-  const connect = async (host = rootIdentity.host, container = "chosen", network = "private") => {
+  const choose = async (container = "chosen", network = "private") => {
+    assert.equal(element("container-select").value, "default");
+    await fire("container-select", "change", container);
+    assert.equal(element("network-select").value, "default");
+    await fire("network-select", "change", network);
+    await fire("manage-vps-integration");
+  };
+  // Verifies the server's identity, signs in and finds n8n.
+  const reach = async (host = rootIdentity.host) => {
     assert.equal(document.body.dataset.currentStep, "2");
     element("host").value = host;
     element("port").value = "22";
@@ -2506,33 +2600,42 @@ async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
     element("username").value = "root";
     await fire("ssh-authentication", "change", "agent");
     await fire("vps-form", "submit");
-    assert.equal(element("container-select").value, "default");
-    await fire("container-select", "change", container);
-    assert.equal(element("network-select").value, "default");
-    await fire("network-select", "change", network);
-    await fire("manage-vps-integration");
   };
-  await settle();
+  const connect = async (host, container, network) => {
+    await reach(host);
+    await choose(container, network);
+  };
+  await new Promise(setImmediate);
   await fire("openai-vps-route");
   await fire("signin-next");
   await connect();
+  return { element, fire, press, choose, reach, connect, dialog, server, requests, errorText,
+    step: () => document.body.dataset.currentStep, focused: () => document.activeElement,
+    sent: path => requests.filter(request => request.path === path) };
+}
+
+// Pauses or signs out the installed account, disconnects, and returns to a server that `changed` meanwhile.
+async function stoppedVpsOwnerPage(t, { changed, pause = false } = {}) {
+  const page = await vpsOwnerPage(t);
+  const { fire, server } = page;
   await fire("vps-owner-confirm", "change", true);
   await fire(pause ? "vps-owner-disable" : "vps-owner-logout");
-  assert.equal(installed.planEnabled, false);
-  assert.equal(installed.session, pause ? "connected" : "signed-out");
-  assert.equal(requests.at(-1).path, "/api/disconnect");
+  assert.equal(server.installed.planEnabled, false);
+  assert.equal(server.installed.session, pause ? "connected" : "signed-out");
+  await fire("disconnect-vps-button");
+  server.changed = changed;
   if (pause) {
-    now += (changed === "expired" ? 4 : 3) * 60_000;
+    server.now += (changed === "expired" ? 4 : 3) * 60_000;
   } else {
     await fire("back");
-    assert.equal(document.body.dataset.currentStep, "1");
+    assert.equal(page.step(), "1");
     await fire('[data-siwc="new"]');
-    assert.equal(selected, freshAccount);
+    assert.equal(server.selected, freshAccount);
     await fire("signin-next");
   }
-  await connect(changed === "server" ? "another.example" : rootIdentity.host,
+  await page.connect(changed === "server" ? "another.example" : rootIdentity.host,
     changed === "container" ? "other" : "chosen", changed === "network" ? "other" : "private");
-  return { element, fire, requests, document, connect };
+  return page;
 }
 
 for (const action of ["enable-plan", "sign-out"]) {
@@ -2553,12 +2656,11 @@ for (const action of ["enable-plan", "sign-out"]) {
   });
 }
 
-test("an expired VPS pause can be inspected once and managed on the next non-default reconnect", async t => {
-  const { fire, element, connect, requests } = await stoppedVpsOwnerPage(t, { pause: true, changed: "expired" });
+test("an expired VPS pause can be inspected once and managed on the same connection", async t => {
+  const { fire, element, requests } = await stoppedVpsOwnerPage(t, { pause: true, changed: "expired" });
   assert.equal(element("vps-owner-inspect").hidden, false);
   element("vps-owner-inspect-confirm").checked = true;
   await fire("vps-owner-inspect");
-  await connect();
   assert.equal(element("vps-owner-inspect").hidden, true);
   assert.equal(element("vps-owner-enable").hidden, false);
   assert.equal(element("vps-owner-logout").hidden, false);
@@ -2571,7 +2673,7 @@ test("an expired VPS pause can be inspected once and managed on the next non-def
 });
 
 test("VPS replacement survives Back, fresh sign-in and reconnect to the same non-default n8n and network", async t => {
-  const { element, fire, requests, document } = await stoppedVpsOwnerPage(t);
+  const { element, fire, requests, step } = await stoppedVpsOwnerPage(t);
   assert.equal(element("vps-owner-replace").hidden, false);
   assert.equal(element("vps-owner-actions").hidden, true);
   assert.equal(element("vps-owner-update").hidden, true);
@@ -2580,7 +2682,7 @@ test("VPS replacement survives Back, fresh sign-in and reconnect to the same non
   }
   await fire("review-button");
   assert.deepEqual(requests.find(r => r.path === "/api/plan")?.input, { containerName: "chosen", networkName: "private" });
-  assert.equal(document.body.dataset.currentStep, "4");
+  assert.equal(step(), "4");
   assert.equal(element("vps-replacement-row").hidden, false);
   assert.equal(element("install-button").disabled, true);
 });
@@ -2589,120 +2691,236 @@ for (const pause of [false, true]) {
   test(`VPS ${pause ? "pause" : "replacement"} requires another inspection for a changed destination, registration or expired review`, async t => {
     for (const changed of ["server", "container", "network", "n8nContainerId", "networkId", "registration", "expired"]) {
       await t.test(changed, async subtest => {
-        const { element, fire, requests, document } = await stoppedVpsOwnerPage(subtest, { changed, pause });
+        const { element, fire, requests, focused } = await stoppedVpsOwnerPage(subtest, { changed, pause });
         assert.equal(element("vps-owner-replace").hidden, true);
         assert.equal(element("vps-owner-actions").hidden, true);
         await fire("review-button");
-        assert.equal(document.activeElement, element("vps-owner-inspect-confirm"));
+        assert.equal(focused(), element("vps-owner-inspect-confirm"));
         assert.equal(requests.some(r => r.path === "/api/plan"), false);
       });
     }
   });
 }
 
-test("a sign-in refresh replaces the installed sign-in only with the registration it just made", async () => {
-  const signedOut = { state: "stopped", registrationId: installedId, reviewedStopped: true, reviewedAt: Date.now(),
-    checkedAt: Date.now(), account: { ...installedAccount, session: "signed-out", planEnabled: false } };
-  const refresh = { registrationId: installedId, newRegistrationId: freshAccount.registrationId };
+const confirm = async ({ fire }, id) => fire(id, "change", true);
+const VPS_MANAGE = "/api/siwc/vps/manage";
+// Every change on step 3: its last click, the request it sends, and where the main button leads after it.
+const VPS_CHANGES = {
+  "a sign-in refresh": { path: "/api/siwc/vps/refresh", next: "Review sidecar update",
+    server: { installed: { ...installedAccount, session: "reauthorize" } },
+    async run(page) { await page.fire("vps-owner-refresh"); await page.press(page.dialog.start); } },
+  "a sidecar update": { path: "/api/siwc/vps/runtime-update/apply", next: "Open installed sidecar",
+    async run(page) {
+      await page.fire("review-button");
+      await confirm(page, "vps-owner-update-confirm");
+      await page.press(page.element("vps-owner-update-apply"));
+    } },
+  "a pause": { path: VPS_MANAGE, next: "Open installed sidecar",
+    async run(page) { await confirm(page, "vps-owner-confirm"); await page.press(page.element("vps-owner-disable")); } },
+  "a sign-out": { path: VPS_MANAGE, next: "Review replacement",
+    async run(page) { await confirm(page, "vps-owner-confirm"); await page.press(page.element("vps-owner-logout")); } },
+  "a stopped owner inspection": { path: "/api/siwc/vps/inspect-stopped", next: "Open installed sidecar", server: { stopped: true },
+    async run(page) {
+      page.element("vps-owner-inspect-confirm").checked = true;
+      await page.press(page.element("vps-owner-inspect"));
+    } },
+};
 
-  const other = await sidecarRouter({ owner: signedOut, refresh, selected: siwcAccount });
-  await other.next();
-  assert.equal(other.calls.some(([name]) => name === "api"), false, "another saved account is never reviewed");
-  assert.deepEqual(other.calls[0], ["sign-in"]);
-  assert.match(other.calls[1][1], /Select the account from your new ChatGPT sign-in/u);
-
-  const fresh = await sidecarRouter({ owner: signedOut, refresh, selected: freshAccount });
-  await fresh.next();
-  assert.deepEqual(fresh.calls, [["api", "/api/plan"], ["step", 4]]);
-
-  const otherServer = await sidecarRouter({ owner: signedOut, selected: siwcAccount,
-    refresh: { registrationId: "another_installed_9", newRegistrationId: freshAccount.registrationId } });
-  await otherServer.next();
-  assert.deepEqual(otherServer.calls, [["api", "/api/plan"], ["step", 4]],
-    "a refresh for another installed sidecar leaves this replacement to the account the person chose");
-});
-
-async function ownerPanel() {
-  const script = await readFile("src/ui/app.js", "utf8");
-  const start = script.indexOf("function renderVpsOwner(");
-  const end = script.indexOf("\nfunction renderVpsOwnerUpdate(", start);
-  const clickStart = script.indexOf('element("vps-owner-refresh").addEventListener');
-  const clickEnd = script.indexOf("\ncreateSiwcRecovery({", clickStart);
-  assert.ok(start >= 0 && end > start && clickStart >= 0 && clickEnd > clickStart, "missing sign-in refresh controls");
-  const nodes = new Map();
-  const element = (id) => {
-    if (!nodes.has(id)) nodes.set(id, { hidden: true, checked: false, disabled: false, value: "", textContent: "",
-      addEventListener(_event, handler) { this.handler = handler; }, click() { this.clicked = true; } });
-    return nodes.get(id);
-  };
-  const routes = { value: "update" };
-  const state = { loginIntent: null, vpsSignInRefresh: null, errors: [] };
-  const panel = vm.runInNewContext(`${script.slice(start, end)}\n${script.slice(clickStart, clickEnd)}\n({ renderVpsOwner });`, {
-    state, element, normalizeSiwcAccount, siwc: { selected: () => freshAccount },
-    sshSession: { adoptedIdentity: () => rootIdentity }, currentSidecarRoute: () => routes.value,
-    renderVpsOwnerUpdate() {}, renderIntegrationManagement() {}, clearError() {}, setMessage() {},
-    showError(error) { state.errors.push(error.message); },
-  });
-  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
-  const render = (status) => panel.renderVpsOwner({ registrationId: installedId, destination, ...status });
-  return { element, state, routes, render };
-}
-
-test("the owner panel offers a ChatGPT sign-in refresh and says when it is needed", async () => {
-  const { element, state, routes, render } = await ownerPanel();
-  const reauthorize = { ...installedAccount, email: "owner@example.test", session: "reauthorize" };
-  render({ state: "owned", account: reauthorize });
-  assert.equal(element("vps-owner-refresh-row").hidden, false);
-  assert.match(element("vps-owner-status").textContent, /fresh sign-in.*Refresh ChatGPT sign-in/u);
-  assert.equal(element("vps-owner-refresh-next").hidden, true);
-
-  element("vps-owner-refresh").handler();
-  assert.equal(state.vpsSignInRefresh.registrationId, installedId);
-  assert.equal(state.vpsSignInRefresh.email, "owner@example.test");
-  assert.equal(state.vpsSignInRefresh.intent, state.loginIntent, "the refresh is tied to the sign-in it starts");
-  assert.deepEqual({ ...state.loginIntent }, { purpose: "sign-in" });
-  assert.equal(element("login-button").clicked, true, "the refresh starts a fresh ChatGPT sign-in on this computer");
-
-  routes.value = "sign-out";
-  render({ state: "owned", account: reauthorize });
-  assert.equal(element("vps-owner-refresh-next").hidden, false);
-  assert.match(element("vps-owner-refresh-next").textContent, /Sign out and revoke/u);
-
-  routes.value = "manage";
-  element("login-button").clicked = false;
-  render({ state: "stopped" });
-  assert.equal(element("vps-owner-refresh-row").hidden, true, "a stopped sidecar is inspected before any session change");
-  element("vps-owner-refresh").handler();
-  assert.equal(element("login-button").clicked, false);
-});
-
-test("Refresh ChatGPT sign-in is offered only for an installed sign-in that needs it", async () => {
-  const { element, state, render } = await ownerPanel();
-  for (const account of [installedAccount, { ...installedAccount, planEnabled: false }]) {
-    render({ state: "owned", account });
-    assert.equal(element("vps-owner-refresh-row").hidden, true, "a working sign-in is not replaced by a new connection");
-    assert.doesNotMatch(element("vps-owner-status").textContent, /Refresh ChatGPT sign-in/u);
-    element("vps-owner-refresh").handler();
-    assert.equal(element("login-button").clicked, undefined);
-    assert.equal(state.vpsSignInRefresh, null);
+test("a confirmed change on the server keeps the connection and reads the installed owner again", async t => {
+  for (const [name, { path, next, server, run }] of Object.entries(VPS_CHANGES)) {
+    await t.test(name, async subtest => {
+      const page = await vpsOwnerPage(subtest, server);
+      await run(page);
+      assert.equal(page.errorText(), "");
+      assert.equal(page.sent(path).length, 1);
+      const after = page.requests.slice(page.requests.findIndex(request => request.path === path));
+      assert.ok(after.some(request => request.path === "/api/siwc/vps/status"), "the server's own answer is shown");
+      assert.deepEqual(page.sent("/api/disconnect"), []);
+      assert.equal(page.step(), "3");
+      assert.equal(page.element("review-button").textContent, next);
+    });
   }
 });
 
-test("a sign-in refresh needs the installed account's email to check the new sign-in against", async () => {
-  const { element, state, render } = await ownerPanel();
-  render({ state: "owned", account: { ...installedAccount, email: undefined, session: "reauthorize" } });
-  element("vps-owner-refresh").handler();
-  assert.equal(element("login-button").clicked, undefined, "no sign-in starts that any account could finish");
-  assert.equal(state.vpsSignInRefresh, null);
-  assert.match(state.errors.at(-1) ?? "", /cannot tell which ChatGPT account.*Review replacement/u);
+test("a failed change on the server ends the connection and returns to its identity check", async t => {
+  for (const [name, { path, server, run }] of Object.entries(VPS_CHANGES)) {
+    if (path === "/api/siwc/vps/refresh") continue; // Its dialog keeps the error; see below.
+    await t.test(name, async subtest => {
+      const page = await vpsOwnerPage(subtest, { ...server, refuse: { path, error: "The server did not confirm this change." } });
+      await run(page);
+      assert.match(page.errorText(), /did not confirm this change/u);
+      assert.equal(page.sent("/api/disconnect").length, 1);
+      assert.equal(page.step(), "2");
+    });
+  }
+});
+
+test("step 3 renews an expired installed sign-in in place, without any account on this computer", async t => {
+  const page = await vpsOwnerPage(t, { selected: null, installed: { ...installedAccount, email: "owner@example.test", session: "reauthorize" } });
+  assert.equal(page.element("review-button").textContent, "Refresh ChatGPT sign-in");
+  await page.fire("review-button");
+  assert.equal(page.dialog.root.open, true);
+  const text = page.dialog.root.children.map(child => child.textContent).join(" ");
+  assert.ok(text.includes("owner@example.test") && text.includes("root@new.example:22"), "the dialog names the account and the server");
+  assert.deepEqual(page.sent("/api/siwc/vps/refresh"), []);
+  await page.fire(page.dialog.start);
+  assert.deepEqual(page.sent("/api/siwc/vps/refresh").map(({ input }) => input), [{ containerName: "chosen", networkName: "private",
+    registrationId: installedId, launchMode: "system-browser", confirmed: true }]);
+  assert.deepEqual(page.sent("/api/oauth/login"), [], "no new app and no account is added here");
+  assert.equal(page.dialog.root.open, false);
+  assert.equal(page.element("review-button").textContent, "Review sidecar update");
+});
+
+test("an expired sidecar that was rebuilt outside Relmio is updated first and signs in again after that", async t => {
+  const page = await vpsOwnerPage(t, { installed: { ...installedAccount, session: "reauthorize" }, rebuilt: true });
+  assert.equal(page.element("review-button").textContent, "Review sidecar update");
+  assert.doesNotMatch(page.element("vps-owner-status").textContent, /Press Refresh/u);
+  assert.match(page.element("vps-owner-pending").textContent, /rebuilt outside Relmio/u);
+  await VPS_CHANGES["a sidecar update"].run(page);
+  assert.equal(page.element("review-button").textContent, "Refresh ChatGPT sign-in");
+  assert.match(page.element("vps-owner-status").textContent, /Press Refresh/u);
+  await page.fire("review-button");
+  await page.fire(page.dialog.start);
+  const order = page.requests.map(({ path }) => path);
+  assert.ok(order.indexOf("/api/siwc/vps/runtime-update/apply") < order.indexOf("/api/siwc/vps/refresh"));
+  assert.equal(page.sent("/api/siwc/vps/refresh").length, 1);
+  assert.equal(page.element("review-button").textContent, "Open installed sidecar", "nothing is left to do");
+});
+
+test("a sidecar whose container was removed is built again from its update review, also when it was signed out", async t => {
+  const signedOut = { ...installedAccount, session: "signed-out", planEnabled: false };
+  for (const installed of [installedAccount, signedOut]) await t.test(installed.session, async t => {
+    const page = await vpsOwnerPage(t, { installed, removed: true });
+    assert.match(page.element("vps-owner-pending").textContent, /container was removed/u);
+    assert.doesNotMatch(page.element("vps-owner-update-status").textContent, /interrupted/u, "no update was started");
+    assert.equal(page.element("vps-owner-refresh-row").hidden, true, "there is no sidecar to sign in yet");
+    await VPS_CHANGES["a sidecar update"].run(page);
+    assert.equal(page.sent("/api/siwc/vps/runtime-update/review")[0].input.registrationId, installedId);
+    assert.deepEqual(page.sent("/api/disconnect"), []);
+    assert.doesNotMatch(page.element("vps-owner-pending").textContent, /removed/u);
+    assert.equal(page.element("review-button").textContent, "Open installed sidecar");
+    if (installed !== signedOut) return;
+    await VPS_CHANGES["a stopped owner inspection"].run(page);
+    assert.equal(page.element("review-button").textContent, "Review replacement");
+    assert.equal(page.element("vps-owner-refresh-row").hidden, false, "or the same account signs in again");
+  });
+});
+
+test("a failed refresh stays in its dialog; the page leaves step 3 only when the server connection ended", async t => {
+  for (const detached of [false, true]) {
+    await t.test(detached ? "outcome unknown" : "refused", async subtest => {
+      const page = await vpsOwnerPage(subtest, { installed: { ...installedAccount, session: "reauthorize" },
+        refuse: { path: "/api/siwc/vps/refresh", error: "The new sign-in was not saved.", detached } });
+      await page.fire("vps-owner-refresh");
+      await page.fire(page.dialog.start);
+      assert.equal(page.dialog.root.open, true);
+      assert.ok(page.dialog.root.children.some(child => /was not saved/u.test(child.textContent)));
+      await page.fire(page.dialog.cancel);
+      assert.deepEqual(page.sent("/api/disconnect"), []);
+      assert.equal(page.step(), detached ? "2" : "3");
+      if (!detached) assert.equal(page.element("review-button").textContent, "Refresh ChatGPT sign-in", "it can be tried again");
+    });
+  }
+});
+
+test("the installed account of one server is never offered on the next one", async t => {
+  const page = await vpsOwnerPage(t, { installed: { ...installedAccount, session: "reauthorize" } });
+  assert.equal(page.element("vps-owner-refresh-row").hidden, false);
+  await page.fire("disconnect-vps-button");
+  page.server.refuse = { path: "/api/siwc/vps/status", error: "The installed owner could not be read." };
+  await page.reach("another.example");
+  assert.equal(page.element("vps-owner-refresh-row").hidden, true);
+  assert.match(page.element("vps-owner-pending").textContent, /could not be read/u);
+  await page.fire("review-button");
+  assert.notEqual(page.dialog.root.open, true);
+  assert.deepEqual(page.sent("/api/siwc/vps/refresh"), []);
+});
+
+test("a new setup without a ChatGPT account signs in while the server stays connected", async t => {
+  const page = await vpsOwnerPage(t, { selected: null, installed: null });
+  assert.equal(page.element("review-button").textContent, "Sign in with ChatGPT");
+  await page.fire("review-button");
+  assert.equal(page.step(), "1");
+  assert.equal(page.element("chatgpt-setup").hidden, false);
+  assert.deepEqual([...page.sent("/api/plan"), ...page.sent("/api/disconnect")], []);
+  await page.fire('[data-siwc="new"]');
+  await page.fire("signin-next");
+  assert.equal(page.step(), "3");
+  await page.choose();
+  await page.fire("review-button");
+  assert.equal(page.step(), "4");
+  assert.equal(page.sent("/api/ssh/connect").length, 1, "the server was verified once");
+});
+
+test("a signed-out sidecar moves to another account on the same connection", async t => {
+  const page = await vpsOwnerPage(t);
+  await VPS_CHANGES["a sign-out"].run(page);
+  await page.fire("refresh-vps-chatgpt");
+  assert.equal(page.step(), "1");
+  assert.deepEqual(page.sent("/api/oauth/login"), [], "a saved account can be chosen before a new one is added");
+  await page.fire('[data-siwc="new"]');
+  await page.fire("signin-next");
+  await page.choose();
+  await page.fire("review-button");
+  assert.equal(page.step(), "4");
+  assert.equal(page.element("vps-replacement-row").hidden, false);
+  assert.equal(page.sent("/api/ssh/connect").length, 1);
+});
+
+test("a signed-out sidecar whose account is also signed in here signs in again, and only another account replaces it", async t => {
+  const page = await vpsOwnerPage(t, { selected: { ...installedAccount, ownerRuntimeId: "wizard" } });
+  await VPS_CHANGES["a sign-out"].run(page);
+  assert.equal(page.element("review-button").textContent, "Refresh ChatGPT sign-in");
+  await page.fire("vps-owner-replace");
+  assert.equal(page.step(), "1", "another account is chosen first");
+  assert.deepEqual(page.sent("/api/plan"), []);
+});
+
+test("the owner panel offers a sign-in refresh wherever a new sign-in helps, and resuming where it is enough", async () => {
+  const page = await ownerCheckPage();
+  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
+  const neverAllowed = { planPermission: "not-granted", planEnabled: false };
+  for (const [name, state, account, refresh, enable] of [
+    ["working", "owned", {}, true, false],
+    ["expired", "owned", { session: "reauthorize" }, true, false],
+    ["plan use never allowed", "owned", neverAllowed, true, false],
+    ["paused", "owned", { planEnabled: false }, false, true],
+    ["unfinished transfer", "owned", { ownership: "handoff-pending" }, false, false],
+    ["stopped, not inspected", "stopped", null, false, false],
+    ["stopped with plan use on", "stopped", {}, true, true],
+    ["stopped and paused", "stopped", { planEnabled: false }, false, true],
+    ["stopped and expired", "stopped", { session: "reauthorize" }, true, false],
+    ["stopped, plan use never allowed", "stopped", neverAllowed, true, false],
+    ["signed out", "stopped", { session: "signed-out", planEnabled: false }, true, false],
+  ]) {
+    page.renderVpsOwner({ state, registrationId: installedId, destination, ...(account && { account: { ...installedAccount, ...account } }) },
+      { reviewedStopped: state === "stopped" && account !== null });
+    assert.equal(page.element("vps-owner-refresh-row").hidden, !refresh, `${name}: refresh`);
+    assert.equal(page.element("vps-owner-enable").hidden, !enable, `${name}: resume`);
+  }
+});
+
+test("step 3 says in one line which account is installed and whether it needs anything", async () => {
+  const page = await ownerCheckPage();
+  const destination = { n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) };
+  const lines = [{ runtimeUpdateAvailable: true }, { runtimeUpdateAvailable: false },
+    { runtimeUpdateAvailable: true, account: { ...installedAccount, session: "reauthorize" } }].map(status => {
+    page.renderVpsOwner({ state: "owned", registrationId: installedId, account: installedAccount, destination, ...status });
+    assert.equal(page.pending.hidden, false);
+    return page.pending.textContent;
+  });
+  assert.ok(lines.every(line => line.includes(installedAccount.email)));
+  assert.match(lines[0], /update is available/u);
+  assert.match(lines[1], /up to date/u);
+  assert.match(lines[2], /fresh ChatGPT sign-in/u);
+  assert.doesNotMatch(lines[2], /up to date|update is available/u, "the sign-in comes first");
 });
 
 const VPS_OAUTH_ATTEMPT_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const OTHER_VPS_OAUTH_ATTEMPT_ID = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 // Execute the actual operation lifecycle and OAuth controls with fake browser/API boundaries.
-async function vpsSignInHarness({ refresh = null, intent = { purpose: "sign-in" },
-  account = siwcAccount, fail = false, popupMode = "open", respond } = {}) {
+async function vpsSignInHarness({ popupMode = "open", respond } = {}) {
   const script = await readFile("src/ui/app.js", "utf8");
   const extract = (startMarker, endMarker) => {
     const start = script.indexOf(startMarker);
@@ -2713,7 +2931,6 @@ async function vpsSignInHarness({ refresh = null, intent = { purpose: "sign-in" 
   const sections = [
     extract("const OPERATION_INTERACTIVE_SELECTOR", "\nasync function runActiveOperationTask("),
     extract("function validateOAuthAttemptId(", "\nasync function recoverPendingOAuthAttempt("),
-    extract("function finishVpsSignInRefresh(", "\nfunction renderVpsOwnerUpdate("),
     extract('element("login-button").addEventListener("click"', '\nelement("stop-login-button")'),
   ];
   const nodes = new Map();
@@ -2755,8 +2972,8 @@ async function vpsSignInHarness({ refresh = null, intent = { purpose: "sign-in" 
   const state = { operationBusy: false, operationOwner: 0, operationProgressTimer: null,
     step: 1, fingerprint: null, oauthRetryBlocked: false, oauthLoginGeneration: 0,
     oauthAttemptId: null, oauthLoginWindow: null, oauthCancellationMessage: "",
-    loginIntent: intent, vpsSignInRefresh: refresh };
-  const harness = { state, element, document, calls: [], notices: [], errors: [], opened: [],
+    loginIntent: { purpose: "sign-in" } };
+  const harness = { state, element, document, calls: [], errors: [], opened: [],
     navigated: [], closedPopups: [], rendered: [], authorizedIntents: [], accountLoads: 0,
     planInvalidations: 0, timers: new Set() };
   const browserWindow = {
@@ -2774,14 +2991,13 @@ async function vpsSignInHarness({ refresh = null, intent = { purpose: "sign-in" 
     clearInterval(timer) { harness.timers.delete(timer); },
   };
   vm.runInNewContext(sections.join("\n"), {
-    state, element, document, window: browserWindow, prepareSiwcBrowser, siwcErrorFromResponse,
+    state, element, document, window: browserWindow, prepareSiwcBrowser, waitForSignIn,
     errorBox: element("global-error"),
     invalidateReviewedPlan() { harness.planInvalidations += 1; },
     clearError() { element("global-error").hidden = true; },
     selectChatGptSetup() {}, focusVisible(target) { target.focus(); },
     updateStepNavigation() {}, sshAuthentication: { sync() {} }, setCredentialInputsEnabled() {},
     renderAuthStatus(status, options) { harness.rendered.push({ status, options }); },
-    delay: async () => {},
     async api(path, options = {}) {
       const stop = element("stop-login-button");
       const call = { path, method: options.method ?? "GET", body: options.body ?? null,
@@ -2791,17 +3007,16 @@ async function vpsSignInHarness({ refresh = null, intent = { purpose: "sign-in" 
       harness.calls.push(call);
       if (respond) return respond(call, harness);
       if (path === "/api/oauth/login") return { launchMode: "same-browser", attemptId: VPS_OAUTH_ATTEMPT_ID };
-      if (path === "/api/oauth/status") return { status: fail ? "cancelled" : "success", attemptId: VPS_OAUTH_ATTEMPT_ID };
+      if (path === "/api/oauth/status") return { status: "success", attemptId: VPS_OAUTH_ATTEMPT_ID };
       throw new Error(`unexpected ${call.method} ${path}`);
     },
     siwc: {
-      async authorized(value) { harness.authorizedIntents.push(value); return account; },
-      async load() { harness.accountLoads += 1; return account; },
+      async authorized(value) { harness.authorizedIntents.push(value); return siwcAccount; },
+      async load() { harness.accountLoads += 1; return siwcAccount; },
     },
-    setMessage(text) { harness.notices.push(["message", text]); },
+    setMessage() {},
     showError(error) {
       harness.errors.push(error);
-      harness.notices.push(["error", error.message]);
       element("global-error").hidden = false;
     },
   }, { filename: "vps-sign-in-ui.vm.js", timeout: 1_000 });
@@ -2973,7 +3188,8 @@ test("VPS sign-in restores controls after startup and polling failures", async (
   }
 });
 
-test("VPS sign-in keeps waiting past the old page limit until the server ends the attempt", async () => {
+test("VPS sign-in keeps waiting past the old page limit until the server ends the attempt", async (t) => {
+  t.mock.method(globalThis, "setTimeout", (resume) => setImmediate(resume));
   let polls = 0;
   const harness = await vpsSignInHarness({ respond(call) {
     if (call.path === "/api/oauth/login") return { launchMode: "same-browser", attemptId: VPS_OAUTH_ATTEMPT_ID };
@@ -2990,47 +3206,6 @@ test("VPS sign-in keeps waiting past the old page limit until the server ends th
   assertVpsSignInIdle(harness);
 });
 
-// Runs the same sign-in handler and lifecycle with refresh bookkeeping and fake services.
-async function refreshSignIn(options) {
-  const harness = await vpsSignInHarness(options);
-  await harness.signIn();
-  return { state: harness.state, calls: harness.notices };
-}
-
-test("a sign-in refresh takes only the sign-in its own button started, for the installed account's email", async () => {
-  const sameEmail = { ...freshAccount, email: "owner@example.test" };
-  const pending = () => {
-    const intent = { purpose: "sign-in" };
-    return { intent, refresh: { registrationId: installedId, email: "owner@example.test", intent } };
-  };
-
-  const own = pending();
-  const done = await refreshSignIn({ ...own, account: sameEmail });
-  assert.equal(done.state.vpsSignInRefresh.newRegistrationId, freshAccount.registrationId);
-
-  const another = await refreshSignIn({ refresh: pending().refresh,
-    intent: { purpose: "sign-in", registrationId: siwcAccount.registrationId }, account: siwcAccount });
-  assert.equal(another.state.vpsSignInRefresh, null, "Sign in again for another saved account ends the refresh");
-
-  const newAccount = await refreshSignIn({ refresh: pending().refresh, intent: { purpose: "sign-in" }, account: sameEmail });
-  assert.equal(newAccount.state.vpsSignInRefresh, null, "a sign-in the refresh did not start is not its sign-in");
-
-  const failed = pending();
-  const stopped = await refreshSignIn({ ...failed, account: sameEmail, fail: true });
-  assert.equal(stopped.state.vpsSignInRefresh, null, "a stopped or failed sign-in leaves no refresh behind");
-
-  const otherEmail = pending();
-  const refused = await refreshSignIn({ ...otherEmail, account: { ...freshAccount, email: "someone@example.test" } });
-  assert.equal(refused.state.vpsSignInRefresh, null);
-  assert.match(refused.calls.find(([name]) => name === "error")?.[1] ?? "",
-    /someone@example\.test.*owner@example\.test.*Review replacement/u, "a different email stops the refresh");
-
-  const ready = { ...pending().refresh, newRegistrationId: freshAccount.registrationId };
-  const allowPlan = await refreshSignIn({ refresh: ready, account: sameEmail,
-    intent: { purpose: "enable-plan", registrationId: freshAccount.registrationId } });
-  assert.equal(allowPlan.state.vpsSignInRefresh, ready, "allowing plan use for the new sign-in keeps the refresh");
-});
-
 test("VPS sign-out reports the image sign-out result beside the session change", async () => {
   const script = await readFile("src/ui/app.js", "utf8");
   const start = script.indexOf("function imagesRevocationText(");
@@ -3045,11 +3220,10 @@ test("VPS sign-out reports the image sign-out result beside the session change",
     const messages = [];
     const context = {
       state: { vpsOwner: { account: siwcAccount, containerName: "relmio", networkName: "n8n" } },
-      element, clearError() {}, showError(error) { throw error; }, renderVpsOwner() {}, showStep() {},
-      clearEndedVpsConnectionState() {}, setMessage: (text) => messages.push(text),
+      element, clearError() {}, showError(error) { throw error; }, renderVpsOwner() {}, checkVpsOwner: async () => true,
+      setMessage: (text) => messages.push(text),
       runOperation: async (_button, _label, work) => work(),
-      api: async (path) => path === "/api/disconnect" ? {}
-        : { account: siwcAccount, runtimeStopped: true, revocation: "confirmed", imagesRevocation },
+      api: async () => ({ account: siwcAccount, runtimeStopped: true, revocation: "confirmed", imagesRevocation }),
     };
     vm.runInNewContext(script.slice(start, end), context);
     await context.manageVpsOwner("sign-out", {});

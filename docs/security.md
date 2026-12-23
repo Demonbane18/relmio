@@ -15,6 +15,10 @@ Relmio stores the granted SIWC scope set and expiry from each token response.
 The gateway serializes refreshes for a registration and atomically replaces
 rotating token data. It keeps credentials on their owning local or installed
 runtime and disables plan use after terminal refresh failure or lost permission.
+There is one exception. When you refresh the sign-in of an installed
+connection, you sign in on this computer. Relmio then hands the new tokens to
+that connection over the verified SSH connection or through local Docker, and
+does not store them here.
 The one-hour access-token and rotating 30-day refresh-token values in OpenAI's
 documentation describe SIWC; they are not lifetimes for a personal Codex
 credential. See the [2026-11-11 source check](openai-source-check-2026-11-11.md)
@@ -232,12 +236,34 @@ conversational contract for a trusted local backend.
   refuses if the original receipt appears or, on a VPS, while a one-off helper
   container is still present. Relmio never restarts an old writer
   automatically.
+- **Refresh ChatGPT sign-in** repeats the sign-in with the client ID and host
+  ID the installed connection already has. The connection reports those IDs and
+  its account, never a token. **Sign in and refresh** is the final confirmation;
+  the dialog names the account, the place and, for n8n, the background use.
+  OpenAI receives the saved email as a hint, so the email can appear in your
+  browser's history. This computer verifies the new identity and refuses any
+  other account. The tokens are saved only if OpenAI granted plan use and the
+  connection's owner, app and session did not change in the meantime. They
+  travel on standard input, not in a command line, and nothing is added to logs.
+  Relmio does not revoke the replaced refresh token, or new tokens that could
+  not be saved. OpenAI documents a 30-day life for refresh tokens. See the
+  [December 23, 2026 source check](openai-source-check-2026-12-23.md).
+- During a sign-in or token refresh, Relmio repeats a request to OpenAI if the
+  connection was never opened. It also repeats a read or the exchange of a
+  one-time code after a timeout. A token refresh is repeated only if it was
+  never sent. If it never reaches OpenAI, the saved session stays usable.
 - The review binds the immutable n8n container and network IDs. The VPS
   installer re-attests them before its first write and before credential
-  transfer, and an interrupted install stays bound to the full reviewed
-  target. A completed VPS install binds only the SSH host identity and Docker
-  network ID, so status and sign-out survive n8n recreation or an SSH login
-  method change; a changed network is still refused.
+  transfer. Afterwards the SSH host key identifies the server. Docker gives a
+  recreated container, network or image a new ID, so a completed ChatGPT
+  install is recognized by its managed files, its Compose file with the
+  network name, and the exact settings of its container: name, command, user,
+  labels, storage, limits and no published port. Every start is checked
+  against the current network. An unfinished install must also match its
+  recorded container and image. If the image is not the one Relmio built,
+  status says so and offers Relmio's own version before a new sign-in. This
+  check notices changes. It cannot stop someone with root access to the server,
+  who can already read what is stored there.
 - **Passwordless sudo -n (model only)** is restricted to local-model operations
   and shared read-only discovery. OAuth bridge, Assistant, SuperGrok and Claude VPS
   operations are denied in that context; selecting effective UID 0 via sudo does

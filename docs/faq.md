@@ -3,7 +3,9 @@
 Answers about ChatGPT sign-in and plan use, usage limits, image generation,
 local connections, SuperGrok, Claude, and private models. Read the
 [2026-12-22 OpenAI source check](openai-source-check-2026-12-22.md) for the
-current comparison. The [2026-12-02](openai-source-check-2026-12-02.md),
+current comparison and the
+[2026-12-23 source check](openai-source-check-2026-12-23.md) for refreshing an
+installed sign-in. The [2026-12-02](openai-source-check-2026-12-02.md),
 [2026-11-11](openai-source-check-2026-11-11.md) and
 [2026-10-05](openai-source-check-2026-10-05.md) checks are historical. The
 [2026-12-11 Claude source check](claude-source-check-2026-12-11.md) covers the
@@ -11,15 +13,22 @@ Claude questions below; the
 [2026-11-04 wizard source check](claude-wizard-source-check-2026-11-04.md) is
 historical.
 
-## Why is Check the server unavailable?
+## Do I need a ChatGPT sign-in to check my server?
 
-Read the selected account's status and open **Help with Check the server**.
-Verified identity without plan permission needs **Allow ChatGPT plan use**.
-A paused plan needs **Use ChatGPT plan** if you want to enable it. A granted
-plan with an unread first-use notice needs **Review plan notice**, then **Got
-it**. Transferred and unresolved registrations use their installed-account
-management or recovery instead. A preview or a running operation has its own
-restriction. Help never enables a disabled action or accepts consent for you.
+No. **Check the server** works without a ChatGPT sign-in on this computer. If
+Relmio's ChatGPT sidecar already runs there, you can update it or refresh its
+sign-in right away.
+
+A new install needs a ChatGPT sign-in before the review. If something is
+missing, the account status says what, and **Help with Check the server**
+points to it. Verified identity without plan permission needs **Allow ChatGPT
+plan use**. A paused plan needs **Use ChatGPT plan** if you want to enable it.
+A granted plan with an unread first-use notice needs **Review plan notice**,
+then **Got it**. An account that an installed connection already uses is
+managed there; choose **Sign in here too** to set up another connection with
+it. An unresolved transfer needs recovery first. A preview or a running
+operation has its own restriction. Help never enables a disabled action or
+accepts consent for you.
 
 The mascot's **Help** button stays available after you skip the walkthrough.
 Its **Help topic** list includes the current view's existing feature tips and
@@ -165,13 +174,17 @@ Relmio checks the ChatGPT plan grant separately. See the
 This documentation does not claim that. Relmio gives the destination its own
 host ID, freezes the source before transfer, and clears source tokens only after
 a matching destination receipt. An uncertain transfer stays frozen, and the
-destination is the only refresh owner after completion. When that sign-in
-needs renewing, Relmio makes a new registration for the same account and
-replaces the old one. OpenAI's guides instead repeat the sign-in with the saved
-client ID and the VM's own host ID. The self-hosted VM guide describes a
-protected transfer. SIWC Terms §1, effective November 4, 2026, says persistent
-authentication tokens must be local and user-controlled, not in a remote or
-managed environment. [Service Terms](https://openai.com/policies/service-terms/)
+destination is the only refresh owner after completion. When that sign-in ends,
+[Refresh ChatGPT sign-in](vps-and-n8n.md#refresh-the-chatgpt-sign-in) repeats it
+with the saved client ID and the server's own host ID, as OpenAI's guides
+describe. Relmio makes no new registration for it. This sends new tokens to the
+server, just as an install does; see the
+[2026-12-23 source check](openai-source-check-2026-12-23.md).
+
+The self-hosted VM guide describes a protected transfer. SIWC Terms §1,
+effective November 4, 2026, says persistent authentication tokens must be local
+and user-controlled, not in a remote or managed environment.
+[Service Terms](https://openai.com/policies/service-terms/)
 section 15, updated December 14, 2026, incorporates the
 [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 Those texts do not resolve persistent VPS storage. This page claims no Terms
@@ -196,6 +209,26 @@ OpenAI approved it.
 The wizard verifies the SSH fingerprint before authentication and asks for a
 separate final confirmation before remote writes. Relmio does not edit, restart,
 rebuild, recreate, or stop your existing n8n deployment.
+
+## Why do I see several Relmio apps in ChatGPT?
+
+Each new sign-in adds a Relmio app in ChatGPT. That is the first one you make
+with **Continue with ChatGPT**, and every one you start with **Use another
+ChatGPT account**, even if you then pick an account you used before. Relmio
+0.26.2 and earlier also added one each time you refreshed the sign-in on a
+server.
+
+To avoid more of them, use the sign-in you already have. The wizard offers
+**Sign in again** for a saved account and **Finish sign-in** for an unfinished
+one first. **Refresh ChatGPT sign-in** and **Sign in here too** also keep using
+the existing app.
+
+To remove an app you no longer use, open ChatGPT and go to **Settings >
+Security and login > Login connections > Sign in with ChatGPT**. Select the
+app, then choose **Manage connection** and **Disconnect**. Only the account
+owner can do this, and signing out in Relmio does not remove the app. First
+make sure that none of your connections still uses it. OpenAI does not say what
+happens to one that does.
 
 ## What does sign-out do?
 

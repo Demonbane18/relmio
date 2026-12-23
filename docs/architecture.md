@@ -131,6 +131,21 @@ before transfer bytes are sent. Destination receipt attestation precedes
 clearing source tokens. Unknown outcomes remain frozen for inspection, never
 restore old source tokens, and never permit both installations to refresh.
 
+A refresh of an installed sign-in moves no registration and creates none. The
+installed runtime reports its client ID, host ID and account to the wizard. The
+wizard runs the browser sign-in on this computer with those IDs, checks that the
+verified subject is the same, and passes the new tokens to the runtime over
+standard input. The runtime checks its owner, client and generation again, then
+replaces its session. A running service reads the new session without a restart.
+The wizard stores no copy. See the
+[2026-12-23 OpenAI source check](openai-source-check-2026-12-23.md).
+
+An update of a ChatGPT connection on this computer replaces its runtime files
+and image and recreates only its container. The key, data volumes and
+registration stay. Relmio records the old files and image before the first
+change, so it can put them back after a failed step or finish an interrupted
+update later.
+
 The local n8n sidecar re-attests its selected n8n container, Docker host and
 network before writing. It publishes no host port and does not edit, rebuild,
 restart, stop, recreate, or change n8n network membership. The sidecar itself

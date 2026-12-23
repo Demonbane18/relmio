@@ -69,17 +69,20 @@ Connect only trusted local clients.
   A waiting caller retries for up to 2.5 minutes, then gets HTTP `503`
   `siwc_lock_unavailable` with recovery `retry-later`. A discovery failure
   before the refresh POST leaves the session unchanged. Before sending a
-  refresh POST, Relmio persists a frozen state and disables plan use. A
-  token-endpoint `503` with
-  `temporarily_unavailable` restores the pre-refresh session and reports
-  retry-later; this assumes no rotation occurred, which OpenAI does not
-  document. Any other response or an ambiguous network result leaves token
-  bytes protected but unusable. Never retry the possibly rotated refresh token;
-  a fresh SIWC sign-in is required. A successful replacement token is stored
-  frozen until ID-token verification completes. Terminal `invalid_grant` clears
-  unusable token state. Sign-out clears local tokens; frozen refresh state
-  remains revocation-unconfirmed even when OpenAI returns HTTP 200. Local
-  deletion alone is not provider revocation.
+  refresh POST, Relmio persists a frozen state and disables plan use. If the
+  connection could not be opened after a few tries, nothing was sent; Relmio
+  restores the pre-refresh session and reports retry-later. A token-endpoint
+  `503` with `temporarily_unavailable` does the same; this assumes no rotation
+  occurred, which OpenAI does not document. Any other response or an ambiguous
+  network result leaves token bytes protected but unusable. Never retry the
+  possibly rotated refresh token; a fresh SIWC sign-in is required. An
+  installed target gets it through
+  **Refresh ChatGPT sign-in**, with the same client ID, host ID, owner and local
+  bearer. A successful replacement token is stored frozen until ID-token
+  verification completes. Terminal `invalid_grant` clears unusable token state.
+  Sign-out clears local tokens; frozen refresh state remains
+  revocation-unconfirmed even when OpenAI returns HTTP 200. Local deletion alone
+  is not provider revocation.
 
 ## n8n sidecar
 

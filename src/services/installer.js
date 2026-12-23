@@ -34,6 +34,7 @@ import {
   createDockerfile,
 } from "../domain/templates.js";
 import { privateBaseUrl } from "../domain/provider-lifecycle.js";
+import { copySiwcConnection, requireRenewedSiwcAccount, siwcConnectionRequest, siwcRenewalRequest } from "../domain/siwc-renewal.js";
 import { validateDockerName } from "../domain/validation.js";
 import { imageActionInput, readCodexImagesCliResult } from "../domain/codex-images.js";
 
@@ -42,8 +43,8 @@ import { assertVpsNetworkSupported } from "../domain/vps-network.js";
 import { withVpsOperationLock } from "./vps-operation-lock.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
-  finishAuthHandoff, prepareAuthHandoff, readAuthHandoff, readRegistration,
-  readPendingAuthHandoff, readRegistrationView, validateSiwcBackgroundConsent,
+  finishAuthHandoff, movedToHost, prepareAuthHandoff, readAuthHandoff, readRegistration,
+  readPendingAuthHandoff, readRegistrationView, requireNewDestination, validateSiwcBackgroundConsent,
 } from "./siwc-session.mjs";
 import { usageRecordFromCli } from "./model-discovery.mjs";
 const MAX_HANDOFF_BYTES = 64 * 1024;
@@ -310,8 +311,9 @@ async function readStaging(remote, reviewedTarget, { allowTargetRefresh = false 
   if (checkpoint?.schemaVersion !== 1 || !STAGES.has(checkpoint.stage) ||
       !/^[0-9a-f-]{36}$/u.test(checkpoint.installId) ||
       !["installed", "migrated", "replaced"].includes(checkpoint.deploymentMode) ||
-      (checkpoint.stage === "complete" || allowTargetRefresh
-        ? ["host", "port", "fingerprint", "networkId"] : TARGET_FIELDS)
+      // The host key names the server. Its address, the n8n container and the network can all be recreated
+      // between visits: the Compose file names the network, and every step attests what runs now.
+      (checkpoint.stage === "complete" || allowTargetRefresh ? ["fingerprint"] : TARGET_FIELDS)
         .some(field => checkpoint.reviewedTarget?.[field] !== reviewedTarget[field]) ||
       checkpoint.registrationId !== checkpoint.authBinding?.registrationId) {
     throw new Error("The SIWC staging owner or reviewed destination changed.");
@@ -327,7 +329,8 @@ async function attestStagedFiles(remote, checkpoint) {
   for (const [path, digest] of Object.entries(files)) {
     if (checkpoint.files?.[path] !== digest &&
         ((!["preparing", "context"].includes(checkpoint.stage) &&
-          !(checkpoint.deploymentMode === "migrated" && path === `${INSTALL_ROOT}/openai-oauth-sidecar.mjs`)) ||
+          // The program of a bridge from before 0.19.0 stays after its migration, unused.
+          path !== `${INSTALL_ROOT}/openai-oauth-sidecar.mjs`) ||
           checkpoint.previousFiles?.[path] !== digest)) {
       throw new Error("A staged SIWC file changed. Review the installation before resuming.");
     }
@@ -491,8 +494,11 @@ export async function installSidecar({
   if (replacing && replacementConsent !== true) {
     throw new Error("Confirm the separately reviewed VPS account replacement.");
   }
+  const resumed = resume ? await readStaging(remote, reviewedTarget, { allowTargetRefresh: true }) : undefined;
   const source = await readRegistration(registration);
-  const transferred = resume && source?.handoff?.state === "transferred";
+  const transferred = resume && (source?.handoff?.state === "transferred" ||
+    (source?.registrationId === resumed?.checkpoint.registrationId &&
+      movedToHost(source, resumed.checkpoint.destination?.hostId)));
   if (!transferred) await validateReviewedAccount(registration, binding);
   else if (source.registrationId !== binding.registrationId || source.clientId !== binding.clientId ||
       source.generation !== binding.generation || source.owner.hostId !== binding.ownerHostId ||
@@ -503,7 +509,7 @@ export async function installSidecar({
   const deploymentCommands = createDeploymentCommands();
   assertSidecarOnlyCommands([PRECHECK_COMMAND, SIDECAR_MANAGED_CONTEXT_GUARD,
     SIDECAR_FRESH_CONTEXT_GUARD, ...deploymentCommands, ...Object.values(verification)]);
-  let staging = await readStaging(remote, reviewedTarget, { allowTargetRefresh: !!resume });
+  let staging = resume ? resumed : await readStaging(remote, reviewedTarget);
   let checkpoint = staging?.checkpoint;
   if (checkpoint?.runtimeUpdate) throw new Error(RUNTIME_UPDATE_PENDING);
   if (resume) {
@@ -517,6 +523,8 @@ export async function installSidecar({
       if (transferred || source?.handoff?.state !== "owned" || checkpoint.notAccepted !== true) {
         throw new Error("A fresh authorized SIWC session is required after unaccepted transfer.");
       }
+      // Refused before the first write, which would bind this installation to that account.
+      requireNewDestination(source, checkpoint.destination?.hostId);
     } else {
       for (const field of ["registrationId", "clientId", "ownerHostId", "ownerRuntimeId"]) {
         if (checkpoint.authBinding[field] !== binding[field]) throw new Error("The staged source account changed.");
@@ -636,7 +644,7 @@ export async function installSidecar({
       if (presence.stdout.trim()) {
         let owner;
         try { owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget, allowStaged: true }); }
-        catch { await attestStoppedPreviousContainer(remote, checkpoint); }
+        catch { await attestStoppedPreviousContainer(remote, checkpoint, { own: true }); }
         if (owner && (owner.registrationId !== binding.registrationId ||
             !await stopAttestedService(remote, reviewedTarget, owner))) {
           throw Object.assign(new Error("The resumed owned service stop could not be attested."),
@@ -989,14 +997,21 @@ async function prepareLegacyMigration({
   }
 }
 
-async function attestStoppedPreviousContainer(remote, checkpoint) {
-  const previous = checkpoint.legacyBinding ?? checkpoint.existingBinding;
+// `own` also accepts this installation's own container. A try that wrote a new key and failed before the start
+// leaves it stopped with the earlier key, so its settings no longer match the Compose file.
+async function attestStoppedPreviousContainer(remote, checkpoint, { own = false } = {}) {
   const container = parseHandoffOutput((await runOrThrow(remote,
     createVerificationCommands().ownerContainer, "Staged previous writer identity check")).stdout,
   "Staged previous writer identity check", 64 * 1024);
-  const root = checkpoint.legacyBinding ? "auth" : "siwc";
-  const destination = checkpoint.legacyBinding ? "/home/node/.codex" : "/home/node/.relmio-siwc";
-  if (container?.Id !== previous.containerId || container.Image !== previous.imageId ||
+  let previous = checkpoint.legacyBinding ?? checkpoint.existingBinding;
+  let legacy = Boolean(checkpoint.legacyBinding);
+  if (own && container?.Id !== previous?.containerId && container?.Image === checkpoint.imageId) {
+    previous = { containerId: container.Id, imageId: container.Image };
+    legacy = false;
+  }
+  const root = legacy ? "auth" : "siwc";
+  const destination = legacy ? "/home/node/.codex" : "/home/node/.relmio-siwc";
+  if (!previous || container?.Id !== previous.containerId || container.Image !== previous.imageId ||
       container.State?.Running !== false || container.State?.Paused !== false ||
       container.Mounts?.length !== 1 || container.Mounts[0]?.Type !== "bind" ||
       container.Mounts[0]?.Source !== `${INSTALL_ROOT}/${root}` ||
@@ -1076,30 +1091,38 @@ export async function reviewVpsLegacyMigration({
   });
 }
 
-// The owner's own facts, for a target and a staging record the caller read in this request.
+// The owner's own facts, for a target and a staging record the caller read in this request. Docker gives
+// a recreated container and a rebuilt image new IDs, so a finished install is recognized by its files, its
+// Compose file and its exact container settings. `rebuilt` says that someone else built the image that runs
+// or would start, so Relmio offers its own build as an update.
 async function attestOwnedSidecar(remote, networkName, reviewedTarget, staging) {
   const verification = createVerificationCommands();
-  await attestStagedFiles(remote, staging.checkpoint);
+  const { checkpoint } = staging;
+  const complete = checkpoint.stage === "complete";
+  await attestStagedFiles(remote, checkpoint);
   const config = parseHandoffOutput(
     (await runOrThrow(remote, verification.managementConfig, "Sidecar Compose ownership check")).stdout,
     "Sidecar Compose ownership check", 64 * 1024,
   );
   const registrationId = attestVpsSiwcCompose(config, networkName);
-  const expectedImageId = staging.checkpoint.imageId ?? staging.checkpoint.existingBinding?.imageId;
+  const expectedImageId = checkpoint.imageId ?? checkpoint.existingBinding?.imageId;
   if (!expectedImageId) throw new Error("The owned SIWC image was not recorded.");
-  const imageId = await attestInstalledImage(remote, { imageId: expectedImageId });
+  // Until an account replacement records its image, only the old container is bound to a known one.
+  const taggedImageId = await attestInstalledImage(remote, complete ? {} : checkpoint);
   const container = parseHandoffOutput(
     (await runOrThrow(remote, verification.ownerContainer, "Owned sidecar identity check")).stdout,
     "Owned sidecar identity check", 64 * 1024,
   );
   const owner = attestVpsSiwcContainer(container, {
-    service: config.services["openai-oauth"], networkName,
-    networkId: reviewedTarget.networkId, imageId,
+    service: config.services["openai-oauth"], networkName, networkId: reviewedTarget.networkId,
+    imageId: complete && IMAGE_ID.test(container?.Image) ? container.Image : expectedImageId,
   });
-  if (staging.checkpoint.containerId && owner.containerId !== staging.checkpoint.containerId) {
+  if (!complete && checkpoint.containerId && owner.containerId !== checkpoint.containerId) {
     throw new Error("The installed SIWC container identity changed.");
   }
-  return Object.freeze({ registrationId, ...owner, networkName, networkId: reviewedTarget.networkId });
+  return Object.freeze({ registrationId, ...owner, networkName, networkId: reviewedTarget.networkId,
+    rebuilt: [taggedImageId, owner.imageId]
+      .some(imageId => imageId !== expectedImageId && imageId !== checkpoint.previousImageId) });
 }
 
 export async function reviewVpsSiwcReplacement({
@@ -1142,17 +1165,38 @@ export async function getVpsSiwcInstallationStatus({
   // The target and the staging record were read above, so only the owner's own facts follow.
   if (!staging) throw new Error("The VPS SIWC installation is not finalized. Review resume instead.");
   await runOrThrow(remote, SIDECAR_MANAGED_CONTEXT_GUARD, "Owned SIWC context check");
-  const owner = await attestOwnedSidecar(remote, networkName, reviewedTarget, staging);
+  let owner;
+  try { owner = await attestOwnedSidecar(remote, networkName, reviewedTarget, staging); }
+  catch (error) {
+    if (await sidecarPresent(remote)) throw error;
+    // Someone removed the container, for example with `docker compose down`. Its files and sign-in are
+    // still here, so finishing an update builds and starts it again.
+    const { installId, registrationId } = staging.checkpoint;
+    return { state: "updating", staging: { installId, registrationId, stage: "missing" } };
+  }
   const { registrationId } = owner;
-  if (!owner.running) return { state: "stopped", registrationId };
+  const rebuilt = owner.rebuilt ? { rebuilt: true } : {};
+  if (!owner.running) return { state: "stopped", registrationId, ...rebuilt };
   const account = await attestLiveAccount(remote, registrationId);
   let runtimeUpdateAvailable;
   try {
-    runtimeUpdateAvailable = staging.checkpoint.imageSourceSha256 !==
+    runtimeUpdateAvailable = owner.rebuilt || staging.checkpoint.imageSourceSha256 !==
       imageSourceDigest(managedRuntimeFiles(await collectAssets()));
   } catch { /* Without this version's runtime files the update state is unknown, not current. */ }
-  return { state: "owned", registrationId, account,
+  return { state: "owned", registrationId, account, ...rebuilt,
     ...(runtimeUpdateAvailable === undefined ? {} : { runtimeUpdateAvailable }) };
+}
+
+// A sign-out and a pause stop the sidecar, so one whose container was removed is built again but not left running.
+// Plan use that ChatGPT withdrew is not a pause: that sidecar kept running, and nothing here could start it again.
+export function staysStopped(account) {
+  return account.session === "signed-out" ||
+    (account.session === "connected" && account.planPermission === "granted" && account.planEnabled === false);
+}
+
+async function sidecarPresent(remote) {
+  return (await runOrThrow(remote, createVerificationCommands().ownerPresence,
+    "Owned sidecar presence check")).stdout.trim() !== "";
 }
 
 export async function reviewVpsSiwcRuntimeUpdate(
@@ -1172,10 +1216,15 @@ export async function reviewVpsSiwcRuntimeUpdate(
   await attestStagedFiles(remote, checkpoint);
   let containerId = update?.fromContainerId;
   let imageId = checkpoint.imageId;
+  let rebuilt = false;
+  const missing = !update && !await sidecarPresent(remote);
   if (update) {
     if (!validRuntimeUpdate(update) || !IMAGE_ID.test(imageId)) {
       throw new Error("The interrupted sidecar update record is invalid.");
     }
+  } else if (missing) {
+    ({ containerId } = checkpoint);
+    if (!DOCKER_ID.test(containerId) || !IMAGE_ID.test(imageId)) throw new Error("The installed sidecar's record is incomplete.");
   } else {
     const owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
     if (owner.registrationId !== registrationId) {
@@ -1183,7 +1232,7 @@ export async function reviewVpsSiwcRuntimeUpdate(
     }
     if (!owner.running) throw new Error("Turn plan use back on before updating.");
     await attestLiveAccount(remote, registrationId);
-    ({ containerId, imageId } = owner);
+    ({ containerId, imageId, rebuilt } = owner);
   }
   const lock = await inspectResumeLock(remote, !!update);
   const files = managedRuntimeFiles(await collectAssets());
@@ -1193,7 +1242,7 @@ export async function reviewVpsSiwcRuntimeUpdate(
   return Object.freeze({
     installId: checkpoint.installId, registrationId, stage: checkpoint.stage,
     continuing: !!update, checkpointSha256: staging.checkpointSha256, containerId, imageId,
-    changedFiles, imageSourceSha256, rebuildRequired: !!update || changedFiles.length > 0 ||
+    changedFiles, imageSourceSha256, missing, rebuildRequired: !!update || missing || rebuilt || changedFiles.length > 0 ||
       checkpoint.imageSourceSha256 !== imageSourceSha256,
     ...(lock ? { operationLockIdentity: lock } : {}),
   });
@@ -1240,7 +1289,11 @@ export async function updateVpsSiwcRuntime(
       "Sidecar Compose ownership check")).stdout, "Sidecar Compose ownership check", 64 * 1024);
     if (attestVpsSiwcCompose(config, networkName) !== registrationId) throw new Error(reviewChanged);
     const service = config.services["openai-oauth"];
-    if (!checkpoint.runtimeUpdate) {
+    if (!checkpoint.runtimeUpdate && review.missing) {
+      if (await sidecarPresent(remote)) throw new Error(reviewChanged);
+      checkpoint.runtimeUpdate = { fromImageId: review.imageId, fromContainerId: review.containerId,
+        fromImageSourceSha256: checkpoint.imageSourceSha256 };
+    } else if (!checkpoint.runtimeUpdate) {
       const owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
       if (!owner.running || owner.registrationId !== registrationId ||
           owner.containerId !== review.containerId || owner.imageId !== review.imageId) {
@@ -1248,6 +1301,11 @@ export async function updateVpsSiwcRuntime(
       }
       checkpoint.runtimeUpdate = { fromImageId: owner.imageId, fromContainerId: owner.containerId,
         fromImageSourceSha256: checkpoint.imageSourceSha256 };
+      // Known until an update succeeds: after a failed one it runs next to a newer image that was recorded.
+      checkpoint.previousImageId = owner.rebuilt ? null : owner.imageId;
+    } else if (checkpoint.previousImageId === undefined) {
+      // An update that an earlier Relmio version began.
+      checkpoint.previousImageId = checkpoint.runtimeUpdate.fromImageId;
     }
     checkpoint.files = { ...checkpoint.files,
       ...Object.fromEntries([...files].map(([path, contents]) => [path, sha256(contents)])) };
@@ -1287,15 +1345,16 @@ export async function updateVpsSiwcRuntime(
       if (error?.remoteOutcomeUnknown || error?.timedOut) throw error;
       const { fromImageId, fromContainerId, fromImageSourceSha256 } = checkpoint.runtimeUpdate;
       try {
-        await attestInstalledImage(remote, { imageId: fromImageId });
+        await attestInstalledImage(remote, {});
         const owner = attestVpsSiwcContainer(await inspectContainer(), { service, networkName,
           networkId: reviewedTarget.networkId, imageId: fromImageId });
         if (!owner.running || owner.containerId !== fromContainerId) throw new Error(reviewChanged);
       } catch { throw error; }
-      // The confirmed failure left the original image tag and writer running: record them as installed.
+      // The confirmed failure left the previous writer running, so it is recorded as installed again. The recorded
+      // image stays the last one Relmio built, so a sidecar on any other image keeps being offered this update.
       const onDisk = await attestStagedFiles(remote, checkpoint);
       delete checkpoint.runtimeUpdate;
-      Object.assign(checkpoint, { imageId: fromImageId, containerId: fromContainerId, files: onDisk });
+      Object.assign(checkpoint, { containerId: fromContainerId, files: onDisk });
       if (fromImageSourceSha256 === undefined) delete checkpoint.imageSourceSha256;
       else checkpoint.imageSourceSha256 = fromImageSourceSha256;
       await publishCheckpoint(remote, checkpoint, "complete");
@@ -1312,7 +1371,7 @@ export async function updateVpsSiwcRuntime(
     Object.assign(checkpoint, { imageId, imageSourceSha256, containerId: undefined });
     await publishCheckpoint(remote, checkpoint, "built");
 
-    if ((await runOrThrow(remote, verification.ownerPresence, "Previous sidecar presence check")).stdout.trim()) {
+    if (await sidecarPresent(remote)) {
       const container = await inspectContainer();
       // A container on the new image was started by this update after the built journal.
       if (container?.Image !== imageId) {
@@ -1332,7 +1391,8 @@ export async function updateVpsSiwcRuntime(
     let owner;
     let account;
     try {
-      await runOrThrow(remote, deploymentCommands.at(-1), "Updated sidecar start");
+      // A continued update can find its container already recreated and stopped, on a network replaced since.
+      await runOrThrow(remote, verification.startOwner, "Updated sidecar start");
       const running = await runOrThrow(remote, verification.runningService, "Updated sidecar status");
       if (!running.stdout.split(/\s+/u).includes("openai-oauth")) {
         throw new Error("The updated sidecar did not reach the running state.");
@@ -1344,6 +1404,10 @@ export async function updateVpsSiwcRuntime(
         throw new Error("The updated sidecar could not be attested.");
       }
       account = await attestLiveAccount(remote, registrationId);
+      // Only a stopped sidecar lets another account replace a signed-out one.
+      if (staysStopped(account) && !await stopAttestedService(remote, reviewedTarget)) {
+        throw new Error("The signed-out or paused sidecar did not stop.");
+      }
     } catch (cause) {
       let stopped = await stopAttestedService(remote, reviewedTarget);
       if (!stopped) {
@@ -1364,10 +1428,11 @@ export async function updateVpsSiwcRuntime(
       });
     }
     delete checkpoint.runtimeUpdate;
+    delete checkpoint.previousImageId;
     checkpoint.containerId = owner.containerId;
     await publishCheckpoint(remote, checkpoint, "complete");
     return { registrationId, imageId, containerId: owner.containerId, account,
-      runtimeState: "running", keyChanged: false };
+      runtimeState: staysStopped(account) ? "stopped" : "running", keyChanged: false };
   }, { resumeIdentity: review.operationLockIdentity });
 }
 
@@ -1417,8 +1482,7 @@ export async function manageVpsSiwcInstallation({
   }
   validateReviewedTarget(remote, reviewedTarget, networkName);
   const verification = createVerificationCommands();
-  const startCommand = createDeploymentCommands().at(-1);
-  assertSidecarOnlyCommands([PRECHECK_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND, startCommand, ...Object.values(verification)]);
+  assertSidecarOnlyCommands([PRECHECK_COMMAND, SHARED_ROOT_TIGHTEN_COMMAND, ...Object.values(verification)]);
   const reviewedOwner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
   if (reviewedOwner.registrationId !== registrationId) {
     throw new Error("The installed SIWC account differs from the reviewed selection.");
@@ -1501,32 +1565,7 @@ export async function manageVpsSiwcInstallation({
           changed.account.planPermission !== "granted") {
         throw new Error("The destination SIWC grant could not be confirmed. The service remains stopped.");
       }
-      try {
-        await runOrThrow(remote, startCommand, "Owned SIWC sidecar start");
-        const started = await runOrThrow(remote, verification.runningService, "Owned SIWC sidecar status");
-        if (!started.stdout.split(/\s+/u).includes("openai-oauth")) {
-          throw new Error("The owned sidecar did not reach the running state.");
-        }
-        const publication = await runOrThrow(remote, verification.publicationState, "Sidecar publication check");
-        if (hasPublishedHostPort(publication.stdout)) throw new Error("Unexpected sidecar host publication.");
-        const live = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
-        if (live.containerId !== owner.containerId || live.imageId !== owner.imageId || !live.running) {
-          throw new Error("The enabled SIWC owner changed.");
-        }
-      } catch (cause) {
-        const stopped = await stopAttestedService(remote, reviewedTarget, owner);
-        throw Object.assign(new Error(stopped
-          ? "SIWC enable verification failed. The attested service was stopped; review before enabling again."
-          : "SIWC enable verification failed and stopping could not be confirmed. Do not use the service."), {
-          safeMessage: stopped
-            ? "SIWC enable verification failed. The attested service was stopped."
-            : "SIWC enable and stop outcomes are unknown. Inspect the owned service before use.",
-          recovery: "resolve-handoff", runtimeState: stopped ? "stopped" : "unknown",
-          hostPublication: stopped ? "none" : "unknown",
-          ...(stopped ? {} : { remoteOutcomeUnknown: true }),
-          ...(cause?.timedOut ? { timedOut: true } : {}),
-        });
-      }
+      await startStoppedOwner(remote, { networkName, reviewedTarget, owner });
     }
     return {
       account: changed.account, revocation: changed.revocation,
@@ -1534,6 +1573,77 @@ export async function manageVpsSiwcInstallation({
       ...(imagesRevocation === undefined ? {} : { imagesRevocation }),
     };
   });
+}
+
+async function startStoppedOwner(remote, { networkName, reviewedTarget, owner }) {
+  const verification = createVerificationCommands();
+  try {
+    await runOrThrow(remote, verification.startOwner, "Owned SIWC sidecar start");
+    const started = await runOrThrow(remote, verification.runningService, "Owned SIWC sidecar status");
+    if (!started.stdout.split(/\s+/u).includes("openai-oauth")) {
+      throw new Error("The owned sidecar did not reach the running state.");
+    }
+    const publication = await runOrThrow(remote, verification.publicationState, "Sidecar publication check");
+    if (hasPublishedHostPort(publication.stdout)) throw new Error("Unexpected sidecar host publication.");
+    // The recreated container has a new ID, and a new image if someone rebuilt it in the meantime.
+    const live = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
+    if (!live.running || live.registrationId !== owner.registrationId) {
+      throw new Error("The enabled SIWC owner changed.");
+    }
+  } catch (cause) {
+    const stopped = await stopAttestedService(remote, reviewedTarget, owner);
+    throw Object.assign(new Error(stopped
+      ? "SIWC enable verification failed. The attested service was stopped; review before enabling again."
+      : "SIWC enable verification failed and stopping could not be confirmed. Do not use the service."), {
+      safeMessage: stopped
+        ? "SIWC enable verification failed. The attested service was stopped."
+        : "SIWC enable and stop outcomes are unknown. Inspect the owned service before use.",
+      recovery: "resolve-handoff", runtimeState: stopped ? "stopped" : "unknown",
+      hostPublication: stopped ? "none" : "unknown",
+      ...(stopped ? {} : { remoteOutcomeUnknown: true }),
+      ...(cause?.timedOut ? { timedOut: true } : {}),
+    });
+  }
+}
+
+async function runSiwcRenewal(remote, { networkName, reviewedTarget, registrationId, input }) {
+  const verification = createVerificationCommands();
+  assertSidecarOnlyCommands([SHARED_ROOT_TIGHTEN_COMMAND, ...Object.values(verification)]);
+  const owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
+  if (owner.registrationId !== registrationId) {
+    throw new Error("The installed ChatGPT connection changed. Check the installed account again.");
+  }
+  const label = "Installed ChatGPT connection check";
+  const { stdout } = await runOrThrow(remote, owner.running ? verification.renewalLive : verification.renewal, label, input);
+  return { owner, output: parseHandoffOutput(stdout, label) };
+}
+
+// Read-only: the app ID, account and host ID that a renewal repeats. No token leaves the server.
+export async function readVpsSiwcConnection({ remote, networkName, reviewedTarget, registrationId }) {
+  validateSiwcRegistrationId(registrationId);
+  validateReviewedTarget(remote, reviewedTarget, networkName);
+  const { output } = await runSiwcRenewal(remote, { networkName, reviewedTarget, registrationId,
+    input: siwcConnectionRequest(registrationId) });
+  return copySiwcConnection(output?.connection, registrationId);
+}
+
+// Saves a repeated sign-in in the installed companion. The app ID, owner and Relmio key stay, and a
+// running companion is not restarted. Its session store has its own lock and refuses a changed
+// generation, so a running companion needs no server lock that a lost connection could leave behind.
+export async function renewVpsSiwcSignIn({ remote, networkName, reviewedTarget, connection, identity, tokens, confirmed }) {
+  if (confirmed !== true) throw new Error("Confirm this server before renewing its ChatGPT sign-in.");
+  validateReviewedTarget(remote, reviewedTarget, networkName);
+  const { registrationId } = connection;
+  const input = siwcRenewalRequest({ connection, identity, tokens });
+  const renew = async () => {
+    await tightenSharedFolder(remote);
+    const { owner, output } = await runSiwcRenewal(remote, { networkName, reviewedTarget, registrationId, input });
+    const account = requireRenewedSiwcAccount(output?.account, connection, "vps_n8n");
+    if (!owner.running) await startStoppedOwner(remote, { networkName, reviewedTarget, owner });
+    return { account };
+  };
+  const { running } = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
+  return running ? renew() : withVpsOperationLock(remote, VPS_OPERATION_LOCKS.oauth, renew);
 }
 
 const CODEX_IMAGES_COMMANDS = Object.freeze({
@@ -1579,17 +1689,15 @@ export async function changeVpsCodexImages({
       // Sign-in, sign-out and retry credential deletion all checked final confirmation above.
       await tightenSharedFolder(remote);
     } else {
-      // Polling stays light: the exact running container of the attested owner image.
+      // Polling stays light: the exact running container that was attested. Its image can't change under its ID.
       await reattestReviewedTarget(remote, reviewedTarget);
       const checkpoint = (await readStaging(remote, reviewedTarget))?.checkpoint;
-      const imageId = checkpoint?.imageId ?? checkpoint?.existingBinding?.imageId;
       const container = parseHandoffOutput(
         (await runOrThrow(remote, verification.ownerContainer, "Owned sidecar identity check")).stdout,
         "Owned sidecar identity check", 64 * 1024,
       );
       if (checkpoint?.stage !== "complete" || checkpoint.registrationId !== registrationId ||
-          !IMAGE_ID.test(imageId) || container?.Id !== expectedContainerId ||
-          container.State?.Running !== true || container.Image !== imageId) throw new Error(CODEX_IMAGES_CHANGED);
+          container?.Id !== expectedContainerId || container.State?.Running !== true) throw new Error(CODEX_IMAGES_CHANGED);
     }
     return { ...await runCodexImagesCommand(remote, command, { input }), containerId: expectedContainerId };
   });
@@ -1721,8 +1829,7 @@ async function stopAttestedService(remote, reviewedTarget, expectedOwner) {
     const owner = await reviewVpsSiwcReplacement({
       remote, networkName: reviewedTarget.networkName, reviewedTarget, allowStaged: true,
     });
-    if (expectedOwner && (owner.containerId !== expectedOwner.containerId ||
-        owner.imageId !== expectedOwner.imageId)) return false;
+    if (expectedOwner && owner.registrationId !== expectedOwner.registrationId) return false;
     try { await remote.exec(verification.stop, { timeoutMs: 90_000 }); }
     catch { /* A lost stop acknowledgment is resolved by exact container inspection. */ }
     const stopped = await reviewVpsSiwcReplacement({

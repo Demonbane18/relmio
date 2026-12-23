@@ -91,6 +91,7 @@ async function createTemporaryCheckout(t, name) {
       "assistant.js",
       "assistant-templates.js",
       "safety.js",
+      "siwc-renewal.js",
       "validation.js",
     ].map((name) =>
       copyFile(

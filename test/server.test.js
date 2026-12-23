@@ -1,9 +1,12 @@
 import { verifiedSshFixture } from "./helpers/ssh-session.js";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { ASSISTANT_COMPANION_IMAGES } from "../src/domain/assistant-templates.js";
 import { describeVpsNetworkSupport } from "../src/domain/vps-network.js";
@@ -12,6 +15,11 @@ import { discoverN8n, discoverNetworks } from "../src/services/discovery.js";
 import { fakeDockerHost } from "./helpers/fake-docker.js";
 import { createVerificationCommands } from "../src/domain/safety.js";
 import { getVpsSiwcInstallationStatus, reviewVpsSiwcTarget } from "../src/services/installer.js";
+import { getAuthStatus, listAuthRegistrations, startOAuthLogin } from "../src/services/oauth.js";
+import {
+  acceptAuthHandoff, acknowledgePlanUse, commitAuthorization, ensureSiwcHost, finishAuthHandoff, getAccessToken,
+  getSelectedRegistration, prepareAuthHandoff, readAuthHandoff, readRegistration, selectRegistration,
+} from "../src/services/siwc-session.mjs";
 import { startIsolatedWizard as startWizardServer, siwcAccount, siwcInstallResult } from "./helpers/siwc-wizard.js";
 
 const sessionToken = "test-session-token-that-is-long-enough-123456";
@@ -837,12 +845,16 @@ test("wizard close waits for an OAuth helper that is still starting and cancels 
 
 test("wizard cancels only the current OAuth attempt through its protected same-origin action", async (t) => {
   const { services } = createServices();
+  const stopped = Promise.withResolvers();
   let cancelled = 0;
   services.startOAuthLogin = async () => ({
     launchMode: "system-browser",
-    completion: new Promise(() => {}),
+    completion: stopped.promise,
+    // As the real helper does, the sign-in ends before its cancel returns.
     async cancel() {
       cancelled += 1;
+      stopped.reject(Object.assign(new Error("ChatGPT sign-in was cancelled."), { cancelled: true }));
+      await new Promise((resolve) => setImmediate(resolve));
     },
   });
   const wizard = await startWizardServer({
@@ -3393,6 +3405,74 @@ test("a VPS pause permits sign-out after reconnect and only that signed-out targ
   assert.equal((await post("/api/plan", target)).status, 409);
 });
 
+test("an account that a server had before is refused as its replacement in the review, and still works here and for other servers", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "relmio-known-server-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const storageRoot = join(root, "here");
+  const servers = { known: join(root, "known"), other: join(root, "other") };
+  // Every sign-in here is the same ChatGPT account. A new one is another Relmio app in ChatGPT.
+  const signIn = async (name, fields) => {
+    const { registrationId } = await commitAuthorization({ storageRoot, clientId: `oaiapp_${name}`, runtimeId: "local",
+      identity: { issuer: "https://auth.openai.com", subject: "same-owner", email: "owner@example.test" },
+      tokens: { access_token: `must-not-leak-${name}`, refresh_token: `must-not-leak-refresh-${name}`, token_type: "Bearer", expires_in: 3600,
+        scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct" }, ...fields });
+    return { storageRoot, registrationId };
+  };
+  // This account moved to the server, was replaced there since, and is signed in here again.
+  const returning = await signIn("returning");
+  const target = await ensureSiwcHost({ storageRoot: servers.known, runtimeId: "vps_n8n" });
+  const { generation } = await readRegistration(returning);
+  const { handoffId } = await prepareAuthHandoff(returning, { expectedGeneration: generation, target,
+    backgroundConsent: { acceptedAt: "2026-10-04T00:00:00.000Z", noticeVersion: "siwc-vps-2026-10-04" } });
+  const { receipt } = await acceptAuthHandoff({ storageRoot: servers.known, runtimeId: "vps_n8n", expectedTarget: target,
+    expectedRegistrationId: returning.registrationId, contents: await readAuthHandoff(returning, { handoffId, expectedGeneration: generation }) });
+  await finishAuthHandoff(returning, { handoffId, receipt });
+  await signIn("returning", { registrationId: returning.registrationId, expectedGeneration: (await readRegistration(returning)).generation });
+  await selectRegistration(returning);
+  await acknowledgePlanUse(returning, { expectedGeneration: (await readRegistration(returning)).generation });
+  const before = await readRegistration(returning);
+
+  let installs = 0;
+  const { remote, services } = createServices();
+  const owner = { ...siwcAccount, registrationId: "installed_owner", session: "signed-out", planEnabled: false,
+    ownerRuntimeId: "vps_n8n", ownerHostId: target.hostId };
+  Object.assign(services, { listAuthRegistrations, getSelectedRegistration, getAuthStatus, readRegistration, selectRegistration,
+    async getVpsSiwcInstallationStatus() { return { state: "stopped", registrationId: owner.registrationId }; },
+    async inspectStoppedVpsSiwcInstallation() { return { account: owner }; },
+    async reviewVpsSiwcReplacement() { return { registrationId: owner.registrationId, running: false }; },
+    async installSidecar() { installs++; return siwcInstallResult(); } });
+  const wizard = await startWizardServer({ sessionToken, services, storageRoot });
+  t.after(() => wizard.close());
+  const setup = await prepareVpsNetwork(wizard.origin);
+  const post = async (path, body) => {
+    const response = await api(wizard.origin, path, { method: "POST", headers: setup.originHeader, body: JSON.stringify(body) });
+    const text = await response.text();
+    assert.equal(text.includes("must-not-leak"), false, path);
+    return { status: response.status, body: JSON.parse(text) };
+  };
+  const review = async () => {
+    assert.equal((await post("/api/siwc/vps/status", ownerTarget)).status, 200);
+    assert.equal((await post("/api/siwc/vps/inspect-stopped", { ...ownerTarget, registrationId: owner.registrationId, confirmed: true })).status, 200);
+    return post("/api/plan", ownerTarget);
+  };
+  const refused = await review();
+  assert.deepEqual([refused.status, refused.body.code], [400, "siwc_destination_known"]);
+  assert.match(refused.body.error, /Use another ChatGPT account/u, "the way out reaches the owner");
+  assert.equal(refused.body.planId, undefined);
+  assert.deepEqual([installs, remote.closed], [0, false]);
+  assert.deepEqual(await readRegistration(returning), before);
+  assert.equal((await getAccessToken(returning, { runtimeId: "local" })).accessToken, "must-not-leak-returning");
+
+  owner.ownerHostId = (await ensureSiwcHost({ storageRoot: servers.other, runtimeId: "vps_n8n" })).hostId;
+  assert.equal((await review()).body.replacementRequired, true, "another server takes it");
+
+  owner.ownerHostId = target.hostId;
+  const added = await signIn("added");
+  await selectRegistration(added);
+  await acknowledgePlanUse(added, { expectedGeneration: (await readRegistration(added)).generation });
+  assert.equal((await review()).body.replacementRequired, true, "the same ChatGPT account, signed in as a new one");
+});
+
 test("stopped VPS owner review cannot authorize a recreated n8n container or network", async (t) => {
   for (const changed of ["n8nContainerId", "networkId"]) {
     await t.test(changed, async (subtest) => {
@@ -3494,7 +3574,334 @@ test("VPS pending transfer reconciliation is confirmed, single-use and result-ba
     method: "POST", headers: setup.originHeader, body: JSON.stringify({ reviewId: body.reviewId, confirmed: true }) })).status, 409);
 });
 
-test("VPS sidecar runtime update is reviewed, confirmed, single-use, expiring and always detaches", async (t) => {
+const ownerTarget = Object.freeze({ containerName: "n8n-n8n-1", networkName: "proxy" });
+const vpsAccount = Object.freeze({ ...siwcAccount, ownerRuntimeId: "vps_n8n" });
+const updateReview = Object.freeze({ registrationId: vpsAccount.registrationId, stage: "complete", continuing: false,
+  containerId: "d".repeat(64), imageId: `sha256:${"e".repeat(64)}`, changedFiles: ["Dockerfile"], rebuildRequired: true });
+
+test("a confirmed VPS account change, inspection or update keeps the server connection; a failed one closes it", async (t) => {
+  const paused = { ...vpsAccount, planEnabled: false, generation: "paused_generation" };
+  const change = { ...ownerTarget, registrationId: vpsAccount.registrationId, confirmed: true };
+  const steps = {
+    manage: { service: "manageVpsSiwcInstallation", result: { account: paused, runtimeStopped: true, revocation: "not-applicable" },
+      unconfirmed: { account: paused, runtimeStopped: false, revocation: "not-applicable" },
+      run: (post) => post("/api/siwc/vps/manage", { ...change, action: "disable-plan", expectedGeneration: vpsAccount.generation }) },
+    inspect: { service: "inspectStoppedVpsSiwcInstallation", result: { account: paused }, unconfirmed: {}, stopped: true,
+      run: (post) => post("/api/siwc/vps/inspect-stopped", change) },
+    update: { service: "updateVpsSiwcRuntime",
+      result: { registrationId: vpsAccount.registrationId, account: vpsAccount, runtimeState: "running", keyChanged: false },
+      unconfirmed: { registrationId: vpsAccount.registrationId, account: vpsAccount, runtimeState: "running", keyChanged: true },
+      run: async (post) => {
+        const { reviewId } = await (await post("/api/siwc/vps/runtime-update/review", { ...ownerTarget, registrationId: vpsAccount.registrationId })).json();
+        return post("/api/siwc/vps/runtime-update/apply", { reviewId, confirmed: true });
+      } },
+  };
+  for (const [name, { service, result, unconfirmed, stopped = false, run }] of Object.entries(steps)) {
+    for (const [outcome, answer] of Object.entries({ confirmed: async () => result, unconfirmed: async () => unconfirmed,
+      failed: async () => { throw new Error("The server refused this change."); } })) {
+      await t.test(`${name}: ${outcome}`, async (subtest) => {
+        const { remote, services } = createServices();
+        services.getVpsSiwcInstallationStatus = async () => ({ registrationId: vpsAccount.registrationId,
+          ...(stopped ? { state: "stopped" } : { state: "owned", account: vpsAccount }) });
+        services.reviewVpsSiwcRuntimeUpdate = async () => updateReview;
+        services[service] = answer;
+        const wizard = await startWizardServer({ sessionToken, services });
+        subtest.after(() => wizard.close());
+        const { originHeader } = await prepareVpsNetwork(wizard.origin);
+        const post = (path, body) => api(wizard.origin, path, { method: "POST", headers: originHeader, body: JSON.stringify(body) });
+        assert.equal((await post("/api/siwc/vps/status", ownerTarget)).status, 200);
+        const kept = outcome === "confirmed";
+        assert.equal((await run(post)).ok, kept);
+        assert.equal(remote.closed, !kept);
+        // The next step reads the owner again. It needs a new connection only after a failure.
+        assert.equal((await post("/api/siwc/vps/status", ownerTarget)).status, kept ? 200 : 400);
+      });
+    }
+  }
+});
+
+const installedConnection = Object.freeze({ registrationId: vpsAccount.registrationId, clientId: "oaiapp_installed",
+  issuer: "https://auth.openai.com", subject: "must-not-leak-subject", email: vpsAccount.email,
+  hostId: vpsAccount.ownerHostId, generation: vpsAccount.generation });
+const newSignIn = Object.freeze({ identity: { issuer: installedConnection.issuer, subject: installedConnection.subject },
+  tokens: { access_token: "must-not-leak-access", refresh_token: "must-not-leak-refresh" } });
+
+// A connected wizard with an installed account. Each start of a browser sign-in waits in `signIns`,
+// and `finish` is the moment ChatGPT sends the owner back. Every response is checked for secrets.
+async function startRefreshWizard(t, services = {}, options = {}) {
+  const fixture = createServices();
+  const signIns = [], reads = [], renewals = [];
+  Object.assign(fixture.services, {
+    async getVpsSiwcInstallationStatus() {
+      return { state: "owned", registrationId: vpsAccount.registrationId, account: vpsAccount, runtimeUpdateAvailable: true };
+    },
+    async readVpsSiwcConnection(input) { reads.push(input); return installedConnection; },
+    async renewVpsSiwcSignIn(input) {
+      renewals.push(input);
+      return { account: { ...vpsAccount, generation: "renewed_generation", refreshToken: "must-not-leak-refresh" } };
+    },
+    async startOAuthLogin(request) {
+      const completion = Promise.withResolvers();
+      completion.promise.catch(() => {});
+      signIns.push({ request, finish: () => request.installed.save(newSignIn).then(completion.resolve, completion.reject) });
+      return { launchMode: request.launchMode, completion: completion.promise, consumeBrowserAuthorization() {},
+        async cancel() { completion.reject(new Error("ChatGPT sign-in was cancelled.")); } };
+    },
+    ...services,
+  });
+  const wizard = await startWizardServer({ sessionToken, services: fixture.services, ...options });
+  t.after(() => wizard.close());
+  const send = async (path, body) => {
+    const response = await api(wizard.origin, path, body === undefined ? {}
+      : { method: "POST", headers: { Origin: wizard.origin }, body: JSON.stringify(body) });
+    const text = await response.text();
+    assert.equal(text.includes("must-not-leak"), false, path);
+    return { status: response.status, body: JSON.parse(text) };
+  };
+  await prepareVpsNetwork(wizard.origin);
+  return { remote: fixture.remote, wizard, signIns, reads, renewals, send,
+    refresh: (fields) => send("/api/siwc/vps/refresh",
+      { ...ownerTarget, registrationId: vpsAccount.registrationId, launchMode: "system-browser", confirmed: true, ...fields }),
+    async signInResult() {
+      for (let tries = 0; ; tries++) {
+        const { body } = await send("/api/oauth/status");
+        if (body.status !== "pending" || tries === 400) return body;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    } };
+}
+
+test("a VPS sign-in refresh needs the exact confirmed request for a discovered target", async (t) => {
+  const { wizard, reads, signIns, remote, refresh, send } = await startRefreshWizard(t);
+  for (const fields of [{ confirmed: false }, { confirmed: "true" }, { confirmed: undefined }, { launchMode: "popup" }, { launchMode: undefined },
+    { registrationId: "../auth" }, { registrationId: undefined }, { containerName: "other-n8n" }, { networkName: "other-network" },
+    { expectedGeneration: vpsAccount.generation }]) {
+    assert.equal((await refresh(fields)).status, 400, JSON.stringify(fields));
+  }
+  assert.equal((await api(wizard.origin, "/api/siwc/vps/refresh", { method: "POST", headers: { Origin: "https://evil.example" }, body: "{}" })).status, 403);
+  assert.deepEqual([reads, signIns], [[], []]);
+  assert.equal(remote.closed, false);
+  await send("/api/disconnect", {});
+  assert.equal((await refresh()).status, 400, "no server connection");
+  assert.deepEqual([reads, signIns], [[], []]);
+});
+
+test("a VPS sign-in refresh shuts out every other server action and sign-in until it is cancelled", async (t) => {
+  let others = 0;
+  const other = async () => { others++; throw new Error("must not run during a refresh"); };
+  const { remote, reads, signIns, renewals, refresh, send } = await startRefreshWizard(t, {
+    manageVpsSiwcInstallation: other, reviewVpsSiwcRuntimeUpdate: other, selectRegistration: other, installSidecar: other,
+  }, { vpsConnectionIdleMs: 200 });
+  const started = await refresh({ launchMode: "same-browser" });
+  assert.equal(started.status, 200);
+  assert.deepEqual(Object.keys(started.body).sort(), ["attemptId", "launchMode"]);
+  assert.deepEqual([signIns[0].request.launchMode, signIns[0].request.purpose, signIns[0].request.installed.connection],
+    ["same-browser", "sign-in", installedConnection]);
+  const account = { registrationId: vpsAccount.registrationId };
+  for (const [path, body] of [
+    ["/api/siwc/vps/refresh", { ...ownerTarget, ...account, launchMode: "system-browser", confirmed: true }],
+    ["/api/siwc/vps/status", ownerTarget], ["/api/siwc/vps/inspect-stopped", { ...ownerTarget, ...account, confirmed: true }],
+    ["/api/siwc/vps/manage", { ...ownerTarget, ...account, expectedGeneration: vpsAccount.generation, action: "sign-out", confirmed: true }],
+    ["/api/siwc/vps/runtime-update/review", { ...ownerTarget, ...account }], ["/api/plan", ownerTarget],
+    ["/api/discover", {}], ["/api/networks", { containerName: ownerTarget.containerName }], ["/api/disconnect", {}],
+    ["/api/ssh/fingerprint", { host: exampleHost, port: 22 }],
+    ["/api/oauth/login", { purpose: "sign-in" }], ["/api/siwc/select", account],
+  ]) assert.equal((await send(path, body)).status, 409, path);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert.equal(remote.closed, false, "the owner may take longer in ChatGPT than an idle connection lasts");
+
+  const cancelled = await send("/api/oauth/cancel", { attemptId: started.body.attemptId });
+  assert.deepEqual([cancelled.status, cancelled.body.status], [200, "cancelled"]);
+  assert.equal((await send("/api/siwc/vps/status", ownerTarget)).status, 200);
+  assert.equal((await refresh()).status, 200);
+  assert.deepEqual([others, reads.length, signIns.length, renewals.length, remote.closed], [0, 2, 2, 0, false]);
+});
+
+test("a finished VPS sign-in refresh keeps the server connection, and an update can follow after a new status check", async (t) => {
+  let updates = 0;
+  const { remote, signIns, renewals, refresh, send, signInResult } = await startRefreshWizard(t, {
+    async reviewVpsSiwcRuntimeUpdate() { return updateReview; },
+    async updateVpsSiwcRuntime() {
+      updates++;
+      return { registrationId: vpsAccount.registrationId, account: vpsAccount, runtimeState: "running", keyChanged: false };
+    },
+  });
+  const review = () => send("/api/siwc/vps/runtime-update/review", { ...ownerTarget, registrationId: vpsAccount.registrationId });
+  assert.equal((await send("/api/siwc/vps/status", ownerTarget)).status, 200);
+  const earlier = (await review()).body.reviewId;
+  await refresh();
+  await signIns[0].finish();
+  const result = await signInResult();
+  assert.deepEqual([result.status, result.account.registrationId, result.account.generation],
+    ["success", vpsAccount.registrationId, "renewed_generation"]);
+  assert.equal(renewals.length, 1);
+  const { remote: usedConnection, reviewedTarget, ...renewal } = renewals[0];
+  assert.equal(usedConnection, remote);
+  assert.deepEqual(renewal, { networkName: "proxy", connection: installedConnection, ...newSignIn, confirmed: true });
+  assert.partialDeepStrictEqual(reviewedTarget, { ...ownerTarget, host: exampleHost, n8nContainerId: "a".repeat(64), networkId: "b".repeat(64) });
+  assert.equal(remote.closed, false);
+
+  // What was reviewed before the refresh no longer counts.
+  assert.equal((await send("/api/siwc/vps/runtime-update/apply", { reviewId: earlier, confirmed: true })).status, 409);
+  assert.equal((await review()).status, 409);
+  assert.equal((await send("/api/siwc/vps/status", ownerTarget)).status, 200);
+  const { reviewId } = (await review()).body;
+  assert.equal((await send("/api/siwc/vps/runtime-update/apply", { reviewId, confirmed: true })).status, 200);
+  assert.equal(updates, 1);
+});
+
+test("a failed VPS sign-in refresh tells why and closes the connection only when the server's outcome is unknown", async (t) => {
+  for (const unknown of [false, true]) await t.test(unknown ? "outcome unknown" : "refused", async (subtest) => {
+    let failure = Object.assign(new Error("The installed ChatGPT connection changed. Check it again."),
+      { recovery: "review-again", remoteOutcomeUnknown: unknown });
+    const { remote, signIns, refresh, send, signInResult } = await startRefreshWizard(subtest, {
+      async renewVpsSiwcSignIn() { if (failure) throw failure; return { account: vpsAccount }; },
+    });
+    await refresh();
+    await signIns[0].finish();
+    const result = await signInResult();
+    assert.partialDeepStrictEqual(result, { status: "error", recovery: "review-again",
+      error: "The installed ChatGPT connection changed. Check it again." });
+    assert.equal(result.remoteOutcomeUnknown === true, unknown);
+    assert.equal(remote.closed, unknown);
+    assert.equal((await send("/api/siwc/vps/status", ownerTarget)).status, unknown ? 400 : 200);
+    if (unknown) return;
+
+    // ChatGPT skips its consent page for a returning owner, so the next try must ask for it.
+    failure = Object.assign(new Error("ChatGPT did not allow plan use."), { code: "access_denied", recovery: "enable-plan" });
+    await refresh();
+    await signIns[1].finish();
+    assert.equal((await signInResult()).recovery, "enable-plan");
+    failure = null;
+    await refresh();
+    await signIns[2].finish();
+    assert.equal((await signInResult()).status, "success");
+    await refresh();
+    assert.deepEqual(signIns.map(({ request }) => request.purpose), ["sign-in", "sign-in", "enable-plan", "sign-in"]);
+    assert.equal(remote.closed, false);
+  });
+});
+
+test("a VPS sign-in refresh that cannot start leaves the server connection free for the next action", async (t) => {
+  for (const service of ["reviewVpsSiwcTarget", "readVpsSiwcConnection", "startOAuthLogin"]) await t.test(service, async (subtest) => {
+    const refused = async () => { throw new Error("This step was refused."); };
+    const { remote, renewals, refresh, send } = await startRefreshWizard(subtest, { [service]: refused });
+    const result = await refresh();
+    assert.deepEqual([result.status, result.body.error], [400, "This step was refused."]);
+    assert.equal((await send("/api/discover", {})).status, 200);
+    assert.equal(remote.closed, false);
+    assert.deepEqual(renewals, []);
+  });
+});
+
+test("closing the wizard waits for a running VPS sign-in save and starts no new one", async (t) => {
+  const entered = deferred(), saved = deferred();
+  let saves = 0;
+  const running = await startRefreshWizard(t, {
+    async renewVpsSiwcSignIn() { saves++; entered.resolve(); await saved.promise; return { account: vpsAccount }; },
+  });
+  await running.refresh();
+  void running.signIns[0].finish();
+  await entered.promise;
+  let closed = false;
+  const closing = running.wizard.close().then(() => { closed = true; });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.deepEqual([closed, running.remote.closed], [false, false]);
+  saved.resolve();
+  await closing;
+  assert.equal(running.remote.closed, true);
+  assert.equal(saves, 1);
+
+  const waiting = await startRefreshWizard(t);
+  await waiting.refresh();
+  await waiting.wizard.close();
+  await waiting.signIns[0].finish();
+  assert.deepEqual(waiting.renewals, []);
+});
+
+test("the real sign-in names another ChatGPT account, hands over verified tokens and cannot be stopped once they are being saved", async (t) => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const keys = [{ ...await exportJWK(publicKey), kid: "test-key", alg: "RS256", use: "sig" }];
+  const { issuer, clientId } = installedConnection;
+  let authorization, subject = "must-not-leak-another-subject";
+  const scope = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+  const provider = {
+    async openAuthorization(value) {
+      authorization = new URL(value).searchParams;
+      const callback = new URL(authorization.get("redirect_uri"));
+      callback.search = String(new URLSearchParams({ code: "one-use-code", state: authorization.get("state") }));
+      void fetch(callback).then((response) => response.text());
+      return true;
+    },
+    async fetchImpl(url) {
+      if (url === `${issuer}/.well-known/openid-configuration`) return Response.json({ issuer, jwks_uri: `${issuer}/.well-known/jwks.json`,
+        authorization_endpoint: `${issuer}/api/accounts/authorize`, token_endpoint: `${issuer}/api/accounts/oauth/token` });
+      if (url === `${issuer}/.well-known/jwks.json`) return Response.json({ keys });
+      return Response.json({ ...newSignIn.tokens, token_type: "Bearer", expires_in: 3600, scope,
+        id_token: await new SignJWT({ nonce: authorization.get("nonce") }).setProtectedHeader({ alg: "RS256", kid: "test-key" })
+          .setIssuer(issuer).setAudience(clientId).setSubject(subject).setIssuedAt().setExpirationTime("5m").sign(privateKey) });
+    },
+  };
+  const renewals = [], entered = deferred(), saved = deferred();
+  const { refresh, send, signInResult } = await startRefreshWizard(t, {
+    startOAuthLogin: (request) => startOAuthLogin(request, provider),
+    async renewVpsSiwcSignIn(input) {
+      renewals.push(input);
+      entered.resolve();
+      await saved.promise;
+      return { account: vpsAccount };
+    },
+  });
+  assert.equal((await refresh()).status, 200);
+  assert.partialDeepStrictEqual(await signInResult(), { status: "error", code: "siwc_account_mismatch" });
+  assert.deepEqual(renewals, []);
+  subject = installedConnection.subject;
+  const { attemptId } = (await refresh()).body;
+  assert.deepEqual([authorization.get("client_id"), authorization.get("ext_agent_host_id"), authorization.get("login_hint")],
+    [clientId, installedConnection.hostId, installedConnection.email]);
+  await entered.promise;
+  const stopping = send("/api/oauth/cancel", { attemptId });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  saved.resolve();
+  assert.deepEqual((await stopping).body, { status: "success", attemptId });
+  assert.equal((await signInResult()).status, "success");
+  assert.deepEqual([renewals.length, renewals[0].identity.subject, renewals[0].tokens.refresh_token],
+    [1, installedConnection.subject, newSignIn.tokens.refresh_token]);
+});
+
+test("an account that moved to a server can be chosen and signed in here again; an unfinished transfer cannot", async (t) => {
+  const { services } = createServices();
+  const starts = [], selections = [];
+  let account = { ...siwcAccount, ownership: "handoff-pending", session: "signed-out", planEnabled: false, planPermission: "not-granted" };
+  services.listAuthRegistrations = async () => [account];
+  services.selectRegistration = async ({ registrationId }) => { selections.push(registrationId); };
+  services.startOAuthLogin = async (request) => {
+    starts.push(request);
+    return { launchMode: "system-browser", completion: Promise.resolve(siwcAccount), async cancel() {} };
+  };
+  const wizard = await startWizardServer({ sessionToken, services });
+  t.after(() => wizard.close());
+  const post = async (path, body) => (await api(wizard.origin, path, {
+    method: "POST", headers: { Origin: wizard.origin }, body: JSON.stringify(body) })).status;
+  const { registrationId } = account;
+  const signIn = () => post("/api/oauth/login", { purpose: "sign-in", registrationId });
+  const choose = () => post("/api/siwc/select", { registrationId });
+  assert.deepEqual([await signIn(), await choose()], [400, 400]);
+  assert.deepEqual([starts, selections], [[], []]);
+
+  account = { ...account, ownership: "transferred" };
+  assert.equal(await choose(), 200);
+  // It has no session here, so there is nothing to pause, confirm or sign out.
+  for (const [path, body] of [["plan", { enabled: true }], ["ack", {}], ["logout", {}]]) {
+    assert.equal(await post(`/api/siwc/${path}`, { registrationId, expectedGeneration: account.generation, ...body }), 400, path);
+  }
+  assert.equal(await signIn(), 200);
+  assert.deepEqual(starts.map((request) => request.registrationId), [registrationId]);
+  assert.equal((await (await api(wizard.origin, "/api/oauth/status")).json()).status, "success");
+  assert.deepEqual(selections, [registrationId, registrationId]);
+});
+
+test("VPS sidecar runtime update is reviewed, confirmed, single-use and expiring; only a failure detaches", async (t) => {
   const { remote, services } = createServices();
   const account = { ...siwcAccount, ownerRuntimeId: "vps_n8n" };
   const target = { containerName: "n8n-n8n-1", networkName: "proxy" };
@@ -3504,9 +3911,10 @@ test("VPS sidecar runtime update is reviewed, confirmed, single-use, expiring an
     operationLockIdentity: "must-not-leak" });
   let nextReview = { ...review, rebuildRequired: false, changedFiles: [] };
   let failNext = false;
+  let nextStatus = {};
   const updates = [];
   services.getVpsSiwcInstallationStatus = async () => ({ state: "owned", registrationId: account.registrationId,
-    account, runtimeUpdateAvailable: true, imageSourceSha256: "must-not-leak" });
+    account, runtimeUpdateAvailable: true, imageSourceSha256: "must-not-leak", ...nextStatus });
   services.reviewVpsSiwcRuntimeUpdate = async ({ reviewedTarget, registrationId }) => {
     assert.equal(reviewedTarget.n8nContainerId, "a".repeat(64));
     assert.equal(registrationId, account.registrationId);
@@ -3548,6 +3956,9 @@ test("VPS sidecar runtime update is reviewed, confirmed, single-use, expiring an
   setup = await prepareVpsNetwork(wizard.origin);
   assert.equal((await post("/api/siwc/vps/runtime-update/apply",
     { reviewId: "00000000-0000-4000-8000-000000000000", confirmed: true })).status, 409);
+  for (nextStatus of [{ rebuilt: true }, { state: "stopped", account: undefined, rebuilt: true }, {}]) {
+    assert.equal((await (await post("/api/siwc/vps/status", target)).json()).rebuilt, nextStatus.rebuilt);
+  }
   await checkStatus();
   assert.deepEqual(await reviewUpdate(), { rebuildRequired: false });
   nextReview = review;
@@ -3574,9 +3985,8 @@ test("VPS sidecar runtime update is reviewed, confirmed, single-use, expiring an
   assert.equal(updates[0].confirmed, true);
   assert.equal(updates[0].registrationId, account.registrationId);
   assert.equal(updates[0].reviewedTarget.networkId, "b".repeat(64));
-  assert.equal(remote.closed, true);
+  assert.equal(remote.closed, false);
 
-  setup = await prepareVpsNetwork(wizard.origin);
   await checkStatus();
   assert.equal((await post("/api/siwc/vps/runtime-update/apply",
     { reviewId: approved.reviewId, confirmed: true })).status, 409);
@@ -3584,7 +3994,6 @@ test("VPS sidecar runtime update is reviewed, confirmed, single-use, expiring an
 
   const failing = await reviewUpdate();
   failNext = true;
-  remote.closed = false;
   const failed = await post("/api/siwc/vps/runtime-update/apply", { reviewId: failing.reviewId, confirmed: true });
   assert.equal(failed.ok, false);
   const failedText = await failed.text();
@@ -3602,6 +4011,42 @@ test("VPS sidecar runtime update is reviewed, confirmed, single-use, expiring an
   assert.equal((await post("/api/siwc/vps/runtime-update/apply",
     { reviewId: expiring.reviewId, confirmed: true })).status, 409);
   assert.equal(updates.length, 2);
+});
+
+test("a sidecar whose container was removed is confirmed only when it runs, or stays stopped because it is signed out or paused", async (t) => {
+  const { services } = createServices();
+  const target = { containerName: "n8n-n8n-1", networkName: "proxy" };
+  const { registrationId } = siwcAccount;
+  const staging = { installId: "fixture_install_1", registrationId, stage: "missing" };
+  let result;
+  services.getVpsSiwcInstallationStatus = async () => ({ state: "updating", staging });
+  services.reviewVpsSiwcRuntimeUpdate = async () => ({ registrationId, stage: "complete", continuing: false, missing: true,
+    containerId: "d".repeat(64), imageId: `sha256:${"e".repeat(64)}`, changedFiles: [], rebuildRequired: true });
+  services.updateVpsSiwcRuntime = async () => result;
+  const wizard = await startWizardServer({ sessionToken, services });
+  t.after(() => wizard.close());
+  // Plan use also turns off when the sign-in ended or ChatGPT withdrew its permission, and that sidecar was running.
+  for (const [runtimeState, session, planEnabled, status, planPermission = "granted"] of [
+    ["running", "connected", true, 200], ["stopped", "connected", true, 502],
+    ["stopped", "connected", false, 200], ["running", "connected", false, 502], ["running", "connected", false, 200, "not-granted"],
+    ["stopped", "signed-out", false, 200], ["running", "signed-out", false, 502],
+    ["running", "reauthorize", false, 200], ["stopped", "reauthorize", false, 502]]) {
+    const { originHeader } = await prepareVpsNetwork(wizard.origin);
+    const post = async (path, body) => {
+      const response = await api(wizard.origin, path, { method: "POST", headers: originHeader, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() };
+    };
+    const { body: installed } = await post("/api/siwc/vps/status", target);
+    assert.deepEqual([installed.state, installed.staging], ["updating", staging]);
+    const { body: review } = await post("/api/siwc/vps/runtime-update/review", { ...target, registrationId });
+    result = { registrationId, runtimeState, keyChanged: false,
+      account: { ...siwcAccount, ownerRuntimeId: "vps_n8n", session, planEnabled, planPermission } };
+    const applied = await post("/api/siwc/vps/runtime-update/apply", { reviewId: review.reviewId, confirmed: true });
+    assert.deepEqual([applied.status, applied.body.runtimeState], [status, status === 200 ? runtimeState : undefined],
+      `${runtimeState}, ${session}, plan use ${planEnabled ? "on" : "off"}, ${planPermission}`);
+    const { host } = await (await api(wizard.origin, "/api/ssh/connection")).json();
+    assert.equal(host, status === 200 ? exampleHost : undefined, "an unconfirmed result ends the server connection");
+  }
 });
 
 test("VPS resume keeps reviewed checkpoint and transferred source binding and delivers finalization key once", async (t) => {
@@ -4419,7 +4864,7 @@ test("VPS model rows render as text, copy the exact ID and keep only turning che
   assert.equal(statuses.size, reasons.length, "each stop reason explains itself");
 });
 
-test("local-model-only SSH sessions cannot reach VPS image or model routes", async (t) => {
+test("local-model-only SSH sessions cannot reach VPS image, model or sign-in refresh routes", async (t) => {
   let calls = 0;
   const { services } = createServices();
   services.getVpsCodexImagesStatus = async () => { calls++; return { state: "off", containerId: imagesContainerId }; };
@@ -4427,6 +4872,7 @@ test("local-model-only SSH sessions cannot reach VPS image or model routes", asy
   services.getVpsModelDiscovery = async () => { calls++; return modelsResult(); };
   services.changeVpsModelChecks = async () => { calls++; return modelsResult(); };
   services.getVpsUsageStatus = async () => { calls++; return usageRecord; };
+  services.readVpsSiwcConnection = async () => { calls++; return installedConnection; };
   const wizard = await startWizardServer({ sessionToken, services });
   t.after(() => wizard.close());
   const headers = { Origin: wizard.origin };
@@ -4437,7 +4883,7 @@ test("local-model-only SSH sessions cannot reach VPS image or model routes", asy
     password: fixturePassword, expectedFingerprint: fingerprint,
   }) })).status, 200);
   for (const path of ["/api/siwc/vps/images/status", "/api/siwc/vps/images/action", "/api/siwc/vps/images/login-status",
-    "/api/siwc/vps/models/status", "/api/siwc/vps/models/checks", "/api/siwc/vps/usage/status"]) {
+    "/api/siwc/vps/models/status", "/api/siwc/vps/models/checks", "/api/siwc/vps/usage/status", "/api/siwc/vps/refresh"]) {
     const response = await api(wizard.origin, path, { method: "POST", headers, body: "not-json:must-not-be-parsed" });
     assert.equal(response.status, 403, path);
     assert.match((await response.json()).error, /local-model-only/u);

@@ -536,7 +536,6 @@
                     <div data-siwc="state" class="siwc-state" role="status" aria-live="polite" tabindex="-1">
                       <p data-siwc="plan-badge" class="rm-status" data-tone="success" hidden><span class="rm-status__dot" aria-hidden="true"></span>Using ChatGPT plan</p>
                       <p data-siwc="status" class="rm-small"></p>
-                      <p data-siwc="owner" class="rm-small rm-muted"></p>
                     </div>
                     <div id="n8n-sidecar-oauth" class="sidecar-status-row" role="group" aria-label="Local ChatGPT sign-in" hidden>
                       <p id="n8n-oauth-status" class="rm-small rm-muted" role="status" aria-live="polite">Checking local ChatGPT sign-in…</p>
@@ -1293,6 +1292,15 @@
                   </div>
                 </details>
 
+                <section id="local-siwc-update" class="rm-card rm-card--flat rm-card--compact model-box" aria-labelledby="local-siwc-update-title" hidden>
+                  <h3 id="local-siwc-update-title" class="rm-h3">Update available</h3>
+                  <p id="local-siwc-update-note" class="rm-small">It takes a few minutes and does not change your sign-in, the Relmio key or n8n.</p>
+                  <label class="rm-check check-row">
+                    <input id="local-siwc-update-confirm" type="checkbox" aria-describedby="local-siwc-update-note" />
+                    <span>I approve rebuilding and restarting only this Relmio companion.</span>
+                  </label>
+                  <div class="rm-cluster"><button id="local-siwc-update-start" class="rm-button" type="button" disabled>Update this connection</button></div>
+                </section>
                 <details id="local-siwc-owner" class="rm-disclosure rm-disclosure--compact" hidden>
                   <summary><span id="local-siwc-owner-title">Installed ChatGPT account</span></summary>
                   <div class="rm-disclosure__body">
@@ -1302,6 +1310,7 @@
                       <span>I approve a temporary one-off read of this stopped Relmio service to inspect its ChatGPT account. This does not start or edit n8n.</span>
                     </label>
                     <button id="local-siwc-inspect" class="rm-button rm-button--sm" type="button" hidden>Inspect stopped account</button>
+                    <button id="local-siwc-refresh" class="rm-button" type="button" hidden>Refresh ChatGPT sign-in</button>
                     <div id="local-siwc-owner-actions" hidden>
                       <label class="rm-check check-row">
                         <input id="local-siwc-owner-confirm" type="checkbox" />
@@ -1319,7 +1328,7 @@
                       <p id="local-siwc-images-signout-note" class="rm-small rm-muted" hidden>Sign out and revoke: this tries to revoke the image sign-in first. If that fails, the refresh token may stay until OpenAI confirms a retry or you remove the bridge. There is no automatic deletion date.</p>
                       <p id="local-siwc-images-pause-note" class="rm-small rm-muted" hidden>Pausing keeps the image sign-in. Sign out of images if you want it gone.</p>
                     </div>
-                    <button id="local-siwc-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with a fresh account</button>
+                    <button id="local-siwc-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with another account</button>
                   </div>
                 </details>
                 <details id="installed-usage" class="rm-disclosure rm-disclosure--compact" hidden>
@@ -1753,6 +1762,7 @@
           </div>
         </aside>
       </section>
+      <dialog id="siwc-refresh" class="siwc-dialog"></dialog>
     </main>
   </body>
 </html>

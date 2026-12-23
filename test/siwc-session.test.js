@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import * as fs from 'node:fs/promises';
 import { chmod, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { directoryLinkType } from './helpers/symlink-fixture.js';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -18,11 +19,11 @@ import { createSidecarHandler, createSidecarServer } from '../src/gateway/openai
 import { getLocalPidNamespaceIdentity, getLocalProcessIdentity } from '../src/infrastructure/process-identity.js';
 import { lockDownLocalPath } from '../src/infrastructure/local-process.js';
 import {
-  acceptAuthHandoff, acknowledgePlanUse, commitAuthorization, ensureSiwcHost, finishAuthHandoff,
+  acceptAuthHandoff, acknowledgePlanUse, commitAuthorization, ensureSiwcHost, fetchSiwc, finishAuthHandoff,
   getAccessToken, getSelectedRegistration, listRegistrations, listSiwcThreadBindings, prepareAuthHandoff,
   readAuthHandoff, readAuthHandoffReceipt, readPendingAuthHandoff, readPendingSiwcRegistration, readRegistration, readSiwcHost, readSiwcJson, recordSiwcThreadBinding,
   reserveSiwcClient,
-  resolveSiwcStorageRoot, selectRegistration, setPlanEnabled, signOut, validateSiwcBackgroundConsent,
+  resolveSiwcStorageRoot, selectRegistration, setPlanEnabled, signOut, validateSiwcBackgroundConsent, verifySiwcIdToken,
   SIWC_LOCK_OPERATION_TIMEOUT_MS, SIWC_LOCK_LEASE_MS, SIWC_LOCK_WAIT_TIMEOUT_MS,
 } from '../src/services/siwc-session.mjs';
 const execFileAsync = promisify(execFile);
@@ -65,6 +66,18 @@ async function exportedHandoff(t) {
   const contents = await readAuthHandoff(source, { handoffId: prepared.handoffId, expectedGeneration: enabled.generation });
   return { source, destination, target, prepared, pending, contents, expectedGeneration: enabled.generation };
 }
+
+// How Node's fetch reports a lost request. Each of the first group was lost before anything was sent.
+const fetchFailed = cause => new TypeError('fetch failed', { cause });
+const networkError = (syscall, code) => Object.assign(new Error(`${syscall} ${code}`), { code, syscall });
+const neverMade = {
+  'one address': () => fetchFailed(networkError('connect', 'ETIMEDOUT')),
+  'several addresses': () => fetchFailed(new AggregateError([networkError('connect', 'ETIMEDOUT'), networkError('connect', 'ENETUNREACH')])),
+  'name lookup': () => fetchFailed(networkError('getaddrinfo', 'EAI_AGAIN')),
+  'connect timeout': () => fetchFailed(Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' })),
+};
+const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+const connectionReset = () => fetchFailed(networkError('read', 'ECONNRESET'));
 
 function guardedReadOnlyFileSystem() {
   const writes = [];
@@ -241,6 +254,126 @@ test('verified reauthorization preserves enabled plans and acknowledgment only w
   const saved = await readRegistration(source);
   assert.equal(saved.planAcknowledged, true);
   assert.equal(saved.backgroundConsent, false);
+});
+
+test('a connection that moved to an installation signs in here again with the same ChatGPT app', async t => {
+  const f = await exportedHandoff(t);
+  const again = fields => commitAuthorization({ ...f.source, runtimeId: 'local', clientId: 'oaiapp_first',
+    identity: { issuer: discovery.issuer, subject: 'subject-first' }, tokens: tokens('again'), ...fields });
+  const frozen = await readRegistration(f.source);
+  await assert.rejects(again({ expectedGeneration: frozen.generation }), 'an unfinished transfer stays frozen');
+  await assert.rejects(selectRegistration(f.source));
+  assert.deepEqual(await readRegistration(f.source), frozen);
+
+  const { receipt } = await acceptAuthHandoff({ storageRoot: f.destination.storageRoot, runtimeId: 'remote',
+    expectedTarget: f.target, expectedRegistrationId: f.source.registrationId, contents: f.contents });
+  await finishAuthHandoff(f.source, { handoffId: f.prepared.handoffId, receipt });
+  const moved = await readRegistration(f.source);
+  assert.equal(moved.handoff.state, 'transferred');
+  await selectRegistration(f.source);
+  assert.equal(await getSelectedRegistration(f.source), f.source.registrationId, 'the choice survives the next page load');
+  for (const change of [{ expectedGeneration: randomUUID() }, { clientId: 'oaiapp_other' }, { runtimeId: 'other' },
+    { identity: { issuer: discovery.issuer, subject: 'subject-other' } }]) {
+    await assert.rejects(again({ expectedGeneration: moved.generation, ...change }), JSON.stringify(change));
+  }
+  assert.deepEqual(await readRegistration(f.source), moved);
+
+  const view = await again({ expectedGeneration: moved.generation });
+  assert.deepEqual([view.registrationId, view.ownership, view.session, view.planEnabled, view.ownerHostId],
+    [f.source.registrationId, 'owned', 'connected', true, moved.owner.hostId]);
+  assert.equal((await readRegistration(f.source)).clientId, 'oaiapp_first');
+  const lease = await getAccessToken(f.source, { runtimeId: 'local' });
+  assert.equal(lease.accessToken, 'private-access-again');
+  assert.equal((await readRegistration(f.destination)).session.refreshToken, 'private-refresh-first',
+    'the installation keeps its own session');
+});
+
+test('an account goes from one server to the next, but never to a server that had it before', async t => {
+  const storageRoot = await root(t);
+  const source = { storageRoot, registrationId: (await registration(storageRoot)).registrationId };
+  const generation = async () => (await readRegistration(source)).generation;
+  const signInAgain = async () => commitAuthorization({ ...source, runtimeId: 'local', clientId: 'oaiapp_first',
+    identity: { issuer: discovery.issuer, subject: 'subject-first' }, tokens: tokens('again'), expectedGeneration: await generation() });
+  const prepare = async ({ target }) => prepareAuthHandoff(source,
+    { expectedGeneration: await generation(), target, backgroundConsent: false });
+  const servers = [];
+  for (const server of ['first', 'second', 'third']) {
+    const destination = await root(t);
+    servers.push({ target: await ensureSiwcHost({ storageRoot: destination, runtimeId: 'remote' }) });
+    const expectedGeneration = await generation();
+    const { handoffId } = await prepare(servers.at(-1));
+    const contents = await readAuthHandoff(source, { handoffId, expectedGeneration });
+    const { receipt } = await acceptAuthHandoff({ storageRoot: destination, runtimeId: 'remote', contents,
+      expectedTarget: servers.at(-1).target, expectedRegistrationId: source.registrationId });
+    await finishAuthHandoff(source, { handoffId, receipt });
+    await signInAgain();
+    if (server === 'second') {
+      await signOut(source, { runtimeId: 'local' }, { fetchImpl: async url => url.endsWith('openid-configuration')
+        ? Response.json(discovery) : new Response(null, { status: 200 }) });
+      await setPlanEnabled(source, { enabled: true, expectedGeneration: (await signInAgain()).generation });
+    }
+    const before = await readRegistration(source);
+    for (const known of servers) await assert.rejects(prepare(known), { code: 'siwc_destination_known' }, server);
+    assert.deepEqual(await readRegistration(source), before, 'a refused transfer freezes nothing');
+    assert.equal((await getAccessToken(source, { runtimeId: 'local' })).accessToken, 'private-access-again');
+  }
+  assert.equal(JSON.stringify(await listRegistrations(source)).includes(servers[0].target.hostId), false, 'no page needs earlier servers');
+});
+
+test('a saved sign-in with a damaged list of earlier servers is refused', async t => {
+  const storageRoot = await root(t);
+  const { registrationId, ownerHostId } = await registration(storageRoot);
+  const path = join(storageRoot, 'registrations', `${registrationId}.json`);
+  const record = JSON.parse(await fs.readFile(path, 'utf8'));
+  const read = async movedTo => {
+    await fs.writeFile(path, JSON.stringify({ ...record, movedTo }));
+    return readRegistration({ storageRoot, registrationId });
+  };
+  assert.deepEqual((await read([ownerHostId])).movedTo, [ownerHostId]);
+  for (const movedTo of [null, [], ownerHostId, { 0: ownerHostId, length: 1 }, ['other-host'], [ownerHostId, null], Array(65).fill(ownerHostId)]) {
+    await assert.rejects(read(movedTo), JSON.stringify(movedTo)?.slice(0, 60));
+  }
+});
+
+test('a sign-in that ended or became uncertain gets plan use back, a deliberate pause does not', async t => {
+  const now = Date.now();
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const jwk = { ...await exportJWK(publicKey), kid: 'resume-test', alg: 'RS256', use: 'sig' };
+  const signed = subject => new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid: 'resume-test' })
+    .setIssuer(discovery.issuer).setAudience('oaiapp_first')
+    .setSubject(subject).setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  const answers = {
+    ended: async () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+    uncertain: async () => { throw timedOut(); },
+    'another identity': async () => Response.json({ ...tokens('rotated'), id_token: await signed('subject-other') }),
+    'signing keys unavailable': async () => Response.json({ ...tokens('rotated'), id_token: await signed('subject-first') }),
+  };
+  for (const [name, paused, answer, scope] of [
+    ['ended', false], ['uncertain', false], ['another identity', false], ['signing keys unavailable', false],
+    ['paused while uncertain', true, 'signing keys unavailable'],
+    ['ended, plan use not granted this time', true, 'ended', 'openid profile email'],
+  ]) await t.test(name, async t => {
+    const storageRoot = await root(t);
+    const first = await registration(storageRoot, 'first', now - 3600000);
+    const source = { storageRoot, registrationId: first.registrationId };
+    await assert.rejects(getAccessToken(source, { runtimeId: 'local' }, { now: () => now, fetchImpl: async url => {
+      if (url.endsWith('/openid-configuration')) return Response.json(discovery);
+      if (url === discovery.jwks_uri) {
+        return (answer ?? name) === 'signing keys unavailable' ? Response.json({}, { status: 503 }) : Response.json({ keys: [jwk] });
+      }
+      return answers[answer ?? name]();
+    } }));
+    let broken = await readRegistration(source);
+    assert.equal(broken.planEnabled, false);
+    if (name === 'paused while uncertain') {
+      await setPlanEnabled(source, { enabled: false, expectedGeneration: broken.generation });
+      broken = await readRegistration(source);
+    }
+    const view = await commitAuthorization({ ...source, expectedGeneration: broken.generation, clientId: 'oaiapp_first',
+      runtimeId: 'local', identity: broken.identity, tokens: tokens('renewed', scope) });
+    assert.equal(view.session, 'connected');
+    assert.equal(view.planEnabled, !paused);
+  });
 });
 
 test('plan opt-out and one-time acknowledgment survive sign-out and reconnect until explicit enablement', async t => {
@@ -1332,6 +1465,133 @@ test('terminal invalid_grant clears unusable tokens while retaining registration
   assert.equal(saved.clientId, 'oaiapp_first');
   assert.equal(saved.session.refreshToken, undefined);
   assert.equal((await listRegistrations({ storageRoot }))[0].session, 'reauthorize');
+});
+
+test('a connection that was never made is tried again, at most five times', async t => {
+  const attempt = async (fetchImpl, url = discovery.token_endpoint) => {
+    let tries = 0;
+    const pauses = [];
+    const result = await fetchSiwc(url, { method: 'POST' }, { timeoutMs: 5000 }, {
+      pauseRetry: async milliseconds => { pauses.push(milliseconds); },
+      fetchImpl: async (...args) => { tries++; return fetchImpl(tries, ...args); },
+    }).catch(error => error);
+    assert.deepEqual(pauses, [...pauses].sort((a, b) => a - b), 'each pause is longer');
+    return { result, tries, pauses: new Set(pauses).size };
+  };
+  for (const [name, failure] of Object.entries(neverMade)) {
+    const recovered = await attempt(async tries => { if (tries < 5) throw failure(); return new Response('ok'); });
+    assert.equal(await recovered.result.text?.(), 'ok', name);
+    const lost = failure();
+    assert.deepEqual(await attempt(async () => { throw lost; }), { result: lost, tries: 5, pauses: 4 }, name);
+  }
+  // The same with what Node itself reports for a port nobody listens on.
+  const server = createServer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise(resolve => server.close(resolve));
+  for (const host of ['127.0.0.1', 'localhost']) {
+    const refused = await attempt((_, ...args) => fetch(...args), `http://${host}:${port}/`);
+    assert.ok(refused.result instanceof TypeError, host);
+    assert.equal(refused.tries, 5, host);
+  }
+
+  const caller = new AbortController(), reason = new Error('fixture caller cancelled');
+  let sent = 0;
+  await assert.rejects(fetchSiwc(discovery.token_endpoint, {}, { timeoutMs: 5000 }, {
+    signal: caller.signal, pauseRetry: async () => { caller.abort(reason); },
+    fetchImpl: async (_, { signal }) => { signal.throwIfAborted(); sent++; throw neverMade['one address'](); },
+  }), error => error === reason);
+  assert.equal(sent, 1, 'a cancelled caller gets no further try');
+});
+
+test('a request that may have arrived is sent again only when a repeat is harmless', async () => {
+  const mixed = () => fetchFailed(new AggregateError([networkError('connect', 'ETIMEDOUT'), networkError('read', 'ECONNRESET')]));
+  for (const [name, failure, repeatable, expected] of [
+    ['timeout of a read', timedOut, true, 5], ['timeout of a one-time token', timedOut, false, 1],
+    ['reset of a read', connectionReset, true, 1], ['one address was reached', mixed, true, 1],
+  ]) {
+    let tries = 0;
+    const error = failure();
+    await assert.rejects(fetchSiwc(discovery.jwks_uri, {}, { timeoutMs: 5000, repeatable }, {
+      pauseRetry: async () => {}, fetchImpl: async () => { tries++; throw error; },
+    }), caught => caught === error, name);
+    assert.equal(tries, expected, name);
+  }
+});
+
+test('one timeout or lost connection does not fail discovery or the signing key check', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const jwk = { ...await exportJWK(publicKey), kid: 'retry-test', alg: 'RS256', use: 'sig' };
+  const signed = await new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid: 'retry-test' })
+    .setIssuer(discovery.issuer).setAudience('oaiapp_first')
+    .setSubject('subject-first').setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  for (const failure of [timedOut, neverMade['several addresses']]) {
+    const requests = [];
+    const payload = await verifySiwcIdToken(signed, { clientId: 'oaiapp_first', subject: 'subject-first' }, {
+      pauseRetry: async () => {},
+      fetchImpl: async url => {
+        requests.push(url);
+        if (requests.filter(item => item === url).length === 1) throw failure();
+        return Response.json(url === discovery.jwks_uri ? { keys: [jwk] } : discovery);
+      },
+    });
+    assert.equal(payload.sub, 'subject-first');
+    const metadata = `${discovery.issuer}/.well-known/openid-configuration`;
+    assert.deepEqual(requests, [metadata, metadata, discovery.jwks_uri, discovery.jwks_uri]);
+  }
+});
+
+test('a refresh that never reached OpenAI leaves the sign-in as it was, and a later one uses the same token', async t => {
+  const storageRoot = await root(t);
+  const first = await registration(storageRoot);
+  const source = { storageRoot, registrationId: first.registrationId };
+  const before = await readRegistration(source);
+  let posts = 0, latest, deadline;
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', milliseconds => { latest = milliseconds; return timeout.call(AbortSignal, milliseconds); });
+  const refresh = losses => getAccessToken(source, { runtimeId: 'local' }, {
+    now: () => 1700003600000, pauseRetry: async () => {},
+    fetchImpl: async (url, options) => {
+      if (url.endsWith('/openid-configuration')) return Response.json(discovery);
+      assert.equal(options.body.get('refresh_token'), 'private-refresh-first');
+      deadline = latest;
+      if (++posts <= losses) throw neverMade['several addresses']();
+      return Response.json({ ...tokens('rotated'), id_token: undefined });
+    },
+  });
+  await assert.rejects(refresh(5), error => error.recovery === 'retry-later');
+  assert.equal(posts, 5);
+  // Node gives up on a connection after 10 seconds and reports it up to a second later. A shorter
+  // deadline ends first, and a refresh that was never sent looks uncertain.
+  assert.ok(deadline > 11_000, `${deadline} ms`);
+  assert.deepEqual(await readRegistration(source), before, 'session, generation and plan use');
+  posts = 0;
+  assert.equal((await refresh(4)).accessToken, 'private-access-rotated');
+  assert.equal(posts, 5);
+  assert.equal((await readRegistration(source)).planEnabled, true);
+});
+
+test('a refresh that may have reached OpenAI is never sent again and needs a new sign-in', async t => {
+  for (const [name, failures] of Object.entries({
+    'timed out': [timedOut], 'reset after connecting': [connectionReset],
+    'lost after a connection that was never made': [neverMade['one address'], timedOut],
+  })) await t.test(name, async t => {
+    const storageRoot = await root(t);
+    const first = await registration(storageRoot);
+    const source = { storageRoot, registrationId: first.registrationId };
+    let posts = 0;
+    await assert.rejects(getAccessToken(source, { runtimeId: 'local' }, {
+      now: () => 1700003600000, pauseRetry: async () => {},
+      fetchImpl: async url => {
+        if (url.endsWith('/openid-configuration')) return Response.json(discovery);
+        throw (failures[posts++] ?? neverMade['one address'])();
+      },
+    }), error => error.recovery === 'reauthorize');
+    assert.equal(posts, failures.length);
+    const [view] = await listRegistrations({ storageRoot });
+    assert.deepEqual([view.session, view.planEnabled], ['reauthorize', false]);
+    assert.notEqual(view.generation, first.generation);
+  });
 });
 
 test('ambiguous network refresh preserves token bytes but freezes use until fresh sign-in', async t => {

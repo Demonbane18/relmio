@@ -12,7 +12,7 @@ import {
   createLocalDockerignore, createLocalDeploymentPlan,
   validateLocalTarget,
 } from "../src/domain/local-endpoints.js";
-import { LOCAL_MODEL_HELPER_IMAGE } from "../src/domain/local-n8n-model.js";
+import { LOCAL_MODEL_HELPER_IMAGE, createLocalN8nModelAcquisitionDockerfile } from "../src/domain/local-n8n-model.js";
 import { createLocalN8nSidecarDockerfile } from "../src/domain/local-n8n-sidecar.js";
 import { createLocalN8nSuperGrokDockerfile } from "../src/domain/local-n8n-supergrok.js";
 import { createDockerfile } from "../src/domain/templates.js";
@@ -111,6 +111,25 @@ test("Grok remains a separate direct OAuth method", () => {
   assert.match(createGrokBuildDockerfile(), new RegExp(GROK_BUILD_CLI_VERSION.replaceAll(".", "\\.")));
   assert.match(createGrokBuildComposeFile({ port: 14502, tokenSha256: "a".repeat(64), installId: "b".repeat(32) }), /127\.0\.0\.1:14502/);
   assert.equal(createLocalDockerignore("xai-grok-build").includes("siwc-session"), false);
+});
+
+// Relmio writes these install folders for their owner only. COPY keeps that mode with root as the owner, and a
+// new volume takes the mode of the image's folder.
+test("every image for this computer can read its files, and the sign-in store it creates is owner-only", () => {
+  const installId = "b".repeat(32);
+  for (const [name, dockerfile] of Object.entries({
+    "codex-chatgpt": createCodexDockerfile(),
+    "codex-chat": createCodexChatDockerfile(),
+    "xai-grok-build": createGrokBuildDockerfile(),
+    "n8n-openai-oauth": createLocalN8nSidecarDockerfile({ installId }),
+    "n8n-supergrok-oauth": createLocalN8nSuperGrokDockerfile({ installId }),
+    "n8n-local-model": createLocalN8nModelAcquisitionDockerfile({ installId }),
+  })) {
+    assert.deepEqual(dockerfile.match(/^COPY (?!--chown=node:node |--chmod=0444 ).+$/gmu), null, name);
+    if (/mkdir .*\/home\/node\/\.relmio-siwc\b/u.test(dockerfile)) {
+      assert.match(dockerfile, /&& chmod 0700 \/home\/node\/\.relmio-siwc$/mu, name);
+    }
+  }
 });
 
 test("every generated Node.js base image is pinned to the patched release and its index digest", async () => {

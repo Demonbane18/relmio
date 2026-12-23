@@ -321,7 +321,9 @@ If the model check fails with
 `This Responses parameter is unavailable with ChatGPT plan usage.`, the
 sidecar was built by an older Relmio version. On a VPS, update it with
 **Review sidecar update**; see
-[Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar).
+[Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar). On
+this computer, choose
+[**Update this connection**](maintenance.md#update-a-chatgpt-connection-on-this-computer).
 Request details are in
 [AI Assistant requests](n8n-configuration.md#ai-assistant-requests).
 

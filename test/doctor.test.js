@@ -218,6 +218,9 @@ test("security rebuilds survive missing version metadata and coexist with stoppe
     ["xai-grok-build", "warn", ["node-base"]],
     ["n8n-openai-oauth", "warn", ["codex-ws"]],
   ]);
+  // A ChatGPT connection is updated in place; the others are still replaced.
+  assert.deepEqual(report.findings.filter(({ code }) => code === "security_rebuild_required")
+    .map(({ next }) => /update this connection/u.test(next)), [true, false, true]);
   assert.equal(finding(report, "connection_stopped").target, "codex-chat");
   assert.equal(finding(report, "install_older_version").target, "codex-chat");
   assert.equal(finding(report, "connection_healthy"), undefined);

@@ -7,6 +7,75 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+This release renews the ChatGPT sign-in of an installed connection in one step
+and updates ChatGPT connections on this computer in place. Your Relmio key and
+n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
+
+### Added
+
+- **Refresh an ended ChatGPT sign-in.** When OpenAI no longer accepts the
+  sign-in of an installed connection, choose **Refresh ChatGPT sign-in** and
+  sign in with the same account. Until now, a sidecar on a server needed a new
+  sign-in, a sign-out, a replacement and a new key in n8n. Relmio now saves the
+  new sign-in in the installed connection and uses the Relmio app it already has
+  in ChatGPT. This works for the sidecar on a server and for the ChatGPT
+  sidecar, Codex endpoint and Codex Chat Adapter on this computer. Connections
+  from Relmio 0.19.0 and later need no update first. The exception is a stopped
+  one on this computer that misses security fixes.
+- **Update ChatGPT connections on this computer.** Choose **Update this
+  connection** on the dashboard. Relmio builds the current version, restarts
+  only that companion and keeps the sign-in and the key. If a step fails, it
+  puts the old version back. If the update is interrupted, the same button
+  finishes it. You no longer need to sign out and replace the connection to get
+  security fixes.
+- **Sign in here too** sets up another connection with an account that an
+  installed connection already uses, without adding a Relmio app in ChatGPT.
+
+### Changed
+
+- **Check the server** works without a ChatGPT sign-in on this computer, so you
+  can go straight to updating or refreshing an installed sidecar. A new install
+  still needs a sign-in before the review.
+- The wizard offers a saved or unfinished ChatGPT sign-in before a new one,
+  because each new one adds a Relmio app in ChatGPT. The FAQ explains
+  [how to remove an app you no longer use](docs/faq.md#why-do-i-see-several-relmio-apps-in-chatgpt).
+- After a confirmed update, inspection, pause, sign-out or refresh of the
+  ChatGPT sidecar, the wizard stays connected to your server. If an update,
+  pause or sign-out fails, it still disconnects.
+- On the dashboard, ChatGPT connections now say **Update available**,
+  **Security update needed** or **Sign-in needed**. `relmio doctor` tells you to
+  update them instead of replacing them.
+
+### Fixed
+
+- **Sign-in on networks that drop connections.** During a sign-in or a token
+  refresh, Relmio tries again when it could not open a connection to OpenAI, or
+  when a request that can be repeated timed out. It repeats a token refresh only
+  if the first one was never sent. A refresh that never reached OpenAI no longer
+  ends the sign-in.
+- **Connections that Docker recreated.** Relmio refused to read, update or
+  refresh its own sidecar after a redeploy in Hostinger's Docker Manager, a
+  rebuild, a new n8n network or a new address for the same server. It now
+  recognizes the server by its host key and the sidecar by its files and exact
+  settings. If the image was rebuilt outside Relmio, it says so and offers its
+  own version as an update.
+- **Removed container.** If the sidecar's container was removed from the server,
+  for example with `docker compose down`, the wizard only said that a check
+  failed. It now builds and starts the sidecar again with the same sign-in and
+  key. If plan use was paused or signed out, the sidecar stays stopped.
+- **Codex connections on this computer.** Setting up the Codex endpoint or the
+  Codex Chat Adapter with a ChatGPT sign-in failed on Docker with `could not be
+  attested`. The image left a private folder open to others and, since 0.25.2,
+  a file its Node.js was not allowed to read. A setup that stopped this way can
+  be resumed.
+- **Switching the account on a server set up before 0.19.0.** The switch worked,
+  but the wizard reported it as unfinished, because a file of the old version
+  was still there. Such a server can now be resumed or switched normally.
+- **Slow downloads.** Setting up ChatGPT, Codex or SuperGrok on this computer
+  now gives Docker 10 minutes to download and build, not 3.
+- Choosing another saved ChatGPT account in the list now takes effect. The
+  wizard used to keep the previous one.
+
 ## [0.26.2] - 2026-12-23
 
 Relmio 0.26.2 makes `npx` start faster on networks where connections stall. The

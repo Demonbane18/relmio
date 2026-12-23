@@ -33,6 +33,9 @@ import {
   validateSiwcAuthBinding, validateSiwcRegistrationId,
 } from "../domain/safety.js";
 import {
+  copySiwcConnection, requireRenewedSiwcAccount, siwcConnectionRequest, siwcRenewalRequest,
+} from "../domain/siwc-renewal.js";
+import {
   runLocalProcess,
   lockDownLocalPath,
   validateLocalDockerHost,
@@ -43,10 +46,13 @@ import {
   MAX_INSTALL_MARKER_BYTES, MAX_MIGRATION_JOURNAL_BYTES, MAX_ROOT_MARKER_BYTES,
   isOwnedFileMismatch, ownedFileMismatch, readBoundedRegularFile,
 } from "./bounded-managed-file.js";
-import { acceptLocalAuthHandoff, inspectLocalServiceImage } from "./local-maintenance.js";
+import {
+  acceptLocalAuthHandoff, inspectLocalServiceImage, localRuntimeFilesDiffer,
+  readLocalRuntimeUpdate, recordLocalRuntimeStopped, requireCurrentLocalRuntime, updateLocalRuntime,
+} from "./local-maintenance.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
-  finishAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
+  finishAuthHandoff, movedToHost, readPendingAuthHandoff, readRegistration, listRegistrations,
   validateSiwcHostId,
 } from "./siwc-session.mjs";
 import {
@@ -100,12 +106,6 @@ const DOCKER_SELECTION_VARIABLES = Object.freeze([
 
 function isMissing(error) {
   return error?.code === "ENOENT";
-}
-
-function errorWithCode(message, code) {
-  const error = new Error(message);
-  error.code = code;
-  return error;
 }
 
 function assertSupportedPlatform(platform) {
@@ -1276,6 +1276,7 @@ function createDeploymentSpecs({
       label: "Local image build",
       file: "docker",
       args: createComposeArgs(target, projectName, ["build", project.serviceName]),
+      timeoutMs: 600_000,
       cwd: installRoot,
       dockerHost,
     },
@@ -1517,6 +1518,7 @@ async function runOrThrow(runProcess, spec) {
     cwd: spec.cwd,
     ...(spec.dockerHost ? { dockerHost: spec.dockerHost } : {}),
     ...(spec.input !== undefined ? { input: spec.input } : {}),
+    ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
   });
   if (result.code !== 0) {
     throw new Error(`${spec.label} failed.`);
@@ -1567,7 +1569,7 @@ function parseComposeStatusRecords(output) {
   }
 }
 
-function localEndpointSnapshot(plan, marker, account = null, securityRebuild = []) {
+function localEndpointSnapshot(plan, marker, account = null, runtimeNotice = {}) {
   const siwc = marker?.schemaVersion === CODEX_SIWC_MARKER_SCHEMA_VERSION;
   return {
     target: plan.target,
@@ -1581,8 +1583,8 @@ function localEndpointSnapshot(plan, marker, account = null, securityRebuild = [
     ...(siwc ? { registrationId: marker.registrationId } : {}),
     migrationRequired: false,
     canRotateCredential: true,
-    // Owned, but built by an earlier release that misses security fixes: replace it with this version.
-    ...(securityRebuild.length > 0 ? { securityRebuild } : {}),
+    // Owned, but built by an earlier release: update it, or replace a Grok endpoint.
+    ...runtimeNotice,
   };
 }
 
@@ -1612,25 +1614,47 @@ async function readLegacyMigrationState(fileSystem, installRoot, installId) {
   return record.state;
 }
 
+// Everything this release puts into a Codex image, by its path in the install folder.
+function codexRuntimeFiles(target, assets) {
+  const chat = target === "codex-chat";
+  const files = new Map([["package.json", assets.packageJson], ["package-lock.json", assets.packageLock]]);
+  for (const asset of assets.files) {
+    if (!SIWC_ASSET_PATHS.has(asset.path) || !Buffer.isBuffer(asset.contents)) {
+      throw new Error("The packaged Codex SIWC assets are invalid.");
+    }
+    files.set(asset.path, asset.contents);
+  }
+  files.set("config.toml", Buffer.from(chat ? createCodexChatConfig() : createCodexConfig()));
+  files.set("requirements.toml", Buffer.from(chat ? createCodexChatRequirements() : createCodexRequirements()));
+  files.set("Dockerfile", Buffer.from(chat ? createCodexChatDockerfile() : createCodexDockerfile()));
+  files.set(".dockerignore", Buffer.from(createLocalDockerignore(target)));
+  return files;
+}
+
+// The installed Compose file as this or another release writes it, with its port, key and account.
+async function readCodexCompose({ fileSystem, installRoot, marker }) {
+  const contents = await readBoundedRegularFile(fileSystem, join(installRoot, COMPOSE_FILENAME));
+  const values = [...contents.matchAll(/^[ \t]*RELMIO_GATEWAY_TOKEN_SHA256:[ \t]*([a-f0-9]{64})[ \t]*$/gmu)];
+  if (values.length !== 1) throw ownedFileMismatch("The installed Codex capability verifier is invalid.");
+  const create = marker.target === "codex-chat" ? createCodexChatComposeFile : createCodexComposeFile;
+  return { contents, render: release => create({
+    port: marker.port, tokenSha256: values[0][1],
+    installId: marker.installId, registrationId: marker.registrationId, ...release,
+  }) };
+}
+
 // Returns why the runtime needs a security rebuild, empty when this version built it.
 async function assertInstalledCodexCompose({ fileSystem, installRoot, marker }) {
   if (marker.schemaVersion !== CODEX_SIWC_MARKER_SCHEMA_VERSION) {
     throw new Error("The native Codex login installation requires fresh SIWC sign-in and reviewed migration.");
   }
-  const contents = await readBoundedRegularFile(fileSystem, join(installRoot, COMPOSE_FILENAME));
-  const values = [...contents.matchAll(/^[ \t]*RELMIO_GATEWAY_TOKEN_SHA256:[ \t]*([a-f0-9]{64})[ \t]*$/gmu)];
-  if (values.length !== 1) throw ownedFileMismatch("The installed Codex capability verifier is invalid.");
-  const options = {
-    port: marker.port, tokenSha256: values[0][1],
-    installId: marker.installId, registrationId: marker.registrationId,
-  };
+  const { contents, render } = await readCodexCompose({ fileSystem, installRoot, marker });
   const chat = marker.target === "codex-chat";
-  const create = chat ? createCodexChatComposeFile : createCodexComposeFile;
   // A checkout can share a published release's version and Compose bytes. Prefer the published
   // release's reasons when the Dockerfile is older or unreadable. Neither file alone proves ownership.
   const dockerfile = await readBoundedRegularFile(fileSystem, join(installRoot, "Dockerfile")).catch(() => null);
   const patchedBase = hasPatchedCodexBase(dockerfile, chat);
-  const matches = ({ version }) => contents === create({ ...options, version });
+  const matches = ({ version }) => contents === render({ version });
   const release = patchedBase ? GENERATED_RELEASES.find(matches) : GENERATED_RELEASES.findLast(matches);
   if (!release) throw ownedFileMismatch("The installed Codex Compose file changed.");
   const reasons = securityRebuildReasons(marker.target, release, patchedBase);
@@ -1704,6 +1728,7 @@ export async function getManagedLocalEndpointStatus(
     lockDownPath = lockDownLocalPath,
     readLiveAccounts = true,
     onPublicationPlan,
+    collectAssets = collectSiwcRuntimeAssets,
   } = {},
 ) {
   const safeTarget = validateLocalTarget(target);
@@ -1776,6 +1801,8 @@ export async function getManagedLocalEndpointStatus(
       };
     }
     let securityRebuild;
+    let pending = null;
+    let runtimeUpdateAvailable = false;
     if (safeTarget !== "xai-grok-build") {
       if (managed.marker.legacyInstallId) {
         const migrationState = await readLegacyMigrationState(
@@ -1801,6 +1828,10 @@ export async function getManagedLocalEndpointStatus(
       }
       securityRebuild = await assertInstalledCodexCompose({
         fileSystem, installRoot, marker: managed.marker,
+      });
+      pending = await readLocalRuntimeUpdate({ fileSystem, installRoot, installId: managed.marker.installId });
+      runtimeUpdateAvailable = pending !== null || securityRebuild.length > 0 || await localRuntimeFilesDiffer({
+        fileSystem, installRoot, files: codexRuntimeFiles(safeTarget, await collectAssets()),
       });
       if (platform === "win32") {
         for (const relative of [
@@ -1832,6 +1863,15 @@ export async function getManagedLocalEndpointStatus(
       port: managed.marker.port,
       authBinding: managed.marker.authBinding,
     });
+    const runtimeNotice = {
+      ...(securityRebuild.length > 0 ? { securityRebuild } : {}),
+      ...(runtimeUpdateAvailable ? { runtimeUpdateAvailable: true } : {}),
+    };
+    // An interrupted update can leave no container. It stays visible, so it can be finished.
+    const partial = {
+      target: safeTarget, managed: true, state: "partial",
+      ...(pending ? { snapshot: localEndpointSnapshot(plan, managed.marker, null, runtimeNotice) } : {}),
+    };
     const counts = await attestDockerOwnership({
       target: safeTarget,
       installRoot,
@@ -1882,14 +1922,12 @@ export async function getManagedLocalEndpointStatus(
       } catch {
         return {
           target: safeTarget, managed: true, state: "partial",
-          snapshot: localEndpointSnapshot(plan, managed.marker, null, securityRebuild),
+          snapshot: localEndpointSnapshot(plan, managed.marker, null, runtimeNotice),
         };
       }
     }
-    const snapshot = localEndpointSnapshot(plan, managed.marker, account, securityRebuild);
-    if (records.length === 0) {
-      return { target: safeTarget, managed: true, state: "partial" };
-    }
+    const snapshot = localEndpointSnapshot(plan, managed.marker, account, runtimeNotice);
+    if (records.length === 0) return partial;
     if (records.length !== 1) {
       return unavailable;
     }
@@ -1902,17 +1940,18 @@ export async function getManagedLocalEndpointStatus(
     ) {
       return unavailable;
     }
-    validatePublishedEndpoint(JSON.stringify(record), {
-      target: safeTarget,
-      port: plan.port,
-    });
-    if (Object.keys(expectedCounts).some((key) => counts[key] !== expectedCounts[key])) {
-      return { target: safeTarget, managed: true, state: "partial" };
+    // Docker lists no published port for a container that is stopped or was never started.
+    if (record.State === "running" || record.Publishers?.length) {
+      validatePublishedEndpoint(JSON.stringify(record), {
+        target: safeTarget,
+        port: plan.port,
+      });
     }
+    if (Object.keys(expectedCounts).some((key) => counts[key] !== expectedCounts[key])) return partial;
     if (record.State === "running") {
       return record.Health === "healthy"
         ? { target: safeTarget, managed: true, state: "healthy", snapshot }
-        : { target: safeTarget, managed: true, state: "partial" };
+        : partial;
     }
     if (
       ["created", "exited"].includes(record.State) &&
@@ -1920,7 +1959,7 @@ export async function getManagedLocalEndpointStatus(
     ) {
       return { target: safeTarget, managed: true, state: "stopped", snapshot };
     }
-    return { target: safeTarget, managed: true, state: "partial" };
+    return partial;
   } catch (error) {
     return isOwnedFileMismatch(error) ? { ...unavailable, ownedMismatch: true } : unavailable;
   }
@@ -2223,6 +2262,10 @@ async function attestManagedLocalEndpoint(
     await assertInstalledCodexCompose({
       fileSystem, installRoot: safeDirectory, marker: managed.marker,
     });
+    // Undoing an interrupted update brings back the Compose file with the key of that time.
+    if (await readLocalRuntimeUpdate({ fileSystem, installRoot: safeDirectory, installId: managed.marker.installId })) {
+      throw new Error("An update of this connection did not finish. Update it again before you create a new key.");
+    }
   }
   const ownership = await attestDockerOwnership({
     target: safeTarget,
@@ -3054,6 +3097,7 @@ export async function installLocalEndpoint(
   if (staged && staged.checkpoint.stage !== "completed" && !resume) {
     throw new Error("Review the interrupted SIWC installation before resuming.");
   }
+  let handoffCommitted = false;
   if (resume) {
     const reviewed = await reviewLocalSiwcResume({ target: normalizedPlan.target, registration },
       { fileSystem, env, homeDirectory, runProcess, platform, lockDownPath });
@@ -3063,9 +3107,12 @@ export async function installLocalEndpoint(
     }
     const source = await readRegistration(registration);
     if (source?.handoff?.state === "handoff-pending") throw new Error("Reconcile the frozen handoff before resuming.");
-    if (source?.handoff?.state !== "transferred") await validateReviewedCodexAccount(registration, binding);
-    else if (source.handoff.receipt.binding.target.runtimeId !== staged.checkpoint.installId ||
-             source.handoff.receipt.binding.target.hostId !== staged.checkpoint.ownerHostId) {
+    const accepted = source?.registrationId === staged.checkpoint.registrationId &&
+      movedToHost(source, staged.checkpoint.ownerHostId);
+    handoffCommitted = accepted || source?.handoff?.state === "transferred";
+    if (!handoffCommitted) await validateReviewedCodexAccount(registration, binding);
+    else if (!accepted && (source.handoff.receipt.binding.target.runtimeId !== staged.checkpoint.installId ||
+             source.handoff.receipt.binding.target.hostId !== staged.checkpoint.ownerHostId)) {
       throw new Error("The completed handoff belongs to another destination.");
     }
   }
@@ -3153,7 +3200,7 @@ export async function installLocalEndpoint(
   }
   const clientCredential = capabilityBytes.toString("base64url");
   const tokenSha256 = createHash("sha256").update(clientCredential).digest("hex");
-  if (resume && (await readRegistration(registration))?.handoff?.state === "transferred") {
+  if (handoffCommitted) {
     const account = (await runSiwcCommand({ target: normalizedPlan.target, installRoot, dockerHost,
       projectName, registrationId: binding.registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath })).account;
     if (account?.registrationId !== binding.registrationId || account?.ownerHostId !== staged.checkpoint.ownerHostId ||
@@ -3313,7 +3360,7 @@ export async function installLocalEndpoint(
   });
   await ensurePrivateDirectory(fileSystem, join(relmioHome, "local"), platform, lockDownPath);
   await ensurePrivateDirectory(fileSystem, installRoot, platform, lockDownPath);
-  if (resume && (await readRegistration(registration))?.handoff?.state === "transferred") {
+  if (handoffCommitted) {
     await runOrThrow(runProcess, { label: "Resumed owned endpoint stop", file: "docker",
       args: createComposeArgs(normalizedPlan.target, projectName, ["stop", "--timeout", "30", PROJECTS[normalizedPlan.target].serviceName]),
       cwd: installRoot, dockerHost });
@@ -3327,8 +3374,6 @@ export async function installLocalEndpoint(
   // sign-in, rotation and status keep matching that container.
   const grokFiles = new Map();
   const previousFiles = new Map();
-  let dockerfile;
-  let composeFile;
   if (normalizedPlan.target === "xai-grok-build") {
     const [gatewaySource, chatSource, sessionSource] = await Promise.all([
       readGrokBuildSource(),
@@ -3338,23 +3383,29 @@ export async function installLocalEndpoint(
     validateGrokBuildPackagedSource(gatewaySource);
     validateGrokBuildPackagedSource(chatSource);
     validateGrokBuildPackagedSource(sessionSource);
-    dockerfile = createGrokBuildDockerfile();
-    composeFile = createGrokBuildComposeFile({
-      port: normalizedPlan.port,
-      tokenSha256,
-      installId,
-    });
-    grokFiles.set("gateway.js", gatewaySource).set("chat.js", chatSource).set("session.js", sessionSource);
+    grokFiles.set("gateway.js", gatewaySource).set("chat.js", chatSource).set("session.js", sessionSource)
+      .set("Dockerfile", createGrokBuildDockerfile())
+      .set(".dockerignore", createLocalDockerignore(normalizedPlan.target))
+      .set(COMPOSE_FILENAME, createGrokBuildComposeFile({
+        port: normalizedPlan.port,
+        tokenSha256,
+        installId,
+      }))
+      .set(MANAGED_MARKER, `${JSON.stringify({
+        schemaVersion: MARKER_SCHEMA_VERSION,
+        target: normalizedPlan.target,
+        port: normalizedPlan.port,
+        dockerHost,
+        installId,
+        projectName,
+        tokenSha256,
+      })}\n`);
   } else {
     const codexChat = normalizedPlan.target === "codex-chat";
     const options = {
       port: normalizedPlan.port, tokenSha256, installId,
       registrationId: binding.registrationId,
     };
-    dockerfile = codexChat ? createCodexChatDockerfile() : createCodexDockerfile();
-    composeFile = codexChat
-      ? createCodexChatComposeFile(options)
-      : createCodexComposeFile(options);
     const writeSiwcAsset = async (relative, contents) => {
       const path = join(installRoot, relative);
       await writeManagedFile(fileSystem, path, contents, 0o600);
@@ -3363,46 +3414,12 @@ export async function installLocalEndpoint(
     for (const folder of ["services", "gateway", "infrastructure"]) {
       await ensurePrivateDirectory(fileSystem, join(installRoot, folder), platform, lockDownPath);
     }
-    const assets = await collectAssets();
-    await writeSiwcAsset("package.json", assets.packageJson);
-    await writeSiwcAsset("package-lock.json", assets.packageLock);
-    for (const asset of assets.files) {
-      if (!SIWC_ASSET_PATHS.has(asset.path) || !Buffer.isBuffer(asset.contents)) {
-        throw new Error("The packaged Codex SIWC assets are invalid.");
-      }
-      await writeSiwcAsset(asset.path, asset.contents);
+    for (const [name, contents] of codexRuntimeFiles(normalizedPlan.target, await collectAssets())) {
+      await writeSiwcAsset(name, contents);
     }
-    await writeSiwcAsset("config.toml",
-      codexChat ? createCodexChatConfig() : createCodexConfig());
-    await writeSiwcAsset("requirements.toml",
-      codexChat ? createCodexChatRequirements() : createCodexRequirements());
-  }
-
-  const buildFiles = [
-    ["Dockerfile", dockerfile],
-    [".dockerignore", createLocalDockerignore(normalizedPlan.target)],
-    [COMPOSE_FILENAME, composeFile],
-  ];
-  if (isSiwc) {
-    for (const [name, contents] of buildFiles) {
-      await writeManagedFile(fileSystem, join(installRoot, name), contents, 0o600);
-    }
-    if (platform === "win32") {
-      for (const [name] of buildFiles) {
-        await lockDownPath(join(installRoot, name), { platform, kind: "file" });
-      }
-    }
-  } else {
-    for (const [name, contents] of buildFiles) grokFiles.set(name, contents);
-    grokFiles.set(MANAGED_MARKER, `${JSON.stringify({
-      schemaVersion: MARKER_SCHEMA_VERSION,
-      target: normalizedPlan.target,
-      port: normalizedPlan.port,
-      dockerHost,
-      installId,
-      projectName,
-      tokenSha256,
-    })}\n`);
+    await writeSiwcAsset(COMPOSE_FILENAME, codexChat
+      ? createCodexChatComposeFile(options)
+      : createCodexComposeFile(options));
   }
 
   let deploymentStarted = false;
@@ -3410,7 +3427,6 @@ export async function installLocalEndpoint(
   let account;
   let catalogFailure;
   let destinationHostId;
-  let handoffCommitted = resume && (await readRegistration(registration))?.handoff?.state === "transferred";
   let runtimeAttested = false;
   try {
     for (const [name, contents] of grokFiles) {
@@ -3794,27 +3810,23 @@ export async function inspectStoppedLocalSiwcInstallation(
   });
 }
 
-export async function manageLocalSiwcInstallation(
-  { target, registrationId, action, expectedGeneration, confirmed },
+// Holds the operation lock and attests the Codex endpoint installed for this registration, then runs
+// one operation on it. `startsRuntime` refuses a runtime that must be updated first, before any
+// Docker call. `updating` also accepts what an interrupted update can leave: no container.
+async function withInstalledCodexEndpoint(
+  { target, registrationId, completionLabel, startsRuntime = false, updating = false },
   {
     fileSystem = defaultFileSystem, env = process.env,
     homeDirectory = homedir(), runProcess = runLocalProcess,
     platform = process.platform, lockDownPath = lockDownLocalPath,
     processId = process.pid, isProcessAlive = defaultIsProcessAlive,
-    getProcessIdentity, runSiwcCommand = runCodexSiwcCommand,
-  } = {},
+    getProcessIdentity,
+  },
+  operation,
 ) {
   const safeTarget = validateLocalTarget(target);
-  if (safeTarget === "xai-grok-build" ||
-      confirmed !== true ||
-      !["sign-out", "disable-plan", "enable-plan"].includes(action)) {
-    throw new Error("Confirm the selected installed Codex SIWC account operation.");
-  }
+  if (safeTarget === "xai-grok-build") throw new TypeError("Only a Codex endpoint has a ChatGPT connection.");
   validateSiwcRegistrationId(registrationId);
-  if (typeof expectedGeneration !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(expectedGeneration)) {
-    throw new TypeError("The selected SIWC account generation is invalid.");
-  }
   assertSupportedPlatform(platform);
   rejectDockerEnvironmentOverrides(env);
   const installRoot = await resolveLocalInstallRoot({
@@ -3825,7 +3837,7 @@ export async function manageLocalSiwcInstallation(
     { fileSystem, processId, isProcessAlive, getProcessIdentity, platform },
   );
   return settleLocalProjectOperation({
-    completionLabel: "Installed Codex SIWC account operation",
+    completionLabel,
     releaseLock,
     operation: async () => {
       await verifyWindowsManagedLocalEndpointPathSecurity({
@@ -3841,13 +3853,10 @@ export async function manageLocalSiwcInstallation(
         throw new Error("The selected registration is not installed in this Codex endpoint.");
       }
       const securityRebuild = await assertInstalledCodexCompose({ fileSystem, installRoot, marker });
-      // Sign-out and pausing still work on such a runtime; starting it again waits for the replacement.
-      if (action === "enable-plan" && securityRebuild.length > 0) {
-        throw errorWithCode(
-          "An earlier Relmio built this connection's runtime, and it misses security fixes. Replace it with this version before plan use resumes: Sign out and revoke, then Review replacement with a fresh account. Nothing was changed.",
-          "local_security_rebuild_required",
-        );
-      }
+      const pending = startsRuntime || updating
+        ? await readLocalRuntimeUpdate({ fileSystem, installRoot, installId: marker.installId }) : null;
+      // Sign-out and pausing still work on such a runtime; starting it again waits for the update.
+      if (startsRuntime) requireCurrentLocalRuntime({ securityRebuild, pending });
       const selectedDockerHost = await resolveLocalDockerHost({
         runProcess, cwd: installRoot, env, platform,
       });
@@ -3859,17 +3868,192 @@ export async function manageLocalSiwcInstallation(
         installId: marker.installId, projectName: marker.projectName,
         runProcess, strictResourceIdentities: true,
       });
-      if (ownership.container !== 1 || ownership.network !== 1 ||
+      if ((ownership.container !== 1 && !(pending && ownership.container === 0)) || ownership.network !== 1 ||
           ownership.volume !== PROJECTS[safeTarget].volumeNames.length) {
         throw new Error("The exact owned Codex endpoint is missing.");
       }
-      const identitySpec = {
-        label: "Owned Codex endpoint identity check", file: "docker",
-        args: createComposeArgs(safeTarget, marker.projectName, [
-          "ps", "--all", "-q", PROJECTS[safeTarget].serviceName,
+      return operation({
+        target: safeTarget, installRoot, dockerHost: marker.dockerHost, projectName: marker.projectName, registrationId,
+        marker, securityRebuild, pending, runProcess, fileSystem, platform, lockDownPath,
+      });
+    },
+  });
+}
+
+const codexIdentitySpec = ({ target, installRoot, dockerHost, projectName }) => ({
+  label: "Owned Codex endpoint identity check", file: "docker",
+  args: createComposeArgs(target, projectName, ["ps", "--all", "-q", PROJECTS[target].serviceName]),
+  cwd: installRoot, dockerHost,
+});
+
+// The owned container's image and state, or null when an interrupted update left none.
+async function inspectOwnedCodexRuntime(endpoint) {
+  const { target, installRoot, dockerHost, projectName, marker, runProcess } = endpoint;
+  const containerId = (await runOrThrow(runProcess, codexIdentitySpec(endpoint))).stdout.trim();
+  if (containerId === "") return null;
+  if (!/^[a-f0-9]{64}$/u.test(containerId)) throw new Error("The owned Codex endpoint identity is invalid.");
+  const { stdout } = await runOrThrow(runProcess, {
+    label: "Owned Codex endpoint inspection", file: "docker",
+    args: ["container", "inspect", "--format", "{{json .}}", containerId], cwd: installRoot, dockerHost,
+  });
+  let container;
+  try { container = JSON.parse(stdout); } catch { /* Refused below. */ }
+  const labels = container?.Config?.Labels;
+  if (container?.Id !== containerId || !/^sha256:[a-f0-9]{64}$/u.test(container.Image) ||
+      typeof container.State?.Running !== "boolean" || container.State.Paused !== false ||
+      labels?.["com.docker.compose.project"] !== projectName ||
+      labels["com.docker.compose.service"] !== PROJECTS[target].serviceName ||
+      labels["io.relmio.managed"] !== "true" || labels["io.relmio.target"] !== target ||
+      labels["io.relmio.install"] !== marker.installId) {
+    throw new Error("The owned Codex endpoint could not be attested.");
+  }
+  return { containerId, imageId: container.Image, running: container.State.Running };
+}
+
+async function verifyRunningCodexEndpoint(endpoint) {
+  const { target, marker, runProcess } = endpoint;
+  const verification = createVerificationSpecs(endpoint);
+  const started = await runOrThrow(runProcess, verification.running);
+  if (!started.stdout.split(/\s+/u).includes(PROJECTS[target].serviceName)) {
+    throw new Error("The owned Codex endpoint did not reach the running state.");
+  }
+  const publication = await runOrThrow(runProcess, verification.publication);
+  validatePublishedEndpoint(publication.stdout, { target, port: marker.port });
+}
+
+// Starts the stopped endpoint from its existing image. If it cannot be verified, it is stopped again.
+async function startOwnedCodexEndpoint(endpoint, containerId) {
+  const { target, installRoot, dockerHost, projectName, runProcess } = endpoint;
+  try {
+    await runOrThrow(runProcess, {
+      label: "Owned Codex SIWC endpoint start", file: "docker",
+      args: createComposeArgs(target, projectName, [
+        "up", "-d", "--wait", "--wait-timeout", "90",
+        "--no-build", "--pull", "never", "--no-deps", PROJECTS[target].serviceName,
+      ]),
+      cwd: installRoot, dockerHost,
+    });
+    await verifyRunningCodexEndpoint(endpoint);
+  } catch {
+    let stoppedAfterFailure = false;
+    try {
+      await runOrThrow(runProcess, {
+        label: "Unverified started endpoint stop", file: "docker",
+        args: createComposeArgs(target, projectName, [
+          "stop", "--timeout", "30", PROJECTS[target].serviceName,
         ]),
-        cwd: installRoot, dockerHost: marker.dockerHost,
-      };
+        cwd: installRoot, dockerHost,
+      });
+      const afterId = (await runOrThrow(runProcess, codexIdentitySpec(endpoint))).stdout.trim();
+      const stopped = await runOrThrow(runProcess, createVerificationSpecs(endpoint).running);
+      stoppedAfterFailure = afterId === containerId && stopped.stdout.trim() === "";
+    } catch { /* Preserve the unknown runtime outcome. */ }
+    throw Object.assign(new Error(stoppedAfterFailure
+      ? "The started endpoint failed verification and its stopped state was confirmed."
+      : "The started endpoint outcome is unknown. Inspect and stop the owned service before use."),
+    { runtimeStopped: stoppedAfterFailure, remoteOutcomeUnknown: !stoppedAfterFailure });
+  }
+}
+
+// A stopped endpoint is started after its renewal, so it must not need an update first.
+async function runCodexRenewal(endpoint, input) {
+  const { fileSystem, installRoot, marker, securityRebuild } = endpoint;
+  const runtime = await inspectOwnedCodexRuntime(endpoint);
+  if (!runtime.running) {
+    requireCurrentLocalRuntime({ securityRebuild,
+      pending: await readLocalRuntimeUpdate({ fileSystem, installRoot, installId: marker.installId }) });
+  }
+  return { runtime, output: await runCodexSiwcCommand({
+    ...endpoint, command: runtime.running ? "renewal-live" : "renewal", requireTag: true, input: Buffer.from(input),
+  }) };
+}
+
+// Read-only: the app ID, account and host ID that a renewal repeats. No token leaves the endpoint.
+export function readLocalSiwcConnection({ target, registrationId }, deps = {}) {
+  return withInstalledCodexEndpoint({
+    target, registrationId, completionLabel: "Installed Codex ChatGPT connection check",
+  }, deps, async endpoint => {
+    const { output } = await runCodexRenewal(endpoint, siwcConnectionRequest(registrationId));
+    const connection = copySiwcConnection(output?.connection, registrationId);
+    if (connection.hostId !== endpoint.marker.ownerHostId || connection.clientId !== endpoint.marker.clientId) {
+      throw new Error("The installed ChatGPT connection differs from its installation record.");
+    }
+    return connection;
+  });
+}
+
+// Saves a repeated sign-in in the installed endpoint. The app ID, owner and key stay the same, and a
+// running endpoint is not restarted.
+export async function renewLocalSiwcSignIn({ target, connection, identity, tokens, confirmed }, deps = {}) {
+  if (confirmed !== true) throw new Error("Confirm this connection before renewing its ChatGPT sign-in.");
+  const input = siwcRenewalRequest({ connection, identity, tokens });
+  return withInstalledCodexEndpoint({
+    target, registrationId: connection.registrationId, completionLabel: "Codex ChatGPT sign-in renewal",
+  }, deps, async endpoint => {
+    const { runtime, output } = await runCodexRenewal(endpoint, input);
+    const account = requireRenewedSiwcAccount(output?.account, connection, endpoint.marker.installId);
+    if (!runtime.running) await startOwnedCodexEndpoint(endpoint, runtime.containerId);
+    return { account };
+  });
+}
+
+// Rebuilds the installed endpoint from this release's files. Its port, key, volumes, owner and
+// registration stay, and an expired sign-in does not matter.
+export async function updateLocalSiwcRuntime({ target, registrationId, confirmed }, deps = {}) {
+  if (confirmed !== true) throw new Error("Confirm the update of this connection.");
+  const { collectAssets = collectSiwcRuntimeAssets } = deps;
+  return withInstalledCodexEndpoint({
+    target, registrationId, completionLabel: "Codex endpoint update", updating: true,
+  }, deps, async endpoint => {
+    const { fileSystem, installRoot, marker, pending } = endpoint;
+    const runtime = await inspectOwnedCodexRuntime(endpoint);
+    const readAccount = async running => {
+      const { account } = await runCodexSiwcCommand({
+        ...endpoint, command: running ? "account-live" : "account", requireTag: true,
+      });
+      if (account?.registrationId !== registrationId || account.ownerHostId !== marker.ownerHostId ||
+          account.ownerRuntimeId !== marker.installId || account.ownership !== "owned") {
+        throw new Error("The installed Codex SIWC account could not be attested.");
+      }
+      return account;
+    };
+    const files = codexRuntimeFiles(endpoint.target, await collectAssets());
+    if (!pending && endpoint.securityRebuild.length === 0 &&
+        !await localRuntimeFilesDiffer({ fileSystem, installRoot, files })) {
+      return { account: await readAccount(runtime.running),
+        runtimeState: runtime.running ? "running" : "stopped", keyChanged: false };
+    }
+    // In the Compose file only the recorded Relmio version changes.
+    files.set(COMPOSE_FILENAME, Buffer.from((await readCodexCompose(endpoint)).render()));
+    return updateLocalRuntime({
+      ...endpoint, files, runtime, readAccount,
+      inspectRuntime: () => inspectOwnedCodexRuntime(endpoint),
+      verifyRunning: () => verifyRunningCodexEndpoint(endpoint),
+    });
+  });
+}
+
+export async function manageLocalSiwcInstallation(
+  { target, registrationId, action, expectedGeneration, confirmed }, deps = {},
+) {
+  const safeTarget = validateLocalTarget(target);
+  if (safeTarget === "xai-grok-build" ||
+      confirmed !== true ||
+      !["sign-out", "disable-plan", "enable-plan"].includes(action)) {
+    throw new Error("Confirm the selected installed Codex SIWC account operation.");
+  }
+  validateSiwcRegistrationId(registrationId);
+  if (typeof expectedGeneration !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(expectedGeneration)) {
+    throw new TypeError("The selected SIWC account generation is invalid.");
+  }
+  const { runSiwcCommand = runCodexSiwcCommand } = deps;
+  return withInstalledCodexEndpoint({
+    target: safeTarget, registrationId, completionLabel: "Installed Codex SIWC account operation",
+    startsRuntime: action === "enable-plan",
+  }, deps, async endpoint => {
+      const { installRoot, marker, runProcess, fileSystem, platform, lockDownPath } = endpoint;
+      const identitySpec = codexIdentitySpec(endpoint);
       const containerId = (await runOrThrow(runProcess, identitySpec)).stdout.trim();
       if (!/^[a-f0-9]{64}$/u.test(containerId)) {
         throw new Error("The owned Codex endpoint identity is invalid.");
@@ -3905,6 +4089,9 @@ export async function manageLocalSiwcInstallation(
       if (afterId !== containerId || running.stdout.trim() !== "") {
         throw new Error("The owned Codex endpoint did not stop; account mutation was not attempted.");
       }
+      if (action !== "enable-plan") {
+        await recordLocalRuntimeStopped({ fileSystem, installRoot, installId: marker.installId, platform, lockDownPath });
+      }
       const changed = await runSiwcCommand({
         target: safeTarget, installRoot, dockerHost: marker.dockerHost,
         projectName: marker.projectName, registrationId, command: action,
@@ -3922,52 +4109,11 @@ export async function manageLocalSiwcInstallation(
             changed.account.planPermission !== "granted") {
           throw new Error("The installed SIWC grant could not be confirmed. The Codex endpoint remains stopped.");
         }
-        try {
-        await runOrThrow(runProcess, {
-          label: "Owned Codex SIWC endpoint start", file: "docker",
-          args: createComposeArgs(safeTarget, marker.projectName, [
-            "up", "-d", "--wait", "--wait-timeout", "90",
-            "--no-build", "--pull", "never", "--no-deps", PROJECTS[safeTarget].serviceName,
-          ]),
-          cwd: installRoot, dockerHost: marker.dockerHost,
-        });
-        const verification = createVerificationSpecs({
-          target: safeTarget, installRoot, dockerHost: marker.dockerHost,
-          projectName: marker.projectName,
-        });
-        const started = await runOrThrow(runProcess, verification.running);
-        if (!started.stdout.split(/\s+/u).includes(PROJECTS[safeTarget].serviceName)) {
-          throw new Error("The owned Codex endpoint did not reach the running state.");
-        }
-          const publication = await runOrThrow(runProcess, verification.publication);
-          validatePublishedEndpoint(publication.stdout, {
-            target: safeTarget, port: marker.port,
-          });
-        } catch {
-          let stoppedAfterFailure = false;
-          try {
-            await runOrThrow(runProcess, {
-              label: "Unverified enabled endpoint stop", file: "docker",
-              args: createComposeArgs(safeTarget, marker.projectName, [
-                "stop", "--timeout", "30", PROJECTS[safeTarget].serviceName,
-              ]),
-              cwd: installRoot, dockerHost: marker.dockerHost,
-            });
-            const afterId = (await runOrThrow(runProcess, identitySpec)).stdout.trim();
-            const stopped = await runOrThrow(runProcess, createVerificationSpecs({
-              target: safeTarget, installRoot, dockerHost: marker.dockerHost, projectName: marker.projectName }).running);
-            stoppedAfterFailure = afterId === containerId && stopped.stdout.trim() === "";
-          } catch { /* Preserve the unknown runtime outcome. */ }
-          throw Object.assign(new Error(stoppedAfterFailure
-            ? "The enabled endpoint failed verification and its stopped state was confirmed."
-            : "The enabled endpoint outcome is unknown. Inspect and stop the owned service before use."),
-          { runtimeStopped: stoppedAfterFailure, remoteOutcomeUnknown: !stoppedAfterFailure });
-        }
+        await startOwnedCodexEndpoint(endpoint, containerId);
       }
       return {
         account: changed.account, revocation: changed.revocation,
         runtimeStopped: action !== "enable-plan",
       };
-    },
   });
 }

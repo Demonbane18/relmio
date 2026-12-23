@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
+import { accountUiState, createSiwcControls, createSiwcRecovery, createSiwcRefresh, normalizeSiwcAccount, siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
 import { siwcAccount } from "./helpers/siwc-wizard.js";
 
 class Element {
@@ -152,7 +152,8 @@ test("recovery account labels use plain ownership words, not internal state name
 
 const browserGlobals = { document: globalThis.document, Option: globalThis.Option, MutationObserver: globalThis.MutationObserver };
 
-function controlsHarness(t, { visible = true, oldBrowser = false, previewMode = false, previewFixture = null, accounts = [siwcAccount] } = {}) {
+function controlsHarness(t, { visible = true, oldBrowser = false, previewMode = false, previewFixture = null,
+  accounts = [siwcAccount], pending = [], selectedId = accounts[0]?.registrationId } = {}) {
   const observers = [];
   const doc = { body: { dataset: {} }, activeElement: null, createElement: (tag) => new Element(tag) };
   globalThis.document = doc;
@@ -164,8 +165,9 @@ function controlsHarness(t, { visible = true, oldBrowser = false, previewMode = 
     }
   });
   const nodes = new Map();
-  const control = () => ({
+  const control = (classes = new Set()) => ({
     hidden: false, disabled: false, open: false, tabIndex: 0, textContent: "", className: "", value: "", children: [], listeners: new Map(),
+    classes, classList: { toggle: (name, on) => { classes[on ? "add" : "delete"](name); } },
     add(child) { this.children.push(child); },
     replaceChildren(...children) { this.children = children; },
     addEventListener(type, listener) { this.listeners.set(type, listener); },
@@ -190,9 +192,10 @@ function controlsHarness(t, { visible = true, oldBrowser = false, previewMode = 
   const api = async (path, options = {}) => {
     calls.push({ path, body: options.body });
     if (path === "/api/siwc/accounts") {
-      return { accounts: current, pendingRegistrations: [], selectedRegistrationId: current[0]?.registrationId,
+      return { accounts: current, pendingRegistrations: pending, selectedRegistrationId: selectedId ?? null,
         previewMode, previewFixture };
     }
+    if (path === "/api/siwc/select") selectedId = options.body.registrationId;
     if (path === "/api/siwc/logout") {
       current = [{ ...current[0], session: "signed-out", generation: "fixture_generation_logout" }];
       return { revocation: "unconfirmed" };
@@ -201,9 +204,11 @@ function controlsHarness(t, { visible = true, oldBrowser = false, previewMode = 
     if (path === "/api/siwc/plan") current = [{ ...current[0], planEnabled: options.body.enabled }];
     return {};
   };
-  const controls = createSiwcControls({ root, api, onChange() {}, onLogin() {}, onError(error) { throw error; } });
+  const logins = [];
+  const controls = createSiwcControls({ root, api, onChange() {}, onLogin: (intent) => logins.push(intent),
+    onError(error) { throw error; } });
   return {
-    controls, field, calls, doc,
+    controls, field, calls, doc, logins,
     show() { visible = true; },
     releaseOperationLock() { doc.body.dataset.operationBusy = "false"; for (const callback of observers) callback(); },
   };
@@ -349,4 +354,243 @@ test("signing out moves focus to the account state once the button hides itself"
   assert.equal(harness.doc.activeElement, harness.field("state"));
   assert.equal(accountUiState(harness.controls.selected()), "signed-out");
   assert.ok(harness.field("status").textContent.length > 0);
+});
+
+const savedAccount = (extra) => ({ ...siwcAccount, registrationId: "fixture_registration_2", ...extra });
+
+test("an account that an installation uses can be chosen and signed in here too", async (t) => {
+  const installed = savedAccount({ ownership: "transferred" });
+  const harness = controlsHarness(t, { accounts: [siwcAccount, installed,
+    savedAccount({ registrationId: "fixture_registration_3", ownership: "handoff-pending" })] });
+  await harness.controls.load();
+  const picker = harness.field("account");
+  assert.deepEqual(picker.children.filter((option) => option.disabled).map((option) => option.value),
+    ["fixture_registration_3"], "only the unfinished transfer cannot be chosen");
+  picker.value = installed.registrationId;
+  await picker.fire("change");
+  assert.deepEqual(harness.calls.find(({ path }) => path === "/api/siwc/select").body, { registrationId: installed.registrationId });
+  assert.equal(harness.controls.selected().registrationId, installed.registrationId);
+  for (const name of ["grant", "resume", "pause", "logout"]) {
+    assert.equal(harness.field(name).hidden, true, `${name} belongs to the installation`);
+  }
+  assert.equal(harness.field("return").hidden, false);
+  await harness.field("return").fire("click");
+  assert.deepEqual(harness.logins, [{ purpose: "sign-in", registrationId: installed.registrationId }],
+    "it keeps its own registration instead of adding another app in ChatGPT");
+});
+
+test("a saved or unfinished sign-in leads before adding another ChatGPT account", async (t) => {
+  const pending = [{ registrationId: "fixture_pending_1", label: "Unfinished" }];
+  const unusable = { ...siwcAccount, hostReady: false };
+  for (const [name, options, lead] of [
+    ["nothing saved", { accounts: [] }, ["new"]],
+    ["an unfinished sign-in", { accounts: [], pending }, ["finish"]],
+    ["saved, none chosen", { selectedId: null }, []],
+    ["saved and unfinished, none chosen", { selectedId: null, pending }, []],
+    ["signed out", { accounts: [{ ...siwcAccount, session: "signed-out" }], pending }, ["return"]],
+    ["expired", { accounts: [{ ...siwcAccount, session: "reauthorize" }] }, ["return"]],
+    ["no plan permission", { accounts: [{ ...siwcAccount, planPermission: "not-granted", planEnabled: false }] }, ["grant"]],
+    ["paused", { accounts: [{ ...siwcAccount, planEnabled: false }] }, ["resume"]],
+    ["in use", {}, []],
+    ["used by an installation", { accounts: [savedAccount({ ownership: "transferred" })] }, []],
+    ["unusable here", { accounts: [unusable] }, ["new"]],
+    ["unusable here, another one saved", { accounts: [unusable, savedAccount()] }, []],
+  ]) {
+    const harness = controlsHarness(t, options);
+    await harness.controls.load();
+    assert.deepEqual(["new", "finish", "return", "grant", "resume"]
+      .filter((field) => harness.field(field).classes.has("rm-button--primary")), lead, name);
+    for (const field of lead) assert.equal(harness.field(field).disabled, false, name);
+  }
+  const unfinished = controlsHarness(t, { accounts: [], pending });
+  await unfinished.controls.load();
+  unfinished.field("pending").value = pending[0].registrationId;
+  await unfinished.field("finish").fire("click");
+  assert.deepEqual(unfinished.logins, [{ purpose: "sign-in", registrationId: pending[0].registrationId }]);
+});
+
+const ATTEMPT_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const REFRESH = { path: "/api/siwc/vps/refresh", account: siwcAccount, place: "root@new.example:22",
+  body: { containerName: "n8n", networkName: "private", registrationId: siwcAccount.registrationId } };
+
+// The refresh dialog with fake tabs, timers and server. `answer` replies to each request.
+function refreshHarness(t, answer) {
+  const previous = { document: globalThis.document, window: globalThis.window };
+  const tabs = [];
+  globalThis.document = { activeElement: null, createElement: (tag) => new Element(tag) };
+  globalThis.window = { open() {
+    const tab = { closed: false, close() { this.closed = true; }, location: { replace: (url) => { tab.url = url; } } };
+    tabs.push(tab);
+    return tab;
+  } };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => {
+    t.mock.timers.reset();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  });
+  const dialog = Object.assign(new Element("dialog"), { id: "siwc-refresh", open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; this.listeners.get("close")(); } });
+  const calls = [];
+  const { open } = createSiwcRefresh({ root: dialog, api: async (path, { body } = {}) => {
+    calls.push({ path, ...(body && { body }) });
+    return answer(path, body);
+  } });
+  const [start, cancel] = dialog.children.at(-1).children;
+  const settle = () => new Promise(setImmediate);
+  return {
+    dialog, tabs, calls, start, settle,
+    // Opens the dialog and keeps what it resolves to in `result`.
+    open(request = REFRESH) {
+      const opened = { result: undefined };
+      void open(request).then((value) => { opened.result = value; });
+      return opened;
+    },
+    press: () => { start.listeners.get("click")(); return settle(); },
+    // Cancel is a button; Escape closes the dialog natively.
+    leave: { Cancel: () => cancel.fire("click"), Escape: () => { dialog.close(); return settle(); } },
+    poll: () => { t.mock.timers.tick(1_000); return settle(); },
+    text: () => dialog.children.map((child) => child.textContent).join(" "),
+    status: () => dialog.children.find((child) => child.attributes.role === "status").textContent,
+    sent: (path) => calls.filter((call) => call.path === path),
+  };
+}
+
+test("the refresh dialog names account and server, sends the exact request and waits until it is saved", async (t) => {
+  let status = "pending";
+  const harness = refreshHarness(t, (path) => path === REFRESH.path
+    ? { attemptId: ATTEMPT_ID, launchMode: "same-browser" } : { status, attemptId: ATTEMPT_ID });
+  const opened = harness.open();
+  assert.equal(harness.dialog.open, true);
+  assert.ok(harness.text().includes(siwcAccount.email) && harness.text().includes(REFRESH.place));
+  assert.match(harness.text(), /in the background/u, "n8n can use the plan with nobody present");
+  await harness.settle();
+  assert.deepEqual(harness.calls, [], "nothing is sent before the owner confirms");
+
+  await harness.press();
+  assert.deepEqual(harness.calls[0], { path: REFRESH.path,
+    body: { ...REFRESH.body, launchMode: "same-browser", confirmed: true } });
+  assert.equal(harness.tabs[0].url, `/__relmio/oauth/launch/${ATTEMPT_ID}`);
+  await harness.poll();
+  assert.equal(harness.dialog.open, true);
+  assert.equal(opened.result, undefined, "a pending sign-in is not a refreshed one");
+
+  status = "success";
+  await harness.poll();
+  assert.equal(opened.result, true);
+  assert.equal(harness.dialog.open, false);
+  assert.equal(harness.tabs[0].closed, false);
+  assert.deepEqual(harness.sent("/api/oauth/cancel"), []);
+
+  const plain = harness.text();
+  harness.open({ ...REFRESH, stopped: true, account: { ...siwcAccount, email: undefined } });
+  assert.ok(harness.text().includes(siwcAccount.label), "an account without an email is named by its label");
+  assert.match(harness.text(), /starts the stopped connection/u);
+  assert.doesNotMatch(plain, /starts the stopped connection/u);
+  assert.match(harness.text(), /n8n workflows there can then use this ChatGPT plan/u);
+  await harness.leave.Cancel();
+  harness.open({ ...REFRESH, path: "/api/local/siwc/refresh", place: "this computer" });
+  assert.match(harness.text(), /can then use this ChatGPT plan/u);
+  assert.doesNotMatch(harness.text(), /n8n/u, "a Codex connection has no n8n workflows");
+});
+
+test("Cancel and Escape stop the exact sign-in attempt and report no refresh", async (t) => {
+  for (const way of ["Cancel", "Escape"]) {
+    await t.test(way, async (subtest) => {
+      let status = "pending";
+      const harness = refreshHarness(subtest, (path) => {
+        if (path === REFRESH.path) return { attemptId: ATTEMPT_ID, launchMode: "same-browser" };
+        if (path === "/api/oauth/cancel") status = "cancelled";
+        return { status, attemptId: ATTEMPT_ID };
+      });
+      const unused = harness.open();
+      await harness.leave[way]();
+      assert.equal(unused.result, false);
+      assert.deepEqual(harness.calls, [], "there was nothing to stop yet");
+
+      const opened = harness.open();
+      await harness.press();
+      await harness.leave[way]();
+      assert.equal(opened.result, false);
+      await harness.poll();
+      const count = harness.calls.length;
+      await harness.poll();
+      assert.equal(harness.calls.length, count, "a stopped sign-in is not polled any more");
+      assert.deepEqual(harness.sent("/api/oauth/cancel").map(({ body }) => body), [{ attemptId: ATTEMPT_ID }]);
+      assert.equal(harness.dialog.open, false);
+    });
+  }
+});
+
+test("an attempt that starts after the refresh dialog closed is stopped and never opens ChatGPT", async (t) => {
+  const started = Promise.withResolvers();
+  const harness = refreshHarness(t, (path) => path === REFRESH.path ? started.promise : { status: "cancelled", attemptId: ATTEMPT_ID });
+  const opened = harness.open();
+  await harness.press();
+  await harness.leave.Escape();
+  assert.equal(opened.result, false);
+  const later = harness.open({ ...REFRESH, place: "root@other.example:22" });
+  started.resolve({ attemptId: ATTEMPT_ID, launchMode: "same-browser" });
+  await harness.settle();
+  assert.deepEqual(harness.calls.slice(1), [{ path: "/api/oauth/cancel", body: { attemptId: ATTEMPT_ID } }]);
+  assert.equal(harness.tabs[0].url, undefined);
+  assert.equal(harness.tabs[0].closed, true);
+  assert.equal(later.result, undefined, "the dialog opened since then stays open");
+  assert.equal(harness.status(), "");
+  assert.equal(harness.start.disabled, false);
+});
+
+test("a refresh error stays in the dialog and the owner can try again, one attempt at a time", async (t) => {
+  const answers = [
+    () => { throw Object.assign(new Error("Another change is running on this server."), { code: "busy" }); },
+    () => ({ attemptId: ATTEMPT_ID, launchMode: "same-browser" }),
+    () => ({ attemptId: ATTEMPT_ID, launchMode: "same-browser" }),
+  ];
+  const statuses = [
+    { status: "error", error: "This is a different ChatGPT account.", code: "siwc_account_mismatch" }, { status: "success" }];
+  const harness = refreshHarness(t, (path) => path === REFRESH.path ? answers.shift()()
+    : path === "/api/oauth/cancel" ? {} : { ...statuses.shift(), attemptId: ATTEMPT_ID });
+  const opened = harness.open();
+  await harness.press();
+  assert.match(harness.status(), /Another change is running.*busy/u);
+  assert.equal(harness.tabs[0].closed, true, "the reserved tab does not stay open and empty");
+
+  await harness.press();
+  assert.match(harness.status(), /different ChatGPT account.*siwc_account_mismatch/u);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(opened.result, undefined);
+  assert.equal(harness.start.disabled, false);
+
+  const pressed = [harness.press(), harness.press()];
+  assert.equal(harness.start.disabled, true);
+  await Promise.all(pressed);
+  assert.equal(harness.sent(REFRESH.path).length, 3, "the second click of a pair sends nothing");
+  assert.equal(harness.tabs.length, 3);
+  assert.equal(opened.result, true);
+});
+
+test("a refresh the dialog can no longer follow is stopped, so it does not block the next try", async (t) => {
+  for (const reason of ["a lost status answer", "a closed tab"]) {
+    await t.test(reason, async (subtest) => {
+      let failing = true;
+      const harness = refreshHarness(subtest, (path) => {
+        if (path === REFRESH.path) {
+          if (failing && reason === "a closed tab") harness.tabs.at(-1).closed = true;
+          return { attemptId: ATTEMPT_ID, launchMode: "same-browser" };
+        }
+        if (path === "/api/oauth/status" && failing) throw new Error("The local wizard server is not reachable.");
+        return { status: "success", attemptId: ATTEMPT_ID };
+      });
+      const opened = harness.open();
+      await harness.press();
+      assert.deepEqual(harness.sent("/api/oauth/cancel").map(({ body }) => body), [{ attemptId: ATTEMPT_ID }]);
+      assert.equal(harness.dialog.open, true);
+      assert.ok(harness.status().length > 0);
+      failing = false;
+      await harness.press();
+      assert.equal(opened.result, true);
+    });
+  }
 });

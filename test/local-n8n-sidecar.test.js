@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import * as fs from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -16,6 +16,7 @@ import {
   changeLocalN8nCodexImages, discoverLocalN8nSidecarTargets, getLocalN8nCodexImagesStatus,
   getLocalN8nSidecarStatus, getLocalN8nSidecarUsage, installLocalN8nSidecar,
   inspectStoppedLocalN8nSiwcInstallation, manageLocalN8nSiwcInstallation, removeLocalN8nSidecar,
+  readLocalN8nSiwcConnection, renewLocalN8nSiwcSignIn, updateLocalN8nSiwcRuntime,
   resolveLocalN8nSidecarInstallRoot, reviewLocalN8nLegacyMigration,
   reviewLocalN8nSiwcReplacement, reviewLocalN8nSiwcResume, reconcileLocalN8nSiwcHandoff,
 } from "../src/services/local-n8n-sidecar-installer.js";
@@ -25,6 +26,7 @@ import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
 } from "../src/services/siwc-session.mjs";
 import { failLocalAcceptPreparation, withTestLocalSecurity } from "./helpers/local-security.js";
+import { signInAgain } from "./helpers/siwc-sign-in.js";
 import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
 const DOCKER_HOST = process.platform === "win32"
@@ -34,6 +36,8 @@ const NETWORK_ID = "b".repeat(64);
 const SIDECAR_ID = "c".repeat(64);
 const installId = "d".repeat(32);
 const projectName = `relmio-n8n-openai-oauth-${installId}`;
+const IMAGE_ID = `sha256:${"7".repeat(64)}`;
+const UPDATED_IMAGE_ID = `sha256:${"5".repeat(64)}`;
 const registrationId = "registration_local_n8n";
 const consent = {
   acceptedAt: "2026-10-04T00:00:00.000Z",
@@ -225,7 +229,12 @@ function fakeDocker(destinationRoot, {
   let maintenanceFault = null;
   let n8nStopped = false;
   let networkMissing = false;
+  let neverStarted = false;
+  let builtImage = IMAGE_ID;
+  let containerImage = IMAGE_ID;
   const projectName = `relmio-n8n-openai-oauth-${projectInstallId}`;
+  const localImage = `${projectName}:local`;
+  const tags = new Map([[localImage, IMAGE_ID]]);
   const labels = {
     "com.docker.compose.project": projectName,
     "io.relmio.managed": "true",
@@ -241,14 +250,14 @@ function fakeDocker(destinationRoot, {
     } } },
   };
   const sidecar = () => ({
-    Id: containerId, Image: `sha256:${"7".repeat(64)}`,
+    Id: containerId, Image: containerImage,
     Name: `/${projectName}-openai-oauth-1`,
     Config: { Image: `${projectName}:local`, Labels: { ...labels,
       "com.docker.compose.service": "openai-oauth" } },
     State: { Running: running, Paused: false, Health: { Status: "healthy" } },
     NetworkSettings: {
       Networks: { "relmio-test-assistant-shared": {
-        NetworkID: !running && (networkDrift || networkMissing) ? "" : NETWORK_ID, Aliases: ["n8n-openai-oauth"],
+        NetworkID: neverStarted || !running && (networkDrift || networkMissing) ? "" : NETWORK_ID, Aliases: ["n8n-openai-oauth"],
       } },
       Ports: { "10531/tcp": null },
     },
@@ -278,7 +287,7 @@ function fakeDocker(destinationRoot, {
       const service = model.services["openai-oauth"];
       assert.equal(service.build, undefined);
       assert.equal(service.pull_policy, "never");
-      assert.equal(service.image, `sha256:${"7".repeat(64)}`);
+      assert.equal(service.image, tagMissing ? containerImage : tags.get(localImage));
       assert.equal(service.user, "node");
       assert.equal(service.read_only, true);
       assert.equal(service.mem_limit, "512m");
@@ -331,9 +340,11 @@ function fakeDocker(destinationRoot, {
     if (args[0] === "image" && args[1] === "ls") {
       return ok(imageBuilt && !imageMissing && !tagMissing ? `${JSON.stringify({ Repository: projectName, Tag: "local" })}\n` : "");
     }
+    if (args[0] === "image" && args[1] === "tag") { tags.set(args[3], args[2]); return ok(""); }
+    if (args[0] === "image" && args[1] === "rm") return tags.delete(args[2]) ? ok("") : { code: 1, stdout: "", stderr: "No such image" };
     if (args[0] === "image" && args[1] === "inspect") {
-      if (imageMissing || (tagMissing && args.at(-1) !== `sha256:${"7".repeat(64)}`)) return { code: 1, stdout: "" };
-      if (args.includes("{{.Id}}")) return ok(`sha256:${"7".repeat(64)}`);
+      if (imageMissing || (tagMissing && args.at(-1) !== containerImage)) return { code: 1, stdout: "" };
+      if (args.includes("{{.Id}}")) return ok(tags.get(args.at(-1)) ?? IMAGE_ID);
       if (args.at(-1).startsWith("sha256:")) return ok(JSON.stringify({
         Id: maintenanceFault === "foreign-digest" ? `sha256:${"8".repeat(64)}` : args.at(-1),
         Labels: maintenanceFault === "foreign-image" ? { ...labels, "io.relmio.install": "e".repeat(32) } : labels,
@@ -346,7 +357,7 @@ function fakeDocker(destinationRoot, {
     if (joined.includes("ps --status running --services")) return ok(running ? "openai-oauth\n" : "");
     if (joined.includes("ps --format json openai-oauth") || joined.includes("ps --all --format json openai-oauth")) {
       return ok(JSON.stringify({ Name: `${projectName}-openai-oauth-1`, Service: "openai-oauth",
-        State: running ? "running" : "exited", Health: "healthy",
+        State: running ? "running" : neverStarted ? "created" : "exited", Health: neverStarted ? "" : "healthy",
         Publishers: [{ URL: publishedHostPort ? "0.0.0.0" : "",
           PublishedPort: publishedHostPort ? 10531 : 0 }] }));
     }
@@ -390,17 +401,33 @@ function fakeDocker(destinationRoot, {
         ? { code: 1, stdout: JSON.stringify({ error: { code: "request_interrupted" } }), stderr: "" }
         : ok(JSON.stringify({ data: [{ id: "selected-model" }] }));
     }
-    if (joined.includes("build openai-oauth")) { imageBuilt = true; return ok(""); }
+    if (joined.includes("build openai-oauth")) {
+      assert.equal(spec.timeoutMs, 600_000, "a build can take minutes");
+      imageBuilt = true; tags.set(localImage, builtImage);
+      return ok("");
+    }
+    if (joined.includes("rm --force openai-oauth")) {
+      assert.equal(running, false, "Compose removes only a stopped container");
+      installed = false;
+      return ok("");
+    }
+    if (joined.includes("up --no-start")) {
+      installed = true; neverStarted = true; containerImage = tags.get(localImage);
+      return ok("");
+    }
     if (joined.includes("run --rm --no-deps -T credential-seed")) { volumeReady = true; return ok(""); }
     if (joined.includes("up -d --wait")) {
       if (failStart) return { code: 1, stdout: "", stderr: "start failed" };
-      installed = true; running = true; return ok("");
+      installed = true; running = true; neverStarted = false; containerImage = tags.get(localImage);
+      return ok("");
     }
     if (joined.includes("stop --timeout 30 openai-oauth")) { running = false; return ok(""); }
     return ok("");
   };
   runner.calls = calls;
   runner.setVolumeName = name => { volumeName = name; };
+  runner.setBuiltImage = value => { builtImage = value; };
+  runner.docker = () => ({ container: installed ? containerImage : null, running, tags: Object.fromEntries(tags) });
   runner.isRunning = () => running;
   runner.setFailStart = value => { failStart = value; };
   runner.setRegistrationId = value => { selectedRegistrationId = value; };
@@ -1151,6 +1178,343 @@ test("sidecar freshness warns about old Node and ws and refuses resume before Do
   assert.equal((await remove()).removed, true);
 });
 
+const SESSION_MODULE = new URL("../src/services/siwc-session.mjs", import.meta.url).href;
+const renewedTokens = {
+  access_token: "fake-renewed-access", refresh_token: "fake-renewed-refresh", token_type: "Bearer", expires_in: 3600,
+  scope: "openid profile offline_access resource.invoke chatgpt.tokens.use.direct",
+};
+
+// The fake container runs the real renewal program against its own SIWC storage.
+async function runRenewal(spec, storageRoot) {
+  const child = spawn(process.execPath, ["--input-type=module", "-e",
+    spec.args.at(-1).replace("/app/services/siwc-session.mjs", SESSION_MODULE)], {
+    env: { ...process.env, N8N_OPENAI_OAUTH_HOME: storageRoot, RELMIO_RUNTIME_ID: installId, RELMIO_REGISTRATION_ID: registrationId },
+  });
+  child.stdin.end(spec.input);
+  const [stdout, stderr, code] = await Promise.all([
+    Array.fromAsync(child.stdout), Array.fromAsync(child.stderr), new Promise(done => child.once("close", done))]);
+  return { code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() };
+}
+
+async function installedBridge(t) {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker(destinationRoot);
+  await installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true }, deps(homeDirectory, runner));
+  const installRoot = await resolveLocalN8nSidecarInstallRoot({ homeDirectory, env: {} });
+  const renewals = [];
+  const docker = async spec => {
+    if (!spec.args.includes("--input-type=module")) return runner(spec);
+    runner.calls.push(spec);
+    renewals.push(spec);
+    return runRenewal(spec, destinationRoot);
+  };
+  const call = (operation, request, extra = {}) => operation({ registrationId, ...request }, { ...deps(homeDirectory, docker), ...extra });
+  const manage = async action => call(manageLocalN8nSiwcInstallation, { action, confirmed: true,
+    expectedGeneration: (await readRegistration({ storageRoot: destinationRoot, registrationId })).generation });
+  return {
+    homeDirectory, destinationRoot, installRoot, runner, docker, renewals,
+    status: () => getLocalN8nSidecarStatus(deps(homeDirectory, docker)),
+    record: () => readRegistration({ storageRoot: destinationRoot, registrationId }),
+    manage,
+    pause: () => manage("disable-plan"),
+    read: request => call(readLocalN8nSiwcConnection, request),
+    renew: (request, extra) => call(renewLocalN8nSiwcSignIn, { confirmed: true, tokens: renewedTokens, ...request }, extra),
+    update: (request, extra) => call(updateLocalN8nSiwcRuntime, { confirmed: true, ...request }, extra),
+  };
+}
+const dockerChanges = calls => calls.map(({ args }) => args[0] === "compose" ? args.slice(5) : args)
+  .filter(args => ["stop", "rm", "up", "build", "down"].includes(args[0]) || args[0] === "image" && ["tag", "rm"].includes(args[1]))
+  .map(args => args.join(" "));
+
+test("a running sidecar takes over a repeated sign-in without a restart, a new app or a new key", async t => {
+  const { installRoot, runner, record, renewals, read, renew } = await installedBridge(t);
+  const before = await record();
+  const files = await readFile(join(installRoot, "docker-compose.yml"), "utf8");
+  const from = runner.calls.length;
+  const connection = await read();
+  assert.deepEqual(connection, { registrationId, clientId: "oaiapp_local_n8n", issuer: before.identity.issuer,
+    subject: before.identity.subject, hostId: before.owner.hostId, generation: before.generation });
+  const { account } = await renew({ connection, identity: before.identity });
+  const after = await record();
+  assert.equal(account.generation, after.generation);
+  assert.equal(after.session.refreshToken, renewedTokens.refresh_token);
+  assert.deepEqual([after.clientId, after.owner, after.planEnabled], [before.clientId, before.owner, true]);
+  assert.deepEqual(renewals.map(({ args }) => args.slice(5, 9)), Array(2).fill(["exec", "-T", "openai-oauth", "node"]));
+  assert.deepEqual(dockerChanges(runner.calls.slice(from)), []);
+  assert.equal(await readFile(join(installRoot, "docker-compose.yml"), "utf8"), files);
+  assert.equal(JSON.stringify(runner.calls.slice(from).map(({ args }) => args)).includes("fake-renewed"), false);
+});
+
+test("a stopped sidecar takes over a repeated sign-in and is started afterwards", async t => {
+  const { runner, record, status, pause, renewals, read, renew } = await installedBridge(t);
+  await pause();
+  const connection = await read();
+  assert.equal(runner.isRunning(), false, "reading does not start it");
+  const from = runner.calls.length;
+  const { account } = await renew({ connection, identity: (await record()).identity });
+  assert.equal(account.planEnabled, true);
+  assert.equal(renewals.every(({ args }) => args.includes("run")), true);
+  const calls = runner.calls.slice(from).map(({ args }) => args);
+  assert.ok(calls.findIndex(args => args.includes("--input-type=module")) < calls.findIndex(args => args.includes("up")));
+  assert.deepEqual(dockerChanges(runner.calls.slice(from)),
+    ["up -d --wait --wait-timeout 90 --no-build --pull never --no-deps openai-oauth"]);
+  assert.equal((await status()).snapshot.auth.configured, true);
+});
+
+test("a sign-in renewal is refused for another account, an unconfirmed request or an outdated stopped sidecar", async t => {
+  const { installRoot, runner, record, pause, read, renew } = await installedBridge(t);
+  const { identity } = await record();
+  const connection = await read();
+  let from = runner.calls.length;
+  await assert.rejects(() => read({ registrationId: "registration_other" }), /not installed/u);
+  await assert.rejects(() => renew({ identity, connection: { ...connection, registrationId: "registration_other" } }), /not installed/u);
+  await assert.rejects(() => renew({ connection, identity: { ...identity, subject: "someone-else" } }), /different account/u);
+  await assert.rejects(() => renew({ connection, identity, confirmed: false }), /Confirm/u);
+  assert.equal(runner.calls.length, from, "nothing reached Docker");
+
+  // A changed generation is refused by the sidecar, and its answer never repeats what was sent.
+  const stale = { ...connection, generation: randomUUID() };
+  await assert.rejects(() => renew({ connection: stale, identity }), error => !/fake-renewed/u.test(`${error.stack}${error.cause}`));
+  assert.equal((await record()).session.refreshToken, "fake-local-refresh");
+
+  await pause();
+  const dockerfile = join(installRoot, "Dockerfile");
+  await writeFile(dockerfile, (await readFile(dockerfile, "utf8")).replace(/^FROM .+$/mu, "FROM node:24-bookworm-slim"));
+  from = runner.calls.length;
+  await assert.rejects(read, { code: "local_security_rebuild_required", message: /Update this connection/u });
+  assert.equal(runner.calls.slice(from).some(({ args }) => args.includes("run") || args.includes("up")), false);
+});
+
+const JOURNAL = ".runtime-update.json";
+async function runtimeFiles(root) {
+  const files = {};
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) files[join(entry.parentPath, entry.name).slice(root.length + 1)] = await readFile(join(entry.parentPath, entry.name), "utf8");
+  }
+  return files;
+}
+
+// What an earlier release left: one older file, and one that release did not have yet.
+async function outdatedBridge(t) {
+  const bridge = await installedBridge(t);
+  const current = await runtimeFiles(bridge.installRoot);
+  await writeFile(join(bridge.installRoot, "services", "siwc-handoff.mjs"), "// an earlier release\n", { mode: 0o600 });
+  await rm(join(bridge.installRoot, "services", "model-discovery.mjs"));
+  bridge.runner.setBuiltImage(UPDATED_IMAGE_ID);
+  return { ...bridge, current, outdated: await runtimeFiles(bridge.installRoot) };
+}
+const updatedDocker = running => ({ container: UPDATED_IMAGE_ID, running, tags: { [`${projectName}:local`]: UPDATED_IMAGE_ID } });
+const previousDocker = running => ({ container: IMAGE_ID, running, tags: { [`${projectName}:local`]: IMAGE_ID } });
+
+test("an outdated sidecar is offered an update and rebuilt in place, running or stopped", async t => {
+  for (const running of [true, false]) {
+    const { installRoot, runner, status, pause, update, record, current } = await outdatedBridge(t);
+    if (!running) await pause();
+    assert.equal((await status()).snapshot.runtimeUpdateAvailable, true);
+    await assert.rejects(() => update({ confirmed: false }), /Confirm/u);
+    await assert.rejects(() => update({ registrationId: "registration_other" }), /not installed/u);
+    const before = await record();
+    const from = runner.calls.length;
+    const result = await update();
+    assert.deepEqual([result.runtimeState, result.keyChanged, result.account.generation],
+      [running ? "running" : "stopped", false, before.generation]);
+    const changes = dockerChanges(runner.calls.slice(from));
+    assert.deepEqual(changes, [
+      `image tag ${IMAGE_ID} ${projectName}:previous`, "build openai-oauth", "stop --timeout 30 openai-oauth", "rm --force openai-oauth",
+      `up ${running ? "-d --wait --wait-timeout 90" : "--no-start"} --no-build --pull never --no-deps openai-oauth`,
+      `image rm ${projectName}:previous`,
+    ]);
+    assert.deepEqual(await runtimeFiles(installRoot), current, "this release's files, the same Compose file and marker, no journal");
+    assert.deepEqual(runner.docker(), updatedDocker(running));
+    const updated = await status();
+    assert.equal(updated.state, running ? "healthy" : "stopped");
+    assert.equal(Object.hasOwn(updated.snapshot, "runtimeUpdateAvailable"), false);
+    assert.deepEqual(await record(), before, "the update leaves the sign-in alone");
+
+    const again = runner.calls.length;
+    assert.equal((await update()).runtimeState, running ? "running" : "stopped");
+    assert.deepEqual(dockerChanges(runner.calls.slice(again)), [], "nothing left to update");
+  }
+});
+
+test("an expired sign-in does not block an update", async t => {
+  const { destinationRoot, runner, status, update, record } = await outdatedBridge(t);
+  await assert.rejects(() => getAccessToken({ storageRoot: destinationRoot, registrationId },
+    { runtimeId: installId, minValidityMs: 3_600_000 }, { fetchImpl: async url => url.endsWith("/oauth/token")
+      ? Response.json({ error: "invalid_grant" }, { status: 400 }) : fakeRevocationProvider(url) }));
+  assert.equal((await record()).session.reauthorize, true);
+  assert.equal((await status()).snapshot.auth.account.session, "reauthorize");
+  const { account } = await update();
+  assert.equal(account.session, "reauthorize");
+  assert.deepEqual(runner.docker(), updatedDocker(true));
+});
+
+test("a failed update puts the previous sidecar back, and reports an unknown outcome only when that fails too", async t => {
+  for (const running of [true, false]) {
+    for (const step of ["build", "up"]) {
+      const { installRoot, homeDirectory, runner, status, pause, docker, outdated, update } = await outdatedBridge(t);
+      if (!running) await pause();
+      const failing = async spec => {
+        if (!spec.args.includes(step)) return docker(spec);
+        // The new image never starts; the previous one still does.
+        if (step === "up" && runner.docker().tags[`${projectName}:local`] === IMAGE_ID) return docker(spec);
+        runner.calls.push(spec);
+        return { code: 1, stdout: "", stderr: "must-not-leak" };
+      };
+      const from = runner.calls.length;
+      await assert.rejects(() => update({}, deps(homeDirectory, failing)), error =>
+        !error.message.includes("must-not-leak") && !error.remoteOutcomeUnknown &&
+        (step === "build" ? /could not be built/u : /put the previous version back/u).test(error.message));
+      assert.deepEqual(await runtimeFiles(installRoot), outdated, `${step}: the old files are back, and no journal`);
+      assert.deepEqual(runner.docker(), previousDocker(running), step);
+      if (step === "build") {
+        assert.equal(dockerChanges(runner.calls.slice(from)).some(change => /^(?:stop|rm|up)/u.test(change)), false,
+          "a failed build leaves the container alone");
+      }
+      const after = await status();
+      assert.equal(after.state, running ? "healthy" : "stopped", step);
+      assert.equal(after.snapshot.runtimeUpdateAvailable, true, step);
+      await update();
+      assert.deepEqual(runner.docker(), updatedDocker(running), `${step}: a later update succeeds`);
+    }
+  }
+  const { homeDirectory, runner, status, docker, update } = await outdatedBridge(t);
+  await assert.rejects(() => update({}, deps(homeDirectory, async spec =>
+    spec.args.includes("up") ? { code: 1, stdout: "", stderr: "" } : docker(spec))), { remoteOutcomeUnknown: true });
+  assert.equal((await status()).snapshot.runtimeUpdateAvailable, true, "it stays on offer");
+  await update();
+  assert.deepEqual(runner.docker(), updatedDocker(true));
+});
+
+test("an update interrupted at any step is offered again, and the next one finishes or undoes it", async t => {
+  const steps = {
+    "keeping the old image": spec => spec.args.includes("tag"),
+    "writing the journal": (_, path) => path?.endsWith(JOURNAL),
+    "writing the first file": (_, path) => path?.endsWith("Dockerfile"),
+    "writing a later file": (_, path) => path?.endsWith("siwc-session.mjs"),
+    building: spec => spec.args.includes("build"),
+    stopping: spec => spec.args.includes("stop"),
+    removing: spec => spec.args.includes("rm") && spec.args.includes("compose"),
+    starting: spec => spec.args.includes("up"),
+    checking: spec => spec.args.includes("exec"),
+    "removing the journal": (_, path, removed) => removed && path.endsWith(JOURNAL),
+  };
+  const none = { args: [] };
+  await Promise.all(Object.entries(steps).flatMap(([step, stopsAt]) =>
+    [["before", "finish"], ["after", "undo"]].map(async ([when, next]) => {
+      const { installRoot, homeDirectory, runner, status, docker, outdated, current, update } = await outdatedBridge(t);
+      const label = `${when} ${step}`;
+      // From here on nothing more reaches Docker or the install folder, as if Relmio was killed.
+      let dead = false;
+      const killed = async (hit, run) => {
+        if (dead) throw new Error("killed");
+        if (!hit) return run();
+        if (when === "after") await run();
+        dead = true;
+        throw new Error("killed");
+      };
+      const inside = path => path.startsWith(installRoot);
+      await assert.rejects(() => update({}, { ...deps(homeDirectory, spec => killed(stopsAt(spec), () => docker(spec))),
+        fileSystem: { ...fs,
+          rename: (from, to) => inside(to) ? killed(stopsAt(none, to), () => fs.rename(from, to)) : fs.rename(from, to),
+          rm: (path, options) => inside(path) ? killed(stopsAt(none, path, true), () => fs.rm(path, options)) : fs.rm(path, options),
+        } }), label);
+      const finished = when === "after" && step === "removing the journal";
+      const interrupted = await status();
+      assert.equal(interrupted.snapshot.runtimeUpdateAvailable, finished ? undefined : true, label);
+      if (when === "before" && step === "starting") {
+        assert.equal(runner.docker().container, null, "no container is left at this step");
+      }
+
+      if (next === "finish") {
+        const result = await update();
+        assert.equal(result.runtimeState, "running", label);
+      } else if (!finished) {
+        await assert.rejects(() => update({}, deps(homeDirectory, async spec =>
+          spec.args.includes("build") ? { code: 1, stdout: "", stderr: "" } : docker(spec))), /could not be built/u, label);
+        assert.deepEqual(await runtimeFiles(installRoot), outdated, `${label}: the files of the old version`);
+        assert.deepEqual(runner.docker(), previousDocker(true), `${label}: its image and container`);
+        assert.equal((await status()).state, "healthy", label);
+        await update();
+      }
+      const files = await runtimeFiles(installRoot);
+      assert.deepEqual(Object.keys(files), Object.keys(current), `${label}: no journal or temporary file is left`);
+      assert.deepEqual(files, current, label);
+      assert.equal(runner.docker().container, UPDATED_IMAGE_ID, label);
+      const updated = await status();
+      assert.deepEqual([updated.state, updated.snapshot.runtimeUpdateAvailable], ["healthy", undefined], label);
+    })));
+});
+
+test("a power cut during an update leaves no empty file: each one is on disk before it takes its name", async t => {
+  const { installRoot, update } = await outdatedBridge(t);
+  const flushed = new Set();
+  const replaced = [];
+  await update({}, { fileSystem: { ...fs,
+    writeFile: (path, data, options) => {
+      if (options?.flush) flushed.add(path);
+      return fs.writeFile(path, data, options);
+    },
+    rename: (from, to) => {
+      if (to.startsWith(installRoot)) replaced.push({ name: to.slice(installRoot.length + 1), flushed: flushed.has(from) });
+      return fs.rename(from, to);
+    },
+  } });
+  assert.deepEqual(replaced.filter(file => !file.flushed), []);
+  assert.ok(replaced.some(({ name }) => name === JOURNAL) && replaced.length > 1);
+});
+
+test("a pause or sign-out during an unfinished update also counts for the update, finished or undone", async t => {
+  for (const action of ["disable-plan", "sign-out"]) for (const next of ["finished", "undone"]) {
+    const { installRoot, homeDirectory, runner, docker, manage, outdated, update } = await outdatedBridge(t);
+    let gone = false;
+    await assert.rejects(() => update({}, deps(homeDirectory, async spec => {
+      gone ||= spec.args.includes("build");
+      if (gone) throw new Error("Docker is not running");
+      return docker(spec);
+    })), { remoteOutcomeUnknown: true });
+    assert.equal(runner.docker().running, true, "the old sidecar still runs");
+    assert.equal((await manage(action)).runtimeStopped, true);
+    if (next === "undone") {
+      await assert.rejects(() => update({}, deps(homeDirectory, async spec =>
+        spec.args.includes("build") ? { code: 1, stdout: "", stderr: "" } : docker(spec))), /could not be built/u);
+      assert.deepEqual(await runtimeFiles(installRoot), outdated);
+      assert.deepEqual(runner.docker(), previousDocker(false), action);
+    }
+    assert.equal((await update()).runtimeState, "stopped", `${action}, ${next}`);
+    assert.deepEqual(runner.docker(), updatedDocker(false));
+  }
+
+  const { installRoot, manage } = await installedBridge(t);
+  const files = await runtimeFiles(installRoot);
+  await manage("disable-plan");
+  assert.deepEqual(await runtimeFiles(installRoot), files, "without an unfinished update nothing is written");
+});
+
+test("plan use waits for an update that did not finish, and a replaced installation ignores its record", async t => {
+  const { installRoot, homeDirectory, runner, docker, status, pause, record, update } = await outdatedBridge(t);
+  await pause();
+  await assert.rejects(() => update({}, deps(homeDirectory, async spec => {
+    if (spec.args.includes("build") || spec.args[0] === "image" && spec.args[1] === "tag" && spec.args[3].endsWith(":local")) throw new Error("killed");
+    return docker(spec);
+  })), { remoteOutcomeUnknown: true });
+  const from = runner.calls.length;
+  await assert.rejects(async () => manageLocalN8nSiwcInstallation({ registrationId, action: "enable-plan", confirmed: true,
+    backgroundConsent: true, expectedGeneration: (await record()).generation }, deps(homeDirectory, docker)),
+  { code: "local_security_rebuild_required", message: /did not finish/u });
+  assert.equal(runner.calls.length, from);
+  const path = join(installRoot, JOURNAL);
+  const journal = JSON.parse(await readFile(path, "utf8"));
+  for (const change of [{ imageId: "latest" }, { files: { "../outside": null } }, { running: "yes" }]) {
+    await writeFile(path, JSON.stringify({ ...journal, ...change }));
+    await assert.rejects(() => update(), /record of an unfinished update is invalid/u);
+  }
+  await writeFile(path, JSON.stringify({ ...journal, installId: "e".repeat(32) }));
+  const { runtimeState } = await update();
+  assert.equal(runtimeState, "stopped");
+  assert.equal(Object.hasOwn((await status()).snapshot, "runtimeUpdateAvailable"), false);
+});
+
 test("sidecar reconciliation checks the receipt with an image-only helper", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const runner = fakeDocker(destinationRoot, { rejectAccept: true });
@@ -1795,6 +2159,52 @@ test("local n8n post-transfer resume rotates bearer without another export", asy
   assert.equal(result.account.ownerRuntimeId, installId);
   assert.equal(result.runtimeState, "running");
   assert.equal(runner.calls.filter(call => call.args.at(-1) === "accept").length, 1);
+});
+
+test("a local n8n start that failed is finished after its account signed in here again, without a second transfer", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker(destinationRoot, { failStart: true });
+  const install = request => installLocalN8nSidecar({ registration, backgroundConsent: consent, confirmed: true, ...request },
+    deps(homeDirectory, runner));
+  assert.equal((await install({ plan })).runtimeState, "stopped");
+  assert.equal((await readRegistration(registration)).handoff.state, "transferred");
+  runner.setFailStart(false);
+
+  await signInAgain(registration, renewedTokens);
+  const here = await readRegistration(registration);
+  assert.equal(here.handoff.state, "owned");
+  const resume = await reviewLocalN8nSiwcResume({ registration }, deps(homeDirectory, runner));
+  assert.equal((await install({ plan: resume.plan, resume })).runtimeState, "running");
+  assert.equal((await getLocalN8nSidecarStatus(deps(homeDirectory, runner))).state, "healthy");
+  assert.equal(runner.calls.filter(call => call.args.at(-1) === "accept").length, 1);
+  assert.deepEqual(await readRegistration(registration), here, "this computer keeps its own sign-in");
+});
+
+test("an account that moved to another n8n before is still transferred when an interrupted local installation resumes", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const install = (request, home, docker) => installLocalN8nSidecar({ registration, backgroundConsent: consent, confirmed: true, ...request },
+    deps(home, docker));
+  const elsewhere = join(dirname(homeDirectory), "elsewhere");
+  await mkdir(elsewhere);
+  await install({ plan }, elsewhere, fakeDocker(`${destinationRoot}-elsewhere`));
+  const authBinding = await signInAgain(registration, renewedTokens);
+
+  // This installation is interrupted once its host ID is recorded, before it receives anything.
+  const runner = fakeDocker(destinationRoot);
+  const accepted = () => runner.calls.filter(call => call.args.at(-1) === "accept").length;
+  await assert.rejects(install({ plan: { ...plan, authBinding } }, homeDirectory, async spec => {
+    const result = await runner(spec);
+    if (spec.args.at(-1) === "host") runner.setImageMissing(true);
+    return result;
+  }), { code: "local_image_missing" });
+  assert.equal(accepted(), 0);
+  runner.setImageMissing(false);
+
+  const resume = await reviewLocalN8nSiwcResume({ registration }, deps(homeDirectory, runner));
+  assert.equal(resume.stage, "prepared");
+  const result = await install({ plan: resume.plan, resume }, homeDirectory, runner);
+  assert.deepEqual([result.runtimeState, accepted()], ["running", 1]);
+  assert.equal((await readRegistration(registration)).handoff.state, "transferred");
 });
 
 test("local n8n post-receipt checkpoint failure keeps committed key", async t => {

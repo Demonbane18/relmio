@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import test from 'node:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { isOpenAiAuthorizationUrl } from '../src/browser.js';
 import { getAuthStatus, listAuthRegistrations, startOAuthLogin } from '../src/services/oauth.js';
 import {
   acceptAuthHandoff, ensureSiwcHost, finishAuthHandoff, prepareAuthHandoff,
@@ -372,6 +373,30 @@ test('cancellation invalidates an in-flight code exchange before credential comm
   await f.callbackPage();
 });
 
+test('a lost connection or timeout does not lose a sign-in that ChatGPT already approved', async t => {
+  const neverMade = () => new TypeError('fetch failed', { cause: Object.assign(new Error('connect ETIMEDOUT'), { syscall: 'connect', code: 'ETIMEDOUT' }) });
+  const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const reset = () => new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { syscall: 'read', code: 'ECONNRESET' }) });
+  for (const [name, failure, repeated] of [['never made', neverMade, true], ['timeout', timedOut, true], ['reset', reset, false]]) {
+    await t.test(name, async t => {
+      const f = await fixture(t);
+      const forms = [];
+      const attempt = await startOAuthLogin({ storageRoot: f.storageRoot, runtimeId: 'local' }, { ...f,
+        fetchImpl: async (url, options) => {
+          if (url !== discovery.token_endpoint) return f.fetchImpl(url, options);
+          forms.push(String(options.body));
+          if (forms.length === 1) throw failure();
+          return f.fetchImpl(url, options);
+        } });
+      if (repeated) assert.equal((await attempt.completion).identity, 'verified');
+      else await assert.rejects(attempt.completion, /could not be verified/u);
+      assert.equal(forms.length, repeated ? 2 : 1);
+      assert.equal(new Set(forms).size, 1, 'the same code and verifier');
+      await f.callbackPage();
+    });
+  }
+});
+
 test('cancellation during atomic commit clears any committed tokens before it completes', async t => {
   let entered, release, held = false;
   const reached = new Promise(resolve => { entered = resolve; });
@@ -456,8 +481,8 @@ test('invalid_grant after issued client registration retries with the saved clie
   assert.equal((await listAuthRegistrations({ storageRoot: f.storageRoot })).length, 1);
 });
 
-test('verified loopback reauthorization preserves an accepted receipt without exposing recovery proofs or tokens in account status', async t => {
-  const f = await fixture(t);
+// Signs in here and starts to move that connection to another host. `finish` completes the move.
+async function movedConnection(t, f) {
   const destinationRoot = await fs.mkdtemp(join(tmpdir(), 'relmio-siwc-oauth-destination-'));
   t.after(() => fs.rm(destinationRoot, { recursive: true, force: true }));
   const attempt = await startOAuthLogin({ storageRoot: f.storageRoot, runtimeId: 'local' }, f);
@@ -470,13 +495,164 @@ test('verified loopback reauthorization preserves an accepted receipt without ex
     expectedGeneration: enabled.generation, target, backgroundConsent: false,
   });
   const pending = await readPendingAuthHandoff(source);
-  const contents = await readAuthHandoff(source, {
-    handoffId: prepared.handoffId, expectedGeneration: enabled.generation,
-  });
-  const accepted = await acceptAuthHandoff({ storageRoot: destinationRoot, runtimeId: 'local',
-    expectedRegistrationId: first.registrationId, expectedTarget: target, contents });
-  await finishAuthHandoff(source, { handoffId: prepared.handoffId, receipt: accepted.receipt });
   const destination = { storageRoot: destinationRoot, registrationId: first.registrationId };
+  return { source, destination, target, pending, async finish() {
+    const contents = await readAuthHandoff(source, {
+      handoffId: prepared.handoffId, expectedGeneration: enabled.generation,
+    });
+    const accepted = await acceptAuthHandoff({ storageRoot: destinationRoot, runtimeId: 'local',
+      expectedRegistrationId: first.registrationId, expectedTarget: target, contents });
+    await finishAuthHandoff(source, { handoffId: prepared.handoffId, receipt: accepted.receipt });
+    return accepted;
+  } };
+}
+
+test('a connection that moved to a server signs in here again with its own app; an unfinished move does not', async t => {
+  const f = await fixture(t);
+  const { source, destination, finish } = await movedConnection(t, f);
+  let opened = 0;
+  const signIn = () => startOAuthLogin({ ...source, runtimeId: 'local' },
+    { ...f, openAuthorization: value => { opened++; return f.openAuthorization(value); } });
+  await assert.rejects(signIn(), /another runtime/u);
+  assert.equal(opened, 0);
+  await finish();
+  const onServer = await readRegistration(destination);
+  const account = await (await signIn()).completion;
+  await f.callbackPage();
+  assert.deepEqual([account.registrationId, account.ownership, account.planEnabled], [source.registrationId, 'owned', true]);
+  const { searchParams, href } = f.authorization();
+  assert.equal(searchParams.get('client_id'), clientId);
+  assert.equal(searchParams.get('ext_agent_host_id'), account.ownerHostId);
+  assert.notEqual(account.ownerHostId, onServer.owner.hostId);
+  assert.equal(searchParams.get('login_hint'), 'person@example.test');
+  assert.equal(searchParams.has('agent_name_hint'), false);
+  assert.equal(isOpenAiAuthorizationUrl(href), true, 'the browser helper opens it');
+  assert.deepEqual(await readRegistration(destination), onServer, 'the server keeps its own sign-in');
+});
+
+const installedConnection = Object.freeze({ registrationId: 'installed-registration', clientId, issuer, subject: 'verified-subject',
+  email: 'owner@example.test', hostId: 'urn:uuid:912eb843-21f6-4e5d-962c-a11390686d62', generation: '68f572d8-2b56-4ef2-a6c2-7791078a1161' });
+const installedAccount = Object.freeze({ registrationId: installedConnection.registrationId, session: 'connected' });
+
+// Starts the sign-in of a connection installed elsewhere. This computer has no store for it.
+async function installedSignIn(f, { save = async () => installedAccount, connection = installedConnection, ...options } = {}, deps = {}) {
+  const saves = [];
+  const storageRoot = join(f.storageRoot, 'absent');
+  const attempt = await startOAuthLogin({ storageRoot, registrationId: connection.registrationId, ...options,
+    installed: { connection, save: async result => { saves.push(result); return save(result); } } }, { ...f, ...deps });
+  return { attempt, saves, assertNothingStored: () => assert.rejects(fs.access(storageRoot), { code: 'ENOENT' }) };
+}
+
+test('an installed connection signs in again with its own app and host, and only it receives the tokens', async t => {
+  const f = await fixture(t);
+  const { attempt, saves, assertNothingStored } = await installedSignIn(f);
+  assert.equal(await attempt.completion, installedAccount);
+  const { searchParams, href } = f.authorization();
+  assert.deepEqual(['client_id', 'ext_agent_host_id', 'login_hint', 'agent_name_hint', 'prompt'].map(name => searchParams.get(name)),
+    [clientId, installedConnection.hostId, installedConnection.email, null, null]);
+  assert.equal(isOpenAiAuthorizationUrl(href), true, 'the browser helper opens it');
+  assert.equal(saves.length, 1);
+  assert.deepEqual(saves[0].identity, { issuer, subject: 'verified-subject', email: 'person@example.test' });
+  assert.equal(saves[0].tokens.refresh_token, 'opaque-secret-refresh');
+  await assertNothingStored();
+  assert.equal(JSON.stringify(attempt).includes('opaque-secret'), false);
+  assert.equal((await f.callbackPage()).includes('opaque-secret'), false);
+
+  const { email, ...withoutEmail } = installedConnection;
+  assert.ok(email);
+  await (await installedSignIn(f, { connection: withoutEmail, purpose: 'enable-plan' })).attempt.completion;
+  assert.equal(f.authorization().searchParams.has('login_hint'), false);
+  assert.equal(f.authorization().searchParams.get('prompt'), 'consent');
+  assert.equal(isOpenAiAuthorizationUrl(f.authorization().href), true);
+  await f.callbackPage();
+});
+
+test('a failed save on the installed connection keeps its own reason, and nothing is stored here', async t => {
+  const f = await fixture(t);
+  const failure = Object.assign(new Error('The installed connection changed. Check it again.'),
+    { recovery: 'review-again', remoteOutcomeUnknown: true });
+  const { attempt, assertNothingStored } = await installedSignIn(f, { save: async () => { throw failure; } });
+  await assert.rejects(attempt.completion, error => error === failure && error.recovery === 'review-again' &&
+    error.message === 'The installed connection changed. Check it again.');
+  await assertNothingStored();
+  await f.callbackPage();
+});
+
+test('another ChatGPT account is named as the reason and never replaces a sign-in, here or installed', async t => {
+  const f = await fixture(t);
+  const account = await (await startOAuthLogin({ storageRoot: f.storageRoot, runtimeId: 'local' }, f)).completion;
+  await f.callbackPage();
+  const registration = { storageRoot: f.storageRoot, registrationId: account.registrationId };
+  const before = await readRegistration(registration);
+  f.setSubject('another-workspace');
+  const mismatch = { code: 'siwc_account_mismatch', safeOAuth: true };
+  await assert.rejects((await startOAuthLogin({ ...registration, runtimeId: 'local' }, f)).completion, mismatch);
+  await f.callbackPage();
+  assert.deepEqual(await readRegistration(registration), before);
+  const { attempt, saves } = await installedSignIn(f);
+  await assert.rejects(attempt.completion, mismatch);
+  assert.deepEqual(saves, []);
+  await f.callbackPage();
+});
+
+test('a cancelled sign-in never reaches the installed connection, but one it already saves is kept', async t => {
+  const gate = () => {
+    const parts = {};
+    parts.reached = new Promise(resolve => { parts.enter = resolve; });
+    parts.open = new Promise(resolve => { parts.release = resolve; });
+    return parts;
+  };
+  const waiting = await fixture(t);
+  const before = await installedSignIn(waiting, { launchMode: 'same-browser' });
+  await before.attempt.cancel();
+  await assert.rejects(before.attempt.completion, /cancelled/u);
+  assert.deepEqual([waiting.tokenExchanges(), before.saves], [0, []]);
+
+  const exchange = gate();
+  const exchanging = await fixture(t, { tokenDelay: async () => { exchange.enter(); await exchange.open; } });
+  const during = await installedSignIn(exchanging);
+  await exchange.reached;
+  const stopping = during.attempt.cancel();
+  exchange.release();
+  await stopping;
+  await assert.rejects(during.attempt.completion, /cancelled/u);
+  assert.deepEqual(during.saves, []);
+  await exchanging.callbackPage();
+
+  const save = gate();
+  const saving = await fixture(t);
+  const after = await installedSignIn(saving, { save: async () => { save.enter(); await save.open; return installedAccount; } });
+  await save.reached;
+  let stopped = false;
+  const tooLate = after.attempt.cancel().then(() => { stopped = true; });
+  await new Promise(setImmediate);
+  assert.equal(stopped, false, 'a stop waits for the running save');
+  save.release();
+  await tooLate;
+  assert.equal(await after.attempt.completion, installedAccount);
+  await saving.callbackPage();
+});
+
+test('a cancel reaches a save that still waits for its turn, which can then stop without storing anything', async t => {
+  const f = await fixture(t);
+  const waiting = Promise.withResolvers();
+  const { attempt, assertNothingStored } = await installedSignIn(f, { save: ({ signal }) => new Promise((resolve, reject) => {
+    waiting.resolve(signal);
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }) });
+  const signal = await waiting.promise;
+  assert.equal(signal?.aborted, false);
+  await attempt.cancel();
+  assert.equal(signal.aborted, true);
+  await assert.rejects(attempt.completion, { message: 'ChatGPT sign-in was cancelled.', cancelled: true });
+  await assertNothingStored();
+  await f.callbackPage();
+});
+
+test('verified loopback reauthorization preserves an accepted receipt without exposing recovery proofs or tokens in account status', async t => {
+  const f = await fixture(t);
+  const { source, destination, target, pending, finish } = await movedConnection(t, f);
+  const accepted = await finish();
   const renewed = await startOAuthLogin({ ...destination, runtimeId: 'local' }, f);
   const account = await renewed.completion;
   await f.callbackPage();

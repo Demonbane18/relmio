@@ -105,7 +105,8 @@ test("dashboard rejects unauthorized provider actions and unknown services", asy
     actions: ["sign-in-grok-build", "sign-out-grok-build", "remove-owned-supergrok"],
   });
   const normalized = normalize(snapshot);
-  assert.deepEqual(Array.from(normalized.services[0].actions), codex.actions);
+  // The server refuses a second copy of an installed ChatGPT connection, so the page offers no Set up for it.
+  assert.deepEqual(Array.from(normalized.services[0].actions), codex.actions.filter((action) => action !== "setup"));
   assert.deepEqual(Array.from(normalized.services[2].actions), grok.actions);
   assert.deepEqual(Array.from(normalized.services[6].actions), n8nGrok.actions);
   const partial = structuredClone(snapshot);
@@ -139,7 +140,7 @@ test("dashboard accepts a migrated bridge without offering removal", async () =>
   });
   const normalized = normalize(snapshot).services[4];
   assert.equal(normalized.snapshot.removalBlockedReason, "legacy-archive");
-  assert.deepEqual(Array.from(normalized.actions), ["setup"]);
+  assert.deepEqual(Array.from(normalized.actions), []);
   bridge.actions.push("remove");
   assert.throws(() => normalize(snapshot));
 });
@@ -160,9 +161,173 @@ test("sidecar freshness survives dashboard validation without losing its recover
   });
   const normalized = normalize(snapshot).services[4];
   assert.deepEqual(Array.from(normalized.snapshot.securityRebuild), ["node-base", "codex-ws"]);
-  assert.deepEqual(Array.from(normalized.actions), ["setup"]);
+  assert.deepEqual(Array.from(normalized.actions), ["update-chatgpt"]);
   bridge.snapshot.securityRebuild = ["untrusted-status-text"];
   assert.throws(() => normalize(snapshot));
+  delete bridge.snapshot.securityRebuild;
+  bridge.snapshot.runtimeUpdateAvailable = "yes";
+  assert.throws(() => normalize(snapshot));
+  snapshot.services[4] = oauthOnlySnapshot().services[4];
+  Object.assign(snapshot.services[2], { managed: true, state: "healthy",
+    actions: ["sign-in-grok-build", "sign-out-grok-build", "rotate-local-capability"],
+    snapshot: { target: "xai-grok-build", endpoint: "http://127.0.0.1:14502/", canRotateCredential: true,
+      auth: { configured: true, disclosure: "rotate-only" }, runtimeUpdateAvailable: true } });
+  assert.throws(() => normalize(snapshot), "only a ChatGPT connection is updated in place");
+});
+
+// One installed ChatGPT connection as the server sends it, with the exact actions the server verified.
+function chatgptService(target, serviceState, { account = {}, ...extra } = {}) {
+  const snapshot = oauthOnlySnapshot();
+  const service = snapshot.services.find((item) => item.target === target);
+  const sidecar = target === "n8n-openai-oauth";
+  const live = serviceState === "healthy" ? { ...siwcAccount, ...account } : null;
+  Object.assign(service, { managed: true, state: serviceState, snapshot: {
+    target, endpoint: { "codex-chatgpt": "ws://127.0.0.1:14500/", "codex-chat": "http://127.0.0.1:14501/" }[target]
+      ?? "http://n8n-openai-oauth:10531/v1",
+    registrationId: siwcAccount.registrationId, migrationRequired: false,
+    auth: { configured: live?.session === "connected" && live.planEnabled, ...(live ? { account: live } : {}),
+      disclosure: sidecar ? "server-managed" : "rotate-only" },
+    ...(sidecar ? { canRefreshCredential: false, canRemove: true } : { canRotateCredential: true }), ...extra },
+  actions: [...(serviceState === "stopped" ? ["inspect-stopped-chatgpt"] : []),
+    ...(live ? ["setup", "sign-out-chatgpt", ...(live.planEnabled ? ["disable-chatgpt-plan"] : []),
+      ...(sidecar ? [] : ["rotate-local-capability"])] : []), ...(sidecar ? ["remove"] : [])] });
+  return snapshot;
+}
+
+// The real snapshot checks, row, detail card and action dispatch.
+function chatgptCards(script, { saved = true } = {}) {
+  const createElement = (tagName) => ({
+    tagName, attributes: new Map(), children: [], dataset: {}, listeners: {}, disabled: false, hidden: false, text: "",
+    get textContent() { return this.text + this.children.map((child) => typeof child === "string" ? child : child.textContent).join(""); },
+    set textContent(value) { this.text = value; this.children = []; },
+    get childElementCount() { return this.children.length; },
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.text = ""; this.children = children; },
+    setAttribute(name, value) { this.attributes.set(name, value); },
+    addEventListener(name, listener) { this.listeners[name] = listener; },
+    focus() {},
+  });
+  const nodes = new Map();
+  const element = (id) => nodes.get(id) ?? nodes.set(id, createElement("div")).get(id);
+  const events = [];
+  const state = { dashboardBusy: false, dashboardSnapshot: {} };
+  const page = runInNewContext([
+    sourceBetween(script, "const DASHBOARD_STATES", "\nconst messageBox"),
+    sourceBetween(script, "function dashboardContractError()", "\nfunction isDashboardSnapshotStale"),
+    sourceBetween(script, "function appendDashboardFact", "\nfunction dashboardComponentSummary"),
+    sourceBetween(script, "async function runDashboardAction", "\nfunction renderDashboardCompactService"),
+    sourceBetween(script, "const CHATGPT_REFRESHED", "\n// Shows what the connection confirmed"),
+    "({ normalize: normalizeDashboardSnapshot, row: renderDashboardServiceRow, detail: renderDashboardServiceDetail });",
+  ].join("\n"), {
+    URL, normalizeSiwcAccount, element, state, document: { createElement, querySelectorAll: () => [] },
+    hasExactKeys: (value, keys) => Boolean(value) && typeof value === "object" && !Array.isArray(value) &&
+      Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key)),
+    isDashboardSnapshotStale: () => false, renderFooterForTarget() {}, dashboardToWizardTarget: (target) => target,
+    siwcRefresh: { async open(request) { events.push({ open: request }); return saved; } },
+    async enterDashboardView() { events.push("reload"); element("dashboard-service-detail-copy").textContent = "Reloaded"; },
+    async enterSetupView(target, options) { events.push({ setup: target, options }); },
+    showDashboardSiwcOwner: (service) => events.push({ panel: service.target }), renderDashboardFailure() {},
+  });
+  // What the row and the card of one connection show, and a press on one of the card's buttons.
+  return { events, element, state, show(snapshot, target) {
+    const service = page.normalize(snapshot).services.find((item) => item.target === target);
+    const row = page.row(service, { selected: true, stale: false });
+    page.detail(service);
+    const buttons = element("dashboard-service-actions").children;
+    return {
+      row: row.children[0].children[1].children[1].textContent.split(" · ")[0],
+      quick: row.children[1]?.children[0]?.textContent,
+      copy: element("dashboard-service-detail-copy").textContent,
+      actions: buttons.map((button) => button.textContent),
+      press: async (label) => {
+        buttons.find((button) => button.textContent === label).listeners.click();
+        await new Promise((resolve) => setImmediate(resolve));
+      },
+    };
+  } };
+}
+
+const CHATGPT_TARGETS = ["n8n-openai-oauth", "codex-chatgpt", "codex-chat"];
+const REFRESH = "Refresh ChatGPT sign-in";
+const UPDATE = "Update this connection";
+
+test("a ChatGPT card leads with the refresh for a lost sign-in and with the update for an older runtime", async () => {
+  const script = await loadScript();
+  const update = { runtimeUpdateAvailable: true };
+  const security = { ...update, securityRebuild: ["node-base", "codex-ws"] };
+  const expired = { session: "reauthorize", planEnabled: false };
+  for (const target of CHATGPT_TARGETS) {
+    const cards = chatgptCards(script);
+    const show = (...args) => cards.show(chatgptService(target, ...args), target);
+    const connected = show("healthy");
+    assert.equal(connected.row, "Healthy");
+    assert.ok(![REFRESH, UPDATE, "Set up"].some((label) => connected.actions.includes(label)), target);
+
+    for (const [serviceState, options, row, copy, lead] of [
+      ["healthy", { account: expired }, "Sign-in needed", /^Needs a fresh ChatGPT sign-in\.$/u, [REFRESH]],
+      ["healthy", { account: { session: "signed-out", planEnabled: false } }, "Sign-in needed", /^Signed out of ChatGPT\.$/u, [REFRESH]],
+      ["healthy", update, "Update available", /^An update is ready\.$/u, [UPDATE]],
+      ["healthy", security, "Security update needed", /^Misses Node\.js and ws security fixes\.$/u, [UPDATE]],
+      // An expired sign-in does not block the update.
+      ["healthy", { account: expired, ...security }, "Sign-in needed", /^Needs a fresh/u, [REFRESH, UPDATE]],
+      ["stopped", security, "Stopped", /stopped/u, [UPDATE, "Inspect stopped owner"]],
+      // An interrupted update can leave a connection Relmio cannot verify; updating it again finishes it.
+      ["partial", update, "Needs recovery", /Update it/u, [UPDATE]],
+    ]) {
+      const card = show(serviceState, options);
+      const where = `${target} ${serviceState} ${JSON.stringify(options)}`;
+      assert.equal(card.row, row, where);
+      assert.match(card.copy, copy, where);
+      assert.deepEqual(card.actions.slice(0, lead.length), lead, where);
+      assert.equal(card.quick, lead[0], where);
+      assert.ok(!card.actions.includes("Set up"), where);
+      assert.doesNotMatch(card.copy, /replace|sign out and/iu, "neither action goes through a replacement");
+    }
+  }
+});
+
+test("other providers keep their replacement steps for a runtime without security fixes", async () => {
+  const snapshot = oauthOnlySnapshot();
+  Object.assign(snapshot.services[6], { managed: true, state: "stopped", actions: ["remove-owned-supergrok"],
+    snapshot: { target: "n8n-supergrok-oauth", endpoint: "http://n8n-supergrok:14502/v1", canRemove: true,
+      auth: { configured: true, disclosure: "one-time" }, securityRebuild: ["node-base"] } });
+  const card = chatgptCards(await loadScript()).show(snapshot, "n8n-supergrok-oauth");
+  assert.equal(card.row, "Replace with this version");
+  assert.match(card.copy, /Misses Node\.js security fixes\. Remove it, set it up again/u);
+});
+
+test("a card refresh signs in again on its own route, then reloads; a closed dialog changes nothing", async () => {
+  const script = await loadScript();
+  const { registrationId } = siwcAccount;
+  for (const [target, path, body] of [
+    ["n8n-openai-oauth", "/api/local/n8n/siwc/refresh", { registrationId }],
+    ["codex-chatgpt", "/api/local/siwc/refresh", { registrationId, target: "codex-chatgpt" }],
+    ["codex-chat", "/api/local/siwc/refresh", { registrationId, target: "codex-chat" }],
+  ]) {
+    const snapshot = chatgptService(target, "healthy", { account: { session: "reauthorize", planEnabled: false } });
+    const cards = chatgptCards(script);
+    await cards.show(snapshot, target).press(REFRESH);
+    const { account, ...request } = JSON.parse(JSON.stringify(cards.events[0].open));
+    assert.deepEqual(request, { path, body, place: "this computer", stopped: false });
+    assert.equal(account.email, siwcAccount.email);
+    assert.deepEqual(cards.events.slice(1), ["reload"]);
+    assert.equal(cards.state.dashboardSelectedTarget, target, "the card shows the refreshed connection");
+    for (const id of ["dashboard-service-detail-copy", "dashboard-copy-status"]) {
+      assert.match(cards.element(id).textContent, /sign-in refreshed.*Relmio key is unchanged/u, id);
+    }
+
+    const closed = chatgptCards(script, { saved: false });
+    await closed.show(snapshot, target).press(REFRESH);
+    assert.equal(closed.events.length, 1, "nothing was saved, so nothing reloads");
+    assert.doesNotMatch(closed.element("dashboard-service-detail-copy").textContent, /refreshed/u);
+  }
+});
+
+test("the card's update opens the panel with its approval and sends nothing itself", async () => {
+  const cards = chatgptCards(await loadScript());
+  await cards.show(chatgptService("codex-chat", "partial", { runtimeUpdateAvailable: true }), "codex-chat").press(UPDATE);
+  assert.deepEqual(JSON.parse(JSON.stringify(cards.events)),
+    [{ setup: "codex-chat", options: { checkDocker: false } }, { panel: "codex-chat" }]);
 });
 
 test("local sign-in keeps watching the current attempt after the former poll cap", async () => {

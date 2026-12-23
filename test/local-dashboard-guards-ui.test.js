@@ -209,6 +209,7 @@ test("returning to dashboard discards pending setup reviews and one-time values"
   assert.equal(element("result-credential").textContent, "");
   assert.equal(element("ngrok-authtoken").value, "");
   assert.equal(element("install-result-list").hidden, true);
+  assert.equal(element("local-siwc-update").hidden, true, "another connection's view never shows this update");
   assert.ok(openDisclosures.every((details) => details.open === false), "removal and tester disclosures start closed next time");
   assert.equal(calls.at(-1), "inventory");
   assert.deepEqual(clearedTimers, [7]);

@@ -17,6 +17,9 @@ import {
   safeSiwcCatalogFailure, safeSiwcRuntimeFailure,
   validateSiwcAuthBinding, validateSiwcRegistrationId,
 } from "../domain/safety.js";
+import {
+  copySiwcConnection, requireRenewedSiwcAccount, SIWC_RENEWAL_PROGRAM, siwcConnectionRequest, siwcRenewalRequest,
+} from "../domain/siwc-renewal.js";
 import { validateDockerName } from "../domain/validation.js";
 import { imageActionInput, readCodexImagesCliResult } from "../domain/codex-images.js";
 import { connectError } from "../domain/connect-codes.js";
@@ -30,7 +33,7 @@ import { attestLocalN8nAliases, parseContainerName } from "../domain/local-n8n-n
 import { parseContainerImagesOutput } from "./discovery.js";
 import { collectSiwcRuntimeAssets } from "./siwc-runtime-assets.js";
 import {
-  finishAuthHandoff, readPendingAuthHandoff, readRegistration, listRegistrations,
+  finishAuthHandoff, movedToHost, readPendingAuthHandoff, readRegistration, listRegistrations,
   validateSiwcBackgroundConsent, validateSiwcHostId,
 } from "./siwc-session.mjs";
 import {
@@ -46,7 +49,10 @@ import {
 } from "./bounded-managed-file.js";
 import { getLocalSiwcStagingStatus } from "./local-installer.js";
 import { LOCAL_IMAGE_MISSING, needsWsSecurityRebuild } from "../domain/local-endpoints.js";
-import { acceptLocalAuthHandoff, inspectLocalServiceImage, withLocalMaintenanceCompose } from "./local-maintenance.js";
+import {
+  acceptLocalAuthHandoff, inspectLocalServiceImage, localRuntimeFilesDiffer, previousLocalImageName,
+  readLocalRuntimeUpdate, recordLocalRuntimeStopped, requireCurrentLocalRuntime, updateLocalRuntime, withLocalMaintenanceCompose,
+} from "./local-maintenance.js";
 
 const COMPOSE_FILENAME = "docker-compose.yml";
 const MANAGED_MARKER = ".managed-by-relmio.json";
@@ -181,7 +187,7 @@ export async function resolveLocalN8nSidecarInstallRoot({
   return join(canonicalParent, ".relmio", "local", LOCAL_N8N_SIDECAR_TARGET);
 }
 
-function localN8nSidecarSnapshot(marker, account = null, securityRebuild = []) {
+function localN8nSidecarSnapshot(marker, account = null, runtimeNotice = {}) {
   const migrationRequired = marker.schemaVersion !== MARKER_SCHEMA_VERSION;
   const connected = !migrationRequired && account?.ownership === "owned" &&
     account?.session === "connected" && account?.planEnabled === true;
@@ -195,7 +201,7 @@ function localN8nSidecarSnapshot(marker, account = null, securityRebuild = []) {
     },
     ...(!migrationRequired ? { registrationId: marker.registrationId } : {}),
     migrationRequired,
-    ...(securityRebuild.length ? { securityRebuild } : {}),
+    ...runtimeNotice,
     canRefreshCredential: false,
     ...(marker.legacyInstallId ? LEGACY_ARCHIVE_REMOVAL_BLOCK : { canRemove: true }),
   };
@@ -261,6 +267,7 @@ export async function getLocalN8nSidecarStatus({
   platform = process.platform,
   lockDownPath = lockDownLocalPath,
   readLiveAccounts = true,
+  collectAssets = collectSiwcRuntimeAssets,
 } = {}) {
   const absent = {
     target: LOCAL_N8N_SIDECAR_TARGET,
@@ -315,8 +322,18 @@ export async function getLocalN8nSidecarStatus({
     if (marker.schemaVersion === MARKER_SCHEMA_VERSION) {
       await assertManagedSiwcCompose(fileSystem, installRoot, marker);
     }
-    const securityRebuild = marker.schemaVersion === MARKER_SCHEMA_VERSION
-      ? await readSidecarSecurityRebuild(fileSystem, installRoot, marker) : [];
+    const runtimeNotice = {};
+    // An interrupted update can leave no container. It stays visible, so it can be finished.
+    let interrupted = {};
+    if (marker.schemaVersion === MARKER_SCHEMA_VERSION) {
+      const securityRebuild = await readSidecarSecurityRebuild(fileSystem, installRoot, marker);
+      if (securityRebuild.length) runtimeNotice.securityRebuild = securityRebuild;
+      const pending = await readLocalRuntimeUpdate({ fileSystem, installRoot, installId: marker.installId });
+      if (pending || securityRebuild.length || await localRuntimeFilesDiffer({
+        fileSystem, installRoot, files: sidecarRuntimeFiles(marker.installId, await collectAssets()),
+      })) runtimeNotice.runtimeUpdateAvailable = true;
+      if (pending) interrupted = { snapshot: localN8nSidecarSnapshot(marker, null, runtimeNotice) };
+    }
     const selectedDockerHost = await resolveLocalDockerHost({
       runProcess,
       cwd: installRoot,
@@ -359,6 +376,7 @@ export async function getLocalN8nSidecarStatus({
         target: LOCAL_N8N_SIDECAR_TARGET,
         managed: true,
         state: "partial",
+        ...interrupted,
       };
     }
     try {
@@ -370,7 +388,7 @@ export async function getLocalN8nSidecarStatus({
       if (marker.schemaVersion !== MARKER_SCHEMA_VERSION) return unavailable;
       return {
         target: LOCAL_N8N_SIDECAR_TARGET, managed: true, state: "partial",
-        snapshot: localN8nSidecarSnapshot(marker, null, securityRebuild),
+        snapshot: localN8nSidecarSnapshot(marker, null, runtimeNotice),
       };
     }
     if (marker.schemaVersion !== MARKER_SCHEMA_VERSION) {
@@ -428,23 +446,17 @@ export async function getLocalN8nSidecarStatus({
         return {
           target: LOCAL_N8N_SIDECAR_TARGET,
           managed: true, state: "partial",
-          snapshot: localN8nSidecarSnapshot(marker, null, securityRebuild),
+          snapshot: localN8nSidecarSnapshot(marker, null, runtimeNotice),
         };
       }
     }
-    const snapshot = localN8nSidecarSnapshot(marker, account, securityRebuild);
-    if (!runtime) {
+    const snapshot = localN8nSidecarSnapshot(marker, account, runtimeNotice);
+    if (!runtime || runtime.paused) {
       return {
         target: LOCAL_N8N_SIDECAR_TARGET,
         managed: true,
         state: "partial",
-      };
-    }
-    if (runtime.paused) {
-      return {
-        target: LOCAL_N8N_SIDECAR_TARGET,
-        managed: true,
-        state: "partial",
+        ...interrupted,
       };
     }
     if (!runtime.running) {
@@ -460,6 +472,7 @@ export async function getLocalN8nSidecarStatus({
             target: LOCAL_N8N_SIDECAR_TARGET,
             managed: true,
             state: "partial",
+            ...interrupted,
           };
     }
     if (
@@ -471,6 +484,7 @@ export async function getLocalN8nSidecarStatus({
         target: LOCAL_N8N_SIDECAR_TARGET,
         managed: true,
         state: "partial",
+        ...interrupted,
       };
     }
     await verifyRunningSidecar({
@@ -1064,6 +1078,23 @@ async function readLegacyN8nMigrationState(fileSystem, installRoot, installId) {
   return record.state;
 }
 
+// Everything this release puts into the sidecar image, by its path in the install folder.
+function sidecarRuntimeFiles(installId, assets) {
+  const files = new Map([
+    ["Dockerfile", Buffer.from(createLocalN8nSidecarDockerfile({ installId }))],
+    [".dockerignore", Buffer.from(createLocalN8nSidecarDockerignore())],
+    ["package.json", assets.packageJson],
+    ["package-lock.json", assets.packageLock],
+  ]);
+  for (const asset of assets.files) {
+    if (!SIWC_ASSET_PATHS.has(asset.path) || !Buffer.isBuffer(asset.contents)) {
+      throw new Error("The packaged SIWC runtime assets are invalid.");
+    }
+    files.set(asset.path, asset.contents);
+  }
+  return files;
+}
+
 async function readSidecarSecurityRebuild(fileSystem, installRoot, marker) {
   const read = name => readBoundedRegularFile(fileSystem, join(installRoot, name)).catch(() => null);
   const reasons = [];
@@ -1327,12 +1358,11 @@ async function attestProjectOwnership({
         if (error?.code !== LOCAL_IMAGE_MISSING) throw error;
       }
     }
+    const exactVolume = volumeNames.length === 1 && volumeNames[0] === `${projectName}_${volumeName}`;
     return {
-      exact:
-        containerRows.length === 1 &&
-        volumeNames.length === 1 &&
-        volumeNames[0] === `${projectName}_${volumeName}` &&
-        imageAvailable,
+      exact: containerRows.length === 1 && exactVolume && imageAvailable,
+      // An interrupted update can leave no container, but never another volume.
+      updatable: containerRows.length <= 1 && exactVolume,
     };
   }
 }
@@ -1508,24 +1538,27 @@ async function runSidecarOneOff({ runProcess, installRoot, marker, args, input, 
 
 async function runSiwcCli({ runProcess, installRoot, marker, command, input, requireTag,
   fileSystem, platform, lockDownPath, removing = false }) {
-  if (!["host", "accept", "receipt", "account", "account-live", "sign-out", "disable-plan", "enable-plan"].includes(command)) {
+  if (!["host", "accept", "receipt", "account", "account-live", "renewal", "renewal-live",
+    "sign-out", "disable-plan", "enable-plan"].includes(command)) {
     throw new TypeError("The SIWC installation operation is invalid.");
   }
   if (command !== "host") validateSiwcRegistrationId(marker.registrationId);
   if (command === "receipt" && (!Buffer.isBuffer(input) || input.length > 8192)) {
     throw new TypeError("The handoff receipt request is invalid.");
   }
-  const result = command === "account-live"
+  const program = command.startsWith("renewal")
+    ? ["--input-type=module", "-e", SIWC_RENEWAL_PROGRAM]
+    : ["/app/services/siwc-handoff.mjs", command === "account-live" ? "account" : command];
+  const result = command.endsWith("-live")
     ? await runOrThrow(runProcess, {
-        file: "docker", args: createComposeArgs(marker.projectName, [
-          "exec", "-T", SERVICE_NAME, "node", "/app/services/siwc-handoff.mjs", "account",
-        ]), cwd: installRoot, dockerHost: marker.dockerHost,
+        file: "docker", args: createComposeArgs(marker.projectName, ["exec", "-T", SERVICE_NAME, "node", ...program]),
+        cwd: installRoot, dockerHost: marker.dockerHost, ...(input === undefined ? {} : { input }),
       }, "Local SIWC installation operation")
     : await runSidecarOneOff({ runProcess, installRoot, marker, input, command, fileSystem, platform, lockDownPath,
         removalNetworkMode: removing ? "none" : undefined,
         requireTag: requireTag || command === "enable-plan", args: [
         ...(command === "host" ? [] : ["--env", `RELMIO_REGISTRATION_ID=${marker.registrationId}`]),
-        "--entrypoint", "node", SERVICE_NAME, "/app/services/siwc-handoff.mjs", command,
+        "--entrypoint", "node", SERVICE_NAME, ...program,
       ] });
   if (Buffer.byteLength(result.stdout) > 4096) {
     throw new Error("The SIWC installation returned excessive status data.");
@@ -1731,7 +1764,8 @@ async function inspectOwnedSidecarRuntime({
       installId: marker.installId,
       projectName: marker.projectName,
     }) ||
-    (!removing && sidecarNetwork && sidecarNetwork.NetworkID !== marker.dockerNetworkId) ||
+    // Docker gives a container that was created but never started an empty network ID.
+    (!removing && sidecarNetwork?.NetworkID && sidecarNetwork.NetworkID !== marker.dockerNetworkId) ||
     (!removing && sidecar.State.Running && (
       sidecarNetwork?.NetworkID !== marker.dockerNetworkId ||
       !Array.isArray(sidecarNetwork?.Aliases) ||
@@ -2149,10 +2183,12 @@ export async function installLocalN8nSidecar(
         }
         const source = await readRegistration(registration);
         if (source?.handoff?.state === "handoff-pending") throw new Error("Reconcile the frozen handoff before resuming.");
-        handoffCommitted = source?.handoff?.state === "transferred";
+        const accepted = source?.registrationId === staged.checkpoint.registrationId &&
+          movedToHost(source, staged.checkpoint.ownerHostId);
+        handoffCommitted = accepted || source?.handoff?.state === "transferred";
         if (!handoffCommitted) await validateReviewedLocalAccount(registration, binding);
-        else if (source.handoff.receipt.binding.target.runtimeId !== staged.checkpoint.installId ||
-                 source.handoff.receipt.binding.target.hostId !== staged.checkpoint.ownerHostId) {
+        else if (!accepted && (source.handoff.receipt.binding.target.runtimeId !== staged.checkpoint.installId ||
+                 source.handoff.receipt.binding.target.hostId !== staged.checkpoint.ownerHostId)) {
           throw new Error("The completed handoff belongs to another destination.");
         }
       }
@@ -2397,16 +2433,7 @@ export async function installLocalN8nSidecar(
       for (const folder of ["services", "gateway", "infrastructure"]) {
         await ensurePrivateDirectory(fileSystem, join(installRoot, folder), platform, lockDownPath);
       }
-      await write("Dockerfile", createLocalN8nSidecarDockerfile({ installId }));
-      await write(".dockerignore", createLocalN8nSidecarDockerignore());
-      await write("package.json", assets.packageJson);
-      await write("package-lock.json", assets.packageLock);
-      for (const asset of assets.files) {
-        if (!SIWC_ASSET_PATHS.has(asset.path) || !Buffer.isBuffer(asset.contents)) {
-          throw new Error("The packaged SIWC runtime assets are invalid.");
-        }
-        await write(asset.path, asset.contents);
-      }
+      for (const [path, contents] of sidecarRuntimeFiles(installId, assets)) await write(path, contents);
       await write(COMPOSE_FILENAME, createLocalN8nSidecarComposeFile({
         installId, networkName: selected.networkName,
         registrationId: binding.registrationId, tokenSha256,
@@ -2423,7 +2450,7 @@ export async function installLocalN8nSidecar(
         plan: selected, runProcess, cwd: installRoot, installId, projectName,
       });
       await runOrThrow(runProcess, {
-        file: "docker", args: createComposeArgs(projectName, ["build", SERVICE_NAME]),
+        file: "docker", args: createComposeArgs(projectName, ["build", SERVICE_NAME]), timeoutMs: 600_000,
         cwd: installRoot, dockerHost: selected.dockerHost,
       }, "Local SIWC image build");
       await runOrThrow(runProcess, {
@@ -2681,25 +2708,27 @@ export async function inspectStoppedLocalN8nSiwcInstallation(
   });
 }
 
-export async function manageLocalN8nSiwcInstallation(
-  { registrationId, action, expectedGeneration, backgroundConsent, confirmed },
+async function requireCurrentSidecar({ fileSystem, installRoot, marker }) {
+  requireCurrentLocalRuntime({
+    securityRebuild: await readSidecarSecurityRebuild(fileSystem, installRoot, marker),
+    pending: await readLocalRuntimeUpdate({ fileSystem, installRoot, installId: marker.installId }),
+  });
+}
+
+// Holds the operation lock and attests the sidecar installed for this registration, then runs one
+// operation on it. `startsRuntime` refuses a runtime that must be updated first, before any Docker
+// call. `updating` also accepts what an interrupted update can leave: no container.
+async function withInstalledSiwcSidecar(
+  { registrationId, completionLabel, startsRuntime = false, updating = false },
   {
     fileSystem = defaultFileSystem, env = process.env,
     homeDirectory = homedir(), runProcess = runLocalProcess,
     platform = process.platform, lockDownPath = lockDownLocalPath,
     getProcessIdentity, lifecycleLockNow = Date.now,
-  } = {},
+  },
+  operation,
 ) {
-  if (confirmed !== true ||
-      !["sign-out", "disable-plan", "enable-plan"].includes(action) ||
-      (action === "enable-plan" && backgroundConsent !== true)) {
-    throw new Error("Confirm the selected installed SIWC account and background workflow consent.");
-  }
   validateSiwcRegistrationId(registrationId);
-  if (typeof expectedGeneration !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(expectedGeneration)) {
-    throw new TypeError("The selected SIWC account generation is invalid.");
-  }
   assertSupportedPlatform(platform);
   rejectDockerEnvironmentOverrides(env);
   const installRoot = await resolveLocalN8nSidecarInstallRoot({
@@ -2710,7 +2739,7 @@ export async function manageLocalN8nSiwcInstallation(
     now: lifecycleLockNow, platform,
   });
   return settleLocalIntegrationLifecycleOperation({
-    completionLabel: "Installed local n8n SIWC account operation",
+    completionLabel,
     releaseLock,
     operation: async () => {
       await verifyWindowsSidecarStatusPathSecurity({
@@ -2722,22 +2751,149 @@ export async function manageLocalN8nSiwcInstallation(
         throw new Error("The selected SIWC account is not installed in this bridge.");
       }
       await assertManagedSiwcCompose(fileSystem, installRoot, marker);
-      if (action === "enable-plan" && (await readSidecarSecurityRebuild(fileSystem, installRoot, marker)).length) {
-        throw Object.assign(new Error(
-          "An earlier Relmio built this connection's runtime, and it misses security fixes. Sign out and revoke, then review replacement with a fresh account before plan use resumes. Nothing was changed.",
-        ), { code: "local_security_rebuild_required" });
-      }
+      const sidecar = { runProcess, installRoot, marker, fileSystem, platform, lockDownPath };
+      if (startsRuntime) await requireCurrentSidecar(sidecar);
+      const pending = updating
+        ? await readLocalRuntimeUpdate({ fileSystem, installRoot, installId: marker.installId }) : null;
       await attestInstalledBridge({ marker, runProcess, installRoot, env, platform, fileSystem, lockDownPath });
       const ownership = await attestProjectOwnership({
         runProcess, cwd: installRoot, dockerHost: marker.dockerHost,
         installId: marker.installId, projectName: marker.projectName,
         returnDetails: true,
       });
-      if (!ownership.exact) throw new Error("The exact owned sidecar project is missing.");
-      const runtime = await inspectOwnedSidecarRuntime({ runProcess, installRoot, marker });
-      if (!runtime || runtime.paused) {
-        throw new Error("The owned sidecar state is ambiguous; account mutation was not attempted.");
+      if (!ownership.exact && !(pending && ownership.updatable)) {
+        throw new Error("The exact owned sidecar project is missing.");
       }
+      const runtime = await inspectOwnedSidecarRuntime({ runProcess, installRoot, marker });
+      if ((!runtime && !pending) || runtime?.paused) {
+        throw new Error("The owned sidecar state is ambiguous; nothing was changed.");
+      }
+      return operation({ ...sidecar, pending, runtime });
+    },
+  });
+}
+
+// Starts the stopped sidecar from its existing image. If it cannot be verified, it is stopped again.
+async function startOwnedSidecar({ runProcess, installRoot, marker, runtime }) {
+  try {
+    await runOrThrow(runProcess, {
+      file: "docker",
+      args: createComposeArgs(marker.projectName, [
+        "up", "-d", "--wait", "--wait-timeout", "90",
+        "--no-build", "--pull", "never", "--no-deps", SERVICE_NAME,
+      ]),
+      cwd: installRoot, dockerHost: marker.dockerHost,
+    }, "Owned SIWC sidecar start");
+    await verifyRunningSidecar({
+      runProcess, installRoot, plan: marker,
+      installId: marker.installId, projectName: marker.projectName,
+    });
+  } catch {
+    let stoppedAfterFailure = false;
+    try {
+      await runOrThrow(runProcess, { file: "docker",
+        args: createComposeArgs(marker.projectName, ["stop", "--timeout", "30", SERVICE_NAME]),
+        cwd: installRoot, dockerHost: marker.dockerHost }, "Unverified started sidecar stop");
+      const verified = await inspectOwnedSidecarRuntime({ runProcess, installRoot, marker });
+      stoppedAfterFailure = !!verified && !verified.running && !verified.paused &&
+        verified.containerId === runtime.containerId && verified.imageId === runtime.imageId;
+    } catch { /* Preserve the unknown runtime outcome. */ }
+    throw Object.assign(new Error(stoppedAfterFailure
+      ? "The started sidecar failed verification and its stopped state was confirmed."
+      : "The started sidecar outcome is unknown. Inspect and stop the owned service before use."),
+    { runtimeStopped: stoppedAfterFailure, remoteOutcomeUnknown: !stoppedAfterFailure });
+  }
+}
+
+// A stopped sidecar is started after its renewal, so it must not need an update first.
+async function runSidecarRenewal(sidecar, input) {
+  const { running } = sidecar.runtime;
+  if (!running) await requireCurrentSidecar(sidecar);
+  return runSiwcCli({ ...sidecar, command: running ? "renewal-live" : "renewal", requireTag: true, input });
+}
+
+// Read-only: the app ID, account and host ID that a renewal repeats. No token leaves the sidecar.
+export function readLocalN8nSiwcConnection({ registrationId }, deps = {}) {
+  return withInstalledSiwcSidecar({
+    registrationId, completionLabel: "Installed local n8n ChatGPT connection check",
+  }, deps, async sidecar => {
+    const connection = copySiwcConnection(
+      (await runSidecarRenewal(sidecar, siwcConnectionRequest(registrationId)))?.connection, registrationId);
+    if (connection.hostId !== sidecar.marker.ownerHostId || connection.clientId !== sidecar.marker.clientId) {
+      throw new Error("The installed ChatGPT connection differs from its installation record.");
+    }
+    return connection;
+  });
+}
+
+// Saves a repeated sign-in in the installed sidecar. The app ID, owner and key stay the same, and a
+// running sidecar is not restarted.
+export async function renewLocalN8nSiwcSignIn({ connection, identity, tokens, confirmed }, deps = {}) {
+  if (confirmed !== true) throw new Error("Confirm this connection before renewing its ChatGPT sign-in.");
+  const input = siwcRenewalRequest({ connection, identity, tokens });
+  return withInstalledSiwcSidecar({
+    registrationId: connection.registrationId, completionLabel: "Local n8n ChatGPT sign-in renewal",
+  }, deps, async sidecar => {
+    const account = requireRenewedSiwcAccount(
+      (await runSidecarRenewal(sidecar, input))?.account, connection, sidecar.marker.installId);
+    if (!sidecar.runtime.running) await startOwnedSidecar(sidecar);
+    return { account };
+  });
+}
+
+// Rebuilds the installed sidecar from this release's files. Its Compose file, key, volume, owner and
+// registration stay, and an expired sign-in does not matter.
+export async function updateLocalN8nSiwcRuntime({ registrationId, confirmed }, deps = {}) {
+  if (confirmed !== true) throw new Error("Confirm the update of this connection.");
+  const { collectAssets = collectSiwcRuntimeAssets } = deps;
+  return withInstalledSiwcSidecar({
+    registrationId, completionLabel: "Local n8n ChatGPT sidecar update", updating: true,
+  }, deps, async sidecar => {
+    const { runProcess, installRoot, marker, fileSystem, platform, lockDownPath, pending, runtime } = sidecar;
+    const readAccount = async running => {
+      const { account } = await runSiwcCli({
+        ...sidecar, command: running ? "account-live" : "account", requireTag: true,
+      });
+      if (account?.registrationId !== registrationId || account.ownerHostId !== marker.ownerHostId ||
+          account.ownerRuntimeId !== marker.installId || account.ownership !== "owned") {
+        throw new Error("The installed SIWC account could not be attested.");
+      }
+      return account;
+    };
+    const files = sidecarRuntimeFiles(marker.installId, await collectAssets());
+    if (!pending && !(await readSidecarSecurityRebuild(fileSystem, installRoot, marker)).length &&
+        !await localRuntimeFilesDiffer({ fileSystem, installRoot, files })) {
+      return { account: await readAccount(runtime.running),
+        runtimeState: runtime.running ? "running" : "stopped", keyChanged: false };
+    }
+    return updateLocalRuntime({
+      target: LOCAL_N8N_SIDECAR_TARGET, projectName: marker.projectName, installRoot, dockerHost: marker.dockerHost,
+      files, pending, runtime, runProcess, fileSystem, platform, lockDownPath, readAccount,
+      inspectRuntime: () => inspectOwnedSidecarRuntime({ runProcess, installRoot, marker }),
+      verifyRunning: () => verifyRunningSidecar({ runProcess, installRoot, plan: marker,
+        installId: marker.installId, projectName: marker.projectName }),
+    });
+  });
+}
+
+export async function manageLocalN8nSiwcInstallation(
+  { registrationId, action, expectedGeneration, backgroundConsent, confirmed }, deps = {},
+) {
+  if (confirmed !== true ||
+      !["sign-out", "disable-plan", "enable-plan"].includes(action) ||
+      (action === "enable-plan" && backgroundConsent !== true)) {
+    throw new Error("Confirm the selected installed SIWC account and background workflow consent.");
+  }
+  validateSiwcRegistrationId(registrationId);
+  if (typeof expectedGeneration !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(expectedGeneration)) {
+    throw new TypeError("The selected SIWC account generation is invalid.");
+  }
+  return withInstalledSiwcSidecar({
+    registrationId, completionLabel: "Installed local n8n SIWC account operation",
+    startsRuntime: action === "enable-plan",
+  }, deps, async sidecar => {
+      const { runProcess, installRoot, marker, runtime, fileSystem, platform, lockDownPath } = sidecar;
       const before = (await runSiwcCli({
         runProcess, installRoot, marker, command: "account", fileSystem, platform, lockDownPath,
         requireTag: action === "enable-plan",
@@ -2769,6 +2925,9 @@ export async function manageLocalN8nSiwcInstallation(
           stopped.running || stopped.paused) {
         throw new Error("The owned sidecar did not stop; account mutation was not attempted.");
       }
+      if (action !== "enable-plan") {
+        await recordLocalRuntimeStopped({ fileSystem, installRoot, installId: marker.installId, platform, lockDownPath });
+      }
       const changed = await runSiwcCli({
         runProcess, installRoot, marker, command: action, fileSystem, platform, lockDownPath,
         input: Buffer.from(JSON.stringify({
@@ -2787,41 +2946,13 @@ export async function manageLocalN8nSiwcInstallation(
             changed.account.planPermission !== "granted") {
           throw new Error("The installed SIWC grant could not be confirmed. The sidecar remains stopped.");
         }
-        try {
-        await runOrThrow(runProcess, {
-          file: "docker",
-          args: createComposeArgs(marker.projectName, [
-            "up", "-d", "--wait", "--wait-timeout", "90",
-            "--no-build", "--pull", "never", "--no-deps", SERVICE_NAME,
-          ]),
-          cwd: installRoot, dockerHost: marker.dockerHost,
-        }, "Owned SIWC sidecar start");
-        await verifyRunningSidecar({
-          runProcess, installRoot, plan: marker,
-          installId: marker.installId, projectName: marker.projectName,
-        });
-        } catch {
-          let stoppedAfterFailure = false;
-          try {
-            await runOrThrow(runProcess, { file: "docker",
-              args: createComposeArgs(marker.projectName, ["stop", "--timeout", "30", SERVICE_NAME]),
-              cwd: installRoot, dockerHost: marker.dockerHost }, "Unverified enabled sidecar stop");
-            const verified = await inspectOwnedSidecarRuntime({ runProcess, installRoot, marker });
-            stoppedAfterFailure = !!verified && !verified.running && !verified.paused &&
-              verified.containerId === runtime.containerId && verified.imageId === runtime.imageId;
-          } catch { /* Preserve the unknown runtime outcome. */ }
-          throw Object.assign(new Error(stoppedAfterFailure
-            ? "The enabled sidecar failed verification and its stopped state was confirmed."
-            : "The enabled sidecar outcome is unknown. Inspect and stop the owned service before use."),
-          { runtimeStopped: stoppedAfterFailure, remoteOutcomeUnknown: !stoppedAfterFailure });
-        }
+        await startOwnedSidecar(sidecar);
       }
       return {
         account: changed.account, revocation: changed.revocation,
         runtimeStopped: action !== "enable-plan",
         ...(imagesRevocation === undefined ? {} : { imagesRevocation }),
       };
-    },
   });
 }
 
@@ -3042,6 +3173,9 @@ export async function removeLocalN8nSidecar(
         "Local sidecar image removal",
       );
     }
+    // Only an interrupted update leaves this tag, so Docker usually has nothing to remove.
+    await runProcess({ file: "docker", args: ["image", "rm", previousLocalImageName(LOCAL_N8N_SIDECAR_TARGET, marker.installId)],
+      cwd: installRoot, dockerHost: marker.dockerHost }).catch(() => {});
     await fileSystem.rm(installRoot, { recursive: true, force: false });
       return { removed: true, target: LOCAL_N8N_SIDECAR_TARGET,
         ...(imagesRevocation === undefined ? {} : { imagesRevocation }) };

@@ -25,7 +25,8 @@ not enable hosted inference. See the
 
 For plan connections in Docker, n8n reaches its private companion with a
 Relmio key: the local bearer named in the table. The companion publishes no
-host port. For ChatGPT, you sign in on this computer before you choose a server.
+host port. A new ChatGPT setup needs a sign-in on this computer before you
+review it. An installed one keeps its own sign-in.
 
 ![How the pieces connect: the Relmio companion on your server keeps your plan's sign-in. Your existing n8n stays unchanged and uses the Relmio key to reach the companion over a private Docker network.](../src/ui/figures/connect.svg)
 
@@ -170,13 +171,14 @@ you skip the walkthrough. Open it for the current step, or choose a topic under 
 **Questions** or **Words**. Open an optional section first to include its
 controls in **This step**.
 
-If **Check the server** is unavailable, choose **Help with Check the server**
-beside the account status. Identity-only sign-in points to **Allow ChatGPT plan
-use**. A paused plan points to **Use ChatGPT plan**. A granted plan with an
-unread notice points to **Review plan notice**, then **Got it**. A transferred
-or unresolved registration points to its installation's management or recovery
-controls. Preview and busy states explain their own restriction. None of these
-actions verifies model access by itself.
+**Check the server** needs no ChatGPT sign-in on this computer. If a new
+install still needs something from your account, choose **Help with Check the
+server** beside the account status. Identity-only sign-in points to **Allow
+ChatGPT plan use**. A paused plan points to **Use ChatGPT plan**. A granted plan
+with an unread notice points to **Review plan notice**, then **Got it**. An
+account that an installed connection uses points to **Sign in here too**, and an
+unresolved registration points to its recovery. Preview and busy states explain
+their own restriction. None of these actions verifies model access by itself.
 
 In contextual help, **Show me** highlights the named control and moves focus
 to it if it is enabled. It never clicks a button, checks consent or installs

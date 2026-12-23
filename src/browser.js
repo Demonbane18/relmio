@@ -78,7 +78,7 @@ export function isOpenAiAuthorizationUrl(value) {
         url.username || url.password || url.href !== value) return false;
     const allowed = new Set(["client_id", "agent_name_hint", "ext_agent_host_id",
       "response_type", "redirect_uri", "scope", "resource", "state", "nonce",
-      "code_challenge_method", "code_challenge", "prompt"]);
+      "code_challenge_method", "code_challenge", "prompt", "login_hint"]);
     const keys = [...url.searchParams.keys()];
     const required = ["client_id", "ext_agent_host_id", "response_type", "redirect_uri",
       "scope", "resource", "state", "nonce", "code_challenge_method", "code_challenge"];
@@ -89,6 +89,9 @@ export function isOpenAiAuthorizationUrl(value) {
         !/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(url.searchParams.get("ext_agent_host_id") ?? "") ||
         (clientId === "dynamic_agent_client" ? url.searchParams.get("agent_name_hint") !== "Relmio" : url.searchParams.has("agent_name_hint")) ||
         (url.searchParams.has("prompt") && url.searchParams.get("prompt") !== "consent") ||
+        // The saved email of a returning account, never of a new registration.
+        (url.searchParams.has("login_hint") && (clientId === "dynamic_agent_client" ||
+          !/^[^\u0000-\u001F\u007F]{1,256}$/u.test(url.searchParams.get("login_hint")))) ||
         url.searchParams.get("response_type") !== "code" ||
         url.searchParams.get("code_challenge_method") !== "S256" ||
         url.searchParams.get("resource") !== "https://api.openai.com/v1" ||

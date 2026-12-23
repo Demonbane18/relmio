@@ -306,7 +306,9 @@ resume for the selected account. A lost acceptance acknowledgment is
 reconciled from the destination's receipt; without one, the sender stays
 frozen and needs a fresh sign-in. Relmio never restarts an old writer
 automatically.
-Transferred credentials are refreshed only by the destination installation.
+Transferred credentials are refreshed only by the destination installation. If
+that sign-in ends, **Refresh ChatGPT sign-in** renews it there with a new
+sign-in from you.
 The published VM guide and SIWC Terms do not resolve whether this persistent
 remote storage is allowed; Relmio does not claim provider approval for VPS use.
 
@@ -350,11 +352,11 @@ To turn it on later for an installed sidecar:
    ChatGPT sign-out**.
 2. Open **Image generation**. Relmio checks the running sidecar this install
    owns. If the panel says `Update the sidecar first`, an older Relmio version
-   built the sidecar: choose **Sign out and revoke** under **Installed ChatGPT
-   account**, then **Review replacement with a fresh account**, or remove the
-   bridge and set it up again. After an account change, pause image workflows
-   until you replace the old sidecar. The replacement will not use the old
-   image sign-in.
+   built the sidecar: choose
+   [**Update this connection**](maintenance.md#update-a-chatgpt-connection-on-this-computer).
+   The Relmio key stays the same. If you changed accounts, pause image
+   workflows until the update is done. Relmio may then ask you to sign out of
+   images and sign in again.
 3. Select **I understand. Sign in to Codex for images on this computer.**,
    then choose **Sign in for images**.
 4. Choose **Open the Codex sign-in page**
@@ -504,8 +506,9 @@ container.
 New relays filter thread lists, read receipts and notifications by account.
 Use named parameters. The relay refuses skill changes and does not save
 read markers from the 0.179.0 client. Existing 0.160.0 installations keep
-their old relay. To get the new checks, choose **Sign out and revoke**, then
-**Review replacement with a fresh account**. Give your client the new key.
+their old relay until you choose
+[**Update this connection**](maintenance.md#update-a-chatgpt-connection-on-this-computer)
+on the dashboard. The sign-in and your client's key stay the same.
 
 The RPC gate also rejects per-thread provider/model configuration and
 provider fallback overrides, plus path/history/rollout selectors on thread
@@ -1018,7 +1021,9 @@ your file manager.
   selected registration's plan-permission state. Identity sign-in alone does
   not grant `chatgpt.tokens.use.direct`; choose **Allow ChatGPT plan use** and
   complete the separate provider consent. If the account is signed out or
-  needs reauthorization, start a fresh sign-in for that registration.
+  needs reauthorization, start a fresh sign-in for that registration. For an
+  installed connection, choose
+  [**Refresh ChatGPT sign-in**](maintenance.md#refresh-the-sign-in-of-an-installed-connection).
 - **A plan request reaches a usage limit:** open **Manage usage** in ChatGPT.
   Relmio does not switch accounts, retry through another provider, or reset
   usage by signing in again.

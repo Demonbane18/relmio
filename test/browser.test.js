@@ -282,6 +282,28 @@ function openAiAuthorizationUrl() {
   return url.href;
 }
 
+test("a saved email may prefill the sign-in of an issued client, never of a new registration", () => {
+  const withHint = (hint, { issued = true } = {}) => {
+    const url = new URL(openAiAuthorizationUrl());
+    if (issued) {
+      url.searchParams.set("client_id", "oaiapp_issued");
+      url.searchParams.delete("agent_name_hint");
+    }
+    url.searchParams.append("login_hint", hint);
+    return url;
+  };
+  for (const hint of ["owner+relmio@example.test", "x".repeat(256)]) {
+    assert.equal(isOpenAiAuthorizationUrl(withHint(hint).href), true, hint);
+    assert.equal(isOpenAiAuthorizationUrl(withHint(hint, { issued: false }).href), false, hint);
+  }
+  for (const hint of ["", "x".repeat(257), "owner@example.test\n--unsafe", "owner\u0000@example.test", "owner\u007f@example.test"]) {
+    assert.equal(isOpenAiAuthorizationUrl(withHint(hint).href), false, JSON.stringify(hint));
+  }
+  const twice = withHint("owner@example.test");
+  twice.searchParams.append("login_hint", "other@example.test");
+  assert.equal(isOpenAiAuthorizationUrl(twice.href), false);
+});
+
 test("Windows authorization launch failure is not treated as a started sign-in", async () => {
   assert.equal(await openOpenAiAuthorization(openAiAuthorizationUrl(), {
     platform: "win32",

@@ -74,6 +74,10 @@ PKCE. `src/services/siwc-session.mjs` verifies the issued client and subject.
 Matching emails do not merge registrations. Relmio omits the returning
 `id_token_hint`, so OpenAI can show an extra account selector.
 
+Added December 23, 2026: a returning sign-in now sends the saved email as
+`login_hint`. See the
+[2026-12-23 record](openai-source-check-2026-12-23.md#what-the-sources-say-about-a-refresh).
+
 ## Check 2: separately approved permissions
 
 Relmio requests `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`
@@ -97,6 +101,11 @@ use to the connected application and the user's own activity or authorized
 automation on a runtime only they control. It excludes general-purpose access,
 other users' requests and limit circumvention. These sources do not settle
 whether persistent VPS storage or this n8n endpoint is permitted.
+
+Added December 23, 2026: a refresh no longer creates a new registration. It
+reuses the installed connection's client ID and host ID. Only a switch to
+another account still uses the replacement. See the
+[2026-12-23 record](openai-source-check-2026-12-23.md).
 
 ## Check 3: model, image and TTS capability
 

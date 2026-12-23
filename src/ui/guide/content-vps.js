@@ -149,8 +149,8 @@ export const GUIDE = {
           target: "[data-siwc=new]",
           action: "press",
           title: "Continue with ChatGPT",
-          say: "Press Continue with ChatGPT and sign in on the page that opens. Signed in before? Pick that account in the ChatGPT account list instead.",
-          find: "Use the ChatGPT account whose plan you want n8n to use. Relmio never imports your personal Codex login.",
+          say: "Press Continue with ChatGPT and sign in on the page that opens. Signed in before? Pick that account in the ChatGPT account list instead, because each new account adds a Relmio app in ChatGPT.",
+          find: "Use the ChatGPT account whose plan you want n8n to use. Relmio never imports your personal Codex login. Already set up on your server? Press Check the server; it needs no sign-in here.",
           done: "visible:[data-siwc=plan-badge]",
         },
         {
@@ -266,14 +266,6 @@ export const GUIDE = {
       badge: "n8n found",
       tips: [
         {
-          id: "refresh-sign-out",
-          target: "#vps-owner-confirm",
-          action: "check",
-          title: "Sign out the old sign-in",
-          say: "Your new sign-in is ready. Tick this box, then press Sign out and revoke. Reconnect and press Review replacement within four minutes.",
-          done: "hidden:#vps-owner-refresh-next",
-        },
-        {
           id: "owner-inspect-confirm",
           target: "#vps-owner-inspect-confirm",
           action: "check",
@@ -326,7 +318,7 @@ export const GUIDE = {
           target: "#vps-owner-refresh",
           action: "read",
           title: "Refresh the ChatGPT sign-in",
-          say: "Use this only when the panel says the sign-in needs a fresh ChatGPT sign-in. Sign in with the same account and workspace; ChatGPT treats it as a new connection with its own usage settings. Then follow the main button to sign out the old sign-in and review the replacement, and give n8n the new Relmio key.",
+          say: "Use this when the panel says the sidecar needs a fresh sign-in. Sign in with the same account and workspace. The sidecar keeps its Relmio app in ChatGPT and its Relmio key, so nothing changes in n8n.",
           done: "manual",
         },
         {
@@ -546,8 +538,8 @@ export const GUIDE = {
           id: "replacement",
           target: "#vps-replacement-consent",
           action: "check",
-          title: "Use the new sign-in",
-          say: "The installed sidecar is signed out. Tick this to replace it with the account you just signed in. n8n then needs the new Relmio key.",
+          title: "Switch to the other account",
+          say: "The installed sidecar is signed out. Tick this to replace it with the account you selected. n8n then needs the new Relmio key.",
           done: "checked",
         },
         {
@@ -555,7 +547,7 @@ export const GUIDE = {
           target: "#install-button",
           action: "press",
           title: "Install",
-          say: "Press the install button. After a sign-in refresh it says Replace the sidecar. Building can take several minutes, so keep this page open.",
+          say: "Press the install button. For a replacement it says Replace the sidecar. Building can take several minutes, so keep this page open.",
           done: "clicked",
         },
       ],

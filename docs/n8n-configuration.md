@@ -11,9 +11,9 @@ API key, which need no Relmio companion.
 
 1. Open the Relmio wizard. Answer where your n8n runs, choose **ChatGPT plan**
    and open **n8n with ChatGPT sign-in**.
-2. Create a fresh Relmio sign-in or select one of your saved registrations.
-   Personal Codex credentials are not imported, and matching email addresses do
-   not merge registrations.
+2. Select one of your saved registrations or create a fresh Relmio sign-in.
+   Each fresh one adds a Relmio app in ChatGPT. Personal Codex credentials are
+   not imported, and matching email addresses do not merge registrations.
 3. Complete the separate ChatGPT authorization for plan use. An identity-only
    connection does not authorize model requests.
 4. Select the existing n8n container and one of its Docker networks. Review the
