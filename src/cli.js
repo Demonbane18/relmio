@@ -87,7 +87,7 @@ async function logExperimentalNotice(readPackage, log) {
   const { version } = JSON.parse(await readPackage());
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+-/u.test(version)) return;
   log(`Experimental release ${version}: prerelease builds are not fully tested. Use a test setup.`);
-  log("Latest stable release: npx --yes --ignore-scripts relmio@latest");
+  log("Latest stable release: npx --yes --ignore-scripts --maxsockets=1 relmio@latest");
 }
 
 async function runForegroundWizard({

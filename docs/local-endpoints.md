@@ -136,7 +136,7 @@ project on the local computer.
    or run:
 
    ```bash
-   npx --yes --ignore-scripts relmio@latest
+   npx --yes --ignore-scripts --maxsockets=1 relmio@latest
    ```
 
 2. Relmio opens the local dashboard through an owner-only, single-use browser

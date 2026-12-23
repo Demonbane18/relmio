@@ -10,7 +10,7 @@ reviewed local/VPS sidecar lifecycle. Do not use older instructions that copy
 Open the local wizard with `relmio open` or start it with:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 ```
 
 Select the intended saved registration and choose **Sign in again** or

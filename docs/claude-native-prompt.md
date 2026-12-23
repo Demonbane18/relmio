@@ -84,7 +84,7 @@ The gateway accepts only the built-in mods observed in `2.1.352`: `cc-plugin-age
 Install the latest Relmio CLI:
 
 ```sh
-npm install --global --ignore-scripts relmio@latest
+npm install --global --ignore-scripts --maxsockets=1 relmio@latest
 relmio claude --help
 ```
 

@@ -667,7 +667,7 @@ export const GUIDE = {
           title: "Sign in in your terminal",
           say: "Run this command in your own terminal on this computer. The official Claude Code handles sign-in inside the helper. Do not paste a sign-in code into this browser.",
           example: "relmio claude companion login",
-          find: "Without an installed relmio command, run npx --yes --ignore-scripts relmio@latest claude companion login instead.",
+          find: "Without an installed relmio command, run npx --yes --ignore-scripts --maxsockets=1 relmio@latest claude companion login instead.",
           done: "manual",
         },
         {

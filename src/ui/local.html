@@ -1602,7 +1602,7 @@
                       <pre class="rm-terminal__body" tabindex="0" role="region" aria-label="Claude terminal sign-in command"><code id="claude-login-command">relmio claude companion login</code></pre>
                     </div>
                     <p class="rm-small">If you use NPX instead of an installed Relmio command, sign in with:</p>
-                    <div class="result-value"><code id="claude-npx-login-command">npx --yes --ignore-scripts relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
+                    <div class="result-value"><code id="claude-npx-login-command">npx --yes --ignore-scripts --maxsockets=1 relmio@latest claude companion login</code><button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="claude-npx-login-command" data-copy-label="NPX Claude sign-in command">Copy NPX command</button></div>
                     </div></details>
                     <p id="claude-installed-models" class="rm-small"></p>
                     <label class="rm-field" for="claude-probe-key" data-claude-current><span class="rm-field__label">Relmio key for model check</span><input id="claude-probe-key" class="rm-input rm-input--mono" type="password" autocomplete="off" maxlength="43" aria-describedby="claude-model-check-note" /></label>

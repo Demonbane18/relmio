@@ -717,7 +717,7 @@ function showStep(step, { showSetupProgress = !(state.managing && step === 4), i
   window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
 }
 
-const INCOMPLETE_LINK = "This wizard link is incomplete. Close this tab. For a persistent install, run relmio open. For an NPX run, use npx --yes --ignore-scripts relmio@latest open. For a hosted foreground launcher, return to the active terminal and press Enter to create a fresh private handoff.";
+const INCOMPLETE_LINK = "This wizard link is incomplete. Close this tab. For a persistent install, run relmio open. For an NPX run, use npx --yes --ignore-scripts --maxsockets=1 relmio@latest open. For a hosted foreground launcher, return to the active terminal and press Enter to create a fresh private handoff.";
 
 async function api(path, { method = "GET", body } = {}) {
   if (!token) throw new Error(INCOMPLETE_LINK);
@@ -734,7 +734,7 @@ async function api(path, { method = "GET", body } = {}) {
     });
   } catch {
     throw new Error(
-      "The local Relmio wizard is not reachable. For a persistent install, run relmio status, then relmio open. For NPX, use npx --yes --ignore-scripts relmio@latest status, then npx --yes --ignore-scripts relmio@latest open. For a hosted foreground launcher, keep its terminal open and restart that launcher if needed.",
+      "The local Relmio wizard is not reachable. For a persistent install, run relmio status, then relmio open. For NPX, use npx --yes --ignore-scripts --maxsockets=1 relmio@latest status, then npx --yes --ignore-scripts --maxsockets=1 relmio@latest open. For a hosted foreground launcher, keep its terminal open and restart that launcher if needed.",
     );
   }
 
@@ -3361,7 +3361,7 @@ function parseRelmioStreamEvent(block) {
 async function streamChatTesterMessage(body, onEvent, { signal } = {}) {
   if (!token) {
     throw new Error(
-      "This wizard link is incomplete. Close this tab. For a persistent install, run relmio open. For an NPX run, use npx --yes --ignore-scripts relmio@latest open. For a hosted foreground launcher, return to the active terminal and press Enter to create a fresh private handoff.",
+      "This wizard link is incomplete. Close this tab. For a persistent install, run relmio open. For an NPX run, use npx --yes --ignore-scripts --maxsockets=1 relmio@latest open. For a hosted foreground launcher, return to the active terminal and press Enter to create a fresh private handoff.",
     );
   }
   let response;
@@ -3378,7 +3378,7 @@ async function streamChatTesterMessage(body, onEvent, { signal } = {}) {
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new Error("The local Relmio wizard is not reachable. For a persistent install, run relmio status, then relmio open. For NPX, use npx --yes --ignore-scripts relmio@latest status, then npx --yes --ignore-scripts relmio@latest open. For a hosted foreground launcher, keep its terminal open and restart that launcher if needed.");
+    throw new Error("The local Relmio wizard is not reachable. For a persistent install, run relmio status, then relmio open. For NPX, use npx --yes --ignore-scripts --maxsockets=1 relmio@latest status, then npx --yes --ignore-scripts --maxsockets=1 relmio@latest open. For a hosted foreground launcher, keep its terminal open and restart that launcher if needed.");
   }
   if (
     !response.ok ||
