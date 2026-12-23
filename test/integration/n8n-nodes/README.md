@@ -42,7 +42,9 @@ For each Docker workflow, the harness checks which routes n8n called before the 
 
 The Docker workflows, LangChain agent runs and newer Assistant tool turns check the upstream model, `store:false` and `stream:true`. They also check that function tools stay inside `additional_tools` and no `item_reference` or system-role item reaches upstream.
 
-The tests in this folder run without Docker. n8n's AI Assistant calls the model through the AI SDK, so the test makes the same calls with the same pinned packages: `ai@7.0.74`, `@ai-sdk/openai@4.0.20` and `zod@3.25.76` for n8n 2.40.7, and `ai@7.0.150`, `@ai-sdk/openai@4.0.104` and `@ai-sdk/openai-compatible@3.0.77` for n8n 2.50.9 and 3.5.6 (installed as `ai-7.0.150` and `ai-sdk-openai-4.0.104`). The 3.6.8 tests, which also cover 3.7.4 because it locks the same versions, use `ai@7.0.185`, `@ai-sdk/openai@4.0.126` and `@ai-sdk/openai-compatible@3.0.97` under versioned aliases. They simulate [n8n's route choice](https://github.com/n8n-io/n8n/pull/45703), not the settings UI or the full fallback algorithm. The LangChain tests use `@langchain/openai@1.4.4`, `@langchain/core@1.2.8`, `@langchain/classic@1.0.27` and `openai@6.46.0`. Each version is the one resolved in n8n's `pnpm-lock.yaml` at that tag; n8n's patch to `@langchain/openai` changes only empty replies and DeepSeek reasoning and is not applied.
+The tests in this folder run without Docker. n8n's AI Assistant calls the model through the AI SDK, so the test makes the same calls with the same pinned packages: `ai@7.0.74` and `@ai-sdk/openai@4.0.20` for n8n 2.40.7, and `ai@7.0.150`, `@ai-sdk/openai@4.0.104` and `@ai-sdk/openai-compatible@3.0.77` for n8n 2.50.9 and 3.5.6 (installed as `ai-7.0.150` and `ai-sdk-openai-4.0.104`). The 3.6.8 tests, which also cover 3.7.4 because it locks the same versions, use `ai@7.0.185`, `@ai-sdk/openai@4.0.126` and `@ai-sdk/openai-compatible@3.0.97` under versioned aliases. They simulate [n8n's route choice](https://github.com/n8n-io/n8n/pull/45703), not the settings UI or the full fallback algorithm. The LangChain tests use `@langchain/openai@1.4.4`, `@langchain/core@1.2.8`, `@langchain/classic@1.0.27` and `openai@6.46.0`. Each version is the one resolved in n8n's `pnpm-lock.yaml` at that tag; n8n's patch to `@langchain/openai` changes only empty replies and DeepSeek reasoning and is not applied.
+
+Every test here uses `zod@4.6.7`, as n8n 2.50.17 and 3.7.4 do. The older versions ship `zod@3.25.76`, which has a [security advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5); the Docker runs still cover it inside n8n's own images. `uuid` is overridden to 13.0.1, as in n8n.
 
 ## How it reaches n8n
 
@@ -56,7 +58,7 @@ Most fixtures use the model id `gpt-5-relmio-harness`. LangChain 1.4.4, which n8
 
 ## Node types and versions
 
-The fixtures use versions available in both target images. The n8n 2.42.5 lockfile resolves the same three AI SDK fixture dependencies.
+The fixtures use versions available in both target images. The n8n 2.42.5 lockfile resolves the same two AI SDK fixture dependencies.
 
 Node sources from n8n tag `n8n@2.40.7`, commit [`09b3ce6`](https://github.com/n8n-io/n8n/tree/09b3ce6f9889c889e13cf3747f6f6c68eebdeeb6):
 
