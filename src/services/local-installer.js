@@ -3200,6 +3200,7 @@ export async function installLocalEndpoint(
   }
   const clientCredential = capabilityBytes.toString("base64url");
   const tokenSha256 = createHash("sha256").update(clientCredential).digest("hex");
+  let resumedResult;
   if (handoffCommitted) {
     const account = (await runSiwcCommand({ target: normalizedPlan.target, installRoot, dockerHost,
       projectName, registrationId: binding.registrationId, command: "account", runProcess, fileSystem, platform, lockDownPath })).account;
@@ -3207,7 +3208,7 @@ export async function installLocalEndpoint(
         account?.ownerRuntimeId !== installId || account?.ownership !== "owned") {
       throw new Error("The resumed destination account changed.");
     }
-    preservedResult = { target: normalizedPlan.target, endpoint: normalizedPlan.endpoint,
+    resumedResult = { target: normalizedPlan.target, endpoint: normalizedPlan.endpoint,
       protocol: normalizedPlan.protocol, clientCredential, credentialShownOnce: true,
       models: [], account, runtimeState: "unknown", readiness: "unverified",
       experimental: normalizedPlan.experimental, browserClients: normalizedPlan.browserClients };
@@ -3420,6 +3421,8 @@ export async function installLocalEndpoint(
     await writeSiwcAsset(COMPOSE_FILENAME, codexChat
       ? createCodexChatComposeFile(options)
       : createCodexComposeFile(options));
+    // The new key counts from here on. A resume that fails earlier must not hand it out.
+    preservedResult = resumedResult;
   }
 
   let deploymentStarted = false;

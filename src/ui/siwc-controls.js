@@ -112,7 +112,12 @@ export function createSiwcRefresh({ root: dialog, api }) {
   wrapDialogFocus(dialog);
   let request = null;
 
-  const stop = (attemptId) => api("/api/oauth/cancel", { method: "POST", body: { attemptId } });
+  // Resolves to true when it came too late: the sign-in is saved already.
+  const stop = async (attemptId) => {
+    const attempt = await api("/api/oauth/cancel", { method: "POST", body: { attemptId } })
+      .catch(() => api("/api/oauth/status")).catch(() => null);
+    return attempt?.attemptId === attemptId && attempt.status === "success";
+  };
 
   start.addEventListener("click", async () => {
     const current = request;
@@ -122,6 +127,9 @@ export function createSiwcRefresh({ root: dialog, api }) {
     start.disabled = true;
     status.textContent = "Checking the installed connection…";
     try {
+      // One that still waits from before a page reload would block this one.
+      const earlier = await api("/api/oauth/status");
+      if (earlier.status === "pending") await stop(earlier.attemptId);
       const result = await api(current.path, { method: "POST",
         body: { ...current.body, launchMode: browser.launchMode, confirmed: true } });
       if (request !== current) { await stop(result.attemptId); return; }
@@ -134,8 +142,11 @@ export function createSiwcRefresh({ root: dialog, api }) {
       dialog.close();
     } catch (error) {
       // A closed tab or a lost answer leaves the attempt waiting on the server, where it blocks the next try.
-      if (request === current && current.attemptId) await stop(current.attemptId).catch(() => {});
-      if (request === current) status.textContent = siwcErrorText(error);
+      const saved = request === current && Boolean(current.attemptId) && await stop(current.attemptId);
+      if (request !== current) return;
+      current.saved = saved;
+      if (saved) dialog.close();
+      else status.textContent = siwcErrorText(error);
     } finally {
       browser.closeUnused();
       current.running = false;
@@ -149,7 +160,7 @@ export function createSiwcRefresh({ root: dialog, api }) {
     const current = request;
     request = null;
     if (!current) return;
-    if (current.attemptId && !current.saved) await stop(current.attemptId).catch(() => {});
+    if (current.attemptId && !current.saved) current.saved = await stop(current.attemptId);
     current.resolve(current.saved === true);
   });
 

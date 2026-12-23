@@ -3717,6 +3717,29 @@ test("a VPS sign-in refresh shuts out every other server action and sign-in unti
   assert.deepEqual([others, reads.length, signIns.length, renewals.length, remote.closed], [0, 2, 2, 0, false]);
 });
 
+test("of two refreshes that start together, the later one is refused and the open sign-in stays", async (t) => {
+  for (const slow of ["this computer", "the server"]) await t.test(`${slow} answers late`, async (subtest) => {
+    const entered = Promise.withResolvers(), ended = Promise.withResolvers();
+    const late = async () => { entered.resolve(); await ended.promise; return installedConnection; };
+    const prompt = async () => installedConnection;
+    const local = slow === "this computer";
+    const { signIns, send, refresh } = await startRefreshWizard(subtest, {
+      readLocalN8nSiwcConnection: local ? late : prompt, readVpsSiwcConnection: local ? prompt : late,
+    });
+    const refreshLocal = () => send("/api/local/n8n/siwc/refresh",
+      { registrationId: vpsAccount.registrationId, launchMode: "system-browser", confirmed: true });
+    const waiting = local ? refreshLocal() : refresh();
+    await entered.promise;
+    const started = local ? await refresh() : await refreshLocal();
+    assert.equal(started.status, 200);
+    ended.resolve();
+    assert.equal((await waiting).status, 409);
+    assert.equal(signIns.length, 1);
+    const { body } = await send("/api/oauth/status");
+    assert.deepEqual([body.status, body.attemptId], ["pending", started.body.attemptId]);
+  });
+});
+
 test("a finished VPS sign-in refresh keeps the server connection, and an update can follow after a new status check", async (t) => {
   let updates = 0;
   const { remote, signIns, renewals, refresh, send, signInResult } = await startRefreshWizard(t, {

@@ -11,6 +11,8 @@ import { acquireLocalIntegrationLifecycleLock } from './local-integration-lifecy
 const ISSUER = 'https://auth.openai.com';
 const RESOURCE = 'https://api.openai.com/v1';
 const MAX_FILE = 128 * 1024;
+// Hosts one sign-in was moved to. Each is a server or a Docker volume.
+const MAX_MOVES = 64;
 export const SIWC_LOCK_OPERATION_TIMEOUT_MS = 120_000;
 export const SIWC_LOCK_LEASE_MS = 600_000;
 export const SIWC_LOCK_WAIT_TIMEOUT_MS = 150_000;
@@ -354,7 +356,7 @@ function validateRecord(record, id) {
         session.pendingIdToken && !session.idToken)) ||
       (record.planEnabled && (!session.accessToken || !session.scopes?.includes('chatgpt.tokens.use.direct')))) throw new Error('Invalid SIWC session.');
   if (record.movedTo !== undefined) {
-    if (!Array.isArray(record.movedTo) || !record.movedTo.length || record.movedTo.length > 64) throw new Error('Invalid SIWC registration record.');
+    if (!Array.isArray(record.movedTo) || !record.movedTo.length || record.movedTo.length > MAX_MOVES) throw new Error('Invalid SIWC registration record.');
     record.movedTo.forEach(validateSiwcHostId);
   }
   if (record.handoff.state === 'handoff-pending') {
@@ -947,8 +949,10 @@ export function movedToHost(record, hostId) {
 }
 // Checked again before the sender freezes: the destination would refuse the transfer, and no receipt could end the freeze.
 export function requireNewDestination(record, hostId) {
-  if (movedToHost(record, hostId)) {
-    throw Object.assign(new Error('This server already has an earlier copy of this sign-in. Choose Use another ChatGPT account and sign in again. The same ChatGPT account works.'),
+  const known = movedToHost(record, hostId);
+  // A full list could not record this move, and the next sign-in here would then be refused.
+  if (known || record?.movedTo?.length >= MAX_MOVES) {
+    throw Object.assign(new Error(`${known ? 'This server already has an earlier copy of this sign-in' : 'This sign-in was moved too many times'}. Choose Use another ChatGPT account and sign in again. The same ChatGPT account works.`),
       { code: 'siwc_destination_known', recovery: 'review-again' });
   }
 }

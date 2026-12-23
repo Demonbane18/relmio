@@ -298,9 +298,10 @@ and preserves a distinct host ID for the destination, freezes the source
 registration before transfer, and clears sender tokens only after an attested
 destination receipt. An uncertain transfer stays frozen until inspected. The
 reviewed n8n container and network IDs are checked again before the first
-write and before the transfer. After the install completes, status and
-sign-out need only the same SSH host identity and network ID, so they keep
-working if n8n is recreated or the SSH login method changes. If an install
+write and before the transfer. After the install completes, status, refresh,
+update and sign-out need only the same SSH host identity and network name, so
+they keep working if n8n or its network is recreated, or if the SSH login
+method changes. If an install
 stops partway, status shows it as staged and the wizard offers a reviewed
 resume for the selected account. A lost acceptance acknowledgment is
 reconciled from the destination's receipt; without one, the sender stays

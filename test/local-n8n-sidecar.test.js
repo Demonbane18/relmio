@@ -2161,6 +2161,20 @@ test("local n8n post-transfer resume rotates bearer without another export", asy
   assert.equal(runner.calls.filter(call => call.args.at(-1) === "accept").length, 1);
 });
 
+test("a local n8n resume that fails before its new key counts reports the error, not a key", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker(destinationRoot, { failStart: true });
+  await installLocalN8nSidecar({ plan, registration, backgroundConsent: consent, confirmed: true }, deps(homeDirectory, runner));
+  runner.setFailStart(false);
+  const resumed = async extra => {
+    const resume = await reviewLocalN8nSiwcResume({ registration }, deps(homeDirectory, runner));
+    return installLocalN8nSidecar({ plan: resume.plan, registration, resume, backgroundConsent: consent, confirmed: true },
+      { ...deps(homeDirectory, runner), ...extra });
+  };
+  await assert.rejects(resumed({ collectAssets: async () => { throw new Error("The package files are unreadable."); } }), /unreadable/u);
+  assert.equal((await resumed()).runtimeState, "running");
+});
+
 test("a local n8n start that failed is finished after its account signed in here again, without a second transfer", async t => {
   const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
   const runner = fakeDocker(destinationRoot, { failStart: true });

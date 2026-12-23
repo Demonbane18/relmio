@@ -17,8 +17,9 @@ rotating token data. It keeps credentials on their owning local or installed
 runtime and disables plan use after terminal refresh failure or lost permission.
 There is one exception. When you refresh the sign-in of an installed
 connection, you sign in on this computer. Relmio then hands the new tokens to
-that connection over the verified SSH connection or through local Docker, and
-does not store them here.
+that connection over the verified SSH connection or through local Docker. The
+wizard keeps no copy. A connection on this computer stores them in its own
+Docker volume.
 The one-hour access-token and rotating 30-day refresh-token values in OpenAI's
 documentation describe SIWC; they are not lifetimes for a personal Codex
 credential. See the [2026-11-11 source check](openai-source-check-2026-11-11.md)

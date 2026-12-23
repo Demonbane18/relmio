@@ -1699,6 +1699,19 @@ test("Codex post-transfer resume rotates bearer without another acceptance", asy
   assert.equal(runner.calls.filter(call => call.args.at(-1) === "accept").length, 1);
 });
 
+test("a Codex resume that fails before its new key counts reports the error, not a key", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker({ target: plan.target, destinationRoot, failStart: true });
+  await installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner));
+  runner.setFailStart(false);
+  const resumed = async extra => {
+    const resume = await reviewLocalSiwcResume({ target: plan.target, registration }, deps(homeDirectory, runner));
+    return installLocalEndpoint({ plan: resume.plan, registration, resume, confirmed: true }, deps(homeDirectory, runner, extra));
+  };
+  await assert.rejects(resumed({ collectAssets: async () => { throw new Error("The package files are unreadable."); } }), /unreadable/u);
+  assert.equal((await resumed()).runtimeState, "running");
+});
+
 test("a Codex start that failed is finished after its account signed in here again, without a second transfer", async t => {
   for (const target of ["codex-chat", "codex-chatgpt"]) await t.test(target, async t => {
     const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);

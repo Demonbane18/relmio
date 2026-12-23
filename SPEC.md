@@ -399,7 +399,9 @@ or `n8n-openai-oauth` target on this computer from the current release. It
 needs one confirmation and keeps the registration, session, local bearer and
 volumes. It recreates only the owned container and leaves it running or stopped
 as before. A journal in the managed folder records the earlier files and image
-ID before the first change. A failed step restores them. An unfinished journal
+ID before the first change. After a failed step
+Relmio tries to restore them and reports whether it could confirm that. An
+unfinished journal
 blocks plan resumption and Codex key rotation until another update finishes or
 undoes it. Relmio refuses to resume or refresh a stopped runtime that misses
 security fixes, with `local_security_rebuild_required`.

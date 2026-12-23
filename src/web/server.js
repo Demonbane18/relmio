@@ -1947,6 +1947,10 @@ async function startTrackedOAuthLogin(state, path, options, accept) {
 // Repeats the sign-in of an installed companion with the app ID and host ID it already has. The
 // browser runs here; `save` hands the verified tokens to the companion and returns its account.
 async function startInstalledSignInRefresh(state, path, { launchMode, connection, save }) {
+  // Another sign-in can start while the connection is read. This one must not replace it.
+  if (oauthCredentialChangeInFlight(state)) {
+    throw Object.assign(new Error("Finish or cancel the current ChatGPT sign-in first."), { statusCode: 409 });
+  }
   // A returning sign-in skips ChatGPT's consent page. Ask for it when the last try came back without plan use.
   const purpose = state.oauthLogin?.failure?.recovery === "enable-plan" ? "enable-plan" : "sign-in";
   return await startTrackedOAuthLogin(state, path, {

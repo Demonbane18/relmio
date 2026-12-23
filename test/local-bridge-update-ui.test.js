@@ -264,15 +264,18 @@ test("a panel refresh keeps the one-time key and continues with the renewed sess
           : { account: { ...renewed, planEnabled: false }, runtimeStopped: true });
     page.element("result-credential").textContent = "one-time-key";
     page.element("done-detail").textContent = "Signed out of ChatGPT. The service is stopped.";
+    const shown = [];
+    page.element("ready-n8n-recipe").removeAttribute = (name) => shown.push(name);
     await page.press("refresh");
     assert.deepEqual(page.calls, [], "the dialog asks before anything is sent");
     await page.signIn();
-    assert.deepEqual(page.calls[0], { path: `${prefix}/refresh`, body: {
+    assert.deepEqual(page.calls.find(({ path }) => path !== "/api/oauth/status"), { path: `${prefix}/refresh`, body: {
       registrationId: siwcAccount.registrationId, ...extra, launchMode: "system-browser", confirmed: true } });
     for (const text of [page.status(), page.messages.at(-1), page.element("done-detail").textContent]) {
       assert.match(text, /sign-in refreshed.*Relmio key is unchanged/u);
     }
     assert.equal(page.element("result-credential").textContent, "one-time-key");
+    assert.deepEqual(shown, ["data-key-held"], "the n8n steps beside the key are usable again");
     assert.deepEqual(page.offered(), ["update", "refresh", "disable", "logout"], "it runs again and its update is still due");
 
     // Pause names the session the refresh saved, and does not lose the update either.

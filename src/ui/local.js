@@ -6191,6 +6191,7 @@ function showInstalledChange({ target, snapshot }, account, running, message) {
   if (element("result-credential").textContent) {
     element("installed-siwc-plan-badge").hidden = !active;
     element("done-detail").textContent = message;
+    if (active) element("ready-n8n-recipe").removeAttribute("data-key-held");
   }
   element("local-siwc-owner-status").textContent = message;
   setMessage(message);

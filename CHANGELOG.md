@@ -25,9 +25,9 @@ n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
 - **Update ChatGPT connections on this computer.** Choose **Update this
   connection** on the dashboard. Relmio builds the current version, restarts
   only that companion and keeps the sign-in and the key. If a step fails, it
-  puts the old version back. If the update is interrupted, the same button
-  finishes it. You no longer need to sign out and replace the connection to get
-  security fixes.
+  tries to put the old version back and says whether that worked. If the update
+  is interrupted, the same button finishes it. You no longer need to sign out
+  and replace the connection to get security fixes.
 - **Sign in here too** sets up another connection with an account that an
   installed connection already uses, without adding a Relmio app in ChatGPT.
 

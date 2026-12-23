@@ -156,7 +156,7 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "source/gateway/openai-oauth-sidecar.mjs": "b52bfa08bad747742013fa949131eaf89dcafc22ac2155d84b51db8d02af5d29",
   "source/gateway/codex-app-server.mjs": "973c016fedddd4d9cf96e3015df3942101fcbf083f502ce4f1227aa8fcc1138a",
   "source/gateway/codex-chat.js": "b4a98a9c44b60391e6b17d522e097d18ed3d5582f94717666f72b8fa625d6bb1",
-  "source/services/siwc-session.mjs": "382c9e791b0ed1fd1b52b47e04f7d6e348ee0871dd2e6426635c9217f14d0539",
+  "source/services/siwc-session.mjs": "340987aea787c28e223fbe0d85269ad83709c6f72634fc1d3424cf5a3eb8595d",
   "source/services/siwc-handoff.mjs": "b174e19406177d191b4734e9946bc32f5c7ee9827bd7323f3a7b19a8c1a9c47e",
   "source/services/local-integration-lifecycle-lock.js": "a8da09385a8b921ed4faaa5ba973318b21658d4941e06a90f6ef28cd05a12001",
   "source/services/codex-images.mjs": "e81bef878c5b234c26b700fbe9012de06c55e3ab3ada0a1ab0f1e592f67e7795",

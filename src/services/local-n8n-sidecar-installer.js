@@ -2246,6 +2246,7 @@ export async function installLocalN8nSidecar(
       const tokenSha256 = createHash("sha256").update(clientCredential).digest("hex");
       const runtime = { installId, projectName, dockerHost: selected.dockerHost, networkName: selected.networkName,
         registrationId: binding.registrationId };
+      let resumedResult;
       if (handoffCommitted) {
         const account = (await runSiwcCli({ runProcess, installRoot, marker: runtime, command: "account",
           fileSystem, platform, lockDownPath })).account;
@@ -2253,7 +2254,7 @@ export async function installLocalN8nSidecar(
             account?.ownerRuntimeId !== installId || account?.ownership !== "owned") {
           throw new Error("The resumed destination account changed.");
         }
-        preservedResult = { target: LOCAL_N8N_SIDECAR_TARGET, endpoint: LOCAL_N8N_SIDECAR_ENDPOINT,
+        resumedResult = { target: LOCAL_N8N_SIDECAR_TARGET, endpoint: LOCAL_N8N_SIDECAR_ENDPOINT,
           protocol: "openai-v1", clientCredential, credentialShownOnce: true, models: [],
           networkName: selected.networkName, hostPublication: "unknown", account, runtimeState: "unknown" };
       }
@@ -2438,6 +2439,8 @@ export async function installLocalN8nSidecar(
         installId, networkName: selected.networkName,
         registrationId: binding.registrationId, tokenSha256,
       }));
+      // The new key counts from here on. A resume that fails earlier must not hand it out.
+      preservedResult = resumedResult;
       await runOrThrow(runProcess, {
         file: "docker", args: createComposeArgs(projectName, ["config", "--quiet"]),
         cwd: installRoot, dockerHost: selected.dockerHost,

@@ -69,7 +69,7 @@ Retrieved December 23, 2026. Dates are as displayed.
 | --- | --- |
 | Read the connection | A fixed program inside the installed connection returns its registration ID, client ID, issuer, subject, optional email, host ID and generation. It returns no token. |
 | Sign in | OpenAI receives the client ID, host ID, the email as a hint, the scopes, then the code and verifier. The email can appear in the browser's history, because it is part of the sign-in address. |
-| Save | This computer verifies the identity, then hands the new ID, access and refresh tokens to the installed connection: over the verified SSH connection to a server, or through local Docker on this computer. The tokens travel on standard input, not in a command line. The connection replaces its session in `/docker/n8n-openai-oauth/siwc` or its local `siwc-store`. This computer keeps no copy. |
+| Save | This computer verifies the identity, then hands the new ID, access and refresh tokens to the installed connection: over the verified SSH connection to a server, or through local Docker on this computer. The tokens travel on standard input, not in a command line. The connection replaces its session in `/docker/n8n-openai-oauth/siwc` on the server, or in its own Docker volume (`siwc-store`) on this computer. The wizard keeps no copy. |
 | Retry | Relmio repeats a request to OpenAI only when the connection was never opened, or when the request can be repeated safely. A token refresh is repeated only if it was never sent. No further recipient is added. No OpenAI page covers repeating a code exchange that timed out. |
 | Logs | Nothing is added. Failures use fixed texts without account details. |
 

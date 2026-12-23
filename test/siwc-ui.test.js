@@ -434,7 +434,14 @@ function refreshHarness(t, answer) {
     showModal() { this.open = true; },
     close() { this.open = false; this.listeners.get("close")(); } });
   const calls = [];
+  let earlier = null;
   const { open } = createSiwcRefresh({ root: dialog, api: async (path, { body } = {}) => {
+    // A press first asks for a sign-in that still waits from before a reload. `calls` holds what follows.
+    if (earlier && path === "/api/oauth/status") {
+      const found = earlier;
+      earlier = null;
+      return found;
+    }
     calls.push({ path, ...(body && { body }) });
     return answer(path, body);
   } });
@@ -448,7 +455,11 @@ function refreshHarness(t, answer) {
       void open(request).then((value) => { opened.result = value; });
       return opened;
     },
-    press: () => { start.listeners.get("click")(); return settle(); },
+    press: (waiting = { status: "idle" }) => {
+      if (!start.disabled) earlier = waiting;
+      start.listeners.get("click")();
+      return settle();
+    },
     // Cancel is a button; Escape closes the dialog natively.
     leave: { Cancel: () => cancel.fire("click"), Escape: () => { dialog.close(); return settle(); } },
     poll: () => { t.mock.timers.tick(1_000); return settle(); },
@@ -524,6 +535,36 @@ test("Cancel and Escape stop the exact sign-in attempt and report no refresh", a
   }
 });
 
+test("a sign-in that was saved just before it was stopped counts as refreshed", async (t) => {
+  for (const [name, cancel] of [
+    ["the save ends during the cancel", () => ({ status: "success", attemptId: ATTEMPT_ID })],
+    ["the cancel comes too late", () => { throw new Error("The ChatGPT sign-in attempt has already changed. Start again."); }],
+  ]) await t.test(name, async (subtest) => {
+    let status = "pending";
+    const harness = refreshHarness(subtest, (path) => {
+      if (path === REFRESH.path) return { attemptId: ATTEMPT_ID, launchMode: "same-browser" };
+      if (path === "/api/oauth/cancel") { status = "success"; return cancel(); }
+      return { status, attemptId: ATTEMPT_ID };
+    });
+    const opened = harness.open();
+    await harness.press();
+    await harness.leave.Cancel();
+    await harness.settle();
+    assert.equal(opened.result, true);
+  });
+});
+
+test("a sign-in left over from before a page reload is stopped before the new one starts", async (t) => {
+  const leftover = "7c1f3f5e-6f0a-4c55-9d0e-2f1f5f6f7a09";
+  const harness = refreshHarness(t, (path) => path === REFRESH.path ? { attemptId: ATTEMPT_ID, launchMode: "same-browser" }
+    : path === "/api/oauth/cancel" ? { status: "cancelled", attemptId: leftover } : { status: "success", attemptId: ATTEMPT_ID });
+  const opened = harness.open();
+  await harness.press({ status: "pending", attemptId: leftover });
+  assert.deepEqual(harness.calls.slice(0, 2).map(({ path, body }) => [path, body.attemptId]),
+    [["/api/oauth/cancel", leftover], [REFRESH.path, undefined]]);
+  assert.equal(opened.result, true);
+});
+
 test("an attempt that starts after the refresh dialog closed is stopped and never opens ChatGPT", async (t) => {
   const started = Promise.withResolvers();
   const harness = refreshHarness(t, (path) => path === REFRESH.path ? started.promise : { status: "cancelled", attemptId: ATTEMPT_ID });
@@ -581,7 +622,7 @@ test("a refresh the dialog can no longer follow is stopped, so it does not block
           return { attemptId: ATTEMPT_ID, launchMode: "same-browser" };
         }
         if (path === "/api/oauth/status" && failing) throw new Error("The local wizard server is not reachable.");
-        return { status: "success", attemptId: ATTEMPT_ID };
+        return { status: path === "/api/oauth/cancel" ? "cancelled" : "success", attemptId: ATTEMPT_ID };
       });
       const opened = harness.open();
       await harness.press();

@@ -262,8 +262,9 @@ companion. The sign-in, the Relmio key and n8n stay as they are. A stopped
 companion is updated and stays stopped. An ended ChatGPT sign-in does not block
 the update; refresh it afterwards.
 
-If a step fails, Relmio puts the old version back and says so. If the update
-was interrupted, for example because Docker stopped, the dashboard shows
+If a step fails, Relmio tries to put the old version back and says whether that
+worked. If it could not, or if the update was interrupted, for example because
+Docker stopped, the dashboard shows
 **Needs recovery** or still offers the update. Start Docker and choose **Update
 this connection** again to finish it. Until then, plan use cannot resume and
 you cannot create a new Relmio key for a Codex endpoint.

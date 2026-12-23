@@ -320,6 +320,18 @@ test('an account goes from one server to the next, but never to a server that ha
   assert.equal(JSON.stringify(await listRegistrations(source)).includes(servers[0].target.hostId), false, 'no page needs earlier servers');
 });
 
+test('a sign-in whose list of earlier servers is full is not moved again', async t => {
+  const storageRoot = await root(t);
+  const { registrationId } = await registration(storageRoot);
+  const path = join(storageRoot, 'registrations', `${registrationId}.json`);
+  const record = JSON.parse(await fs.readFile(path, 'utf8'));
+  await fs.writeFile(path, JSON.stringify({ ...record, planEnabled: true, movedTo: Array.from({ length: 64 }, () => `urn:uuid:${randomUUID()}`) }));
+  const target = await ensureSiwcHost({ storageRoot: await root(t), runtimeId: 'remote' });
+  await assert.rejects(prepareAuthHandoff({ storageRoot, registrationId },
+    { expectedGeneration: record.generation, target, backgroundConsent: false }), { code: 'siwc_destination_known', message: /moved too many times/u });
+  assert.equal((await readRegistration({ storageRoot, registrationId })).handoff.state, 'owned', 'nothing is frozen');
+});
+
 test('a saved sign-in with a damaged list of earlier servers is refused', async t => {
   const storageRoot = await root(t);
   const { registrationId, ownerHostId } = await registration(storageRoot);
