@@ -14,7 +14,7 @@ Install the published command with Node.js 24 (24.24.0 or newer) or Node.js 26
 (26.15.1 or newer):
 
 ```bash
-npm install --global --ignore-scripts relmio@latest
+npm install --global --ignore-scripts --maxsockets=1 relmio@latest
 ```
 
 Then start and open the dashboard:
@@ -27,7 +27,7 @@ relmio open
 You can also run the published package without a global install:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 ```
 
 That command opens the foreground wizard without creating persistent dashboard
@@ -39,10 +39,10 @@ PATH. For a persistent dashboard, repeat the full command with an explicit
 lifecycle action:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest start
-npx --yes --ignore-scripts relmio@latest status
-npx --yes --ignore-scripts relmio@latest open
-npx --yes --ignore-scripts relmio@latest stop
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest start
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest status
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest open
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest stop
 ```
 
 From a repository checkout with dependencies installed, run:
@@ -384,9 +384,10 @@ permission.
 Claude for n8n needs macOS or Linux. It is unavailable on native Windows. It
 is a separate official Claude Code session in the companion's Docker volume.
 Sign in in your own terminal with `relmio claude companion login`, or
-`npx --yes --ignore-scripts relmio@latest claude companion login` if you use
-NPX. Relmio never handles the paste code or your Claude credentials. Review
-has two stages: the four owner answers, then the plan and final confirmation.
+`npx --yes --ignore-scripts --maxsockets=1 relmio@latest claude companion login`
+if you use NPX. Relmio never handles the paste code or your Claude credentials.
+Review has two stages: the four owner answers, then the plan and final
+confirmation.
 **Manage Claude** shows the runtime Docker reported: Running, Starting,
 Restarting, Unhealthy or Stopped. **Starting. The first check takes about a
 minute.** is normal after an install, a renewal or a Docker restart. The row

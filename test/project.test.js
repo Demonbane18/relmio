@@ -530,7 +530,7 @@ test("public README is a concise entry point to hosted canonical docs", async ()
     readFile("docs/reference.md", "utf8"),
   ]);
 
-  assert.match(readme, /npx --yes --ignore-scripts relmio@latest/u);
+  assert.match(readme, /npx --yes --ignore-scripts --maxsockets=1 relmio@latest/u);
   assert.match(readme, /## Pick a path/u);
   assert.match(readme, /## Legal/u);
   assert.match(readme, /https:\/\/relmio\.jpfusin\.tech\/docs\/getting-started/u);

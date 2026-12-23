@@ -360,7 +360,7 @@ native Windows. Native n8n uses the command-line setup.
    If you use NPX and do not have `relmio` on PATH, run:
 
    ```sh
-   npx --yes --ignore-scripts relmio@latest claude companion login
+   npx --yes --ignore-scripts --maxsockets=1 relmio@latest claude companion login
    ```
 
    It needs an interactive terminal. It signs in inside the companion through
@@ -412,7 +412,7 @@ listens only on `127.0.0.1`, which a Docker container cannot reach.
    Anthropic's native installer puts that version.
 
    ```sh
-   npm install --global --ignore-scripts relmio@latest
+   npm install --global --ignore-scripts --maxsockets=1 relmio@latest
    relmio claude local init ~/relmio-claude --claude ~/.local/share/claude/versions/2.1.352
    ```
 

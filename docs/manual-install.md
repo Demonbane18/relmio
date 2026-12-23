@@ -10,7 +10,7 @@ copy Codex credentials into a sidecar.
 Start the local wizard on the computer that will manage the installation:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 ```
 
 The foreground wizard opens on `127.0.0.1` without requiring an existing

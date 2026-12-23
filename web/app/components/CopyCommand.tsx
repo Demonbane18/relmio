@@ -45,7 +45,7 @@ const installMethods = [
   {
     id: "npx",
     label: "NPX",
-    command: "npx --yes --ignore-scripts relmio@latest",
+    command: "npx --yes --ignore-scripts --maxsockets=1 relmio@latest",
     note: "For any local terminal that already has Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer). Run it from your home directory or another trusted folder.",
     prompt: "$",
   },

@@ -998,7 +998,7 @@ function goToEarlierStep(target) {
 async function api(path, { method = "GET", body } = {}) {
   if (!token) {
     throw new Error(
-      "This wizard link is incomplete. Close this tab. For a persistent install, run relmio open. For an NPX run, use npx --yes --ignore-scripts relmio@latest open. For a hosted foreground launcher, return to the active terminal and press Enter to create a fresh private handoff.",
+      "This wizard link is incomplete. Close this tab. For a persistent install, run relmio open. For an NPX run, use npx --yes --ignore-scripts --maxsockets=1 relmio@latest open. For a hosted foreground launcher, return to the active terminal and press Enter to create a fresh private handoff.",
     );
   }
   if (path.startsWith("/api/siwc/vps/")) await sshSession.adoptCurrent();
@@ -1016,7 +1016,7 @@ async function api(path, { method = "GET", body } = {}) {
     });
   } catch {
     throw new Error(
-      "The local wizard server is not reachable. For a persistent install, run relmio status, then relmio open. For NPX, use npx --yes --ignore-scripts relmio@latest status, then npx --yes --ignore-scripts relmio@latest open. For a hosted foreground launcher, keep its terminal open and restart that launcher if needed.",
+      "The local wizard server is not reachable. For a persistent install, run relmio status, then relmio open. For NPX, use npx --yes --ignore-scripts --maxsockets=1 relmio@latest status, then npx --yes --ignore-scripts --maxsockets=1 relmio@latest open. For a hosted foreground launcher, keep its terminal open and restart that launcher if needed.",
     );
   }
 

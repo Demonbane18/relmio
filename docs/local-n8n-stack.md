@@ -53,14 +53,15 @@ on macOS and Windows.
 1. Start the latest Relmio wizard:
 
    ```bash
-   npx --yes --ignore-scripts relmio@latest
+   npx --yes --ignore-scripts --maxsockets=1 relmio@latest
    ```
 
 2. On **Choose your setup**, select **Set up on this computer** to open the
    local dashboard. If you closed the wizard, press Enter in the active
    foreground terminal to reopen it. If you already have a persistent dashboard
    running, use `relmio open` instead, or
-   `npx --yes --ignore-scripts relmio@latest open` if you use NPX.
+   `npx --yes --ignore-scripts --maxsockets=1 relmio@latest open` if you use
+   NPX.
 3. Choose **Add connection**, then **Set up new n8n**.
 4. Choose the local n8n port and timezone. Leave **Public URL with ngrok
    (optional)** off for private access. If enabled, enter the reserved hostname.
@@ -281,7 +282,8 @@ not receive a model credential through this import. Claude uses **Relmio
 Claude** with the one-time local key and `http://relmio-claude:14502/v1`; you
 still sign in in your own terminal with `relmio claude companion login`.
 If you use NPX, run
-`npx --yes --ignore-scripts relmio@latest claude companion login` instead.
+`npx --yes --ignore-scripts --maxsockets=1 relmio@latest claude companion login`
+instead.
 
 Only credential IDs, names and timestamps are recorded in
 `.runtime/credentials.json`. If setup cannot be confirmed, check for the named

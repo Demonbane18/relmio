@@ -16,7 +16,7 @@ test("keeps every supported installer method and exact public command", async ()
     ["homebrew", "Homebrew", "brew tap Demonbane18/relmio && brew trust --formula Demonbane18/relmio/relmio && brew install relmio"],
     ["powershell", "PowerShell", "irm https://relmio.jpfusin.tech/install.ps1 | iex"],
     ["cmd", "CMD", "https://relmio.jpfusin.tech/install.cmd"],
-    ["npx", "NPX", "npx --yes --ignore-scripts relmio@latest"],
+    ["npx", "NPX", "npx --yes --ignore-scripts --maxsockets=1 relmio@latest"],
   ]) {
     assert.match(picker, new RegExp(`id: "${id}"`, "u"));
     assert.match(picker, new RegExp(`label: "${label.replace("/", "\\/")}"`, "u"));
@@ -30,7 +30,7 @@ test("keeps every supported installer method and exact public command", async ()
 test("keeps the exact AI Assistant launcher command", async () => {
   const page = await appFile("install/page.tsx");
 
-  assert.ok(page.includes('"npx --yes --ignore-scripts relmio@latest assistant"'));
+  assert.ok(page.includes('"npx --yes --ignore-scripts --maxsockets=1 relmio@latest assistant"'));
 });
 
 test("moves between installation method tabs with wrapping arrows, Home and End", () => {

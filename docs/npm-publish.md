@@ -42,8 +42,9 @@ configured GitHub OIDC trusted publisher identity and the configured `npm`
 environment.
 
 Publish a prerelease only with the `experimental` dist-tag. Users can opt in
-with `npx --yes --ignore-scripts relmio@experimental` or its exact version.
-Do not move `latest` or hosted installer defaults to a prerelease.
+with `npx --yes --ignore-scripts --maxsockets=1 relmio@experimental` or its
+exact version. Do not move `latest` or hosted installer defaults to a
+prerelease.
 
 The prerelease workflow attaches versioned Windows x64 and arm64 ZIP candidates
 to the GitHub Release, but skips Homebrew and WinGet candidates. Homebrew is

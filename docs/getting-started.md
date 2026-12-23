@@ -41,8 +41,11 @@ On macOS, Linux, or WSL with Node.js 24 (24.24.0 or newer) or Node.js 26
 (26.15.1 or newer):
 
 ```bash
-npx --yes --ignore-scripts relmio@latest
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 ```
+
+`--maxsockets=1` keeps npm to one connection. Some networks stall its default of
+up to 15.
 
 The foreground wizard opens on `127.0.0.1` without creating persistent Relmio
 state. On a first-run machine with no `.relmio` directory or local n8n stack,
@@ -67,7 +70,7 @@ returning does not reopen the chooser. If Docker is
 unavailable, use **Install Docker**, then **Refresh status** after installing
 or starting it.
 Run `relmio local` to open local setup directly. If you use NPX, run
-`npx --yes --ignore-scripts relmio@latest local` instead.
+`npx --yes --ignore-scripts --maxsockets=1 relmio@latest local` instead.
 
 These are the versions with the Node.js security fixes of 2026-12-09 and, for
 Node.js 26, 2026-12-17. The
@@ -233,7 +236,7 @@ Install a persistent command with Node.js 24 (24.24.0 or newer) or Node.js 26
 lifecycle commands:
 
 ```bash
-npm install --global --ignore-scripts relmio@latest
+npm install --global --ignore-scripts --maxsockets=1 relmio@latest
 relmio start
 relmio status
 relmio open

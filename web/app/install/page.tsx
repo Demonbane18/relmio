@@ -14,7 +14,7 @@ export const metadata = pageMetadata(
   "/install",
 );
 
-const assistantCommand = "npx --yes --ignore-scripts relmio@latest assistant";
+const assistantCommand = "npx --yes --ignore-scripts --maxsockets=1 relmio@latest assistant";
 
 const steps = [
   ["Choose your terminal", "Pick the command that matches the computer in front of you."],

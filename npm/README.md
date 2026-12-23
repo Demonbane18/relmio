@@ -74,10 +74,11 @@ With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer) on macOS,
 Linux, WSL, Windows PowerShell, or Command Prompt:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 ```
 
-Run this from your home directory or another trusted folder.
+Run this from your home directory or another trusted folder. `--maxsockets=1`
+keeps npm to one connection. Some networks stall its default of up to 15.
 
 This command selects stable Relmio 0.26.1, including the setup guide.
 Hosted installers use the same stable default.
@@ -140,7 +141,7 @@ Install a persistent command, then manage only Relmio's owner-scoped loopback
 dashboard process:
 
 ```bash
-npm install --global --ignore-scripts relmio@latest
+npm install --global --ignore-scripts --maxsockets=1 relmio@latest
 relmio start
 relmio status
 relmio open
@@ -151,10 +152,10 @@ Without a global install, repeat the full NPX command for each lifecycle
 action:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest start
-npx --yes --ignore-scripts relmio@latest status
-npx --yes --ignore-scripts relmio@latest open
-npx --yes --ignore-scripts relmio@latest stop
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest start
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest status
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest open
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest stop
 ```
 
 `relmio stop` stops only that process. These commands do not stop or restart
@@ -169,8 +170,8 @@ It also reports installs made by another Relmio version and suggests a next
 step for each problem. `relmio doctor --json` prints the same report as a
 versioned JSON object for scripts. Both exit with 0 whenever the check ran, even
 if it found problems. With NPX, run
-`npx --yes --ignore-scripts relmio@latest doctor`. The finding codes are in
-[Troubleshooting](https://relmio.jpfusin.tech/docs/troubleshooting).
+`npx --yes --ignore-scripts --maxsockets=1 relmio@latest doctor`. The finding
+codes are in [Troubleshooting](https://relmio.jpfusin.tech/docs/troubleshooting).
 
 ## Install and update
 
@@ -410,10 +411,10 @@ through your sidecar to OpenAI and uses your ChatGPT plan.
 See [Configure n8n](https://relmio.jpfusin.tech/docs/n8n-configuration#follow-the-ready-screen).
 
 First use does not require an existing `.relmio` directory. Open the dashboard
-with `npx --yes --ignore-scripts relmio@latest local`; it initializes dashboard
-state as needed. The local-model option requires an existing running n8n
-container and does not install n8n. If you do not yet run local n8n, set it up
-separately before selecting a model.
+with `npx --yes --ignore-scripts --maxsockets=1 relmio@latest local`; it
+initializes dashboard state as needed. The local-model option requires an
+existing running n8n container and does not install n8n. If you do not yet run
+local n8n, set it up separately before selecting a model.
 
 For a provider-free model, choose **Local model for n8n** and review the
 measured Docker resources and expected download. The unauthenticated model API

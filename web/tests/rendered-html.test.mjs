@@ -648,7 +648,7 @@ test("renders a command-first self-hosted n8n install page", async () => {
     html,
     /curl -fsSL --connect-timeout 10 --retry 3 https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh/,
   );
-  assert.match(html, /<noscript>[\s\S]*?curl -fsSL --connect-timeout 10 --retry 3 https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh[\s\S]*?npx --yes --ignore-scripts relmio@latest[\s\S]*?<\/noscript>/u);
+  assert.match(html, /<noscript>[\s\S]*?curl -fsSL --connect-timeout 10 --retry 3 https:\/\/relmio\.jpfusin\.tech\/install\.sh \| sh[\s\S]*?npx --yes --ignore-scripts --maxsockets=1 relmio@latest[\s\S]*?<\/noscript>/u);
   const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/u)?.[1] ?? "";
   assert.equal((fallback.match(/<details\b/gu) ?? []).length, 4);
   assert.doesNotMatch(fallback, /<details\b[^>]*\bopen\b/u);
@@ -680,7 +680,7 @@ test("renders a command-first self-hosted n8n install page", async () => {
   assert.match(html, /--remove-on-error/);
   assert.match(html, /RELMIO_SELF_DELETE=%~F/);
   assert.doesNotMatch(html, /-o install\.cmd/);
-  assert.match(html, /npx --yes --ignore-scripts relmio@latest/);
+  assert.match(html, /npx --yes --ignore-scripts --maxsockets=1 relmio@latest/);
   assert.match(html, /role="tablist"[^>]*aria-label="Installation method"/);
   assert.match(html, /role="tab"[^>]*aria-selected="true"[^>]*>[^<]*macOS \/ Linux/);
   assert.match(html, /role="tab"[^>]*aria-selected="false"[^>]*>[^<]*Homebrew/);

@@ -72,10 +72,11 @@ With Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or newer) on macOS,
 Linux, WSL, Windows PowerShell, or Command Prompt:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 ```
 
-Run this from your home directory or another trusted folder.
+Run this from your home directory or another trusted folder. `--maxsockets=1`
+keeps npm to one connection. Some networks stall its default of up to 15.
 
 `@latest` selects stable 0.26.1, including the setup guide. Hosted
 installers use the same stable default.
@@ -139,7 +140,7 @@ Node.js 26 (26.15.1 or newer), then manage its owner-scoped loopback dashboard
 explicitly:
 
 ```bash
-npm install --global --ignore-scripts relmio@latest
+npm install --global --ignore-scripts --maxsockets=1 relmio@latest
 relmio start
 relmio status
 relmio open
@@ -150,10 +151,10 @@ Without a global install, repeat the full NPX command for each lifecycle
 action:
 
 ```bash
-npx --yes --ignore-scripts relmio@latest start
-npx --yes --ignore-scripts relmio@latest status
-npx --yes --ignore-scripts relmio@latest open
-npx --yes --ignore-scripts relmio@latest stop
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest start
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest status
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest open
+npx --yes --ignore-scripts --maxsockets=1 relmio@latest stop
 ```
 
 `relmio start` runs the dashboard in the background without opening a browser.
@@ -170,8 +171,8 @@ It also reports installs made by another Relmio version and suggests a next
 step for each problem. `relmio doctor --json` prints the same report as a
 versioned JSON object for scripts. Both exit with 0 whenever the check ran, even
 if it found problems. With NPX, run
-`npx --yes --ignore-scripts relmio@latest doctor`. The finding codes are in
-[Troubleshooting](https://relmio.jpfusin.tech/docs/troubleshooting).
+`npx --yes --ignore-scripts --maxsockets=1 relmio@latest doctor`. The finding
+codes are in [Troubleshooting](https://relmio.jpfusin.tech/docs/troubleshooting).
 
 The hosted curl, PowerShell, and Command Prompt launchers can use a verified
 temporary Node.js runtime. In that mode Relmio remains a foreground, one-shot
@@ -597,10 +598,10 @@ path. Sign out with `relmio grok logout --n8n`. This
 companion publishes no host port.
 ### I want a provider-free model for n8n
 First use does not require an existing `.relmio` directory. Open the dashboard
-with `npx --yes --ignore-scripts relmio@latest local`; it initializes dashboard
-state as needed. The local-model installation requires an existing running n8n
-container and does not install n8n. If you do not yet run local n8n, set it up
-separately before selecting a model.
+with `npx --yes --ignore-scripts --maxsockets=1 relmio@latest local`; it
+initializes dashboard state as needed. The local-model installation requires an
+existing running n8n container and does not install n8n. If you do not yet run
+local n8n, set it up separately before selecting a model.
 
 Choose **Local model for n8n** to install one CPU-based Ollama model beside an
 existing local n8n container, or use the dedicated VPS model setup route. The
