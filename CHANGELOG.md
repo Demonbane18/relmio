@@ -7,7 +7,9 @@ checks the registry separately after publication.
 
 ## Unreleased
 
-This release does two things. Installed ChatGPT connections can be repaired in
+## [0.27.0] - 2026-12-24
+
+Relmio 0.27.0 does two things. Installed ChatGPT connections can be repaired in
 place: you renew an ended sign-in, update or repair a connection with one
 button, and your Relmio key and n8n stay as they are. And the wizard is much
 simpler: one question per screen, few words, and one main button.
@@ -82,6 +84,7 @@ simpler: one question per screen, few words, and one main button.
   for Grok's images, 22.24.0. A daily check now compares them with the Node.js
   advisories, and one command raises them everywhere, so the next fix reaches
   you sooner.
+- **n8n 3.7.5** is tested with ChatGPT, and the wizard shows its tested steps.
 - On this computer, ChatGPT connections now say **An update is ready**, **A
   security update is ready** or **Needs a new sign-in**. `relmio doctor` tells
   you to update them instead of replacing them.
@@ -2857,6 +2860,7 @@ local or VPS n8n deployments without requiring a ChatGPT sign-in.
 [0.11.0]: https://github.com/Demonbane18/relmio/compare/v0.10.0...v0.11.0
 [0.9.0]: https://github.com/Demonbane18/relmio/compare/v0.8.1...v0.9.0
 
+[0.27.0]: https://github.com/Demonbane18/relmio/compare/v0.26.2...v0.27.0
 [0.26.2]: https://github.com/Demonbane18/relmio/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/Demonbane18/relmio/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/Demonbane18/relmio/compare/v0.25.2...v0.26.0

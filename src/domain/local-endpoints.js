@@ -31,6 +31,7 @@ export const PREVIOUS_RELEASES = Object.freeze([
   ["0.26.0", "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e", []],
   ["0.26.1", "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e", []],
   ["0.26.2", "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e", []],
+  ["0.27.0", "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e", []],
 ].map(([version, grokBaseImage, securityRebuild]) =>
   Object.freeze({ version, grokBaseImage, securityRebuild: Object.freeze(securityRebuild) })));
 export const SECURITY_REBUILD_REASONS = Object.freeze(["node-base", "codex-ws", "claude-code"]);

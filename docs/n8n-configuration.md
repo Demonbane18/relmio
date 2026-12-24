@@ -54,7 +54,8 @@ Which node and credential to use depends on the n8n version:
   **Use Responses API** on. AI Agent 3 and 3.1 keep the selected API.
 
 These request shapes were checked against the sidecar with the client
-libraries that n8n 2.50.9, 3.5.6, 3.6.8 and 3.7.4 use, not with a live n8n.
+libraries that n8n 2.50.9, 3.5.6, 3.6.8, 3.7.4 and 3.7.5 use, not with a live
+n8n.
 
 ### Follow the Ready screen
 
@@ -74,11 +75,11 @@ an OpenAI Platform API key. Save it directly in n8n's credential store.
 If n8n was made by Relmio, the last screen may say **ChatGPT is ready in n8n**
 instead. Then the key is in n8n already, and the steps wait under **Details**.
 
-For ChatGPT on n8n 2.50.9, 2.50.17, 3.5.6, 3.6.8 or 3.7.4, the wizard shows
-the tested Custom Endpoint recipe first. Otherwise it starts with the OpenAI
-credential and shows Custom Endpoint under **Details** when available. If the
-version is unknown, check the version requirements before choosing. The
-alternative refers to the same Relmio key without displaying it again.
+For ChatGPT on n8n 2.50.9, 2.50.17, 3.5.6, 3.6.8, 3.7.4 or 3.7.5, the wizard
+shows the tested Custom Endpoint recipe first. Otherwise it starts with the
+OpenAI credential and shows Custom Endpoint under **Details** when available.
+If the version is unknown, check the version requirements before choosing.
+The alternative refers to the same Relmio key without displaying it again.
 
 **Copy test workflow** copies bundled JSON from this wizard, with no key, saved
 sign-in or chosen model added to it. Paste it onto the n8n canvas. If copying is

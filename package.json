@@ -1,6 +1,6 @@
 {
   "name": "relmio",
-  "version": "0.26.2",
+  "version": "0.27.0",
   "description": "Connect provider OAuth sign-in to private local apps and self-hosted n8n.",
   "keywords": [
     "relmio",
