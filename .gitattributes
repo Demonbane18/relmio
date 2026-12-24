@@ -1,4 +1,4 @@
 # Relmio copies packaged files to Linux servers, so text has Unix line endings on Windows too.
 * text=auto eol=lf
 *.bat text eol=crlf
-*.cmd text eol=crlf
+web/public/install.cmd text eol=crlf
