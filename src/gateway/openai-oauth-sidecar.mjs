@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { getAccessToken, resolveSiwcStorageRoot } from "../services/siwc-session.mjs";
+import { fetchSiwc, getAccessToken, resolveSiwcStorageRoot } from "../services/siwc-session.mjs";
 import { CODEX_IMAGES_MODEL, codexImagesStatus, getCodexImagesLease } from "../services/codex-images.mjs";
 import { CODEX_CLI_VERSION, classifyModelRejection, createModelDiscovery } from "../services/model-discovery.mjs";
 
@@ -1054,8 +1054,10 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
   getImagesLease = () => getCodexImagesLease(registration, { fetchImpl, now }),
   imagesStatus = () => codexImagesStatus(registration, { now }), discovery, now = Date.now } = {}) {
   if (!registration?.storageRoot || !registration?.registrationId || !runtimeId || !Buffer.isBuffer(tokenVerifier) || tokenVerifier.length !== 32) throw new TypeError("The sidecar requires a selected owned registration and local credential verifier.");
+  // Tries a connection to OpenAI again that was never made. A request that may have arrived is not sent twice.
+  const send = (url, { signal, ...init }) => fetchSiwc(url, init, {}, { fetchImpl, signal });
   discovery ??= createModelDiscovery({ storageRoot: registration.storageRoot, registrationId: registration.registrationId, pinnedClientVersion: CODEX_CLI_VERSION,
-    getLease: ({ signal } = {}) => getToken(registration, { runtimeId, minValidityMs: 60_000, signal }), deps: { fetchImpl } });
+    getLease: ({ signal } = {}) => getToken(registration, { runtimeId, minValidityMs: 60_000, signal }), deps: { fetchImpl: send } });
   const editSlot = { busy: false };
   const itemCache = createItemCache(now);
   const handler = async (request) => {
@@ -1064,7 +1066,7 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
     if (!validPrivateHost(request.headers.get("host"))) return failure("The sidecar host is not allowed.", "host", 421, "host_rejected");
     if (path === "/health" && request.method === "GET") return Response.json({ status: "ok" });
     if (!validBearer(request, tokenVerifier)) return unauthorized();
-    if (path === "/v1/images/generations" || path === "/v1/images/edits") return imagesRoute(request, path, { fetchImpl, getImagesLease, editSlot });
+    if (path === "/v1/images/generations" || path === "/v1/images/edits") return imagesRoute(request, path, { fetchImpl: send, getImagesLease, editSlot });
     if (path !== "/v1/models" && path !== "/v1/responses" && path !== "/v1/chat/completions") return failure("This route is not available with ChatGPT plan usage.", "route", 404);
     if (path === "/v1/models" ? request.method !== "GET" : request.method !== "POST") return failure("This method is not available.", "method", 405);
     if (path === "/v1/models") return modelsRoute(request, discovery, imagesStatus);
@@ -1115,7 +1117,7 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
     };
     let upstream;
     try {
-      upstream = await fetchImpl(`${baseUrl}/responses`, {
+      upstream = await send(`${baseUrl}/responses`, {
         method: "POST", headers: { authorization: `Bearer ${lease.accessToken}`, "content-type": "application/json" },
         body: JSON.stringify(body), signal: request.signal,
       });
@@ -1146,9 +1148,9 @@ export function createSidecarHandler({ fetchImpl = fetch, getToken = getAccessTo
 }
 export async function listSiwcModels({ storageRoot, registrationId, runtimeId, fetchImpl = fetch, getToken = getAccessToken, signal } = {}) {
   const lease = await getToken({ storageRoot, registrationId }, { runtimeId, minValidityMs: 60_000, signal });
-  const response = await fetchImpl(`${BASE_URL}/models?client_version=${CODEX_CLI_VERSION}`, {
-    headers: { authorization: `Bearer ${lease.accessToken}` }, signal,
-  });
+  const response = await fetchSiwc(`${BASE_URL}/models?client_version=${CODEX_CLI_VERSION}`, {
+    headers: { authorization: `Bearer ${lease.accessToken}` },
+  }, { timeoutMs: 10_000, repeatable: true }, { fetchImpl, signal });
   if (!response.ok) {
     const error = await providerError(response, [lease.accessToken]);
     throw Object.assign(new Error(error.error.message), error);

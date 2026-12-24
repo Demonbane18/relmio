@@ -140,6 +140,8 @@ export const CONNECT_CODES = Object.freeze({
     { kind: "owner", text: "Unset DOCKER_HOST, DOCKER_CONTEXT and the other Docker settings where Relmio starts, then restart Relmio." }, "A Docker setting overrides the context"),
   local_docker_context_unsupported: entry("fail", "The selected Docker context is not a local Docker engine.",
     { kind: "owner", text: "Switch to the local Docker context, desktop-linux on Windows, then open the wizard again." }, "Docker context not supported"),
+  local_docker_download_failed: entry("fail", "Docker could not download what this setup needs, because the internet connection kept dropping.",
+    { kind: "owner", text: "Check your internet connection, then try again." }, "The download did not finish"),
 });
 
 function known(code) {

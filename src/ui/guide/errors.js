@@ -237,11 +237,11 @@ export const GUIDE_ERRORS = {
     },
     retryablePlan: {
       title: "Enter the secrets again",
-      say: "The install stopped and Relmio cleared the ngrok and Basic Auth boxes for safety. Your reviewed setup plan is kept.",
+      say: "The install stopped, and Relmio cleared the ngrok token, name and password for safety. Your other choices are kept.",
       steps: [
         "Fix the problem the message names.",
-        "Enter all three secrets again.",
-        "Press Install on this computer.",
+        "Enter the ngrok token, name and password again.",
+        "Press Continue, then Install.",
       ],
       targets: { local: "#ngrok-authtoken" },
     },
@@ -785,6 +785,15 @@ export const GUIDE_ERRORS = {
       say: "The selected Docker context is not a local Docker engine.",
       steps: ["Switch to the local Docker context. On Windows, select desktop-linux in Docker Desktop.", "Then open the wizard again."],
     },
+    local_docker_download_failed: {
+      title: "The download did not finish",
+      say: "Docker could not download a part of this setup, even after Relmio had tried several times.",
+      steps: [
+        "Check that other websites open, and that Docker has free disk space.",
+        "Then press Install again. Docker keeps the parts it already has.",
+        "If it keeps failing, wait an hour. Docker's download site may be busy, or it may limit your address.",
+      ],
+    },
     vps_operation_lock: {
       title: "An earlier action left a lock",
       say: "Relmio holds a lock on the server while it works, and a lock from another action or an interrupted one is still there.",
@@ -1092,12 +1101,12 @@ export const GUIDE_ERRORS = {
       ],
     },
     LOCAL_N8N_STACK_RETRYABLE_STARTUP: {
-      title: "The new n8n stack did not start",
-      say: "The new local n8n stack did not pass its startup checks, and Relmio removed what it had created.",
+      title: "The new n8n did not start",
+      say: "The new n8n did not pass its checks, and Relmio removed what it had started.",
       steps: [
         "Check that Docker has enough free memory and disk.",
         "On Windows, if Docker Desktop shows a WSL error, close memory-heavy apps, run wsl --shutdown and start Docker Desktop again.",
-        "Then install again.",
+        "Then press Install again.",
       ],
     },
     invalid_client: {

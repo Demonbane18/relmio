@@ -1187,10 +1187,10 @@ export async function getVpsSiwcInstallationStatus({
     ...(runtimeUpdateAvailable === undefined ? {} : { runtimeUpdateAvailable }) };
 }
 
-// A new sign-in goes only to an image that Relmio built. What someone else built could still run after they lost
-// access to the server, so its update comes first, and that works for a stopped sidecar too.
+// Only an image that Relmio built gets a new sign-in, or is started with the saved one. What someone else built
+// could still run after they lost access to the server, so its update comes first. That works for a stopped one too.
 function requireRelmioBuild(owner) {
-  if (owner.rebuilt) throw new Error("This sidecar was rebuilt outside Relmio. Update it first, then sign in again.");
+  if (owner.rebuilt) throw new Error("This sidecar was rebuilt outside Relmio. Update it first, then try again.");
 }
 
 // A sign-out and a pause stop the sidecar, so one whose container was removed is built again but not left running.
@@ -1460,6 +1460,7 @@ export async function inspectStoppedVpsSiwcInstallation({
         owner.imageId !== reviewedOwner.imageId || owner.registrationId !== registrationId) {
       throw new Error("The selected stopped SIWC owner changed.");
     }
+    requireRelmioBuild(owner);
     const account = parseHandoffOutput(
       (await runOrThrow(remote, verification.account, "Stopped SIWC account inspection")).stdout,
       "Stopped SIWC account inspection",
@@ -1499,6 +1500,7 @@ export async function manageVpsSiwcInstallation({
         owner.imageId !== reviewedOwner.imageId || owner.registrationId !== registrationId) {
       throw new Error("The reviewed installed SIWC owner changed.");
     }
+    if (action === "enable-plan") requireRelmioBuild(owner);
     const before = parseHandoffOutput(
       (await runOrThrow(remote, verification.account, "Destination SIWC account check")).stdout,
       "Destination SIWC account check",

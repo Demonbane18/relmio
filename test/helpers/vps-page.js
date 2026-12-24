@@ -75,15 +75,18 @@ export async function openVps({ accounts = [siwcAccount], selected = accounts[0]
         const next = { ...(server.installed.account ?? server.stoppedAccount), planEnabled: running,
           session: action === "sign-out" ? "signed-out" : "connected", generation: `${action}_generation` };
         server.stoppedAccount = next;
-        server.installed = running ? owned(next) : stopped;
+        server.installed = running ? owned(next) : { ...stopped, rebuilt: server.installed.rebuilt };
         return { account: next, runtimeStopped: !running, revocation: action === "sign-out" ? "confirmed" : "not-applicable" };
       },
       "POST /api/siwc/vps/refresh": (body) => signIn(body, () => { server.installed = owned(); }),
       "POST /api/siwc/vps/runtime-update/review": { reviewId: "update_review_1", rebuildRequired: true, changedFiles: ["server.js"],
         imageId: "image_1", containerId: "container_1" },
+      // As on the server, one that was paused or signed out stays stopped.
       "POST /api/siwc/vps/runtime-update/apply": () => {
-        server.installed = owned();
-        return { account: installedAccount };
+        const known = server.installed.account ?? server.stoppedAccount;
+        const runs = known.planEnabled && known.session !== "signed-out";
+        server.installed = runs ? owned() : stopped;
+        return { account: runs ? installedAccount : known, runtimeState: runs ? "running" : "stopped" };
       },
       "GET /api/siwc/accounts": () => ({ accounts: server.accounts, pendingRegistrations: server.pending, selectedRegistrationId: server.selected }),
       "GET /api/siwc/models": () => ({ account: account(), models: [{ slug: "listed-model", display_name: "Listed model" }] }),

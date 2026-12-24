@@ -56,10 +56,11 @@ export const LOCAL_N8N_LIFECYCLE_LOCK_RELEASE_ERROR_CODE = "LOCAL_N8N_LIFECYCLE_
 export const LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE = "LOCAL_N8N_STACK_RETRYABLE_STARTUP";
 export const LOCAL_N8N_STACK_NGROK_SETUP_REJECTED_FAILURE_KIND = "ngrok-setup-rejected";
 export const LOCAL_N8N_STACK_DOCKER_ENGINE_RESOURCES_FAILURE_KIND = "docker-engine-resources";
+export const LOCAL_N8N_STACK_DOWNLOAD_FAILURE_KIND = "stack-image-pull";
 const STACK_STARTUP_FAILURE_KINDS = Object.freeze({
   STACK_CREATION: "stack-creation",
   STACK_STARTUP_WAIT: "stack-startup-wait",
-  STACK_IMAGE_PULL: "stack-image-pull",
+  STACK_IMAGE_PULL: LOCAL_N8N_STACK_DOWNLOAD_FAILURE_KIND,
   STACK_BIND_MOUNT: "stack-bind-mount",
   OWNERSHIP_VERIFICATION: "ownership-verification",
   STACK_RUNTIME_VERIFICATION: "stack-runtime-verification",
@@ -643,18 +644,8 @@ function classifyStackCreationFailure(result, error, phase) {
     return STACK_STARTUP_FAILURE_KINDS.DOCKER_ENGINE_RESOURCES;
   }
   const output = composeFailureOutput(result, error);
-  if (
-    phase === "pull" &&
-    (
-      /\bTLS handshake timeout\b/iu.test(output) ||
-      /\btoo\s*many\s*requests\b|\btoomanyrequests\b|\brate[- ]limit(?:ed| exceeded)?\b/iu.test(output) ||
-      /\bunexpected EOF\b/iu.test(output) ||
-      /\bcontext deadline exceeded\b/iu.test(output) ||
-      /The local Docker process timed out\./u.test(output)
-    )
-  ) {
-    return STACK_STARTUP_FAILURE_KINDS.STACK_IMAGE_PULL;
-  }
+  // This step only downloads, so everything else that fails in it is a failed download.
+  if (phase === "pull") return STACK_STARTUP_FAILURE_KINDS.STACK_IMAGE_PULL;
   if (
     phase === "start" &&
     (/\bunhealthy\b/iu.test(output) || /\bhealth[- ]?check failed\b/iu.test(output))
@@ -722,29 +713,27 @@ async function createStackWithCompose({ runProcess, spec, phase }) {
 function retryableStartupMessage(failureKind) {
   switch (failureKind) {
     case STACK_STARTUP_FAILURE_KINDS.NGROK_SETUP_REJECTED:
-      return "The n8n + ngrok stack did not start because ngrok rejected its account, endpoint, or credential setup. Check the reserved hostname, active agent authtoken, and Basic Auth. Relmio removed the failed owned resources; retry is safe.";
+      return "ngrok did not accept this setup, so n8n did not start. Check your ngrok address, authtoken and password, then try again. Relmio removed what it had started.";
     case STACK_STARTUP_FAILURE_KINDS.DOCKER_ENGINE_RESOURCES:
-      return "Docker Desktop could not start its WSL engine because Windows does not have enough free memory. Close other apps, run wsl --shutdown, start Docker Desktop, wait until it is running, then retry. Relmio removed the failed owned resources.";
-    case STACK_STARTUP_FAILURE_KINDS.STACK_CREATION:
-      return "Docker could not create the new n8n stack. Relmio removed the failed owned resources. Check Docker image availability and local service startup, then retry.";
+      return "Docker Desktop could not start, because Windows is short of memory. Close other apps, run wsl --shutdown, start Docker Desktop, then try again. Relmio removed what it had started.";
     case STACK_STARTUP_FAILURE_KINDS.STACK_STARTUP_WAIT:
-      return "The new n8n stack did not become ready in time. Relmio removed the incomplete owned resources. The first start can take several minutes while Docker images download and n8n initializes; keep Docker Desktop running and retry.";
+      return "The new n8n did not become ready in time. The first start can take several minutes. Keep Docker running and try again. Relmio removed what it had started.";
     case STACK_STARTUP_FAILURE_KINDS.STACK_IMAGE_PULL:
-      return "Docker could not download a required n8n, ngrok, Code Sandbox, or SearXNG image. Relmio removed the failed owned resources. Check network access to Docker Hub and ghcr.io, then retry.";
+      return "Docker could not download what n8n needs. Check your internet connection and free disk space, then try again. Relmio removed what it had started.";
     case STACK_STARTUP_FAILURE_KINDS.STACK_BIND_MOUNT:
-      return "Docker could not read Relmio's managed n8n files. Relmio removed the failed owned resources. Confirm Docker Desktop can access your user profile, then retry.";
+      return "Docker could not read Relmio's n8n files. Let Docker Desktop use your user folder, then try again. Relmio removed what it had started.";
     case STACK_STARTUP_FAILURE_KINDS.OWNERSHIP_VERIFICATION:
-      return "Relmio could not verify the new stack's complete ownership metadata. Relmio removed the failed owned resources; retry is safe.";
+      return "Relmio could not confirm that the new n8n is its own. Relmio removed what it had started, so you can try again.";
     case STACK_STARTUP_FAILURE_KINDS.N8N_VERIFICATION:
-      return "The new n8n service did not pass health verification. Relmio removed the failed owned resources. Check Docker resources, then retry.";
+      return "The new n8n did not pass its health check. Give Docker more memory or close other apps, then try again. Relmio removed what it had started.";
     case STACK_STARTUP_FAILURE_KINDS.NGROK_RUNTIME_VERIFICATION:
-      return "The new ngrok service did not pass runtime verification. Relmio removed the failed owned resources. Check Docker resources, then retry.";
+      return "The public link did not pass its check. Relmio removed what it had started, so you can try again.";
     case STACK_STARTUP_FAILURE_KINDS.ASSISTANT_VERIFICATION:
-      return "The selected Assistant services did not pass runtime or network isolation verification. Relmio removed the failed owned resources; retry is safe.";
+      return "The Assistant tools did not pass their safety check. Relmio removed what it had started, so you can try again.";
     case STACK_STARTUP_FAILURE_KINDS.SEARXNG_SEARCH_VERIFICATION:
-      return "The selected SearXNG service did not return a valid JSON search result. Relmio removed the failed owned resources; retry is safe.";
+      return "The web search did not return a result. Relmio removed what it had started, so you can try again.";
     default:
-      return "The new n8n stack did not pass runtime verification. Relmio removed the failed owned resources; retry is safe.";
+      return "Docker could not start the new n8n. Check that Docker is running and has free disk space, then try again. Relmio removed what it had started.";
   }
 }
 

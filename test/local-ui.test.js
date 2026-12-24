@@ -496,6 +496,22 @@ test("a failed install says what to do and keeps every choice", async () => {
   assert.equal(pending.el("local-siwc-recovery").querySelectorAll("select")[0].value, "registration_1");
 });
 
+test("a second try that works leaves nothing of the first one's error", async () => {
+  const { routes } = chatgpt();
+  let answers = 0;
+  const page = await openLocal({ intent: CHATGPT, api: { ...routes, ...discovery(n8nFound()), ...plan(),
+    "GET /api/siwc/models": (...request) => {
+      answers += 1;
+      if (answers === 1) throw failure("Relmio could not reach OpenAI.", { status: 503, recovery: "retry-later" });
+      return routes["GET /api/siwc/models"](...request);
+    } } });
+  await page.press("Continue");
+  assert.match(page.el("global-error-text").textContent, /could not reach OpenAI/u);
+  await page.press("Continue");
+  assert.equal(page.title(), "Ready to install");
+  assert.equal(page.shows("#global-error"), false);
+});
+
 test("a rejected setting is marked, explained and cleared by typing", async () => {
   const page = await openLocal({ intent: "xai-grok-build", api: plan() });
   await page.press("Change port");

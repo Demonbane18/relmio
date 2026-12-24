@@ -95,7 +95,8 @@ simpler: one question per screen, few words, and one main button.
   rebuild, a new n8n network or a new address for the same server. It now
   recognizes the server by its host key and the sidecar by its files and exact
   settings. If the image was rebuilt outside Relmio, it says so and offers its
-  own version as an update. It sends that image no new sign-in before then.
+  own version as an update. Before that, it gives that image no new sign-in and
+  does not start it.
 - **Removed container.** If the sidecar's container was removed from the server,
   for example with `docker compose down`, the wizard only said that a check
   failed. Now it says **Relmio needs a repair**, and **Repair** builds and
@@ -109,6 +110,20 @@ simpler: one question per screen, few words, and one main button.
 - **Switching the account on a server set up before 0.19.0.** The switch worked,
   but the wizard reported it as unfinished, because a file of the old version
   was still there. Such a server can now be resumed or switched normally.
+- **Downloads on a line that drops connections.** On this computer, Docker gives
+  up on a download after one lost connection, and the whole setup failed with it.
+  Relmio now tries the same download again for several minutes and keeps the
+  parts it already has. If it still fails, the page says so in plain words and
+  keeps your choices. The help beside it no longer asks for ngrok secrets when
+  your n8n is private.
+- **ChatGPT on a line that drops connections.** A request from n8n, an image and
+  the model list now also try again when the connection to OpenAI was never
+  made. If OpenAI still can't be reached, the wizard says so. It used to show
+  `fetch failed`, and kept showing it after a second try had worked.
+- **Coming back from ChatGPT.** The ChatGPT tab now closes by itself after the
+  sign-in, if the browser allows it, so you are back in Relmio. If you approve
+  after the 10 minutes are over, a short page leads you back. Until now the
+  browser said that the site can't be reached.
 - **Slow downloads.** Setting up ChatGPT, Codex or SuperGrok on this computer
   now gives Docker 10 minutes to download and build, not 3.
 - Choosing another saved ChatGPT account in the list now takes effect. The

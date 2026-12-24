@@ -94,6 +94,30 @@ test("wizard catalog keeps the pinned client version and listed order without in
   assert.equal(catalogRequests.length, 1);
 });
 
+// How Node reports a connection that was never made, and one that was lost after the request was sent.
+const lost = (syscall) => new TypeError("fetch failed", { cause: Object.assign(new Error(syscall), { syscall, code: "ETIMEDOUT" }) });
+
+test("a connection that was never made is tried again, for the account's models and for a request from n8n", async () => {
+  let calls = 0;
+  const models = await listSiwcModels({ ...registration, runtimeId: "runtime-1", getToken: async () => ({ accessToken: "provider-token" }),
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls < 3) throw lost("connect");
+      return Response.json({ models: [{ slug: "gpt-6.1-sol", visibility: "list" }] });
+    } });
+  assert.deepEqual([models.length, calls], [1, 3]);
+  for (const [syscall, status, sent] of [["connect", 200, 2], ["read", 503, 1]]) {
+    let tries = 0;
+    const { handler } = fake(() => {
+      tries += 1;
+      if (tries === 1) throw lost(syscall);
+      return new Response(terminal("response.completed", completed), { headers: { "content-type": "text/event-stream" } });
+    });
+    const response = await handler(request("/v1/responses", { model: "gpt-7-nova", input: [{ role: "user", content: "Hi" }] }));
+    assert.deepEqual([response.status, tries], [status, sent], `${syscall}: a request that may have arrived is never sent twice`);
+  }
+});
+
 test("models route lists the discovery catalog in order without a lease or provider call of its own", async () => {
   const models = [{ id: "gpt-7-nova", display_name: "GPT 7 Nova" }, { id: "gpt-6.1-sol", display_name: "GPT 6.1 Sol" }];
   const { handler, calls, tokenCalls } = fake(undefined, { discovery: fakeDiscovery(async () => ({ models, clientVersion: "0.161.0", checksEnabled: true })) });

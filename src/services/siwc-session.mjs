@@ -631,6 +631,7 @@ export async function acknowledgePlanUse(registration, { expectedGeneration } = 
 }
 function networkSignal(cfg, timeoutMs) {
   cfg.checkLock?.();
+  if (timeoutMs === undefined) return cfg.signal;
   return cfg.signal ? AbortSignal.any([cfg.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
 }
 // Some home networks drop about half of all new connections. A connection that was never made sent
@@ -642,13 +643,17 @@ const neverConnected = error => {
   return cause?.code === 'UND_ERR_CONNECT_TIMEOUT' ||
     causes.every(item => item?.syscall === 'connect' || item?.syscall === 'getaddrinfo');
 };
-export async function fetchSiwc(url, init, { timeoutMs, repeatable = false }, deps = {}) {
+// Without `timeoutMs`, only the caller's own signal ends the request, such as a long answer for n8n.
+export async function fetchSiwc(url, init, { timeoutMs, repeatable = false } = {}, deps = {}) {
   const cfg = settings(deps);
   for (let attempt = 1; ; attempt++) {
     try { return await cfg.fetchImpl(url, { ...init, signal: networkSignal(cfg, timeoutMs) }); }
     catch (error) {
-      if (attempt === 5 || cfg.signal?.aborted ||
-          !neverConnected(error) && !(repeatable && error?.name === 'TimeoutError')) throw error;
+      if (cfg.signal?.aborted) throw error;
+      // Node only says "fetch failed". A page shows this sentence instead.
+      if (attempt === 5 || !neverConnected(error) && !(repeatable && error?.name === 'TimeoutError')) throw Object.assign(error, {
+        safeMessage: 'Relmio could not reach OpenAI. Check your internet connection, then try again.',
+        statusCode: 503, recovery: 'retry-later' });
       await cfg.pauseRetry(200 * attempt);
     }
   }

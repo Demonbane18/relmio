@@ -996,6 +996,32 @@ test("a connection that someone else rebuilt offers no new sign-in before its up
   }
 });
 
+test("a paused connection that someone else rebuilt is updated before it is looked up or started", async () => {
+  for (const paused of ["here", "before"]) {
+    const page = await openVps({ installed: paused === "here" ? owned({}, { rebuilt: true }) : { ...stopped, rebuilt: true }, accounts: [] });
+    page.server.stoppedAccount = { ...installedAccount, planEnabled: false };
+    await page.reach();
+    if (paused === "here") {
+      await accountAction(page, "#vps-owner-disable");
+      await page.confirm();
+    } else {
+      await page.press("Manage");
+      await page.press("#vps-siwc-owner > summary");
+      assert.match(page.text(), /The sidecar is stopped\. Update Relmio first\./u);
+    }
+    assert.equal(page.shows("#vps-owner-inspect"), false, paused);
+    await page.press("#back-button");
+    assert.equal(page.main(), "Update", paused);
+    await page.go();
+    await page.confirm();
+    // The server forgot what it knew about the stopped one, so the page asks to look it up again.
+    assert.deepEqual([page.error(), page.main()], ["", "Look it up"], paused);
+    await page.go();
+    await page.confirm();
+    assert.equal(page.main(), "Start", paused);
+  }
+});
+
 test("a change that fails on the server closes the connection and says why", async () => {
   const page = await openVps({ installed: owned({}, { runtimeUpdateAvailable: true }),
     api: { "POST /api/siwc/vps/runtime-update/apply": () => { throw failure("The rebuild did not finish.", { status: 502 }); } } });

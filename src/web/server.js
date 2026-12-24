@@ -145,6 +145,7 @@ import {
 import { getLocalN8nModelStatus, installLocalN8nModel, reviewLocalN8nModelAction, applyLocalN8nModelAction, inspectLocalN8nModelResources } from "../services/local-n8n-model-installer.js";
 import {
   LOCAL_N8N_MANAGED_PARTIAL_STACK_ERROR_CODE,
+  LOCAL_N8N_STACK_DOWNLOAD_FAILURE_KIND,
   LOCAL_N8N_STACK_NGROK_SETUP_REJECTED_FAILURE_KIND,
   LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE,
   getLocalN8nStackStatus,
@@ -5578,7 +5579,8 @@ async function handleApi(request, response, path, state) {
               localDashboardGeneration,
             );
             state.localPlan = pending;
-            throw Object.assign(error, { retryablePlan: true });
+            throw Object.assign(error, { retryablePlan: true,
+              ...(error.failureKind === LOCAL_N8N_STACK_DOWNLOAD_FAILURE_KIND ? { code: "local_docker_download_failed" } : {}) });
           }
           throw error;
         }

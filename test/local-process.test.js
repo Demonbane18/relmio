@@ -1235,6 +1235,85 @@ test("local process runner rejects executable, argument, and Docker host injecti
   }
 });
 
+// Runs one Docker command whose tries end with these error texts, then with success. Time only passes in the waits.
+async function runDownload(args, failures, { timeoutMs = 600_000, tryMs = 0 } = {}) {
+  let clock = 0;
+  let tries = 0;
+  const waits = [];
+  const timeouts = [];
+  const result = runLocalProcess({ file: "docker", args, cwd: "/tmp", timeoutMs }, {
+    now: () => clock,
+    wait: async (milliseconds) => { waits.push(milliseconds); clock += milliseconds; },
+    setTimer(_callback, milliseconds) { timeouts.push(milliseconds); return {}; },
+    clearTimer() {},
+    spawnProcess() {
+      const failure = failures[tries];
+      tries += 1;
+      return createFakeChild((child) => {
+        clock += tryMs;
+        child.stdout.end("");
+        child.stderr.end(failure ?? "");
+        setImmediate(() => closeChild(child, failure === undefined ? 0 : 1));
+      });
+    },
+  });
+  return { outcome: await result.catch((error) => error), tries: () => tries, waits, timeouts };
+}
+
+const DOWNLOADS = [["compose", "--file", "compose.yml", "pull"], ["image", "pull", "--quiet", "ollama"], ["compose", "build", "openai-oauth"]];
+
+test("a download that loses its connection is tried again, whatever the connection said", async () => {
+  // Real answers of Docker, BuildKit, npm, curl and apt over a connection that drops packets.
+  const lost = [
+    'failed to authorize: failed to fetch anonymous token: Get "https://auth.docker.io/token": net/http: TLS handshake timeout',
+    "failed to copy: httpReadSeeker: failed open: dial tcp 172.64.144.78:443: i/o timeout",
+    'failed to do request: Head "https://registry-1.docker.io/v2/": EOF',
+    "read tcp 10.0.0.2:51044->104.18.43.178:443: read: connection reset by peer",
+    "dial tcp: lookup registry-1.docker.io: no such host",
+    "received unexpected HTTP status: 503 Service Unavailable",
+    "npm error code ETIMEDOUT",
+    "curl: (28) Connection timed out after 10001 milliseconds",
+    "Temporary failure resolving 'deb.debian.org'",
+  ];
+  for (const args of DOWNLOADS) {
+    for (const text of lost) {
+      const { outcome, tries, waits } = await runDownload(args, [text, text]);
+      assert.deepEqual([outcome.code, tries(), waits.length], [0, 3, 2], `${args.join(" ")}: ${text}`);
+    }
+  }
+});
+
+test("a download that never gets through ends with a plain reason and nothing Docker said", async () => {
+  const { outcome, tries } = await runDownload(DOWNLOADS[0], Array(50).fill("private-registry-text: TLS handshake timeout"));
+  assert.ok(outcome instanceof Error);
+  assert.deepEqual([outcome.code, outcome.recovery], ["local_docker_download_failed", "retry-later"]);
+  assert.match(outcome.message, /could not download/u);
+  assert.doesNotMatch(outcome.message, /private-registry-text|TLS/u);
+  assert.ok(tries() > 1 && tries() < 10, String(tries()));
+});
+
+test("the tries of one download share its time limit", async () => {
+  const { outcome, tries, timeouts } = await runDownload(DOWNLOADS[0], Array(50).fill("i/o timeout"), { timeoutMs: 60_000, tryMs: 25_000 });
+  assert.equal(outcome.code, "local_docker_download_failed");
+  assert.equal(tries(), timeouts.length);
+  assert.deepEqual(timeouts, [60_000, 33_000, 5_000], "each try gets what the ones before it left");
+});
+
+test("only a lost connection of a download is tried again", async () => {
+  for (const [args, text] of [
+    [DOWNLOADS[0], "manifest unknown"],
+    [DOWNLOADS[0], "toomanyrequests: You have reached your unauthenticated pull rate limit."],
+    [DOWNLOADS[0], "write /var/lib/docker: no space left on device"],
+    [DOWNLOADS[2], "failed to solve: process \"/bin/sh -c node --check server.mjs\" did not complete successfully: exit code: 1"],
+    [DOWNLOADS[2], "Cannot connect to the Docker daemon at unix:///var/run/docker.sock: connect: connection refused"],
+    [["compose", "up", "-d", "--pull", "never"], "net/http: TLS handshake timeout"],
+    [["compose", "exec", "-T", "openai-oauth", "node"], "i/o timeout"],
+  ]) {
+    const { outcome, tries, waits } = await runDownload(args, [text]);
+    assert.deepEqual([outcome.code, outcome.stderr, tries(), waits.length], [1, text, 1, 0], text);
+  }
+});
+
 test("local process runner waits for close after output overflow and clears its kill timer", async () => {
   let child;
   const timers = createManualTimers();

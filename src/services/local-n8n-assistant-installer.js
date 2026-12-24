@@ -1467,6 +1467,18 @@ export async function installLocalN8nAssistant(
       dockerHost: normalizedPlan.dockerHost,
     });
 
+    // A download on its own can be tried again when the connection drops.
+    await runOrThrow(
+      runProcess,
+      {
+        file: "docker",
+        args: createComposeArgs(installation.projectName, ["pull", ...getAssistantServiceNames(installation)]),
+        cwd: installRoot,
+        dockerHost: normalizedPlan.dockerHost,
+        timeoutMs: 600_000,
+      },
+      "Local n8n Assistant download",
+    );
     deploymentStarted = true;
     await runOrThrow(
       runProcess,
@@ -1890,6 +1902,17 @@ export async function editLocalN8nAssistantSearxng(
           runProcess,
           cwd: installRoot,
         });
+        await runOrThrow(
+          runProcess,
+          {
+            file: "docker",
+            args: createComposeArgs(newInstallation.projectName, ["pull", "relmio-searxng"]),
+            cwd: installRoot,
+            dockerHost: newPlan.dockerHost,
+            timeoutMs: 600_000,
+          },
+          "Local SearXNG download",
+        );
         await runOrThrow(
           runProcess,
           {

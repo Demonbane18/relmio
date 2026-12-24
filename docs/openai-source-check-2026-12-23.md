@@ -70,12 +70,30 @@ Retrieved December 23, 2026. Dates are as displayed.
 | Read the connection | A fixed program inside the installed connection returns its registration ID, client ID, issuer, subject, optional email, host ID and generation. It returns no token. |
 | Sign in | OpenAI receives the client ID, host ID, the email as a hint, the scopes, then the code and verifier. The email can appear in the browser's history, because it is part of the sign-in address. |
 | Save | This computer verifies the identity, then hands the new ID, access and refresh tokens to the installed connection: over the verified SSH connection to a server, or through local Docker on this computer. The tokens travel on standard input, not in a command line. The connection replaces its session in `/docker/n8n-openai-oauth/siwc` on the server, or in its own Docker volume (`siwc-store`) on this computer. The wizard keeps no copy. |
-| Retry | Relmio repeats a request to OpenAI only when the connection was never opened, or when the request can be repeated safely. A token refresh is repeated only if it was never sent. No further recipient is added. No OpenAI page covers repeating a code exchange that timed out. |
+| Retry | Relmio repeats a request to OpenAI, up to five times, only when the connection was never opened, or when the request can be repeated safely. This covers a sign-in, a token refresh, the model list and a request from n8n. A token refresh or a request from n8n is repeated only if it was never sent. No further recipient is added. No OpenAI page covers repeating a code exchange that timed out. |
+| Late return | After a sign-in that ran out of time, its address on `127.0.0.1` stays open for up to an hour and shows a page that leads back to Relmio. Relmio does not use, save or log what ChatGPT sends there. |
 | Logs | Nothing is added. Failures use fixed texts without account details. |
 
 Receiving parties: OpenAI, the browser, this computer, the server with its
 administrators and readable backups. n8n receives no OpenAI token. Its Relmio
 key does not change.
+
+## Read again on December 24, 2026
+
+The last two rows above changed on December 24, so the pages that apply to them
+were fetched again: the
+[Sign in with ChatGPT](https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt)
+article (still shown as updated 22 days ago), the
+[sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in.md)
+and the
+[errors guide](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery.md).
+
+- **Late return.** The sign-in guide says to start the listener before the
+  browser opens and to keep the attempt's values "until the callback completes".
+  It does not say when to close the listener.
+- **Retry.** The errors guide asks for "bounded backoff" after temporary
+  failures. Relmio stops after five tries.
+- Scopes, recipients, stored data and logs did not change.
 
 ## Open points
 

@@ -813,7 +813,36 @@ function validateTerminationGrace(milliseconds) {
   }
 }
 
-export function runLocalProcess(
+// Docker gives up on a download after one lost connection. The same download is then tried again within its own
+// time limit: finished layers and build steps stay. On a line that dropped about half of all connections, seven
+// tries were needed. A full disk, a wrong image, a rate limit or a stopped Docker is not tried again.
+const DOWNLOAD_RETRY_DELAYS_MS = Object.freeze([2, 3, 5, 10, 10, 10, 10, 10].map((seconds) => seconds * 1_000));
+const CONNECTION_LOST = new RegExp([
+  "TLS handshake timeout", "i/o timeout", "context deadline exceeded", "\\bEOF\\b", "connection reset", "no such host",
+  "network is unreachable", "no route to host", "HTTP status: 5\\d\\d",
+  // npm, curl and apt inside a build.
+  "\\bE(?:TIMEDOUT|CONNRESET|AI_AGAIN|NOTFOUND|NETUNREACH)\\b", "curl: \\((?:6|7|18|28|35|52|56)\\)", "Temporary failure resolving",
+].join("|"), "iu");
+
+export async function runLocalProcess(spec, options = {}) {
+  const { now = Date.now, wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)) } = options;
+  const end = now() + (spec?.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  let result = await runOnce(spec, options);
+  if (!spec.args.includes("pull") && !spec.args.includes("build")) return result;
+  const connectionLost = () => result.code !== 0 && CONNECTION_LOST.test(result.stderr);
+  for (const delay of DOWNLOAD_RETRY_DELAYS_MS) {
+    if (!connectionLost()) return result;
+    if (end - now() - delay < 1_000) break;
+    await wait(delay);
+    result = await runOnce({ ...spec, timeoutMs: end - now() }, options);
+  }
+  if (!connectionLost()) return result;
+  // Loaded only here: the ChatGPT sidecar's image has this file too, but not the list of messages.
+  const { connectError } = await import("../domain/connect-codes.js");
+  throw Object.assign(connectError("local_docker_download_failed"), { statusCode: 503, recovery: "retry-later" });
+}
+
+function runOnce(
   spec,
   {
     spawnProcess = spawn,

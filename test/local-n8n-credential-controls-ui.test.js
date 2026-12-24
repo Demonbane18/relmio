@@ -72,7 +72,7 @@ test("a strong password can be made and shown, and leaving the page forgets it",
   assert.equal(field.type, "password");
 });
 
-test("a refused public start keeps the plan and asks for the secrets again, only when the server says so", async () => {
+test("a refused public start keeps the plan and asks for the secrets again, only when the server says so", async (t) => {
   for (const [details, view] of [[{ retryablePlan: true, retryableNgrokSetup: true }, "secrets-view"], [{ retryablePlan: "true" }, "install-panel"], [{}, "install-panel"]]) {
     const page = await publicN8n(failure("ngrok did not start.", { status: 400, ...details }));
     await fill(page);
@@ -92,9 +92,13 @@ test("a refused public start keeps the plan and asks for the secrets again, only
     }
   }
   const page = await openLocal({ intent: "local-n8n-stack", api: { "POST /api/local/plan": (body) => planFor(body),
-    [`POST ${INSTALL}`]: failure("Docker is busy.", { status: 503, retryablePlan: true }) } });
+    [`POST ${INSTALL}`]: failure("Docker is busy.", { status: 503, code: "local_docker_download_failed", retryablePlan: true }) } });
+  const help = [];
+  globalThis.relmioGuide = { error: (shown) => help.push(shown), clearError() {} };
+  t.after(() => { delete globalThis.relmioGuide; });
   await page.press("Install");
   assert.equal(page.view(), "install-panel");
+  assert.deepEqual([help.length, help[0].retryablePlan, help[0].code], [1, false, "local_docker_download_failed"], "its help is about the download, not about secrets");
   await page.press("Install");
   assert.equal(page.count(INSTALL), 2);
   assert.deepEqual(Object.keys(page.last(INSTALL)), ["planId", "confirmed"], "a private n8n is never asked for public secrets");

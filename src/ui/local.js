@@ -1756,6 +1756,7 @@ const CHECKING = { icon: "laptop", title: "Checking this computer", text: "Nothi
 // Runs a part of a setup behind the working view and shows what stopped it.
 async function runSetup(task) {
   if (!startOperation(null, null, { working: CHECKING })) return;
+  clearError();
   try {
     await task();
   } catch (error) {
@@ -2732,8 +2733,9 @@ async function showInstallProblem(plan, error) {
     openManage({ target: plan.target, kind: "n8n-stack", state: "partial", snapshot: null, actions: [] }, "manage-removal");
     element("manage-status").textContent = "n8n did not start. Remove what is left, then set it up again.";
   } else if (stack && error.retryablePlan === true) {
-    // The plan is still good. Only the secrets have to be typed again.
+    // The plan is still good. Only the secrets of a public link have to be typed again.
     if (plan.publicAccess === "ngrok") openStep("secrets-view");
+    else error.retryablePlan = false;
   } else if (!stack && error.recovery === "resolve-handoff") {
     invalidatePlan();
     await openRepair({ target: plan.target, registrationId: plan.account?.registrationId });

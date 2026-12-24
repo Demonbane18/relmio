@@ -1935,14 +1935,16 @@ async function checkVpsOwner(button, { quiet = false } = {}) {
 
 function vpsOwnerStatusText(owner) {
   const account = owner?.account;
+  // One that was rebuilt elsewhere is updated before anything else.
+  const next = (step) => owner?.rebuilt ? "Update Relmio first." : step;
   if (account) {
     return `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}. ${
-      account.session === "reauthorize" ? `Needs a fresh sign-in. ${owner.rebuilt ? "Update Relmio first." : "Press Refresh sign-in."}`
+      account.session === "reauthorize" ? `Needs a fresh sign-in. ${next("Press Refresh sign-in.")}`
         : account.session === "signed-out" ? "Signed out."
-          : account.planPermission !== "granted" ? "Plan use is not allowed yet. Press Refresh sign-in."
-            : account.planEnabled ? "Using ChatGPT plan." : "Plan use paused. Press Back to start it again."}`;
+          : account.planPermission !== "granted" ? `Plan use is not allowed yet. ${next("Press Refresh sign-in.")}`
+            : account.planEnabled ? "Using ChatGPT plan." : `Plan use paused. ${next("Press Back to start it again.")}`}`;
   }
-  return { stopped: "The sidecar is stopped. Look up its account before you change its session.",
+  return { stopped: `The sidecar is stopped. ${next("Look up its account before you change its session.")}`,
     legacy: "An older Relmio sidecar is here. A new setup replaces it. Its old credential stays offline.",
     updating: owner?.stage === "missing" ? "The sidecar's container was removed from this server." : "A sidecar update did not finish.",
     staged: "An earlier install stopped partway. Open Repair to resume it.",
@@ -1967,7 +1969,7 @@ function renderManage() {
   // A paused plan starts again without a new sign-in, on the step's own screen. A rebuilt one is updated first.
   element("vps-owner-refresh").hidden = !manageable || owner.rebuilt ||
     (account.session === "connected" && account.planPermission === "granted" && !account.planEnabled);
-  element("vps-owner-inspect").hidden = !(owner?.state === "stopped" && !account && owner.registrationId);
+  element("vps-owner-inspect").hidden = !(owner?.state === "stopped" && !account && owner.registrationId) || owner.rebuilt;
   element("vps-owner-disable").hidden = !signedIn || !account.planEnabled;
   element("vps-owner-logout").hidden = !signedIn;
   element("refresh-vps-chatgpt").hidden = !manageable;
@@ -2572,8 +2574,11 @@ async function updateRelmio(button) {
         reviewId: review.reviewId, confirmed: true,
       } }), { icon: "download", progressNote: `${UPDATE_EFFECT} Keep this page open.` });
     if (!result) return;
-    renderVpsOwner({ state: "owned", registrationId: result.account.registrationId, account: result.account,
-      runtimeUpdateAvailable: false,
+    // One that was paused or signed out stays stopped. The server forgot its account, so it has to be looked up again.
+    state.vpsStoppedOwnerReview = null;
+    renderVpsOwner({ registrationId: result.account.registrationId,
+      ...(result.runtimeState === "stopped" ? { state: "stopped" }
+        : { state: "owned", account: result.account, runtimeUpdateAvailable: false }),
       destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } });
   } catch (error) {
     await endVpsSession(error);

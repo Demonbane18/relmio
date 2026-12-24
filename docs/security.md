@@ -249,10 +249,16 @@ conversational contract for a trusted local backend.
   Relmio does not revoke the replaced refresh token, or new tokens that could
   not be saved. OpenAI documents a 30-day life for refresh tokens. See the
   [December 23, 2026 source check](openai-source-check-2026-12-23.md).
-- During a sign-in or token refresh, Relmio repeats a request to OpenAI if the
-  connection was never opened. It also repeats a read or the exchange of a
-  one-time code after a timeout. A token refresh is repeated only if it was
-  never sent. If it never reaches OpenAI, the saved session stays usable.
+- Relmio repeats a request to OpenAI if the connection was never opened, up to
+  five times. This covers a sign-in, a token refresh, the model list and a
+  request from n8n. It also repeats a read or the exchange of a one-time code
+  after a timeout. A token refresh or a request from n8n is repeated only if it
+  was never sent. If a token refresh never reaches OpenAI, the saved session
+  stays usable.
+- When a ChatGPT sign-in ends, its return address on `127.0.0.1` closes. After a
+  sign-in that ran out of time, the address stays open for up to an hour, or
+  until you close Relmio. It then only shows a page that leads back to Relmio.
+  It does not use or save what ChatGPT sends there.
 - The review binds the immutable n8n container and network IDs. The VPS
   installer re-attests them before its first write and before credential
   transfer. Afterwards the SSH host key identifies the server. Docker gives a
@@ -262,8 +268,9 @@ conversational contract for a trusted local backend.
   labels, storage, limits and no published port. Every start is checked
   against the current network. An unfinished install must also match its
   recorded container and image. If the image is not the one Relmio built,
-  status says so, and Relmio sends it no new ChatGPT or image sign-in until the
-  update has brought its own version back. What someone else built could still
+  status says so. Until the update has brought Relmio's own version back, that
+  image gets no new ChatGPT or image sign-in, and Relmio does not start a stopped
+  one with the saved sign-in. What someone else built could still
   run after they lost access to the server. This check notices changes. It
   cannot stop someone with root access to the server, who can already read what
   is stored there.
