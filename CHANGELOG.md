@@ -7,6 +7,13 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- **Claude sign-in on a server** ended with `Companion login status could not be
+  read.` although it had worked. The script now shows the sign-in status.
+  Companions installed by 0.27.0 or older keep their script: press **Check
+  sign-in** in the wizard instead.
+
 ## [0.27.0] - 2026-12-24
 
 Relmio 0.27.0 does two things. Installed ChatGPT connections can be repaired in
