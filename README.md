@@ -40,10 +40,10 @@ of Terms compliance. The
 SuperGrok path. SpaceXSI (xAI) has not approved it, and whether its terms allow
 this use is unresolved.
 
-Relmio 0.26.2 is the current stable release. Its installers and commands cope
-better with connections that stall. Guided setup, updates for older one-click
-n8n stacks and `relmio doctor` came with 0.26.0. It is available through npm
-`latest` and the hosted installers.
+Relmio 0.27.0 is the current stable release. Its wizard asks one question per
+screen. Installed ChatGPT connections can get a new sign-in, an update or a
+repair in place, and keep their key. It is available through npm `latest` and
+the hosted installers.
 
 
 The local wizard's **Test** row for the Codex Chat Adapter keeps partial
@@ -79,7 +79,7 @@ npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 Run this from your home directory or another trusted folder. `--maxsockets=1`
 keeps npm to one connection. Some networks stall its default of up to 15.
 
-`@latest` selects stable 0.26.2, including the setup guide. Hosted
+`@latest` selects stable 0.27.0, including the setup guide. Hosted
 installers use the same stable default.
 
 

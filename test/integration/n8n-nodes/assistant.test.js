@@ -91,11 +91,11 @@ test("the n8n 2.50.9 and 3.5.6 Assistant's openai/ model on a custom URL keeps w
   assert.deepEqual(upstream.requests[0].body.input[1], { role: "developer", content: INSTRUCTIONS });
 });
 
-// n8n 3.6.8 and 3.7.4: instance-ai-verification.service.ts and runtime/model/model-factory.ts. Simulate
+// n8n 3.6.8, 3.7.4 and 3.7.5: instance-ai-verification.service.ts and runtime/model/model-factory.ts. Simulate
 // Automatic's missing-route fallback and reuse the selected adapter for the streamed tool turn.
 for (const chatOnly of [false, true]) {
   const route = chatOnly ? "/v1/chat/completions" : "/v1/responses";
-  test(`n8n 3.6.8 and 3.7.4 Assistant verifies a custom URL and calls a tool over ${route}${chatOnly ? " after a Responses 404" : ""}`, async t => {
+  test(`n8n 3.6.8, 3.7.4 and 3.7.5 Assistant verifies a custom URL and calls a tool over ${route}${chatOnly ? " after a Responses 404" : ""}`, async t => {
     const { upstream, paths, baseURL } = await withSidecar(t);
     const attempts = [];
     const options = {

@@ -135,7 +135,7 @@ test("Docker commands stay on this run's own objects and publish no port", () =>
   assert.match(legacy, /^docker\.io\/n8nio\/n8n:2\.42\.5@sha256:[a-f0-9]{64}$/u);
   assert.equal(shipped, LOCAL_N8N_STACK_IMAGES.n8n);
   assert.match(earlier2, /^n8nio\/n8n:2\.50\.9@sha256:[a-f0-9]{64}$/u);
-  assert.deepEqual(three.map((image) => /^n8nio\/n8n:(3\.\d+\.\d+)@sha256:[a-f0-9]{64}$/u.exec(image)?.[1]), ["3.5.6", "3.6.8", "3.7.4"]);
+  assert.deepEqual(three.map((image) => /^n8nio\/n8n:(3\.\d+\.\d+)@sha256:[a-f0-9]{64}$/u.exec(image)?.[1]), ["3.5.6", "3.6.8", "3.7.5"]);
   // The Custom Endpoint Chat Model and the AI Agent 2.x reroute exist only from n8n 2.50.
   assert.deepEqual([owner, legacy].map((image) => workflowsFor(image).length), [6, 6]);
   for (const image of [shipped, earlier2, ...three]) assert.deepEqual(workflowsFor(image), WORKFLOWS);

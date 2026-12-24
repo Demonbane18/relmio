@@ -400,7 +400,7 @@ export function n8nRelease(version) {
   } };
 }
 
-// Relmio's recorded tests cover n8n 2.36.8, 2.40.7, 2.42.5, 2.46.4, 2.50.9, 2.50.17, 3.5.6, 3.6.8 and 3.7.4
+// Relmio's recorded tests cover n8n 2.36.8, 2.40.7, 2.42.5, 2.46.4, 2.50.9, 2.50.17, 3.5.6, 3.6.8, 3.7.4 and 3.7.5
 // (test/integration/n8n-nodes/README.md, docs/roadmap.md and docs/claude-subscription.md).
 export const TESTED_N8N = "2.36 to 2.50 and 3.5 to 3.7";
 function testedVersion(version) {
