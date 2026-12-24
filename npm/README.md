@@ -81,7 +81,7 @@ npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 Run this from your home directory or another trusted folder. `--maxsockets=1`
 keeps npm to one connection. Some networks stall its default of up to 15.
 
-This command selects stable Relmio 0.27.0, including the setup guide.
+This command selects stable Relmio 0.27.1, including the setup guide.
 Hosted installers use the same stable default.
 
 
