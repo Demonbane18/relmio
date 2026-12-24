@@ -146,7 +146,7 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "n8n-ai-assistant/.env": "98ef07dada692d779bf71717f0bc63cec0c98c822841dc2f9f535ce83065accc",
   "n8n-claude-oauth/Dockerfile": "8fc5a7c42d426172646f92f5349b5b6e99085e6d8fd517841c6d99255d66a0df",
   "n8n-claude-oauth/compose.yml": "14c0bdb9d2a570b8841e18f4d737e1ad02188cc8e1a3b88b9e4259785535e7ac",
-  "n8n-claude-oauth/login.sh": "eef19f4eb91d29c3ce48e6c7c619a69955d9d3c6e386d7c6612e657ba06406f5",
+  "n8n-claude-oauth/login.sh": "b8cb0a0c47b9b19ff8450a98a5346011f7c04f6e1361b66cd9b2c0e8264b7dbd",
   "n8n-claude-oauth/renew.sh": "ffdb77224588e794d91556ddc9dfd36f618ad4b5d73e797f8b6ef05749ffbdea",
   "n8n-claude-oauth/app/src/gateway/claude-chat.js": "a4660c0b9324321802fb854b82cdc49b7a79b5845e5a9f7094c218f60ad2044d",
   "n8n-claude-oauth/app/src/claude/launcher.js": "209edfb7e58ee95c6d1bf8c56ab0de6899f4efd77accc36eb6eb07a269a16d3d",

@@ -1217,10 +1217,12 @@ test("login.sh needs only sh and docker on the host and shows the three status f
   await fs.mkdir(bin);
   // The stub answers the two Claude commands and runs the companion's node formatter with this
   // test's node, as the image would. Nothing else is on PATH: no python3 and no host node.
+  // In a terminal, Claude Code 2.1.352 wraps even its JSON in control codes, so the stub does too.
   await fs.writeFile(join(bin, "docker"), `#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$*" in
   *" auth login") exit 0 ;;
+  "exec -it "*" auth status --json") printf '\\033[r\\033[?25h%s\\r\\n\\033[0m\\033[?25h' "$AUTH_STATUS"; exit "$AUTH_STATUS_CODE" ;;
   *" auth status --json") printf '%s\\n' "$AUTH_STATUS"; exit "$AUTH_STATUS_CODE" ;;
   "exec -i relmio-claude node -e "*) shift 5; exec "$REAL_NODE" -e "$1" ;;
 esac
