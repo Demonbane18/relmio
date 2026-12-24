@@ -2136,6 +2136,7 @@ function sidecarRoute(owner, selected) {
     case "staged":
     case "partial": return "recover";
     case "stopped":
+      if (owner.rebuilt) return "update";
       if (!owner.reviewedStopped || session === "connected") return "manage";
       // Signed out: another account that is ready here takes over, otherwise the same one signs in again.
       return session === "signed-out" && canReplace(owner, selected) ? "replace" : "refresh";
@@ -2253,12 +2254,12 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
   element("vps-owner-background-confirm").checked = false;
   renderVpsOwnerUpdate(status, account);
   const live = status.state === "owned" && account?.ownership === "owned";
-  // The main button puts this sidecar's update before its new sign-in, so the text does too.
-  const updateFirst = live && status.rebuilt === true;
+  // A new sign-in waits for this sidecar's update.
+  const updateFirst = status.rebuilt === true;
   const manageable = live || (account?.ownership === "owned" && reviewedStopped);
   const mutable = manageable && account.session !== "signed-out";
   // Resuming a paused plan needs no new sign-in; it has its own button.
-  element("vps-owner-refresh-row").hidden = !manageable ||
+  element("vps-owner-refresh-row").hidden = !manageable || updateFirst ||
     (account.session === "connected" && account.planPermission === "granted" && !account.planEnabled);
   element("vps-owner-actions").hidden = !mutable;
   // A stopped sidecar with plan use on starts again through the same approved action.
@@ -2275,7 +2276,7 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
       ? account.planEnabled ? "Using ChatGPT plan." : "Plan use paused."
       : account.session === "reauthorize" ? `Needs a fresh sign-in. ${updateFirst ? "Update the sidecar first" : "Press Refresh ChatGPT sign-in"}.`
         : "Signed out."}`
-    : stopped ? `The sidecar is stopped. ${status.rebuilt ? "It was also rebuilt outside Relmio, so update it once it runs again. " : ""}Confirm a one-off owner inspection before changing its session.`
+    : stopped ? `The sidecar is stopped. ${status.rebuilt ? "It was also rebuilt outside Relmio, so update it first. " : ""}Confirm a one-off owner inspection before changing its session.`
       : status.state === "legacy" ? "Legacy bridge found. Review a fresh SIWC migration. The old credential stays offline."
         : status.state === "updating" ? status.staging?.stage === "missing"
           ? "The sidecar's container was removed from this server." : "A sidecar update did not finish."
@@ -2298,7 +2299,7 @@ function renderVpsOwnerUpdate(status, account = null) {
   state.vpsOwnerUpdate = null;
   const owned = status?.state === "owned" && account?.ownership === "owned";
   const updating = status?.state === "updating";
-  element("vps-owner-update").hidden = !owned && !updating;
+  element("vps-owner-update").hidden = !owned && !updating && !status?.rebuilt;
   element("vps-owner-update-plan").hidden = true;
   element("vps-owner-update-confirm").checked = false;
   element("vps-owner-update-apply").disabled = true;
@@ -2857,7 +2858,7 @@ element("vps-owner-update-review").addEventListener("click", (event) => {
 
 async function reviewVpsOwnerUpdate(button) {
   const owner = state.vpsOwner;
-  if (!owner?.registrationId || !["owned", "updating"].includes(owner.state)) {
+  if (!owner?.registrationId || !(owner.rebuilt || ["owned", "updating"].includes(owner.state))) {
     showError(new Error("Check the installed account before reviewing a sidecar update."));
     return;
   }

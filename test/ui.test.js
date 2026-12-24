@@ -2252,7 +2252,7 @@ test("step 3's main button is labelled by the installed sidecar it leads to", as
     assert.equal(label({ state: "stopped", registrationId: installedId }, selected), "Open installed sidecar");
     assert.equal(label(inspected(installedAccount), selected), "Open installed sidecar");
     assert.equal(label(inspected(expired), selected), "Refresh ChatGPT sign-in");
-    assert.equal(label({ ...inspected(expired), rebuilt: true }, selected), "Refresh ChatGPT sign-in", "a stopped sidecar can't be updated yet");
+    assert.equal(label({ ...inspected(expired), rebuilt: true }, selected), "Review sidecar update", "also when it is stopped");
   }
   assert.equal(label(inspected(signedOut)), "Review replacement");
   for (const selected of [null, { ...siwcAccount, ownership: "transferred" }]) {
@@ -2499,7 +2499,7 @@ async function vpsOwnerPage(t, { installed = installedAccount, selected = siwcAc
           staging: { installId: "installed_fixture", registrationId: installedId, stage: "missing" } };
         if (!server.stopped) return { state: "owned", account: server.installed, registrationId: installedId,
           runtimeUpdateAvailable: server.updateAvailable, destination, ...(server.rebuilt && { rebuilt: true }) };
-        return { state: "stopped", registrationId: changed === "registration" ? "other_registration" : installedId,
+        return { state: "stopped", ...(server.rebuilt && { rebuilt: true }), registrationId: changed === "registration" ? "other_registration" : installedId,
           destination: { ...destination, ...(["n8nContainerId", "networkId"].includes(changed) ? { [changed]: "c".repeat(64) } : {}) } };
       case "/api/siwc/vps/images/status": return { state: "off" };
       case "/api/siwc/vps/models/status": return { state: "unavailable" };
@@ -2772,19 +2772,22 @@ test("step 3 renews an expired installed sign-in in place, without any account o
 });
 
 test("an expired sidecar that was rebuilt outside Relmio is updated first and signs in again after that", async t => {
-  const page = await vpsOwnerPage(t, { installed: { ...installedAccount, session: "reauthorize" }, rebuilt: true });
-  assert.equal(page.element("review-button").textContent, "Review sidecar update");
-  assert.doesNotMatch(page.element("vps-owner-status").textContent, /Press Refresh/u);
-  assert.match(page.element("vps-owner-pending").textContent, /rebuilt outside Relmio/u);
-  await VPS_CHANGES["a sidecar update"].run(page);
-  assert.equal(page.element("review-button").textContent, "Refresh ChatGPT sign-in");
-  assert.match(page.element("vps-owner-status").textContent, /Press Refresh/u);
-  await page.fire("review-button");
-  await page.fire(page.dialog.start);
-  const order = page.requests.map(({ path }) => path);
-  assert.ok(order.indexOf("/api/siwc/vps/runtime-update/apply") < order.indexOf("/api/siwc/vps/refresh"));
-  assert.equal(page.sent("/api/siwc/vps/refresh").length, 1);
-  assert.equal(page.element("review-button").textContent, "Open installed sidecar", "nothing is left to do");
+  for (const stopped of [false, true]) await t.test(stopped ? "stopped" : "running", async t => {
+    const page = await vpsOwnerPage(t, { installed: { ...installedAccount, session: "reauthorize" }, rebuilt: true, stopped });
+    assert.equal(page.element("review-button").textContent, "Review sidecar update");
+    assert.doesNotMatch(page.element("vps-owner-status").textContent, /Press Refresh/u);
+    assert.match(page.element("vps-owner-pending").textContent, /rebuilt outside Relmio/u);
+    assert.equal(page.element("vps-owner-refresh-row").hidden, true);
+    await VPS_CHANGES["a sidecar update"].run(page);
+    assert.equal(page.element("review-button").textContent, "Refresh ChatGPT sign-in");
+    assert.match(page.element("vps-owner-status").textContent, /Press Refresh/u);
+    await page.fire("review-button");
+    await page.fire(page.dialog.start);
+    const order = page.requests.map(({ path }) => path);
+    assert.ok(order.indexOf("/api/siwc/vps/runtime-update/apply") < order.indexOf("/api/siwc/vps/refresh"));
+    assert.equal(page.sent("/api/siwc/vps/refresh").length, 1);
+    assert.equal(page.element("review-button").textContent, "Open installed sidecar", "nothing is left to do");
+  });
 });
 
 test("a sidecar whose container was removed is built again from its update review, also when it was signed out", async t => {

@@ -1345,10 +1345,13 @@ test("complete installed owner stays manageable after Docker, its owner or a new
       const { state, runtimeUpdateAvailable, rebuilt } = await getVpsSiwcInstallationStatus(scope);
       return [state, runtimeUpdateAvailable, rebuilt];
     };
+    const renew = async () => {
+      await owner.renew({ connection: await readVpsSiwcConnection(scope), reviewedTarget: scope.reviewedTarget });
+      assert.equal((await owner.record()).session.refreshToken, "fake-renewed-refresh");
+    };
     const foreign = updateOffered || undefined;
     assert.deepEqual(await status(), ["owned", updateOffered, foreign]);
-    await owner.renew({ connection: await readVpsSiwcConnection(scope), reviewedTarget: scope.reviewedTarget });
-    assert.equal((await owner.record()).session.refreshToken, "fake-renewed-refresh");
+    if (!foreign) await renew();
     assert.equal((await manage("disable-plan")).runtimeStopped, true);
     assert.deepEqual(await status(), ["stopped", undefined, foreign]);
     assert.equal((await manage("enable-plan", { backgroundConsent: true })).runtimeStopped, false);
@@ -1361,10 +1364,64 @@ test("complete installed owner stays manageable after Docker, its owner or a new
       await updateVpsSiwcRuntime({ ...scope, review, confirmed: true });
       assert.deepEqual(await status(), ["owned", false, undefined], "Relmio's own build runs again");
       assert.deepEqual(owner.remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`), compose, "with the same key");
+      await renew();
     }
     const signedOut = await manage("sign-out");
     assert.deepEqual([signedOut.account.session, signedOut.runtimeStopped], ["signed-out", true]);
   });
+});
+
+// Whoever rebuilt the image may be gone, but what they built still runs. It gets no new credential.
+test("a sidecar that was rebuilt outside Relmio gets no new sign-in before its update, running or stopped", async t => {
+  const { renewal, renewalLive, imagesLoginStart } = createVerificationCommands();
+  for (const [left, action, runtimeState] of [
+    ["running", undefined, "running"], ["paused", "disable-plan", "stopped"], ["signed out", "sign-out", "stopped"],
+  ]) await t.test(left, async t => {
+    const { remote, scope, since, record, renew } = await renewableOwner(t);
+    if (action) {
+      await manageVpsSiwcInstallation({ ...scope, action, confirmed: true, expectedGeneration: (await record()).generation });
+    }
+    const connection = await readVpsSiwcConnection(scope);
+    const before = await record();
+    remote.outside.rebuild();
+    remote.outside.recreate();
+    const { containerId } = await reviewVpsSiwcReplacement(scope);
+    const start = remote.commands.length;
+    const updateFirst = { message: /rebuilt outside Relmio. Update it first/u };
+    await assert.rejects(readVpsSiwcConnection(scope), updateFirst);
+    await assert.rejects(renew({ connection }), updateFirst, "also when it was rebuilt during the sign-in");
+    if (!action) {
+      await assert.rejects(changeVpsCodexImages({ ...scope, action: "login-start", expectedContainerId: containerId,
+        confirmed: true }), updateFirst);
+    }
+    assert.deepEqual(since(start).filter(command => [renewal, renewalLive, imagesLoginStart].includes(command)), []);
+    assert.equal(remote.commands.slice(start).some(item => item.input), false, "no token was sent");
+    assert.deepEqual(await record(), before);
+
+    const updated = await updateVpsSiwcRuntime({ ...scope, review: await reviewVpsSiwcRuntimeUpdate(scope), confirmed: true });
+    assert.deepEqual([updated.runtimeState, updated.keyChanged], [runtimeState, false], "as it was left");
+    assert.deepEqual(await record(), before, "with the same sign-in");
+    assert.equal((await renew()).account.session, "connected");
+    const status = await getVpsSiwcInstallationStatus(scope);
+    assert.deepEqual([status.state, status.runtimeUpdateAvailable, status.rebuilt], ["owned", false, undefined]);
+  });
+});
+
+test("a stopped sidecar on Relmio's own build is still not updated, and a failed build for a rebuilt one can be finished", async t => {
+  const { remote, scope, pause } = await renewableOwner(t);
+  await pause();
+  await assert.rejects(reviewVpsSiwcRuntimeUpdate(scope, changed), /Turn plan use back on/u);
+  remote.outside.rebuild();
+  const review = await reviewVpsSiwcRuntimeUpdate(scope);
+  remote.faults.buildFailed = true;
+  await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }));
+  remote.faults.buildFailed = false;
+  assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "updating");
+  const again = await reviewVpsSiwcRuntimeUpdate(scope);
+  assert.equal(again.continuing, true);
+  assert.equal((await updateVpsSiwcRuntime({ ...scope, review: again, confirmed: true })).runtimeState, "stopped");
+  const status = await getVpsSiwcInstallationStatus(scope);
+  assert.deepEqual([status.state, status.rebuilt], ["stopped", undefined]);
 });
 
 test("a paused sidecar whose network was recreated can be inspected and starts on the current one", async t => {
@@ -2063,12 +2120,12 @@ test("Codex image actions run only their fixed command while holding the OAuth o
   }
 });
 
-test("a Codex image sign-in can be finished or cancelled on a sidecar that was rebuilt outside Relmio", async t => {
+test("a Codex image sign-in can be cancelled, and signed out, on a sidecar that was rebuilt outside Relmio", async t => {
   const { remote, scope } = await installedOwner(t);
   remote.outside.rebuild();
   remote.outside.recreate();
   const { containerId } = await getVpsCodexImagesStatus(scope);
-  for (const action of ["login-start", "login-poll", "login-cancel"]) {
+  for (const action of ["login-poll", "login-cancel", "sign-out"]) {
     const result = await changeVpsCodexImages({ ...scope, action, expectedContainerId: containerId,
       confirmed: true, attemptId: randomUUID() });
     assert.equal(result.containerId, containerId, action);
@@ -2716,7 +2773,7 @@ test("a sign-in renewal is refused before it is sent for another installation, a
 
   // The companion refuses an outdated generation itself, and that answer never repeats what was sent.
   await assert.rejects(renew({ connection: { ...connection, generation: randomUUID() } }),
-    error => !/fake-renewed/u.test(`${error.stack}${error.cause}`));
+    error => /did not confirm/u.test(error.message) && !/fake-renewed/u.test(`${error.stack}${error.cause}`));
   assert.deepEqual(await record(), before);
 
   await pause();

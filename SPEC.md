@@ -416,7 +416,9 @@ IDs. A running container must be on the current network. An unfinished install
 must also match its recorded container and image. Status reports `rebuilt` when
 the running or tagged image is not the one Relmio built, and `updating` with
 stage `missing` when the container was removed; the reviewed update resolves
-both. A stopped sidecar starts with `--force-recreate`. Local n8n installs
+both. A `rebuilt` sidecar is refused a new ChatGPT or image sign-in until then,
+and can be updated while it is stopped. A stopped sidecar starts with
+`--force-recreate`. Local n8n installs
 record the n8n container and network IDs in their ownership marker.
 
 An interrupted install records a staged checkpoint, and status reports

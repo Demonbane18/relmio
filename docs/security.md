@@ -262,9 +262,11 @@ conversational contract for a trusted local backend.
   labels, storage, limits and no published port. Every start is checked
   against the current network. An unfinished install must also match its
   recorded container and image. If the image is not the one Relmio built,
-  status says so and offers Relmio's own version before a new sign-in. This
-  check notices changes. It cannot stop someone with root access to the server,
-  who can already read what is stored there.
+  status says so, and Relmio sends it no new ChatGPT or image sign-in until the
+  update has brought its own version back. What someone else built could still
+  run after they lost access to the server. This check notices changes. It
+  cannot stop someone with root access to the server, who can already read what
+  is stored there.
 - **Passwordless sudo -n (model only)** is restricted to local-model operations
   and shared read-only discovery. OAuth bridge, Assistant, SuperGrok and Claude VPS
   operations are denied in that context; selecting effective UID 0 via sudo does

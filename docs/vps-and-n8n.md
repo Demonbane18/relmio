@@ -483,7 +483,10 @@ checks the sidecar again. If the update fails or cannot be confirmed, it
 disconnects, and you connect again to see the current state.
 
 The sidecar must be running. Pausing plan use stops it, and Relmio refuses to
-update a stopped sidecar, so choose **Use ChatGPT plan** first.
+update a stopped sidecar, so choose **Use ChatGPT plan** first. A sidecar that
+was rebuilt outside Relmio is the exception. It gets no new sign-in before its
+update, so Relmio updates it even when it is stopped. If it was paused or signed
+out, it stays stopped.
 
 If the image build fails and Relmio can confirm the old sidecar is still the
 one running, it keeps that sidecar and marks the install as complete again, so

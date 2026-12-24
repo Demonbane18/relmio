@@ -1187,6 +1187,12 @@ export async function getVpsSiwcInstallationStatus({
     ...(runtimeUpdateAvailable === undefined ? {} : { runtimeUpdateAvailable }) };
 }
 
+// A new sign-in goes only to an image that Relmio built. What someone else built could still run after they lost
+// access to the server, so its update comes first, and that works for a stopped sidecar too.
+function requireRelmioBuild(owner) {
+  if (owner.rebuilt) throw new Error("This sidecar was rebuilt outside Relmio. Update it first, then sign in again.");
+}
+
 // A sign-out and a pause stop the sidecar, so one whose container was removed is built again but not left running.
 // Plan use that ChatGPT withdrew is not a pause: that sidecar kept running, and nothing here could start it again.
 export function staysStopped(account) {
@@ -1230,8 +1236,8 @@ export async function reviewVpsSiwcRuntimeUpdate(
     if (owner.registrationId !== registrationId) {
       throw new Error("The installed SIWC account differs from the reviewed selection.");
     }
-    if (!owner.running) throw new Error("Turn plan use back on before updating.");
-    await attestLiveAccount(remote, registrationId);
+    if (!owner.running && !owner.rebuilt) throw new Error("Turn plan use back on before updating.");
+    if (owner.running) await attestLiveAccount(remote, registrationId);
     ({ containerId, imageId, rebuilt } = owner);
   }
   const lock = await inspectResumeLock(remote, !!update);
@@ -1295,7 +1301,7 @@ export async function updateVpsSiwcRuntime(
         fromImageSourceSha256: checkpoint.imageSourceSha256 };
     } else if (!checkpoint.runtimeUpdate) {
       const owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
-      if (!owner.running || owner.registrationId !== registrationId ||
+      if ((!owner.running && !owner.rebuilt) || owner.registrationId !== registrationId ||
           owner.containerId !== review.containerId || owner.imageId !== review.imageId) {
         throw new Error(reviewChanged);
       }
@@ -1613,9 +1619,12 @@ async function runSiwcRenewal(remote, { networkName, reviewedTarget, registratio
   if (owner.registrationId !== registrationId) {
     throw new Error("The installed ChatGPT connection changed. Check the installed account again.");
   }
-  const label = "Installed ChatGPT connection check";
-  const { stdout } = await runOrThrow(remote, owner.running ? verification.renewalLive : verification.renewal, label, input);
-  return { owner, output: parseHandoffOutput(stdout, label) };
+  requireRelmioBuild(owner);
+  const { code, stdout } = await remote.exec(owner.running ? verification.renewalLive : verification.renewal,
+    { timeoutMs: 90_000, input });
+  // The program saves the sign-in before it answers, so an error is no proof that nothing was saved.
+  if (code !== 0) throw new Error("The server did not confirm this ChatGPT sign-in. Check the installed account again. n8n was not changed.");
+  return { owner, output: parseHandoffOutput(stdout, "Installed ChatGPT connection check") };
 }
 
 // Read-only: the app ID, account and host ID that a renewal repeats. No token leaves the server.
@@ -1686,6 +1695,7 @@ export async function changeVpsCodexImages({
       const owner = await reviewVpsSiwcReplacement({ remote, networkName, reviewedTarget });
       if (owner.registrationId !== registrationId || !owner.running ||
           owner.containerId !== expectedContainerId) throw new Error(CODEX_IMAGES_CHANGED);
+      if (action === "login-start") requireRelmioBuild(owner);
       // Sign-in, sign-out and retry credential deletion all checked final confirmation above.
       await tightenSharedFolder(remote);
     } else {

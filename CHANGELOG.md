@@ -60,7 +60,7 @@ n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
   rebuild, a new n8n network or a new address for the same server. It now
   recognizes the server by its host key and the sidecar by its files and exact
   settings. If the image was rebuilt outside Relmio, it says so and offers its
-  own version as an update.
+  own version as an update. It sends that image no new sign-in before then.
 - **Removed container.** If the sidecar's container was removed from the server,
   for example with `docker compose down`, the wizard only said that a check
   failed. It now builds and starts the sidecar again with the same sign-in and
