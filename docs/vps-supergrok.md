@@ -9,28 +9,33 @@ The companion signs in to your own Grok account with the official CLI and uses
 that account's plan for every n8n request. SpaceXSI (xAI) has not approved this
 use; see the [2026-12-11 xAI source check](xai-source-check-2026-12-11.md).
 
-Run `relmio vps`, then choose **Set up SuperGrok for n8n**.
-You can also choose **SuperGrok companion** from the detected n8n management
-screen. That link keeps the current wizard's verified SSH connection. ChatGPT
-sign-in is not required for this flow.
+Run `relmio vps`, then choose **On my server** and **Grok**. If you are already
+connected for ChatGPT, open **Manage**, **Server** and choose **Grok** there.
+That link keeps the current wizard's verified SSH connection. ChatGPT sign-in is
+not required for this flow.
 
-1. Enter the VPS address and actual SSH username. Independently confirm the
-   host fingerprint before using **Local SSH agent** or an already-approved
-   password login. This credential-bearing route requires a verified direct
-   UID-0 account; a **Passwordless sudo -n (model only)** session cannot manage
-   SuperGrok. Do not enable root/password SSH to bypass that boundary.
-2. Select the running n8n container and its existing Docker network.
-3. Review installation. Confirm the exact action before any remote write.
-4. Save the newly generated **Relmio key** directly into an n8n OpenAI
-   credential. Its Base URL is `http://n8n-supergrok:14502/v1`. The Relmio key
-   is not an xAI API key; it is shown only in the current browser session.
-5. Choose **Sign in with Grok**, review and confirm, then follow the official
-   device-sign-in link and enter the displayed code. A fresh session stays inside
-   the companion's Docker volume on the VPS. No local/Mac provider session is
+1. **Connect your server.** Type the **Server address** and press **Continue**.
+   Compare the host fingerprint independently, then tick **The codes match. This
+   is my server.** Type the password and press **Connect**, or choose **Local SSH
+   agent** under **More options**. This credential-bearing route requires a
+   verified direct UID-0 account; a passwordless `sudo -n` session from the
+   local model page cannot manage SuperGrok. Do not enable root/password SSH to
+   bypass that boundary.
+2. **Found your n8n** shows the n8n container Relmio picked. **Change** lets you
+   pick another one or its Docker network. Press **Continue**.
+3. **Ready to install** names the server. Tick **My n8n workflows may use my
+   SuperGrok plan** and press **Install**. Nothing is written before that.
+4. **Sign in with Grok.** Press **Sign in**, then **Open Grok** and enter the
+   displayed code on the official page. A fresh session stays inside the
+   companion's Docker volume on the VPS. No local/Mac provider session is
    uploaded. Relmio does not show which Grok account signed in, so sign in with
    the account you mean to use.
-6. Choose **Check account models**. Use a returned model such as `grok-4.6` only
-   when it is available to your account. A listed model may not support every tool.
+5. **Now connect n8n.** Save the newly generated Relmio key directly into an n8n
+   OpenAI credential. Its Base URL is `http://n8n-supergrok:14502/v1`. The Relmio
+   key is not an xAI API key; it is shown only in the current browser session.
+6. Open **Details** and press **Check account models**. Use a returned model
+   such as `grok-4.6` only when it is available to your account. A listed model
+   may not support every tool.
 7. **SuperGrok requires Use Responses API OFF.** In the workflow Editor, open the
    OpenAI Chat Model node and turn this switch off; also turn it off in Chat Hub's
    OpenAI provider settings. Leaving it on returns `404 not_found`. This differs
@@ -40,10 +45,10 @@ sign-in is not required for this flow.
    endpoint with the same URL, Relmio key and text model ID. Assistant's sandbox
    is a separate companion with its own prerequisites.
 
-The Ready screen's **In n8n** block shows the credential and node fields to
-copy. Its OpenAI recipe stays first. An available Custom Endpoint recipe
-sits in a closed disclosure marked as untested on your n8n version and
-refers to the same Relmio key without displaying it again.
+**Now connect n8n** shows the credential and node fields to copy in four
+numbered steps. An available Custom Endpoint recipe is under **Details**, marked
+as untested on your n8n version, and refers to the same Relmio key without
+displaying it again.
 
 **Copy test workflow** copies the bundled Grok example with no key or saved
 Grok sign-in. Paste it onto the n8n canvas, select your credential and model,
@@ -74,9 +79,11 @@ against the reviewed n8n container. Relmio does not
 modify, rebuild, stop, recreate or restart n8n, its image or Compose file.
 Sibling ChatGPT and Assistant installations remain untouched.
 
+**Manage** has **Grok sign-in**, the **n8n settings**, **Server** and **Remove**.
 The wizard supports status, fresh device sign-in, cancellation of a pending
-credential action, sign-out, and removal. Every change requires a reviewed plan
-and confirmation. Removal deletes only the ownership-verified SuperGrok container,
+credential action, sign-out, and removal. Install, sign-out and removal show
+what changes and need a confirmation. Sign-in starts when you press **Sign in**.
+Removal deletes only the ownership-verified SuperGrok container,
 credential-action container, auth volume and exact generated files. It leaves
 the n8n network, other containers and build-image cache in place. A pending
 sign-in must finish, expire or be cancelled before sign-out/removal.
@@ -87,8 +94,8 @@ network-alias collisions fail closed. An exclusive operation directory and a
 deterministic credential-action container prevent concurrent changes to the same
 auth volume. Sign-in expires after 15 minutes; logout after one minute.
 
-Install, sign-in and sign-out reviews disclose temporary root-only mode-`0700`
-Buildx client state at
+For install, sign-in and sign-out, **Details** discloses temporary root-only
+mode-`0700` Buildx client state at
 `/docker/n8n-openai-oauth/.supergrok-operation.lock/buildx`. Even a Compose
 credential-action run can build an image, so this boundary covers those
 actions, not just installation. State is created only for a confirmed

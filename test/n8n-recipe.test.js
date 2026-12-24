@@ -34,7 +34,7 @@ function page() {
   return { doc, root, key, model, nodes };
 }
 const companions = ["chatgpt", "supergrok", "claude", "local-model"];
-const find = (nodes, name) => nodes.find(node => node.attributes.get("aria-label") === name);
+const find = (nodes, name) => nodes.find(node => (node.attributes.get("aria-label") ?? (node.tagName === "button" ? node.textContent : null)) === name);
 
 test("every companion and version renders n8n's fields, notes and documented alternatives", () => {
   for (const companion of companions) for (const line of N8N_LINES) {
@@ -42,7 +42,7 @@ test("every companion and version renders n8n's fields, notes and documented alt
     const instructions = connectInstructions({ companion, line });
     const before = JSON.stringify(instructions);
     renderN8nRecipe(p.root, instructions, { ...p, companion });
-    const primary = p.root.children[1];
+    const primary = p.root.children[0];
     assert.match(p.root.children[0].textContent, /In n8n/u);
     for (const recipe of [instructions.primary, instructions.alternative].filter(Boolean)) {
       assert.ok(p.root.textContent.includes(recipe.credential.n8nName));
@@ -55,17 +55,18 @@ test("every companion and version renders n8n's fields, notes and documented alt
     for (const note of instructions.notes) assert.ok(p.root.textContent.includes(note.text));
     const keyNote = instructions.primary.credential.fields.find(field => field.value?.ref === "key")?.note;
     if (keyNote) {
-      const notice = p.nodes.find(node => node._text === keyNote);
-      assert.ok(notice, "the key's security note is rendered");
-      assert.equal(notice.closest("details"), null, "key safety stays outside optional disclosures");
+      assert.ok(p.nodes.some(node => node._text === keyNote), "the key's security note is rendered");
+      const shownOnce = p.nodes.find(node => node._text.startsWith("Shown only once."));
+      assert.equal(shownOnce?.closest("details"), null, "the page says so next to the key, outside optional help");
       assert.equal(p.key.closest("details"), null, "the only key stays visible");
     }
-    const runEffect = p.nodes.find(node => node.tagName === "p" && node._text.startsWith("Copying does not run a request."));
-    assert.equal(runEffect?.closest("details"), null, "the request effect stays beside Copy, outside optional help");
-    assert.ok(runEffect?.textContent.includes("Running it sends the prompt"));
+    const says = text => p.nodes.find(node => node.tagName === "p" && node._text.includes(text));
+    assert.equal(says(companion === "local-model" ? "A run stays on your own machine" : "A run uses your")?.closest("details"), null,
+      "what a run costs stays beside Copy, outside optional help");
+    assert.ok(says("Running it sends the prompt to")?.closest("details"), "Details names who receives the prompt");
     assert.ok(primary.textContent.includes("OpenAI Chat Model"));
     assert.ok(!primary.textContent.includes("Custom Endpoint Chat Model"));
-    const alternative = p.root.children.find(node => node.tagName === "details" && node.textContent.includes("Custom Endpoint Chat Model"));
+    const alternative = p.nodes.find(node => node.tagName === "details" && node.children[0]?._text.startsWith("Custom Endpoint Chat Model"));
     assert.equal(Boolean(alternative), Boolean(instructions.alternative));
     if (alternative) {
       assert.ok(!alternative.open);
@@ -98,7 +99,7 @@ test("unknown version shows the main recipe and labelled alternative; untested p
 test("the exact tested ChatGPT version puts Custom Endpoint first", () => {
   const p = page();
   renderConnectRecipe(p.root, { ...p, companion: "chatgpt", version: "2.50.17" });
-  assert.match(p.root.children[1].textContent, /Custom Endpoint Chat Model/u);
+  assert.match(p.root.children[0].textContent, /Custom Endpoint Chat Model/u);
   assert.ok(p.root.textContent.includes("OpenAI Chat Model"));
 });
 
@@ -111,7 +112,7 @@ test("every note sits beside the recipe it is about", () => {
     const instructions = connectInstructions({ companion, ...target });
     renderN8nRecipe(p.root, instructions, { ...p, companion });
     const name = instructions.alternative?.node.n8nName;
-    const alternative = p.root.children.find(node => node.tagName === "details" && name && node.textContent.includes(`Credentials > New > ${instructions.alternative.credential.n8nName}`));
+    const alternative = p.nodes.findLast(node => node.tagName === "details" && name && node.textContent.includes(`Credentials > New > ${instructions.alternative.credential.n8nName}`) && !node.children[0]._text.startsWith("Details"));
     for (const { code, text } of instructions.notes) {
       const shown = p.nodes.filter(node => node._text === text);
       const label = `${companion}/${target.line ?? target.version}/${code}`;
@@ -122,16 +123,37 @@ test("every note sits beside the recipe it is about", () => {
   }
 });
 
-test("Claude management offers the saved key instead of copying an empty value", () => {
+test("an existing connection offers the saved key instead of copying an empty value", () => {
+  for (const companion of ["chatgpt", "supergrok", "claude"]) {
+    const p = page();
+    p.key.textContent = "";
+    const keyButton = p.doc.createElement("button");
+    renderConnectRecipe(p.root, { ...p, keyButton, companion });
+    assert.ok(keyButton.hidden, companion);
+    assert.match(p.root.textContent, /saved Relmio key/u);
+    assert.doesNotMatch(p.root.textContent, /Shown only once/u);
+    p.key.textContent = "fresh";
+    renderConnectRecipe(p.root, { ...p, keyButton, companion });
+    assert.equal(keyButton.hidden, false);
+    assert.match(p.root.textContent, /Shown only once/u);
+  }
+});
+
+test("a page's own Details takes everything but the steps, also after a second render", () => {
   const p = page();
-  p.key.textContent = "";
-  const keyButton = p.doc.createElement("button");
-  renderConnectRecipe(p.root, { ...p, keyButton, companion: "claude" });
-  assert.ok(keyButton.hidden);
-  assert.match(p.root.textContent, /saved Relmio key/u);
-  p.key.textContent = "fresh";
-  renderConnectRecipe(p.root, { ...p, keyButton, companion: "claude" });
-  assert.equal(keyButton.hidden, false);
+  const more = p.doc.createElement("div");
+  for (const line of ["unknown", "3"]) {
+    const instructions = connectInstructions({ companion: "chatgpt", line });
+    renderN8nRecipe(p.root, instructions, { ...p, more, companion: "chatgpt" });
+    // Only the warning that this n8n was never tested stays in sight, where the person tries it.
+    const untested = instructions.notes.filter(({ code }) => code === "n8n_version_untested").map(({ text }) => text);
+    assert.deepEqual(p.root.children.map(node => node.tagName), ["ol"]);
+    assert.equal(untested.length, line === "3" ? 1 : 0);
+    for (const text of untested) assert.ok(p.nodes.findLast(node => node.dataset.n8nStep === "try").textContent.includes(text));
+    for (const { text } of instructions.notes) assert.equal(more.textContent.split(text).length, untested.includes(text) ? 1 : 2, text);
+    assert.ok(more.textContent.includes("Download test workflow"));
+    assert.ok(!more.textContent.includes("<private-test-key>"));
+  }
 });
 
 test("copy reads the single key element; workflow copies the matching bundled file without any key", async t => {
@@ -152,7 +174,7 @@ test("copy reads the single key element; workflow copies the matching bundled fi
     renderConnectRecipe(p.root, { ...p, companion, announce: text => notices.push(text) });
     if (companion !== "local-model") {
       p.key.textContent = "changed-in-own-element";
-      const button = find(p.nodes, "Copy Relmio key");
+      const button = find(p.nodes, "Copy key");
       await button.onclick();
       assert.equal(copied.at(-1), p.key.textContent);
       assert.equal(button.attributes.has("data-copied"), true);
@@ -178,11 +200,11 @@ test("copy reads the single key element; workflow copies the matching bundled fi
   navigator.clipboard.writeText = async () => { throw new Error("Denied with private content"); };
   await workflow.onclick();
   assert.equal(workflow.attributes.has("data-copied"), false);
-  assert.equal(notices.at(-1), "Copy failed. Open Workflow steps to download the JSON.");
-  await find(p.nodes, "Copy Relmio key").onclick();
+  assert.equal(notices.at(-1), "Copy failed. Open Details to download it.");
+  await find(p.nodes, "Copy key").onclick();
   assert.equal(notices.at(-1), "Copy failed. Select the Relmio key manually.");
   const fallback = p.nodes.find(node => node.download === "chatgpt-plan.json");
-  assert.ok(fallback.closest("details").textContent.includes("Workflow steps"));
+  assert.equal(fallback.closest("details").children[0].textContent, "Details");
   assert.equal(fallback.href, expectedPath);
 });
 
@@ -190,7 +212,7 @@ test("an empty catalog still offers key copy but no model copy on either recipe"
   const p = page();
   p.model.textContent = "";
   renderConnectRecipe(p.root, { ...p, companion: "chatgpt" });
-  assert.ok(find(p.nodes, "Copy Relmio key"));
+  assert.ok(find(p.nodes, "Copy key"));
   assert.equal(find(p.nodes, "Copy Model"), undefined);
   p.model.textContent = "available-model";
   renderConnectRecipe(p.root, { ...p, companion: "chatgpt" });

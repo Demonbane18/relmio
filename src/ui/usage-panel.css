@@ -1,5 +1,5 @@
-/* Plan and usage: the VPS owner panel, the /local dashboard section and the local
-   installed view. usage-panel.js fills .usage-panel__view; bars are decoration. */
+/* Usage: the Manage row on / and /local, and the Usage view of /local.
+   usage-panel.js fills .usage-panel__view; bars are decoration. */
 .usage-panel {
   display: grid;
   gap: var(--rm-space-2);
@@ -10,12 +10,6 @@
   display: none;
 }
 
-/* Inside a disclosure with other blocks, the section gets its own dividers. */
-.usage-panel--divided {
-  padding-block: var(--rm-space-3);
-  border-block: 1px solid var(--rm-line);
-}
-
 .usage-panel__head {
   display: flex;
   flex-wrap: wrap;
@@ -24,24 +18,14 @@
   gap: var(--rm-space-2) var(--rm-space-3);
 }
 
-/* The counts and the account notes sit side by side when the container is wide. */
 .usage-panel__view {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  align-items: start;
-  gap: var(--rm-space-3) var(--rm-space-6);
+  gap: var(--rm-space-3);
   min-width: 0;
 }
 
 .usage-panel__view:empty {
   display: none;
-}
-
-.usage-panel__group {
-  display: grid;
-  align-content: start;
-  gap: var(--rm-space-2);
-  min-width: 0;
 }
 
 .usage-panel__facts {
@@ -133,15 +117,6 @@
   display: grid;
   justify-items: start;
   gap: var(--rm-space-1);
-}
-
-.usage-panel__note {
-  color: var(--rm-ink-muted);
-  font-size: var(--rm-text-sm);
-}
-
-.usage-panel__note .rm-link {
-  white-space: nowrap;
 }
 
 @media (max-width: 30rem) {

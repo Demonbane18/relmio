@@ -494,7 +494,8 @@ export function mountGuide(host) {
   }
 
   function mode() {
-    if (host.pref !== seenPref) [seenPref, hidden] = [host.pref, false];
+    // Until someone chooses, the guide waits as its chip and leaves the page to its one question.
+    if (host.pref !== seenPref) [seenPref, hidden] = [host.pref, host.pref === null];
     if (helpOpen) return "help";
     if (hidden) return "chip";
     if (host.failure?.entry) return host.pref === "off" ? "chip" : "error";
@@ -769,6 +770,7 @@ export function mountGuide(host) {
     if (ui.chipText.textContent !== chipTitle) ui.chipText.textContent = chipTitle;
     attr(ui.chip, "aria-label", host.failure?.entry ? chipTitle : !resume ? "Open help for this view"
       : chipTitle === "Setup guide" ? "Open the setup guide" : `Setup guide: ${chipTitle}`);
+    attr(ui.chip, "data-error", String(Boolean(host.failure?.entry)));
     attr(ui.chip, "aria-expanded", String(current === "help"));
     const jump = content && host.pref !== "off" ? "Skip to setup guide" : "Skip to help";
     if (ui.jump.textContent !== jump) ui.jump.textContent = jump;

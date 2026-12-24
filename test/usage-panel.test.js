@@ -4,8 +4,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { renderUsage } from "../src/ui/usage-panel.js";
-import { accountUiState, normalizeSiwcAccount } from "../src/ui/siwc-controls.js";
-import { siwcAccount } from "./helpers/siwc-wizard.js";
 import { startWizardServer } from "../src/web/server.js";
 
 const MANAGE = "https://chatgpt.com/settings/usage";
@@ -81,7 +79,7 @@ function page() {
 test("each usage state explains itself and keeps Refresh usage as the way forward", () => {
   const idle = render({ page: "vps", account });
   assert.match(idle.status, /Press Refresh usage/u);
-  assert.equal(idle.manage.length, 1, "the note always links Manage usage");
+  assert.equal(idle.manage.length, 1, "Manage usage is always one press away");
   assert.match(render({ page: "local", account, loading: true }).status, /^Reading request counts/u);
 
   const counted = render({ page: "vps", account, usage: ok() });
@@ -90,10 +88,9 @@ test("each usage state explains itself and keeps Refresh usage as the way forwar
 
   const vpsEmpty = render({ page: "vps", account, usage: blank("empty") });
   const localEmpty = render({ page: "local", account, usage: blank("empty") });
-  assert.match(vpsEmpty.status, /Review sidecar update/u, "an empty VPS view points at the sidecar update");
-  assert.doesNotMatch(localEmpty.status, /Review sidecar update/u, "the local page has no such button");
+  assert.match(vpsEmpty.status, /update it under Version/u, "an empty server view points at the row with the update");
   for (const view of [vpsEmpty, localEmpty]) {
-    assert.match(view.status, /No requests counted/u);
+    assert.match(view.status, /^No requests/u);
     assert.equal(view.terms.Requests, undefined, "an empty view shows no totals");
   }
 
@@ -134,7 +131,11 @@ test("counts are formatted numbers, never percentages, and the bars are decorati
 
   const top = view.nodes.find((node) => node.tag === "ul");
   assert.equal(top.children.length, 3, "the busiest models stay visible");
-  assert.ok(view.nodes.some((node) => node.tag === "summary" && node.textContent === "5 more models"));
+  const details = view.nodes.filter((node) => node.tag === "details");
+  assert.equal(details.length, 1, "everything else waits in one Details");
+  for (const text of ["5 more models", "98,000 completed", "ChatGPT measures plan usage its own way"]) {
+    assert.ok(details[0].textContent.includes(text), text);
+  }
 });
 
 test("the panel shows the account, plan use, image plan type and model checks it is given", () => {
@@ -194,7 +195,7 @@ test("a refused refresh explains how to recover and keeps the last counts on scr
   const conflict = Object.assign(new Error("Review this VPS owner and destination again."), { status: 409 });
   const limited = Object.assign(new Error("Too many attempts. Wait a few minutes and try again."), { status: 429 });
   const vps = render({ page: "vps", account, usage: ok(), error: conflict });
-  assert.match(vps.status, /Check installed account again, then Refresh usage/u);
+  assert.match(vps.status, /Check installed account, then Refresh usage/u);
   assert.equal(vps.terms.Requests, "98,765", "the last counts stay visible");
   assert.match(vps.status, /The counts shown are from [A-Z][a-z]{2} \d{1,2}, /u, "kept counts say how old they are");
   assert.match(render({ page: "local", account, error: conflict }).status, /Refresh usage again/u);
@@ -234,7 +235,7 @@ test("VPS Refresh usage reads only the checked owner and keeps a 409 recoverable
 
   reply = async () => { throw Object.assign(new Error("Review this VPS owner and destination again."), { status: 409 }); };
   await refresh();
-  assert.match(shown(), /^Press Check installed account again/u);
+  assert.match(shown(), /^Press Check installed account,/u);
   assert.match(shown(), /98,765/u, "the last counts stay after a refused refresh");
 
   state.vpsOwner = { ...owner };
@@ -247,145 +248,6 @@ test("VPS Refresh usage reads only the checked owner and keeps a 409 recoverable
   await context.renderVpsUsage();
   assert.equal(element("vps-usage").hidden, true, "only a checked, owned sidecar shows the panel");
   assert.equal(requests.length, 2);
-});
-
-test("the local dashboard reads counts only from a running n8n sidecar and drops stale reads", async () => {
-  const source = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
-  const code = slice(source, "async function loadLocalUsage(", "\nfunction initializeLocalUsage(");
-  const element = page();
-  const calls = [];
-  const pending = [];
-  const sidecar = (serviceState) => ({ services: [{ target: "n8n-openai-oauth", state: serviceState,
-    snapshot: serviceState === "absent" ? null : { auth: { account } } }] });
-  const state = { dashboardSnapshot: sidecar("absent"), dashboardUsage: null, installedUsage: null };
-  const context = { state, element, usagePanel: Promise.resolve({ renderUsage: english }),
-    api: (path) => { calls.push(path); return new Promise((resolve) => pending.push(resolve)); } };
-  runInNewContext(code, context);
-
-  element("dashboard-usage").hidden = true;
-  context.showDashboardUsage();
-  element("dashboard-usage").hidden = false;
-  for (const serviceState of ["absent", "stopped"]) {
-    state.dashboardSnapshot = sidecar(serviceState);
-    context.showDashboardUsage();
-    await settle();
-    assert.equal(element("dashboard-usage-refresh").hidden, true, serviceState);
-  }
-  assert.match(element("dashboard-usage-status").textContent, /not running.*Connections/u);
-  assert.deepEqual(calls, [], "no sidecar to read means no request");
-
-  state.dashboardSnapshot = sidecar("healthy");
-  context.showDashboardUsage();
-  await settle();
-  context.showDashboardUsage();
-  await settle();
-  assert.deepEqual(calls, ["/api/local/usage/status", "/api/local/usage/status"]);
-  assert.equal(element("dashboard-usage-refresh").attributes.get("aria-busy"), "true");
-  pending[1](ok());
-  await settle();
-  pending[0](blank("unavailable"));
-  await settle();
-  assert.match(element("dashboard-usage-status").textContent, /^Updated /u, "the older read never overwrites the newer one");
-  assert.equal(element("dashboard-usage-refresh").disabled, false);
-  assert.equal(element("dashboard-usage-refresh").attributes.has("aria-busy"), false);
-  assert.match(element("dashboard-usage-view").textContent, /Work <img src=x onerror=alert\(1\)> \(account@example\.test\)/u);
-
-  state.installedUsage = { account, listed: 3 };
-  void context.loadLocalUsage("installed");
-  await settle();
-  pending[2](blank("empty"));
-  await settle();
-  assert.match(element("installed-usage-status").textContent, /^No requests counted/u);
-  assert.match(element("installed-usage-view").textContent, /3 listed by OpenAI/u);
-});
-
-test("a stopped owner drops usage and run instructions; only a verified resume restores plan use", async () => {
-  const source = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
-  const element = page();
-  const state = {};
-  const errors = [];
-  const pending = [];
-  let result;
-  const context = { state, element, accountUiState, normalizeSiwcAccount, usagePanel: Promise.resolve({ renderUsage: english }),
-    api: async path => path === "/api/local/usage/status" ? new Promise(resolve => pending.push(resolve)) : result,
-    setBusy: () => true, clearError() {}, showError(error) { errors.push(error); }, clearChatTesterState() {},
-    renderInstalledImages() {}, setMessage() {}, imagesRevocationText: () => "" };
-  runInNewContext([
-    slice(source, "function renderInstalledSiwcOwner(", "\nfunction showDashboardSiwcOwner"),
-    slice(source, "async function loadLocalUsage(", "\nfunction initializeLocalUsage("),
-    slice(source, "async function manageInstalledSiwc(", "\nfor (const [id, action]"),
-  ].join("\n"), context);
-  const manage = async (action, response) => {
-    result = response;
-    element("local-siwc-owner-confirm").checked = true;
-    element("local-siwc-background-confirm").checked = true;
-    await context.manageInstalledSiwc(action, {});
-  };
-  context.renderInstalledSiwcOwner({ target: "n8n-openai-oauth", state: "healthy", listed: 3,
-    snapshot: { auth: { account: siwcAccount } } });
-  const key = element("result-credential");
-  key.textContent = "one-time-key";
-  const panel = element("installed-usage");
-  const view = element("installed-usage-view");
-  const badge = element("installed-siwc-plan-badge");
-  const refresh = element("installed-usage-refresh");
-  panel.open = true;
-  const first = context.loadLocalUsage("installed");
-  await settle();
-  pending.shift()(ok());
-  await first;
-  assert.ok(view.textContent.includes(siwcAccount.email));
-  assert.ok(view.textContent.includes("98,765"));
-  const late = context.loadLocalUsage("installed");
-  await settle();
-  assert.equal(refresh.disabled, true);
-
-  const paused = { ...siwcAccount, planEnabled: false };
-  await manage("disable-plan", { runtimeStopped: true, account: paused });
-  assert.equal(errors.length, 0);
-  assert.equal(panel.open, false);
-  assert.equal(panel.hidden, true);
-  assert.equal(view.textContent, "");
-  assert.equal(element("installed-usage-status").textContent, "");
-  assert.equal(state.installedUsage, null);
-  assert.equal(refresh.disabled, false);
-  assert.equal(refresh.attributes.has("aria-busy"), false);
-  assert.equal(element("ready-n8n-recipe").attributes.has("data-key-held"), true);
-  assert.equal(element("n8n-credential-status").hidden, true);
-  assert.equal(element("installed-siwc-models").hidden, true);
-  assert.equal(badge.hidden, true);
-  assert.equal(key.textContent, "one-time-key");
-  for (const response of [{ runtimeStopped: true, account: siwcAccount }, { runtimeStopped: false, account: paused },
-    { runtimeStopped: false, account: { ...siwcAccount, registrationId: "another_registration" } }]) {
-    await manage("enable-plan", response);
-    assert.equal(badge.hidden, true);
-    assert.equal(panel.hidden, true);
-  }
-  assert.equal(errors.length, 3);
-
-  const resumed = { ...siwcAccount, label: "Resumed account" };
-  await manage("enable-plan", { runtimeStopped: false, account: resumed });
-  assert.equal(badge.hidden, false);
-  assert.equal(element("success-mark").hidden, true);
-  assert.equal(panel.hidden, false);
-  assert.equal(panel.open, false);
-  pending.shift()(ok());
-  await late;
-  assert.equal(view.textContent, "", "the prior session cannot repaint the resumed panel");
-  const fresh = context.loadLocalUsage("installed");
-  await settle();
-  pending.shift()(blank("empty"));
-  await fresh;
-  assert.ok(view.textContent.includes(resumed.label));
-  assert.doesNotMatch(view.textContent, /98,765|3 listed by OpenAI/u);
-
-  await manage("sign-out", { runtimeStopped: true, account: { ...paused, session: "signed-out" }, revocation: "unconfirmed" });
-  assert.equal(errors.length, 3);
-  assert.equal(panel.hidden, true);
-  assert.equal(badge.hidden, true);
-  assert.equal(view.textContent, "");
-  assert.equal(key.textContent, "one-time-key");
-  assert.equal(element("ready-n8n-recipe").attributes.has("data-key-held"), true);
 });
 
 test("the panel module brings its own stylesheet, so no page blocks on it", async (t) => {

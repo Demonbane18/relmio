@@ -79,6 +79,34 @@ const neverMade = {
 const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 const connectionReset = () => fetchFailed(networkError('read', 'ECONNRESET'));
 
+test('a request that OpenAI never answers ends with a reason a person can read', async () => {
+  for (const [name, lost, repeatable, tries] of [
+    ...Object.entries(neverMade).map(([name, lost]) => [name, lost, false, 5]),
+    ['a read that timed out', timedOut, true, 5], ['a timeout that may have arrived', timedOut, false, 1],
+    ['a connection lost halfway', connectionReset, true, 1],
+  ]) {
+    let calls = 0;
+    const thrown = lost();
+    await assert.rejects(fetchSiwc('https://api.openai.com/v1/models', {}, { timeoutMs: 1000, repeatable },
+      { fetchImpl: async () => { calls++; throw thrown; }, pauseRetry: async () => {} }), error => {
+      assert.equal(error, thrown, 'callers still see what happened');
+      assert.match(error.safeMessage, /could not reach OpenAI.*internet connection/u);
+      assert.deepEqual([error.statusCode, error.recovery], [503, 'retry-later']);
+      return true;
+    }, name);
+    assert.equal(calls, tries, name);
+  }
+  // Someone who leaves during a pause is not kept waiting for the next try.
+  const leaving = new AbortController(), started = performance.now();
+  const waiting = fetchSiwc('https://api.openai.com/v1/responses', {}, {}, { signal: leaving.signal,
+    fetchImpl: async (_url, { signal }) => { signal.throwIfAborted(); setTimeout(() => leaving.abort(new Error('The client left.')), 10); throw neverMade[Object.keys(neverMade)[0]](); } });
+  await assert.rejects(waiting, /The client left/u);
+  assert.ok(performance.now() - started < 150, 'the first pause alone takes 200 ms');
+  const left = AbortSignal.abort(new Error('The client left.'));
+  await assert.rejects(fetchSiwc('https://api.openai.com/v1/responses', {}, {}, { signal: left,
+    fetchImpl: async (_url, { signal }) => { signal.throwIfAborted(); } }), error => error.safeMessage === undefined);
+});
+
 function guardedReadOnlyFileSystem() {
   const writes = [];
   const fileSystem = { ...fs };

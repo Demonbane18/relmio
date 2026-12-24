@@ -397,6 +397,19 @@ test('a lost connection or timeout does not lose a sign-in that ChatGPT already 
   }
 });
 
+test('ChatGPT can still send the person back after the time is up, and that return is not used', async t => {
+  let url, exchanges;
+  const f = await fixture(t, { beforeCallback: async (value, count) => { url = value; exchanges = count; throw new Error('not yet'); } });
+  const attempt = await startOAuthLogin({ storageRoot: f.storageRoot, runtimeId: 'local' }, { ...f, timeoutMs: 1000,
+    openAuthorization: async value => { await f.openAuthorization(value).catch(() => {}); return true; } });
+  await assert.rejects(attempt.completion, /expired/u);
+  const late = await fetch(url);
+  assert.equal(late.status, 400);
+  assert.match(await late.text(), /Relmio/u);
+  assert.equal(exchanges(), 0);
+  assert.deepEqual(await listAuthRegistrations({ storageRoot: f.storageRoot }), []);
+});
+
 test('cancellation during atomic commit clears any committed tokens before it completes', async t => {
   let entered, release, held = false;
   const reached = new Promise(resolve => { entered = resolve; });

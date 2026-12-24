@@ -85,6 +85,16 @@ export function createSafeLocalN8nClaudeInstallResult(result, plan) {
 // What Docker reports for the companion container. Only "running" (started, not restarting, health check passing) counts as healthy.
 const RUNTIMES = Object.freeze(["running", "starting", "restarting", "unhealthy", "stopped"]);
 
+// The installed Claude Code release, so a renewal names what it approves. An older marker may not have it.
+function copyRelease({ version, executableSha256 }) {
+  if (version === undefined && executableSha256 === undefined) return {};
+  if (typeof version !== "string" || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/u.test(version) ||
+      typeof executableSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(executableSha256)) {
+    throw new TypeError("The local Claude snapshot is invalid.");
+  }
+  return { version, executableSha256 };
+}
+
 export function createSafeLocalN8nClaudeSnapshot(snapshot) {
   if (snapshot?.target !== LOCAL_N8N_CLAUDE_TARGET || snapshot.endpoint !== LOCAL_N8N_CLAUDE_ENDPOINT ||
       snapshot.auth?.configured !== true || snapshot.auth.disclosure !== "one-time" ||
@@ -96,6 +106,7 @@ export function createSafeLocalN8nClaudeSnapshot(snapshot) {
     auth: { configured: true, disclosure: "one-time" }, canRemove: true,
     models: [...snapshot.models], expiresAt: snapshot.expiresAt, approvalExpired: snapshot.approvalExpired,
     runtime: snapshot.runtime,
+    ...copyRelease(snapshot),
     ...copySecurityRebuild(snapshot.securityRebuild),
   };
 }

@@ -165,10 +165,10 @@ conversational contract for a trusted local backend.
   configured/untested status is not proof of successful authentication.
 - Passwords are request-scoped, never saved, never logged, and cleared from
   the page immediately after the connection attempt.
-- The VPS flow exposes **Disconnect from VPS** and also closes an authenticated
-  SSH session after 15 minutes of inactivity. An active remote operation holds
-  a bounded lease; the idle timer resumes as soon as that operation releases
-  the connection.
+- The VPS flow has **Disconnect** on the server screen and also closes an
+  authenticated SSH session after 15 minutes of inactivity. An active remote
+  operation holds a bounded lease; the idle timer resumes as soon as that
+  operation releases the connection.
 - SIWC registrations use protected per-registration records under
   `N8N_OPENAI_OAUTH_HOME` or `~/.n8n-openai-oauth`. Verified identity, issued
   client, granted scopes, token state, and owner are stored separately from
@@ -237,9 +237,9 @@ conversational contract for a trusted local backend.
   refuses if the original receipt appears or, on a VPS, while a one-off helper
   container is still present. Relmio never restarts an old writer
   automatically.
-- **Refresh ChatGPT sign-in** repeats the sign-in with the client ID and host
-  ID the installed connection already has. The connection reports those IDs and
-  its account, never a token. **Sign in and refresh** is the final confirmation;
+- **Refresh sign-in** repeats the sign-in with the client ID and host ID the
+  installed connection already has. The connection reports those IDs and its
+  account, never a token. **Continue with ChatGPT** is the final confirmation;
   the dialog names the account, the place and, for n8n, the background use.
   OpenAI receives the saved email as a hint, so the email can appear in your
   browser's history. This computer verifies the new identity and refuses any
@@ -249,10 +249,16 @@ conversational contract for a trusted local backend.
   Relmio does not revoke the replaced refresh token, or new tokens that could
   not be saved. OpenAI documents a 30-day life for refresh tokens. See the
   [December 23, 2026 source check](openai-source-check-2026-12-23.md).
-- During a sign-in or token refresh, Relmio repeats a request to OpenAI if the
-  connection was never opened. It also repeats a read or the exchange of a
-  one-time code after a timeout. A token refresh is repeated only if it was
-  never sent. If it never reaches OpenAI, the saved session stays usable.
+- Relmio repeats a request to OpenAI if the connection was never opened, up to
+  five times. This covers a sign-in, a token refresh, the model list and a
+  request from n8n. It also repeats a read or the exchange of a one-time code
+  after a timeout. A token refresh or a request from n8n is repeated only if it
+  was never sent. If a token refresh never reaches OpenAI, the saved session
+  stays usable.
+- When a ChatGPT sign-in ends, its return address on `127.0.0.1` closes. After a
+  sign-in that ran out of time, the address stays open for up to an hour, or
+  until you close Relmio. It then only shows a page that leads back to Relmio.
+  It does not use or save what ChatGPT sends there.
 - The review binds the immutable n8n container and network IDs. The VPS
   installer re-attests them before its first write and before credential
   transfer. Afterwards the SSH host key identifies the server. Docker gives a
@@ -264,12 +270,13 @@ conversational contract for a trusted local backend.
   recorded container and image. If the image is not the one Relmio built,
   status says so. Until the update has brought Relmio's own version back, that
   image gets no new ChatGPT or image sign-in, and Relmio does not start a stopped
-  one with the saved sign-in. What someone else built could still
+  one again. Signing out is the exception: it runs that image once to end the
+  saved sign-in. What someone else built could still
   run after they lost access to the server. This check notices changes. It
   cannot stop someone with root access to the server, who can already read what
   is stored there.
-- **Passwordless sudo -n (model only)** is restricted to local-model operations
-  and shared read-only discovery. OAuth bridge, Assistant, SuperGrok and Claude VPS
+- **Passwordless sudo -n** is restricted to local-model operations and shared
+  read-only discovery. OAuth bridge, Assistant, SuperGrok and Claude VPS
   operations are denied in that context; selecting effective UID 0 via sudo does
   not grant the direct-root route scope.
 - Sudo model uploads stream bounded runtime assets and non-secret deployment
@@ -390,17 +397,17 @@ conversational contract for a trusted local backend.
   `Internal: false` network state before writing. This proves the selected
   network is not Docker-internal while retaining the independent no-host-port
   verification.
-- The separate **Set up new n8n** option creates only a new randomly
-  identified Relmio-owned Compose project. It never adopts or changes an
-  existing n8n. New stacks are private by default. Opting into ngrok exposes
-  only the new n8n route behind Traffic Policy Basic Auth. n8n binds to
-  `127.0.0.1`. The ngrok service publishes no host port. Its agent API listens
-  on `127.0.0.1:4040` inside that container, for the health check, and the
-  tunnel starts with request capture off. Other containers cannot reach that
-  loopback address. Assistant services publish no host port or
-  ngrok route. Long-running stack services restart with Docker unless stopped.
-  Removal verifies ownership and refuses while add-ons remain attached.
-  Basic Auth does not authorize other people to use your ChatGPT plan.
+- The separate **New n8n** option creates only a new randomly identified
+  Relmio-owned Compose project. It never adopts or changes an existing n8n. New
+  stacks are private by default. Opting into ngrok exposes only the new n8n
+  route behind Traffic Policy Basic Auth. n8n binds to `127.0.0.1`. The ngrok
+  service publishes no host port. Its agent API listens on `127.0.0.1:4040`
+  inside that container, for the health check, and the tunnel starts with
+  request capture off. Other containers cannot reach that loopback address.
+  Assistant services publish no host port or ngrok route. Long-running stack
+  services restart with Docker unless stopped. Removal verifies ownership and
+  refuses while add-ons remain attached. Basic Auth does not authorize other
+  people to use your ChatGPT plan.
 
   On Linux, Docker Engine versions before 28.0 let machines on the same local
   network segment reach ports published on `127.0.0.1`. Relmio warns at review;
@@ -504,9 +511,9 @@ automatically substituting the new content.
 
 ### Claude companion custody
 
-The experimental Claude companion (**Claude on my server** on a VPS, **Claude
-for n8n** on this computer) runs the pinned official Claude Code in a separate
-container. You sign in in your own terminal: `ssh -t root@<host> sh
+The experimental Claude companion (**With my Claude plan**, on a VPS or on this
+computer) runs the pinned official Claude Code in a separate container. You sign
+in in your own terminal: `ssh -t root@<host> sh
 /docker/n8n-openai-oauth/claude/login.sh` on a VPS, `relmio claude companion
 login` locally. The wizard has no paste-code field or endpoint, and Relmio's
 code does not parse or capture the sign-in exchange.
@@ -577,9 +584,9 @@ connected-application questions stay open.
 
 ### SuperGrok companion custody
 
-The experimental SuperGrok runtime (**Grok on this computer**, **Grok for
-n8n**, **Grok on my server**) runs the pinned official Grok CLI 1.0.13 for
-sign-in and sign-out, and Relmio's handler for requests.
+The experimental SuperGrok runtime (**Grok** for n8n, on a VPS or on this
+computer, and **Grok on this computer** for local apps) runs the pinned official
+Grok CLI 1.0.13 for sign-in and sign-out, and Relmio's handler for requests.
 
 - **Session volume.** The CLI saves its login in `auth.json` in the
   `grok-home` Docker volume, mounted at `/home/node/.grok`. Relmio adds only
@@ -640,7 +647,7 @@ and no-host-port verification. See the exact procedure in
 
 ### In-wizard Chat Adapter tester
 
-The Ready screen's Chat Adapter tester is a deliberately narrow convenience
+The wizard's Chat Adapter tester is a deliberately narrow convenience
 path, not a browser CORS exception. Its browser calls stay same-origin to the
 setup-token-protected wizard. Only the local wizard server calls the adapter,
 using a server-side `POST /chat` request without an `Origin` header.
@@ -657,16 +664,16 @@ from the local wizard, clears the credential input, and retains only ciphertext
 and key ID in page memory. The matching private key remains only in the local
 server's in-memory, time-limited, bounded session map and can be invalidated
 explicitly. The wizard does not persist prompts or the transcript. **Forget
-tester** invalidates the wizard's key and clears the browser transcript.
+the test** invalidates the wizard's key and clears the browser transcript.
 Codex may keep its own thread history in the connection's `codex-state`
 Docker volume. Docker administrators can read it and backups may retain it.
 
-The Test AI Chat interface distinguishes connection setup, waiting for the
-first text, active streaming, completion, interruption, and failure. Its atomic
-status announcement changes only when the phase changes, while the transcript
-keeps partial text visible without announcing each streamed chunk. Stopping the
-test uses the relay's existing abort path and preserves text already received.
-This UI behavior does not change the adapter's authenticated `POST /chat` SSE
+The **Test** row distinguishes connection setup, waiting for the first text,
+active streaming, completion, interruption, and failure. Its atomic status
+announcement changes only when the phase changes, while the transcript keeps
+partial text visible without announcing each streamed chunk. Stopping the test
+uses the relay's existing abort path and preserves text already received. This
+UI behavior does not change the adapter's authenticated `POST /chat` SSE
 contract or the behavior seen by external clients such as n8n.
 
 This is not encryption at rest or end-to-end encryption. It reduces accidental
@@ -793,24 +800,23 @@ and [on this computer](local-endpoints.md#turn-on-image-generation-optional).
   expired, reused or invalid, or the outcome is unknown, the add-on needs a
   new image sign-in; the old token is never retried. Other refresh errors
   keep the sign-in and return `images_unavailable`.
-- **Sign-out:** disables image access before asking OpenAI to revoke the
-  refresh token, waiting up to 10 seconds. If the request fails, the token
-  stays in protected storage only for a confirmed retry. Relmio sets no
-  automatic deletion date. It keeps the token until OpenAI returns HTTP 200
-  or you delete it with **Delete retry token** on a VPS or **Remove bridge**
-  on this computer. Retry before deleting. The token cannot authorize images
-  or a refresh in Relmio, but the sign-in may remain valid at OpenAI.
-  ChatGPT's [Active sessions](https://help.openai.com/articles/20001257)
-  does not manage Codex CLI sessions. If no retry remains, contact
-  [OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
-  If a refresh might have rotated the
-  token, even a successful revocation request is reported as unconfirmed. It
-  is unknown whether revoking also affects other Codex sign-ins on the same
-  account. **Sign out and revoke** for the ChatGPT session first signs out of
-  images too, as a best effort. Locally, removing the sidecar does the same,
-  and the dashboard reports the image revocation result for both. **Pause
-  plan use** keeps the image sign-in.
-  Leftover temporary record files are removed on image sign-out.
+- **Sign-out:** disables image access before asking OpenAI to revoke the refresh
+  token, waiting up to 10 seconds. If the request fails, the token stays in
+  protected storage only for a confirmed retry. Relmio sets no automatic
+  deletion date. It keeps the token until OpenAI returns HTTP 200 or you delete
+  it with **Delete retry token** on a VPS or by removing the connection on this
+  computer. Retry before deleting. The token cannot authorize images or a
+  refresh in Relmio, but the sign-in may remain valid at OpenAI. ChatGPT's
+  [Active sessions](https://help.openai.com/articles/20001257) does not manage
+  Codex CLI sessions. If no retry remains, contact [OpenAI
+  Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
+  If a refresh might have rotated the token, even a successful revocation
+  request is reported as unconfirmed. It is unknown whether revoking also
+  affects other Codex sign-ins on the same account. **Sign out** for the ChatGPT
+  session first signs out of images too, as a best effort. Locally, removing the
+  sidecar does the same, and the dashboard reports the image revocation result
+  for both. **Pause plan use** keeps the image sign-in. Leftover temporary
+  record files are removed on image sign-out.
 - **Registration changes:** image status only reads the store. Sign-in
   and refresh use the sidecar's registration. For sessions saved by 0.25.2
   and earlier, replacement leaves the old registration on disk. Only a
@@ -915,27 +921,26 @@ they stay in ChatGPT under [Manage usage](https://chatgpt.com/settings/usage).
   safe record that fails to parse; an unsafe record is never touched. A failed
   write never affects a request.
 - **Transmits:** nothing. Counting adds no network request.
-- **Returns to the wizard:** when you press **Refresh usage**, or open Plan
-  and usage on this computer, the sidecar's read-only `usage` command prints
-  the stored record. On a VPS it runs over the reviewed SSH connection. It
-  needs the approved direct-root session, a **Check installed account** from
-  the last five minutes for the same n8n container and network, and a
-  running sidecar for that account, and the wizard allows 10 reads in 15
-  minutes. On this computer it runs through `docker compose exec` after
-  Relmio confirms that it owns the running sidecar. The wizard checks every
-  field and returns only the last 30 UTC days: totals, active days, the peak
-  day, requests and tokens per day, up to 64 models plus `other`, and the
-  last plan-usage event with its recovery. A record that fails any check, or
-  a `usage` command that fails, shows as `unavailable` with no partial
-  counts. The view says `empty` when nothing was counted in the last 30 days,
-  and for a sidecar built before request counting, which has no `usage`
-  command and counts nothing until it is updated; on a VPS, use **Review
-  sidecar update**.
+- **Returns to the wizard:** when you press **Refresh usage**, or open **Usage**
+  on this computer, the sidecar's read-only `usage` command prints the stored
+  record. On a VPS it runs over the reviewed SSH connection. It needs the
+  approved direct-root session, a **Check installed account** from the last five
+  minutes for the same n8n container and network, and a running sidecar for that
+  account, and the wizard allows 10 reads in 15 minutes. On this computer it
+  runs through `docker compose exec` after Relmio confirms that it owns the
+  running sidecar. The wizard checks every field and returns only the last 30
+  UTC days: totals, active days, the peak day, requests and tokens per day, up
+  to 64 models plus `other`, and the last plan-usage event with its recovery. A
+  record that fails any check, or a `usage` command that fails, shows as
+  `unavailable` with no partial counts. The view says `empty` when nothing was
+  counted in the last 30 days, and for a sidecar built before request counting,
+  which has no `usage` command and counts nothing until it is updated; on a VPS,
+  open **Version** under **Manage**.
 - **Logs:** counting adds no log lines.
 - **Notice:** before you approve, the VPS install review lists "Keep 31 days
-  of request and token counts here" and gives the details under **Host key,
-  build and request count details**. The sidecar review on this computer and
-  the VPS sidecar update summary say that the sidecar keeps daily request and
+  of request and token counts here" under **Details** and explains it under
+  **Stored sign-in, build and request counts**. **Details** on this computer and
+  **Version** on a VPS say that the sidecar keeps daily request and
   token counts for 31 days, with no prompts or answers.
 
 ## Remembered Responses items

@@ -53,7 +53,7 @@ const modelRetry = (title, say) => ({
   title,
   say,
   steps: [
-    "Press Review retry. Retry keeps the files already downloaded.",
+    "Try the download again. It keeps the files already downloaded.",
     "Do not delete the model cache as a retry step.",
     "If it keeps failing, keep the error text and report it.",
   ],
@@ -132,7 +132,7 @@ export const GUIDE_ERRORS = {
       say: "Something changed since you reviewed the setup plan, so Relmio stopped and needs a fresh review.",
       steps: [
         "Check the server, account and n8n choices again.",
-        "Press Review again.",
+        "Go back one step, then continue for a fresh plan.",
         "Approve the new setup plan.",
       ],
       targets: { vps: "#review-button", local: "#review-button" },
@@ -142,7 +142,7 @@ export const GUIDE_ERRORS = {
       say: "A handoff of your ChatGPT session may have started. Relmio keeps it frozen so two installs never use it at once.",
       steps: [
         "Do not start another sign-in or install yet.",
-        "Open Recover a transfer or staged installation.",
+        "Open Repair.",
         "Review the pending transfer, then confirm within five minutes.",
       ],
       targets: { vps: "#vps-siwc-recovery", local: "#local-siwc-recovery" },
@@ -192,7 +192,7 @@ export const GUIDE_ERRORS = {
     RECOVERY_REQUIRED: {
       title: "Recover the interrupted update",
       say: "Relmio could not verify which version is ready to use.",
-      steps: ["Keep both copies and the saved key.", "Start Docker and choose Recover update."],
+      steps: ["Keep both copies and the saved key.", "Start Docker, then press Recover on Home."],
     },
     BACKUP_REFUSED: {
       title: "Keep the backup",
@@ -221,7 +221,7 @@ export const GUIDE_ERRORS = {
       steps: [
         "Export any n8n data you need.",
         "Tick the removal box.",
-        "Press Remove owned stack, then start a new setup.",
+        "Press Remove n8n, then start a new setup.",
       ],
       targets: { local: "#remove-n8n-stack-confirm" },
     },
@@ -237,11 +237,11 @@ export const GUIDE_ERRORS = {
     },
     retryablePlan: {
       title: "Enter the secrets again",
-      say: "The install stopped and Relmio cleared the ngrok and Basic Auth boxes for safety. Your reviewed setup plan is kept.",
+      say: "The install stopped, and Relmio cleared the ngrok token, name and password for safety. Your other choices are kept.",
       steps: [
         "Fix the problem the message names.",
-        "Enter all three secrets again.",
-        "Press Install on this computer.",
+        "Enter the ngrok token, name and password again.",
+        "Press Continue, then Install.",
       ],
       targets: { local: "#ngrok-authtoken" },
     },
@@ -249,7 +249,7 @@ export const GUIDE_ERRORS = {
       title: "Check the server again",
       say: "The server identity check was already used or no longer matches. Relmio needs a fresh check before it connects.",
       steps: [
-        "Press Check this server again.",
+        "Press Continue to check the server again.",
         "Compare the new fingerprint with your trusted copy.",
         "Tick the box, then connect.",
       ],
@@ -535,7 +535,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_native: {
       title: "n8n runs without Docker",
-      say: "n8n runs on this server without Docker, so it cannot reach a private Relmio container.",
+      say: "n8n runs on this server without Docker, so it cannot reach Relmio.",
       steps: [
         "Back up your workflows and credentials.",
         "Move n8n to Docker with n8n's own Docker Compose guide. n8n 3 no longer supports npm installs.",
@@ -553,7 +553,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_not_found: {
       title: "No n8n found",
-      say: "No n8n container was found in Docker on this server.",
+      say: "Relmio found no n8n in Docker on this server.",
       steps: [
         "Start n8n in Docker from the official n8n image, then check again.",
         "If n8n runs on another server, use that server's address.",
@@ -561,17 +561,17 @@ export const GUIDE_ERRORS = {
       targets: CONTAINER,
     },
     n8n_not_running: {
-      title: "Check the n8n container state",
-      say: "Docker does not list this n8n container as running.",
+      title: "n8n is not running",
+      say: "This n8n is not running.",
       steps: [
         "Check its state in Docker or your hosting panel. It may be paused or restarting.",
-        "Retry discovery when Docker lists it as running.",
+        "Press Check again when Docker lists it as running.",
       ],
       targets: CONTAINER,
     },
     n8n_stopped: {
       title: "n8n is stopped",
-      say: "An n8n container exists on this server but is stopped.",
+      say: "n8n is on this server, but it is stopped.",
       steps: [
         "Start it the way you normally do, for example from your panel or with docker start and its name.",
         "Relmio never starts, stops or restarts n8n itself.",
@@ -598,7 +598,7 @@ export const GUIDE_ERRORS = {
     },
     vps_selection_stale: {
       title: "Check the server again",
-      say: "The n8n container or network you chose is no longer the one Relmio found.",
+      say: "Your n8n or its network changed since Relmio looked.",
       steps: [
         "Look for n8n on the server again, for example by connecting again.",
         "Choose the n8n container and network again.",
@@ -608,7 +608,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_main_auto_selected: {
       title: "How to identify the main n8n",
-      say: "Docker service names suggest which container is the main n8n.",
+      say: "Relmio picked the main n8n from the names in Docker.",
       steps: [
         "Check which container serves the n8n editor in your deployment.",
         "Choose that container in the list.",
@@ -617,7 +617,7 @@ export const GUIDE_ERRORS = {
     },
     n8n_selected_is_worker: {
       title: "Choose the main n8n",
-      say: "The selected container looks like a queue worker.",
+      say: "The selected n8n looks like a queue worker.",
       steps: ["Choose the main n8n container in the list. Its name usually does not say worker."],
       targets: CONTAINER,
     },
@@ -633,7 +633,7 @@ export const GUIDE_ERRORS = {
       title: "Network details unavailable",
       say: "Relmio could not verify this Docker network.",
       steps: [
-        "Retry discovery or choose another network.",
+        "Check again or choose another network.",
         "Check that Docker can inspect the network before installing.",
       ],
       targets: NETWORK,
@@ -751,8 +751,8 @@ export const GUIDE_ERRORS = {
       steps: ["If an AI Agent request fails, compare the node with Configure n8n nodes in the Relmio docs."],
     },
     n8n_assistant_module_disabled: {
-      title: "The Assistant module is off",
-      say: "The n8n Assistant module is turned off by N8N_DISABLED_MODULES in this n8n.",
+      title: "n8n's Assistant is turned off",
+      say: "Your n8n setting N8N_DISABLED_MODULES turns it off.",
       steps: [
         "Remove instance-ai from N8N_DISABLED_MODULES in your own n8n deployment.",
         "Do not also add it to N8N_ENABLED_MODULES, because n8n does not start with a module in both lists.",
@@ -760,7 +760,7 @@ export const GUIDE_ERRORS = {
       ],
     },
     n8n_assistant_module_unverified: {
-      title: "The Assistant module is unconfirmed",
+      title: "Is n8n's Assistant turned on?",
       say: "Relmio could not confirm the n8n Assistant module on this n8n.",
       steps: [
         "n8n loads the module by default from version 2.35, so check the n8n version.",
@@ -784,6 +784,15 @@ export const GUIDE_ERRORS = {
       title: "Docker context not supported",
       say: "The selected Docker context is not a local Docker engine.",
       steps: ["Switch to the local Docker context. On Windows, select desktop-linux in Docker Desktop.", "Then open the wizard again."],
+    },
+    local_docker_download_failed: {
+      title: "The download did not finish",
+      say: "Docker could not download a part of this setup.",
+      steps: [
+        "Check that other websites open, and that Docker has free disk space.",
+        "Then try again. Docker keeps the parts it already has.",
+        "If it keeps failing, wait an hour. Docker's download site may be busy, or it may limit your address.",
+      ],
     },
     vps_operation_lock: {
       title: "An earlier action left a lock",
@@ -861,7 +870,7 @@ export const GUIDE_ERRORS = {
       say: "The install stopped before Relmio could confirm it, so part of it may be left on this computer.",
       steps: [
         "Read the error message on the page.",
-        "Press Back to dashboard and look under Connections for a leftover connection. Manage or remove it there.",
+        "Open Home and look for a leftover connection. Manage or remove it there.",
         "Then come back and review the plan again. Your settings are kept.",
       ],
       targets: { local: "#setup-back-to-dashboard" },
@@ -892,7 +901,7 @@ export const GUIDE_ERRORS = {
     reauthorize: {
       title: "Sign-in needed for checks",
       say: "OpenAI rejected the ChatGPT sign-in during a model test.",
-      steps: ["Press Check installed account.", "If it says the sign-in needs a fresh sign-in, press Refresh ChatGPT sign-in."],
+      steps: ["Open Manage, then ChatGPT account, and press Check installed account.", "If it needs a fresh sign-in, press Refresh sign-in."],
       targets: { vps: "#vps-owner-check" },
     },
     probe_rejected: {
@@ -924,7 +933,7 @@ export const GUIDE_ERRORS = {
       say: "The sidecar could not read OpenAI's model list and has no recent copy.",
       steps: [
         "If the message says to retry later, try again later.",
-        "If it asks for a sign-in, press Check installed account, and press Refresh ChatGPT sign-in only if the panel asks for a fresh sign-in.",
+        "If it asks for a sign-in, open Manage, then ChatGPT account, and press Check installed account. Press Refresh sign-in only if it asks for a fresh one.",
         "Do not switch accounts or servers because of this.",
       ],
       targets: { vps: "#vps-owner-check" },
@@ -940,21 +949,19 @@ export const GUIDE_ERRORS = {
     },
     vps_sidecar_owned: {
       title: "Relmio already runs here",
-      say: "A ChatGPT plan sidecar from Relmio already runs on this n8n, so a second install is refused. Update it from its own panel instead.",
+      say: "Relmio already connects this n8n to ChatGPT, so a second install is refused. Update or manage that one instead.",
       steps: [
-        "Open Manage the installed ChatGPT session and press Check installed account.",
-        "Press Review sidecar update.",
-        "Tick the approval box, then press Update the sidecar.",
+        "Go back to the n8n step. Its main button says what the connection needs.",
+        "Open Manage for the account, updates, usage, images and models.",
       ],
       targets: { vps: "#vps-siwc-owner" },
     },
     vps_sidecar_updating: {
-      title: "Finish the sidecar update",
-      say: "A sidecar update on this server stopped before it finished. A new install waits until it does.",
+      title: "Finish the Relmio update",
+      say: "A Relmio update on this server stopped before it finished. A new install waits until it does.",
       steps: [
-        "Open Manage the installed ChatGPT session and press Check installed account.",
-        "Press Review sidecar update.",
-        "Tick the approval box, then press Update the sidecar.",
+        "Go back to the n8n step and press Finish update.",
+        "Check the server name, then press Update now.",
       ],
       targets: { vps: "#vps-siwc-owner" },
     },
@@ -962,8 +969,8 @@ export const GUIDE_ERRORS = {
       title: "Finish the earlier install",
       say: "An earlier install on this server stopped partway. Resume it instead of starting another.",
       steps: [
-        "Open Recover a transfer or staged installation.",
-        "Choose the account and press Review staged resume.",
+        "Go back to the n8n step and press Repair.",
+        "Choose the account and press Finish the install.",
         "Approve the reviewed plan.",
       ],
       targets: { vps: "#vps-siwc-recovery" },
@@ -972,7 +979,7 @@ export const GUIDE_ERRORS = {
       title: "Finish the earlier migration",
       say: "An earlier migration on this server started but did not finish. A new install waits until it is resolved.",
       steps: [
-        "Open Recover a transfer or staged installation.",
+        "Go back to the n8n step and press Repair.",
         "Review what it finds before you approve anything.",
       ],
       targets: { vps: "#vps-siwc-recovery" },
@@ -1024,12 +1031,12 @@ export const GUIDE_ERRORS = {
     invalid_command: {
       title: "Update the sidecar first",
       say: "The installed sidecar does not support this model command.",
-      steps: ["Press Check installed account, then Review sidecar update.", "Confirm the update, then try again."],
+      steps: ["Open Manage, then Version, and press the update button.", "Confirm the update, then try again."],
     },
     invalid_configuration: {
       title: "The sidecar's settings are invalid",
       say: "The installed sidecar's configuration did not pass its own check.",
-      steps: ["Press Check installed account, then Review sidecar update."],
+      steps: ["Open Manage, then Version, and press the update button."],
     },
     store_unsafe: {
       title: "The model check record is unsafe",
@@ -1094,12 +1101,12 @@ export const GUIDE_ERRORS = {
       ],
     },
     LOCAL_N8N_STACK_RETRYABLE_STARTUP: {
-      title: "The new n8n stack did not start",
-      say: "The new local n8n stack did not pass its startup checks, and Relmio removed what it had created.",
+      title: "The new n8n did not start",
+      say: "The new n8n did not pass its checks, and Relmio removed what it had started.",
       steps: [
         "Check that Docker has enough free memory and disk.",
         "On Windows, if Docker Desktop shows a WSL error, close memory-heavy apps, run wsl --shutdown and start Docker Desktop again.",
-        "Then install again.",
+        "Then press Install again.",
       ],
     },
     invalid_client: {
@@ -1341,8 +1348,9 @@ export const GUIDE_ERRORS = {
       say: "This wizard page's session is no longer valid, often because Relmio was restarted.",
       steps: [
         "Close this page.",
-        "Run relmio open, or press Enter in the terminal that runs Relmio.",
-        "Continue in the new page.",
+        "Press Enter in the terminal that runs Relmio, or run relmio open.",
+        "Started with npx? Run npx --yes --ignore-scripts --maxsockets=1 relmio@latest open.",
+        "Go on in the new page.",
       ],
     },
     403: {

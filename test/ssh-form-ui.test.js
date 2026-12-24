@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-import { runInNewContext } from "node:vm";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearHostReport, compareFingerprint, createCredentialSshGuard, describeHostReport, groupFingerprint, readSshIdentity, renderHostReport, renderNextStep, sameSshIdentity, showConnectFindings, topFinding, validateSshIdentity } from "../src/ui/ssh-form.js";
-import { wizardApiError } from "../src/ui/session.js";
-import { accountUiState, normalizeSiwcAccount, siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
-import { siwcInstallResult } from "./helpers/siwc-wizard.js";
 import { HOSTING_PROVIDERS, connectReadiness, getHostingProvider } from "../src/domain/hosting-providers.js";
 import { buildVpsHostReport } from "../src/domain/vps-host-report.js";
 import { CONNECT_CODES } from "../src/domain/connect-codes.js";
+import { ROUTES, failure, openRoute, sshIdentity } from "./helpers/route-page.js";
 
 const tableText = code => `${CONNECT_CODES[code].say} ${CONNECT_CODES[code].next.text}`;
 
@@ -220,75 +216,25 @@ test("the fingerprint helper never touches the confirmation and clears the paste
   assert.deepEqual(fetched.sort(), ["/figures/fingerprint-narrow.svg", "/figures/fingerprint.svg"]);
 });
 
-test("connection teardown and rejected model identities clear the fingerprint helper and trust", async t => {
-  for (const route of ["chatgpt", "local-model"]) {
-    await t.test(route, async t => {
-      const element = browserFixture(t);
-      const valueId = route === "chatgpt" ? "fingerprint-value" : "fingerprint";
-      const trustId = route === "chatgpt" ? "fingerprint-confirm" : "trust";
-      let observer;
-      globalThis.MutationObserver = class {
-        constructor(callback) { observer = callback; }
-        observe() {}
-        takeRecords() { return []; }
-      };
-      globalThis.document.createElement = tag => domNode(tag);
-      const value = element(valueId);
-      let shown = scanned;
-      Object.defineProperty(value, "textContent", {
-        get: () => shown,
-        set(text) { shown = text; queueMicrotask(() => observer()); },
-      });
-      const status = element("fingerprint-compare-status");
-      status.dataset = {};
-      status.append = function (...items) { this.children.push(...items); };
-      bindFingerprintHelper({ valueId });
-      element("fingerprint-trusted").value = scanned;
-      element("fingerprint-trusted").dispatch("input");
-      element(trustId).checked = true;
-      element("fingerprint-box").hidden = false;
-      assert.equal(status.hidden, false);
-      assert.equal(status.dataset.tone, "success");
-      const state = { fingerprint: scanned, vpsImagesSurface: "ready" };
-      let cleared = 0;
-      const clearConnectFindings = () => { cleared++; };
-      const script = await readFile(new URL(`../src/ui/${route === "chatgpt" ? "app" : "local-model-vps"}.js`, import.meta.url), "utf8");
-      const between = (start, end) => script.slice(script.indexOf(start), script.indexOf(end, script.indexOf(start)));
-      if (route === "chatgpt") {
-        const teardown = runInNewContext([
-          between("function clearVpsFingerprintReview()", "\nfunction handleVpsConnectionInput"),
-          between("function clearEndedVpsConnectionState(", '\nelement("install-button").addEventListener'),
-          between("async function endVpsOwnerImagesSession()", "\nasync function pollVpsOwnerImages"),
-          "endVpsOwnerImagesSession;",
-        ].join("\n"), { state, element, clearConnectFindings, setCredentialInputsEnabled() {}, resetVpsOwner() {},
-          sshSession: { adoptedIdentity: () => rootSession }, api: async () => ({}), showStep() {} });
-        await teardown();
-      } else {
-        Object.assign(state, { connectedIdentity: { ...identity, fingerprint: scanned }, generation: 0 });
-        element("ssh-authentication").value = identity.authentication;
-        const verify = runInNewContext(
-          `${between("function invalidate()", "\nfunction syncTrust()")}\nverifyConnectedIdentity;`,
-          { state, el: element, clearConnectFindings, clearTimeout() {}, requireSupportedHosting() {}, token: "fixture",
-            readSshIdentity: async () => ({ ...identity, generation: 2 }), sameSshIdentity },
-        );
-        await assert.rejects(verify, /authenticated VPS changed/u);
-      }
-      await new Promise(resolve => setImmediate(resolve));
-      assert.equal(state.fingerprint, null);
-      assert.ok(cleared > 0, "the ended connection's n8n findings and guide facts go with it");
-      assert.equal(value.textContent, "");
-      assert.equal(element(trustId).checked, false);
-      assert.equal(element("fingerprint-box").hidden, true);
-      assert.equal(element("fingerprint-trusted").value, "");
-      assert.equal(status.hidden, true);
-    });
-  }
+test("a rejected model identity clears the fingerprint helper and trust", async () => {
+  const f = await openRoute("local-model-vps");
+  assert.equal(f.el("trust").checked, true, "an open connection is a confirmed one");
+  f.el("fingerprint-trusted").value = sshIdentity.fingerprint;
+  f.server.identity = { ...sshIdentity, generation: 2 };
+  await f.again();
+  assert.match(f.said("error-text"), /authenticated VPS changed/u);
+  assert.equal(f.panel(), "ssh-panel");
+  assert.equal(f.said("fingerprint"), "");
+  assert.equal(f.el("trust").checked, false);
+  assert.equal(f.el("fingerprint-box").hidden, true);
+  assert.equal(f.el("fingerprint-trusted").value, "");
+  assert.equal(f.el("connect").disabled, true);
 });
 
 test("a next step shows the finding, its command with a copy button, a wizard route, an outside guide and Help", t => {
   domFixture(t);
   const slot = domNode();
-  const stopped = { code: "n8n_stopped", level: "fail", flows: [], text: "An n8n container exists on this server but is stopped.",
+  const stopped = { code: "n8n_stopped", level: "fail", flows: [], text: "n8n is on this server, but it is stopped.",
     next: { kind: "owner", command: "docker start n8n-old", text: "Start it the way you normally do, then check again." } };
   renderNextStep(slot, stopped);
   assert.equal(slot.hidden, false);
@@ -413,267 +359,98 @@ test("the hosting select guides without touching the sign-in fields", t => {
   for (const [id, value] of Object.entries(signIn)) assert.equal(element(id).value, value, id);
 });
 
-for (const [page, flow, scan, form, sync, syncEnd] of [
-  ["app", "chatgpt", "fingerprint-button", "vps-form", "syncVpsConnectAction", "// The status line"],
-  ["claude-vps", "claude", "scan-button", "ssh-form", "syncConnectionControls", "function selectOptions"],
-  ["supergrok-vps", "supergrok", "scan-button", "ssh-form", "syncConnectionControls", "function selectOptions"],
-  ["assistant", "assistant", "fingerprint-button", "vps-form", "updateConnectState", "function renderFingerprint"],
-  ["local-model-vps", "local-model", "scan", "ssh-form", "syncTrust", "function syncConfirm"],
-]) {
-  test(`${page}: other hosting shows alternatives and cannot check or connect`, async t => {
-    const script = await readFile(new URL(`../src/ui/${page}.js`, import.meta.url), "utf8");
-    const html = await readFile(new URL(`../src/ui/${page === "app" ? "index" : page}.html`, import.meta.url), "utf8");
-    assert.ok(html.includes('id="hosting-alternative"'));
-    assert.ok(html.includes('id="hosting-guide-link"'));
-    if (page === "app") assert.ok(html.includes('id="hosting-local-link"'));
-    const { node, element } = domFixture(t, ["hosting-provider", "hosting-summary", "hosting-readiness"]);
-    const body = domNode();
-    node("hosting-readiness").querySelector = () => body;
-    const select = node("hosting-provider");
-    const values = { host: "server.example", port: "2222", username: "my-admin", password: "keep-private", "ssh-authentication": "password", "ssh-privilege": "sudo-n" };
-    for (const [id, value] of Object.entries(values)) element(id).value = value;
-    for (const id of ["trust", "trust-host", "fingerprint-confirm", "privileged-confirm"]) element(id).checked = true;
-    let operations = 0;
-    const context = {
-      document, element, el: element, state: { fingerprint: identity.fingerprint, plan: null, connectedIdentity: null },
-      sshSession: { adoptedIdentity: () => null }, sshAuthentication: { sync() {} },
-      selectedModels: () => [], ownerReview: () => ({}),
-      supportedHosting: () => HOSTING_PROVIDERS.some(p => p.id === select.value && p.kind === "managed-vm"),
-      supportsServerHosting: () => HOSTING_PROVIDERS.some(p => p.id === select.value && p.kind === "managed-vm"),
-      clearError() {}, resetFingerprint() {}, invalidateReviewedPlan() {},
-      perform: async () => { operations++; }, runOperation: async () => { operations++; },
-      setMessage() {}, showError() {}, clearFieldError() {},
+// A submit no visible button could send, as a script or a password manager may.
+const submit = page => page.document.querySelector("#ssh-panel form").dispatchEvent({ type: "submit", bubbles: true, preventDefault() {} });
+for (const [page, route] of Object.entries(ROUTES)) {
+  test(`${page}: other hosting shows alternatives and cannot check or connect`, async () => {
+    const f = await openRoute(page, { connected: false });
+    const values = { host: "server.example", port: "2222", username: "my-admin", "ssh-authentication": "password", ...(page === "local-model-vps" && { "ssh-privilege": "sudo-n" }) };
+    for (const [id, value] of Object.entries(values)) f.el(id).value = value;
+    await f.press("More options");
+    const blocked = async product => {
+      f.el("hosting-provider").value = product;
+      await f.type("hosting-provider", f.el("hosting-provider").value);
+      assert.equal(f.shows("#hosting-alternative"), true);
+      assert.equal(f.el("hosting-guide-link").href, "/hosting");
+      for (const control of [route.scan, route.connect]) assert.equal(f.find(control).disabled, true);
+      f.find(route.scan).disabled = false;
+      f.find(route.scan).click();
+      submit(f);
+      await f.settle();
+      for (const [id, value] of Object.entries(values)) assert.equal(f.el(id).value, value, id);
     };
-    const syncSource = script.slice(script.indexOf(`function ${sync}(`), script.indexOf(syncEnd, script.indexOf(`function ${sync}(`)));
-    runInNewContext(`${syncSource}\nglobalThis.update = ${sync};`, context);
-    bindHostingReadiness({ flow, token: "a".repeat(43), onChange: context.update });
-    assert.equal(select.children.at(-1).value, "other");
-    select.value = "other";
-    select.handlers.get("change")();
-    context.update();
-    assert.equal(element("hosting-alternative").hidden, false);
-    assert.equal(element("hosting-guide-link").getAttribute("href"), "/hosting");
-    if (page === "app") assert.equal(element("hosting-local-link").getAttribute("href"), "/local");
-    assert.equal(element(scan).disabled, true);
-    assert.equal(element(page === "local-model-vps" ? "connect" : "connect-button").disabled, true);
-    // Even a submitted form or synthetic click must not reach an operation.
-    const accessor = page === "local-model-vps" ? "el" : "element";
-    for (const [id, event] of [[scan, "click"], [form, "submit"]]) {
-      const start = script.indexOf(`${accessor}("${id}").addEventListener("${event}"`);
-      const end = script.indexOf(`\n${accessor}(`, start + 1);
-      runInNewContext(script.slice(start, end), context);
-      element(id).dispatch(event);
-    }
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(operations, 0);
-    for (const [id, value] of Object.entries(values)) assert.equal(element(id).value, value, id);
-    select.value = "generic";
-    select.handlers.get("change")();
-    context.update();
-    assert.equal(element("hosting-alternative").hidden, true);
-    assert.equal(element(scan).disabled, false);
+    for (const product of ["other", "unrecognized-provider"]) await blocked(product);
+    assert.deepEqual(f.asked(), []);
+    // A server product again: the check works, and a confirmed server is not reached for another product either.
+    await f.type("hosting-provider", "generic");
+    assert.equal(f.shows("#hosting-alternative"), false);
+    await f.press(route.scan);
+    await f.press(route.trust);
+    await f.type("password", "single-use");
+    await blocked("other");
+    assert.equal(f.el("password").value, "single-use");
+    assert.deepEqual(f.asked(), ["/api/ssh/fingerprint"]);
   });
-}
 
-test("model wizard preserves selected identity and blocks platform, SDK and unknown SSH", async t => {
-  const element = browserFixture(t);
-  globalThis.window.history.state = { relmioWizardSession: "a".repeat(43) };
-  const calls = [];
-  globalThis.fetch = async path => {
-    calls.push(path);
-    if (path === "/api/ssh/connection") return { ok: true, json: async () => ({ connected: false }) };
-    if (path === "/api/ssh/capabilities") return { ok: true, json: async () => ({ agent: { status: "unavailable" } }) };
-    if (path === "/api/ssh/fingerprint") return { ok: true, json: async () => ({ fingerprint: identity.fingerprint }) };
-    throw new Error("Unexpected SSH operation");
-  };
-  await import("../src/ui/local-model-vps.js");
-  await new Promise(resolve => setImmediate(resolve));
-  element("host").value = "my-existing-host.example";
-  element("port").value = "2222";
-  element("username").value = "custom-admin";
-  element("ssh-authentication").value = "password";
-  element("ssh-privilege").value = "sudo-n";
-  element("password").value = "single-use";
-  for (const provider of ["generic", "hostinger", "ovh", "gce", "lightsail"]) {
-    element("hosting-provider").value = provider;
-    element("hosting-provider").dispatch("change");
-    assert.equal(element("scan").disabled, false, provider);
-  }
-  element("scan").dispatch("click");
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls.filter(path => path === "/api/ssh/fingerprint").length, 1);
-  element("trust").checked = true;
-  element("trust").dispatch("change");
-  for (const provider of ["local", "render", "gke-autopilot", "cloudflare-containers", "n8n-cloud", "vercel-sandbox"]) {
-    element("hosting-provider").value = provider;
-    element("hosting-provider").dispatch("change");
-    assert.equal(element("hosting-alternative").hidden, false, provider);
-    assert.equal(element("scan").disabled, true, provider);
-    assert.equal(element("connect").disabled, true, provider);
-    assert.equal(element("apply").disabled, true, provider);
-    for (const id of ["host", "port", "username", "ssh-authentication", "ssh-privilege", "password", "trust"]) {
-      assert.equal(element(id).disabled, true, `${provider}: ${id}`);
-    }
-    element("scan").dispatch("click");
-    element("ssh-form").dispatch("submit");
-    await new Promise(resolve => setImmediate(resolve));
-  }
-  element("hosting-provider").value = "unrecognized-provider";
-  element("hosting-provider").dispatch("change");
-  assert.equal(element("scan").disabled, true);
-  assert.equal(element("connect").disabled, true);
-  assert.equal(element("hosting-alternative").hidden, false);
-  element("scan").dispatch("click");
-  element("ssh-form").dispatch("submit");
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls.filter(path => path === "/api/ssh/fingerprint").length, 1);
-  assert.equal(calls.filter(path => path === "/api/ssh/connect").length, 0);
-  assert.equal(element("host").value, "my-existing-host.example");
-  assert.equal(element("port").value, "2222");
-  assert.equal(element("username").value, "custom-admin");
-  assert.equal(element("ssh-authentication").value, "password");
-  assert.equal(element("ssh-privilege").value, "sudo-n");
-  assert.equal(element("password").value, "single-use");
-  assert.equal(element("hosting-guide-link").getAttribute("href"), "/hosting");
-  assert.equal(globalThis.document.body.dataset.operationBusy, "false");
-});
-
-for (const page of [
-  { file: "app.js", end: "\nfunction resetVpsOwner", review: "/api/plan", apply: "/api/install" },
-  { file: "assistant.js", end: "\nasync function loadNetworks", review: "/api/assistant/plan", apply: "/api/assistant/install" },
-  { file: "supergrok-vps.js", end: "\nfunction selectedBoundary", review: "/api/vps/supergrok/plan", apply: "/api/vps/supergrok/apply", directBody: true },
-  { file: "claude-vps.js", end: "\nfunction selectedBoundary", review: "/api/vps/claude/plan", apply: "/api/vps/claude/apply", directBody: true },
-]) {
-  test(`${page.file} rejects same-name target replacement before review/apply and during async review`, async t => {
-    const element = browserFixture(t);
-    const hostA = { ...identity, host: "a.example", username: "root", privilege: "root", loginUid: 0, scope: "vps" };
-    const hostB = { ...hostA, host: "b.example", fingerprint: `SHA256:${"b".repeat(43)}`, generation: 2 };
-    let current = hostA;
-    let switchDuringReview = false;
-    let rejected = 0;
-    const calls = [];
-    const fetch = async path => {
-      if (path === "/api/ssh/connection") return { ok: true, json: async () => current };
-      calls.push(path);
-      if (path === "/api/ssh/connect") return { ok: true, json: async () => ({ connected: true, identity: current }) };
-      if (path === page.review && switchDuringReview) current = hostB;
-      return { ok: true, json: async () => ({ planId: "reviewed", containerName: "same-n8n", networkName: "same-network" }) };
+  test(`${page} asks for a new check, confirmation and password for another address`, async () => {
+    const f = await openRoute(page, { connected: false });
+    const confirm = async () => {
+      await f.press(route.scan);
+      await f.press(route.trust);
+      await f.type("password", "for-the-first-server");
     };
-    globalThis.fetch = fetch;
-    const sshSession = createCredentialSshGuard({ token: "fixture", onMismatch() { rejected++; } });
-    const script = await readFile(`src/ui/${page.file}`, "utf8");
-    const start = script.indexOf("async function api(");
-    const end = script.indexOf(page.end, start);
-    const api = runInNewContext(`${script.slice(start, end)}; api`, { token: "fixture", fetch, sshSession });
-    const invoke = (path, body = {}) => api(path, page.directBody ? body : { method: "POST", body });
-    const boundary = { containerName: "same-n8n", networkName: "same-network" };
-    await invoke("/api/ssh/connect");
-    await invoke("/api/discover");
-    current = hostB;
-    await assert.rejects(() => invoke(page.review, boundary), /authenticated VPS changed/u);
-    assert.equal(calls.includes(page.review), false);
-    await assert.rejects(() => invoke(page.apply, { ...boundary, planId: "old-plan", confirmed: true }), /authenticated VPS changed/u);
-    assert.equal(calls.includes(page.apply), false);
-    assert.equal(element("ssh-review-identity").textContent, "");
-    assert.equal(rejected, 2);
-    // Local OAuth does not require a remote identity, even after rejection.
-    await invoke("/api/oauth/status");
-    assert.equal(calls.at(-1), "/api/oauth/status");
-
-    current = hostA;
-    await invoke("/api/ssh/connect");
-    switchDuringReview = true;
-    await assert.rejects(() => invoke(page.review, boundary), /authenticated VPS changed/u);
-    assert.equal(calls.filter(path => path === page.review).length, 1);
-    assert.equal(element("ssh-review-identity").textContent, "");
-    // A replacement is adopted only through a new explicit connection response.
-    switchDuringReview = false;
-    await invoke("/api/ssh/connect");
-    const reviewed = await invoke(page.review, boundary);
-    assert.equal(reviewed.planId, "reviewed");
-    assert.match(element("ssh-review-identity").textContent, /root@b\.example/u);
+    await f.type("host", "203.0.113.10");
+    await confirm();
+    await f.press(route.trust);
+    assert.equal(f.el("password").value, "", "an unconfirmed server gets no password");
+    await f.press(route.trust);
+    await f.type("password", "for-the-first-server");
+    await f.type("host", "203.0.113.20");
+    assert.equal(f.shows("#fingerprint-box"), false);
+    assert.equal(f.said(route.fingerprint), "");
+    assert.equal(f.find(route.trust).checked, false);
+    assert.equal(f.el("password").value, "");
+    assert.equal(f.find(route.connect).disabled, true);
+    await f.press(route.scan);
+    assert.equal(f.find(route.trust).checked, false);
+    assert.deepEqual(f.asked(), ["/api/ssh/fingerprint", "/api/ssh/fingerprint"]);
   });
-}
 
-for (const failure of ["before install", "after install", "while polling", "while cancelling"]) {
-  test(`VPS install with images handles an SSH identity failure ${failure}`, async t => {
-    const element = browserFixture(t);
-    const result = siwcInstallResult({ images: { state: "pending", pending: {
-      userCode: "ABCD-1234", verificationUrl: "https://auth.openai.com/codex/device", expiresAt: "2026-10-08T12:15:00Z",
-    } } });
-    let unavailable = failure === "before install";
-    const posts = [];
-    globalThis.fetch = async (path, options) => {
-      if (path === "/api/ssh/connection") {
-        if (unavailable) throw new Error("SSH identity unavailable");
-        return { ok: true, json: async () => rootSession };
-      }
-      if (path === "/api/ssh/host-report") return { ok: true, json: async () => null };
-      posts.push([path, JSON.parse(options.body)]);
-      unavailable = failure === "after install";
-      return { ok: true, json: async () => result };
+  test(`${page} refuses a server that changed before the plan, while it is read and before the install`, async () => {
+    const other = { ...sshIdentity, host: "203.0.113.20", fingerprint: `SHA256:${"b".repeat(43)}`, generation: 2 };
+    const refused = f => {
+      assert.match(f.said("error-text"), /authenticated VPS changed/u);
+      assert.equal(f.panel(), "ssh-panel");
+      assert.equal(f.find(route.install).disabled, true);
+      assert.equal(f.count(route.apply), 0);
     };
-    document.querySelector = () => null;
-    element("install-success").classList = { toggle() {} };
-    element("setup-other-routes").children = [];
-    element("vps-siwc").querySelector = element;
-    element("review-button").dataset = {};
-    element("sidecar-ready-content").toggleAttribute = () => {};
-    element("result-model-picker").append = () => {};
-    const timers = new Set();
-    const answers = [false, true];
-    Object.assign(window, {
-      setInterval() {}, clearInterval() {},
-      setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
-      confirm: () => answers.shift(),
-    });
+    const before = await openRoute(page);
+    before.server.identity = other;
+    await route.review(before);
+    refused(before);
+    assert.equal(before.count(route.plan), 0);
 
-    // Run the page's guard, request helper and click handler together, without startup sign-in.
-    const script = await readFile("src/ui/app.js", "utf8");
-    const page = script.slice(script.indexOf("const token = readWizardSession()"), script.indexOf("initializeVpsWizard().catch"));
-    const { state, sshSession, pollVpsOwnerImages, changeVpsOwnerImages } = runInNewContext(
-      `${page}\n({ state, sshSession, pollVpsOwnerImages, changeVpsOwnerImages })`, {
-        renderConnectRecipe() {}, bindHostingReadiness() {}, bindFingerprintHelper() {}, supportsServerHosting: () => true, showConnectFindings: () => null, clearConnectFindings() {}, renderNextStep() {},
-        showInstallSuccess() {}, window, document, fetch, createCredentialSshGuard, sameSshIdentity, normalizeSiwcAccount, siwcErrorFromResponse,
-        readWizardSession: () => "fixture", bindWizardNavigation() {}, initWizardTopbar() {}, flashCopied() {},
-        bindSshAuthentication: () => ({ sync() {} }), markRejectedField: text => text,
-        createSiwcControls: () => ({ selected: () => result.account }), createSiwcRecovery() {}, createSiwcRefresh() {}, accountUiState,
-      });
-    await sshSession.after("/api/ssh/connect", { identity: rootSession });
-    Object.assign(state, { step: 4, planId: "reviewed", reviewedIdentity: rootSession });
-    for (const id of ["install-confirm", "background-consent", "install-images-consent"]) element(id).checked = true;
-    const button = element("install-button");
-    await button.handlers.get("click")[0]({ currentTarget: button });
+    const during = await openRoute(page);
+    during.routes[`POST ${route.plan}`] = body => {
+      during.server.identity = other;
+      return route.api[`POST ${route.plan}`](body);
+    };
+    await route.review(during);
+    refused(during);
 
-    if (failure === "before install") {
-      assert.deepEqual(posts, []);
-      assert.equal(state.step, 2);
-      assert.match(element("global-message-text").textContent, /No installation request was sent/u);
-      assert.equal(element("result-key").textContent, "");
-      return;
-    }
-    unavailable = true;
-    if (failure === "while polling") await pollVpsOwnerImages(state.vpsImagesGeneration);
-    if (failure === "while cancelling") {
-      const cancel = () => changeVpsOwnerImages("login-cancel", element("result-images-cancel"));
-      await cancel();
-      assert.equal(element("result-images-pending").hidden, false, "answering No keeps the pending code");
-      await cancel();
-      assert.deepEqual(answers, []);
-    }
-    assert.deepEqual(posts.map(([path]) => path), ["/api/install"]);
-    assert.equal(posts[0][1].imagesConsent, true);
-    assert.equal(state.step, 5, element("global-message-text").textContent);
-    assert.equal(element("sidecar-ready-content").hidden, false);
-    assert.equal(element("result-key").textContent, result.clientCredential);
-    assert.ok(element("result-account").textContent.includes(result.account.label));
-    assert.match(element("result-readiness").textContent, /model list was checked/u);
-    assert.doesNotMatch(element("global-message-text").textContent, /No installation request was sent/u);
-    assert.equal(element("result-images").hidden, false);
-    assert.match(element("result-images-status").textContent, /SSH.*reconnect/iu);
-    assert.equal(element("result-images-pending").hidden, true);
-    assert.equal(timers.size, 0);
-    assert.equal(sshSession.adoptedIdentity(), null);
+    const late = await openRoute(page);
+    await route.review(late);
+    assert.equal(late.panel(), "review-panel");
+    if (route.consent) await late.press(route.consent);
+    late.server.identity = other;
+    await late.press(route.install);
+    refused(late);
+  });
+
+  test(`${page} keeps a failed call's status, code and unknown outcome for error help`, async () => {
+    const f = await openRoute(page, { api: { "POST /api/discover": failure("The remote command timed out.", { status: 504, code: "vps_step_start", remoteOutcomeUnknown: true }) } });
+    const { message, status, code, remoteOutcomeUnknown } = f.guideErrors.at(-1);
+    assert.deepEqual([message, status, code, remoteOutcomeUnknown], ["The remote command timed out.", 504, "vps_step_start", true]);
   });
 }
 
@@ -772,35 +549,6 @@ test("guard-owned identity is unavailable after replacement and ended connection
   assert.equal(guard.adoptedIdentity(), null);
 });
 
-for (const page of [
-  { file: "app.js", end: "\nfunction resetVpsOwner" },
-  { file: "assistant.js", end: "\nasync function loadNetworks" },
-  { file: "supergrok-vps.js", end: "\nfunction selectedBoundary", directBody: true },
-  { file: "claude-vps.js", end: "\nfunction selectedBoundary", directBody: true },
-  { file: "local-model-vps.js", end: '\nfor (const name of ["click"', directBody: true },
-]) {
-  test(`${page.file} keeps a failed call's status, code and unknown outcome for error help`, async () => {
-    const script = await readFile(`src/ui/${page.file}`, "utf8");
-    const start = script.indexOf("async function api(");
-    const end = script.indexOf(page.end, start);
-    assert.ok(start >= 0 && end > start);
-    const api = runInNewContext(`${script.slice(start, end)}; api`, {
-      token: "fixture", wizardApiError, siwcErrorFromResponse,
-      sshSession: { async before() {}, async after() {}, async adoptCurrent() {} },
-      fetch: async () => ({ ok: false, status: 504, json: async () => ({
-        error: "The remote command timed out.", code: "vps_step_start", remoteOutcomeUnknown: true,
-      }) }),
-    });
-    await assert.rejects(() => api("/api/discover", page.directBody ? {} : { method: "POST", body: {} }), (error) => {
-      assert.equal(error.message, "The remote command timed out.");
-      assert.equal(error.status, 504);
-      assert.equal(error.code, "vps_step_start");
-      assert.equal(error.remoteOutcomeUnknown, true);
-      return true;
-    });
-  });
-}
-
 const hostFacts = { os: "Ubuntu 22.04.5 LTS", kernel: "5.15.0-140-generic", arch: "aarch64", dockerVersion: "29.5.2",
   composeVersion: "5.6.1", buildxVersion: null, memoryBytes: 8 * 1024 ** 3, cpus: 4, security: ["apparmor", "seccomp", "selinux"] };
 const rootSession = { ...identity, username: "root", privilege: "root", loginUid: 0, scope: "vps" };
@@ -857,7 +605,7 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
     return { hidden, open: false, summary, body, dataset: {}, querySelector: selector => selector === "summary" ? summary : body };
   };
   const own = box(true, "Server check");
-  const shared = box(false, "About the server check", "static text");
+  const shared = box(false, "Details", "static text");
   const boxes = [own, shared];
   globalThis.document.querySelectorAll = selector => selector === "[data-host-report]" ? boxes : [];
   globalThis.document.createElement = () => node();
@@ -882,7 +630,7 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
   for (const item of boxes) {
     assert.equal(item.hidden, false);
     assert.equal(item.open, false, "the report never opens by itself");
-    assert.equal(item.summary.textContent, "Server check: 4 warnings");
+    assert.equal(item.summary.textContent, item === own ? "Server check: 4 warnings" : "Details · Server check: 4 warnings");
     assert.equal(item.dataset.level, "warn", "a warning-only report gets the warning tone");
     const region = item.body.children[0];
     assert.equal(region.attributes.get("role"), "region");
@@ -932,14 +680,14 @@ test("the SSH guard shows the host report closed, for its selection, and clears 
   assert.equal(own.open, false);
   assert.equal(own.body.children.length, 0);
   assert.equal(shared.hidden, false);
-  assert.equal(shared.summary.textContent, "About the server check");
+  assert.equal(shared.summary.textContent, "Details");
   for (const item of boxes) assert.equal(item.dataset.level, undefined, "a cleared report drops its tone");
   assert.deepEqual(shared.body.children, ["static text"]);
   // The read started before the disconnect answers now and is not shown.
   await answer(0, earlier);
   assert.equal(own.hidden, true);
   assert.equal(own.body.children.length, 0);
-  assert.equal(shared.summary.textContent, "About the server check");
+  assert.equal(shared.summary.textContent, "Details");
   assert.deepEqual(shared.body.children, ["static text"]);
 
   // A read from an earlier session that answers last never replaces the next session's report.

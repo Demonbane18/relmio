@@ -1957,7 +1957,7 @@ test("ready verification rejects internal Assistant egress networks without chan
       captured = error;
       throw error;
     }
-  }, /Assistant services did not pass runtime or network isolation verification/u);
+  }, /Assistant tools did not pass their safety check/u);
   assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(
     captured.failureKind,
@@ -1994,7 +1994,7 @@ test("a safely cleaned n8n health failure remains an n8n failure and releases th
       captured = error;
       throw error;
     }
-  }, /n8n service did not pass health verification/u);
+  }, /new n8n did not pass its health check/u);
   assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(
     captured.failureKind,
@@ -2468,7 +2468,7 @@ test("SearXNG success requires a JSON search results array and failures clean up
           captured = error;
           throw error;
         }
-      }, /SearXNG service did not return a valid JSON search result/u);
+      }, /web search did not return a result/u);
       assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
       assert.equal(
         captured.failureKind,
@@ -2520,7 +2520,7 @@ test("SearXNG host publication fails before the functional search probe", async 
       captured = error;
       throw error;
     }
-  }, /Assistant services did not pass runtime or network isolation verification/u);
+  }, /Assistant tools did not pass their safety check/u);
   assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(captured.failureKind, "assistant-verification");
   assert.equal(
@@ -2605,7 +2605,7 @@ test("a non-ngrok Compose failure is safely rolled back without credential-rejec
       failureKind = error.failureKind;
       throw error;
     }
-  }, /could not download a required n8n, ngrok, Code Sandbox, or SearXNG image/u);
+  }, /could not download what n8n needs/u);
   assert.equal(errorCode, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(
     failureKind,
@@ -2620,7 +2620,6 @@ test("a non-ngrok Compose failure is safely rolled back without credential-rejec
     errorMessage,
     /private\.registry\.invalid|C:\\private|ngrok-private-token|pull access denied/u,
   );
-  assert.match(errorMessage, /could not download a required n8n, ngrok, Code Sandbox, or SearXNG image/u);
   assert.equal(
     calls.filter((entry) => entry.args.join(" ").includes("down --volumes --remove-orphans")).length,
     1,
@@ -2673,6 +2672,8 @@ test("pull-phase transport and registry failures retain image-pull recovery guid
     "net/http: TLS handshake timeout",
     "toomanyrequests: rate limit exceeded",
     "unexpected EOF",
+    "failed to copy: httpReadSeeker: failed open: dial tcp 172.64.144.78:443: i/o timeout",
+    "failed to extract layer: no space left on device",
   ];
 
   for (const output of cases) {
@@ -2701,8 +2702,8 @@ test("pull-phase transport and registry failures retain image-pull recovery guid
         }
       });
       assert.equal(captured.failureKind, "stack-image-pull");
-      assert.match(captured.message, /could not download a required/u);
-      assert.doesNotMatch(captured.message, /TLS|rate limit|unexpected EOF/iu);
+      assert.match(captured.message, /could not download what n8n needs/u);
+      assert.doesNotMatch(captured.message, /TLS|rate limit|unexpected EOF|i\/o|layer/iu);
       assert.equal(calls.some((call) => call.args.includes("up")), false);
     });
   }
@@ -2746,10 +2747,12 @@ test("phase-specific signatures do not weaken generic Compose failure classifica
   for (const scenario of [
     {
       name: "generic pull failure",
+      kind: "stack-image-pull",
       options: { pullFailureOutput: { code: 1, stdout: "", stderr: "daemon rejected request" } },
     },
     {
       name: "generic start failure",
+      kind: "stack-creation",
       options: {
         partialUpFailure: true,
         startupFailureOutput: { code: 1, stdout: "", stderr: "daemon rejected request" },
@@ -2778,7 +2781,7 @@ test("phase-specific signatures do not weaken generic Compose failure classifica
           throw error;
         }
       });
-      assert.equal(captured.failureKind, "stack-creation");
+      assert.equal(captured.failureKind, scenario.kind);
     });
   }
 });
@@ -2811,12 +2814,12 @@ test("a non-allowlisted ngrok runtime code stays a generic cleaned startup failu
       captured = error;
       throw error;
     }
-  }, /Docker could not create the new n8n stack/u);
+  }, /Docker could not start the new n8n/u);
   assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(captured.failureKind, "stack-creation");
   assert.doesNotMatch(
     captured.message,
-    /account, endpoint, or credential setup|reserved hostname|authtoken|ERR_NGROK_108/u,
+    /ngrok|authtoken|ERR_NGROK_108/u,
   );
   assert.equal(
     calls.filter((entry) =>
@@ -2854,13 +2857,13 @@ test("a Windows WSL CreateVm resource failure is classified instead of a generic
       captured = error;
       throw error;
     }
-  }, /WSL engine/u);
+  }, /Windows is short of memory/u);
   assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(
     captured.failureKind,
     LOCAL_N8N_STACK_DOCKER_ENGINE_RESOURCES_FAILURE_KIND,
   );
-  assert.match(captured.message, /not have enough free memory/u);
+  assert.match(captured.message, /wsl --shutdown/u);
   assert.match(captured.message, /wsl --shutdown/u);
   assert.equal(captured.message.length <= 240, true);
   assert.doesNotMatch(
@@ -2911,7 +2914,7 @@ test("an explicit ngrok account rejection is cleaned once and retains ngrok retr
         throw error;
       }
     },
-    /ngrok stack did not start/u,
+    /ngrok did not accept this setup/u,
   );
   const cleanupCalls = calls.filter((entry) => entry.args.join(" ").includes("down --volumes --remove-orphans"));
   const ownershipCalls = calls.filter((entry) => entry.args[0] === "ps" && entry.args.includes("--all"));
@@ -2923,8 +2926,7 @@ test("an explicit ngrok account rejection is cleaned once and retains ngrok retr
     LOCAL_N8N_STACK_NGROK_SETUP_REJECTED_FAILURE_KIND,
   );
   assert.equal(errorMessage.length <= 240, true);
-  assert.match(errorMessage, /account, endpoint, or credential setup/u);
-  assert.match(errorMessage, /reserved hostname, active agent authtoken, and Basic Auth/u);
+  assert.match(errorMessage, /ngrok address, authtoken and password/u);
   assert.doesNotMatch(errorMessage, /could not be confirmed|ngrok-private-token/u);
   await assert.rejects(() => stat(join(homeDirectory, ".relmio", "local", "n8n-stack")));
 });
@@ -3559,7 +3561,7 @@ test("a lock-release failure preserves a safely cleaned non-ngrok startup classi
       captured = error;
       throw error;
     }
-  }, /Docker could not create the new n8n stack/u);
+  }, /Docker could not start the new n8n/u);
   assert.equal(captured.code, LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE);
   assert.equal(captured.failureKind, "stack-creation");
   assert.match(captured.cause?.message ?? "", /operation lock/u);

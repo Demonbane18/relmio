@@ -145,6 +145,7 @@ import {
 import { getLocalN8nModelStatus, installLocalN8nModel, reviewLocalN8nModelAction, applyLocalN8nModelAction, inspectLocalN8nModelResources } from "../services/local-n8n-model-installer.js";
 import {
   LOCAL_N8N_MANAGED_PARTIAL_STACK_ERROR_CODE,
+  LOCAL_N8N_STACK_DOWNLOAD_FAILURE_KIND,
   LOCAL_N8N_STACK_NGROK_SETUP_REJECTED_FAILURE_KIND,
   LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE,
   getLocalN8nStackStatus,
@@ -799,8 +800,9 @@ function sendBrowserBootstrapHtml(response, state, route) {
 }
 
 function requireApiToken(request, state) {
+  // Mostly a tab from before a restart, so the text says what to do. It matches lostSession() in the pages.
   if (!tokenMatches(request.headers["x-setup-token"], state.sessionToken)) {
-    throw Object.assign(new Error("Unauthorized."), { statusCode: 401 });
+    throw Object.assign(new Error("This page lost its link to Relmio. Close it, then open Relmio again."), { statusCode: 401 });
   }
 }
 
@@ -1991,6 +1993,7 @@ const UI_FILE_SOURCES = Object.freeze({
   "/time.js": ["../ui/time.js", "utf8"],
   "/topbar.js": ["../ui/topbar.js", "utf8"],
   "/ssh-form.js": ["../ui/ssh-form.js", "utf8"],
+  "/route.js": ["../ui/route.js", "utf8"],
   "/hosting-archive.js": ["../ui/hosting-archive.js", "utf8"],
   "/n8n-recipe.js": ["../ui/n8n-recipe.js", "utf8"],
   "/n8n-recipe.css": ["../ui/n8n-recipe.css", "utf8"],
@@ -2020,6 +2023,7 @@ const UI_FILE_SOURCES = Object.freeze({
   "/styles.css": ["../ui/styles.css", "utf8"],
   "/local.css": ["../ui/local.css", "utf8"],
   "/siwc.css": ["../ui/siwc.css", "utf8"],
+  "/route.css": ["../ui/route.css", "utf8"],
   "/assistant.css": ["../ui/assistant.css", "utf8"],
   "/supergrok-vps.css": ["../ui/supergrok-vps.css", "utf8"],
   "/claude-vps.css": ["../ui/claude-vps.css", "utf8"],
@@ -5575,7 +5579,8 @@ async function handleApi(request, response, path, state) {
               localDashboardGeneration,
             );
             state.localPlan = pending;
-            throw Object.assign(error, { retryablePlan: true });
+            throw Object.assign(error, { retryablePlan: true,
+              ...(error.failureKind === LOCAL_N8N_STACK_DOWNLOAD_FAILURE_KIND ? { code: "local_docker_download_failed" } : {}) });
           }
           throw error;
         }
@@ -6942,8 +6947,8 @@ async function handleApi(request, response, path, state) {
           expectedGeneration: previous.account.generation });
       } else if (installed?.state !== "absent") {
         const detail = {
-          staged: "An earlier installation on this server was interrupted. Open Recover a transfer or staged installation to resume it.",
-          partial: "An earlier migration on this server started but did not finish. Open Recover a transfer or staged installation.",
+          staged: "An earlier installation on this server was interrupted. Open Repair to finish it.",
+          partial: "An earlier move on this server started but did not finish. Open Repair.",
           owned: "A ChatGPT plan sidecar is already installed and running here. To update it, open Manage the installed ChatGPT session and review the sidecar update.",
           updating: "A sidecar update on this server was interrupted. Open Manage the installed ChatGPT session to finish it.",
         }[installed?.state] ?? "The installed sidecar must be signed out or manually recovered before another write.";

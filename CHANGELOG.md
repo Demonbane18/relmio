@@ -7,44 +7,79 @@ checks the registry separately after publication.
 
 ## Unreleased
 
-This release renews the ChatGPT sign-in of an installed connection in one step
-and updates ChatGPT connections on this computer in place. Your Relmio key and
-n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
+This release does two things. Installed ChatGPT connections can be repaired in
+place: you renew an ended sign-in, update or repair a connection with one
+button, and your Relmio key and n8n stay as they are. And the wizard is much
+simpler: one question per screen, few words, and one main button.
 
 ### Added
 
 - **Refresh an ended ChatGPT sign-in.** When OpenAI no longer accepts the
-  sign-in of an installed connection, choose **Refresh ChatGPT sign-in** and
-  sign in with the same account. Until now, a sidecar on a server needed a new
-  sign-in, a sign-out, a replacement and a new key in n8n. Relmio now saves the
-  new sign-in in the installed connection and uses the Relmio app it already has
-  in ChatGPT. This works for the sidecar on a server and for the ChatGPT
-  sidecar, Codex endpoint and Codex Chat Adapter on this computer. Connections
-  from Relmio 0.19.0 and later need no update first. The exception is a stopped
-  one on this computer that misses security fixes.
-- **Update ChatGPT connections on this computer.** Choose **Update this
-  connection** on the dashboard. Relmio builds the current version, restarts
-  only that companion and keeps the sign-in and the key. If a step fails, it
-  tries to put the old version back and says whether that worked. If the update
-  is interrupted, the same button finishes it. You no longer need to sign out
-  and replace the connection to get security fixes.
+  sign-in of an installed connection, press **Refresh sign-in** and sign in with
+  the same account. Until now, a sidecar on a server needed a new sign-in, a
+  sign-out, a replacement and a new key in n8n. Relmio now saves the new sign-in
+  in the installed connection and uses the Relmio app it already has in ChatGPT.
+  This works for the sidecar on a server and for the ChatGPT sidecar, Codex
+  endpoint and Codex Chat Adapter on this computer. Connections from Relmio
+  0.19.0 and later need no update first. The exception is a stopped one on this
+  computer that misses security fixes.
+- **Update ChatGPT connections on this computer.** Press **Update** beside the
+  connection. Relmio builds the current version, restarts only that companion
+  and keeps the sign-in and the key. If a step fails, it tries to put the old
+  version back and says whether that worked. If the update is interrupted, the
+  same button finishes it. You no longer need to sign out and replace the
+  connection to get security fixes.
 - **Sign in here too** sets up another connection with an account that an
   installed connection already uses, without adding a Relmio app in ChatGPT.
 
 ### Changed
 
-- **Check the server** works without a ChatGPT sign-in on this computer, so you
+- **A simpler wizard.** It asks one question per screen, with icons and few
+  words. Three questions replace the long forms: **Where is your n8n?**, **Which
+  AI should n8n use?** and, for a server, its address. Settings, explanations
+  and advanced options are all still there, under **Details**, **More options**
+  and **Manage**. The warnings you need for a decision stay on the screen.
+- **Connecting a server** goes one thing at a time. You type the address, then
+  confirm the server's fingerprint under **Is this your server?**, and only then
+  type the password.
+- **One screen says what Relmio found**, for example **Found your n8n**, **Relmio
+  is working** or **A Relmio update is ready**, with one button for the next
+  step. The account, version, usage, images, models and repair are under
+  **Manage**.
+- **Ready to install** names the place and what happens there, with one tick when
+  n8n may use your plan in the background, and one button. The full plan is
+  under **Details**.
+- **Now connect n8n** ends the setup with four numbered steps: copy the key,
+  make the credential, add the model node, try it.
+- **On this computer** lists your connections with their state and one button
+  when something needs you. **Add an AI** starts another setup. If Docker is
+  off, the page waits for it and goes on by itself, and Relmio finds your n8n
+  without asking when it can.
+- The pages for Claude, Grok, a local model and the Assistant tools on a server
+  follow the same five steps, and **Hosting options** asks questions too.
+- **More questions where they matter.** Grok and Claude on this computer now ask
+  before n8n may use your plan in the background, as they do on a server.
+  **Start** on an n8n with a public link names the address and asks first. The
+  Claude checks show the version and checksum you confirm.
+- **A page says what happened.** Removing something ends with a clear result, a
+  model download shows its progress until the model is ready, and a page whose
+  Relmio was closed or restarted tells you how to go on.
+- **Saved ChatGPT accounts**, under **See all setups**, pauses or signs out an
+  account on this computer without a server or Docker.
+- The setup guide no longer opens by itself. It waits as a small **Setup guide**
+  button in the corner.
+- You can connect your server without a ChatGPT sign-in on this computer, so you
   can go straight to updating or refreshing an installed sidecar. A new install
-  still needs a sign-in before the review.
+  still needs a sign-in before **Ready to install**.
 - The wizard offers a saved or unfinished ChatGPT sign-in before a new one,
   because each new one adds a Relmio app in ChatGPT. The FAQ explains
   [how to remove an app you no longer use](docs/faq.md#why-do-i-see-several-relmio-apps-in-chatgpt).
 - After a confirmed update, inspection, pause, sign-out or refresh of the
   ChatGPT sidecar, the wizard stays connected to your server. If an update,
   pause or sign-out fails, it still disconnects.
-- On the dashboard, ChatGPT connections now say **Update available**,
-  **Security update needed** or **Sign-in needed**. `relmio doctor` tells you to
-  update them instead of replacing them.
+- On this computer, ChatGPT connections now say **An update is ready**, **A
+  security update is ready** or **Needs a new sign-in**. `relmio doctor` tells
+  you to update them instead of replacing them.
 
 ### Fixed
 
@@ -64,8 +99,9 @@ n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
   does not start it.
 - **Removed container.** If the sidecar's container was removed from the server,
   for example with `docker compose down`, the wizard only said that a check
-  failed. It now builds and starts the sidecar again with the same sign-in and
-  key. If plan use was paused or signed out, the sidecar stays stopped.
+  failed. Now it says **Relmio needs a repair**, and **Repair** builds and
+  starts the sidecar again with the same sign-in and key. If plan use was paused
+  or signed out, the sidecar stays stopped.
 - **Codex connections on this computer.** Setting up the Codex endpoint or the
   Codex Chat Adapter with a ChatGPT sign-in failed on Docker with `could not be
   attested`. The image left a private folder open to others and, since 0.25.2,
@@ -74,6 +110,20 @@ n8n stay as they are. Setup and updates for SuperGrok and Claude did not change.
 - **Switching the account on a server set up before 0.19.0.** The switch worked,
   but the wizard reported it as unfinished, because a file of the old version
   was still there. Such a server can now be resumed or switched normally.
+- **Downloads on a line that drops connections.** On this computer, Docker gives
+  up on a download after one lost connection, and the whole setup failed with it.
+  Relmio now tries the same download up to eight more times and keeps the parts
+  it already has. If it still fails, the page says so in plain words, and
+  **Try again** goes on where the setup stopped. The help beside it no longer
+  asks for ngrok secrets when your n8n is private.
+- **ChatGPT on a line that drops connections.** A request from n8n, an image and
+  the model list now also try again when the connection to OpenAI was never
+  made. If OpenAI still can't be reached, the wizard says so. It used to show
+  `fetch failed`, and kept showing it after a second try had worked.
+- **Coming back from ChatGPT.** The ChatGPT tab now closes by itself after the
+  sign-in, if the browser allows it, so you are back in Relmio. If you approve
+  after the 10 minutes are over, a short page leads you back. Until now the
+  browser said that the site can't be reached.
 - **Slow downloads.** Setting up ChatGPT, Codex or SuperGrok on this computer
   now gives Docker 10 minutes to download and build, not 3.
 - Choosing another saved ChatGPT account in the list now takes effect. The

@@ -1164,79 +1164,80 @@ test("rejected ngrok startup restores only the reviewed non-secret plan for one 
 });
 
 test("safely cleaned non-ngrok startup failures preserve the reviewed plan without ngrok guidance", async (t) => {
-  const dockerHost = "unix:///var/run/docker.sock";
-  const stackPlan = {
-    kind: "local-n8n-stack",
-    target: "local-n8n-stack",
-    label: "Disposable self-hosted n8n + ngrok",
-    dockerHost,
-    publicAccess: "ngrok",
-    ngrokHostname: "workflow.example.ngrok.app",
-    n8nPort: 5679,
-    timezone: "Asia/Manila",
-    assistantMode: "sandbox-with-searxng",
-    localUrl: "http://localhost:5679",
-    ngrokPublicUrl: "https://workflow.example.ngrok.app",
-    n8nContainerName: null,
-    networkName: null,
-    hostPublication: "loopback-only",
-    deploymentMode: "new-disposable-stack",
-    managedPath: "~/.relmio/local/n8n-stack",
-  };
-  const authtoken = "ngrok-never-return-this";
-  const password = "never-return-this-password";
-  let installCalls = 0;
-  const wizard = await startLocalWizard(t, {
-    async getLocalDockerStatus() {
-      return { dockerAvailable: true, dockerHost };
-    },
-    prepareLocalN8nStackPlan() {
-      return stackPlan;
-    },
-    async installLocalN8nStack() {
-      installCalls += 1;
-      throw Object.assign(
-        new Error(
-          `docker stderr in C:\\private\\stack with ${authtoken} and ${password}`,
-        ),
-        {
-          code: LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE,
-          failureKind: "searxng-search-verification",
-          safeMessage:
-            "The selected SearXNG service did not return a valid JSON search result. Relmio removed the failed owned resources.",
-        },
-      );
-    },
-  });
-  const planned = await createPlan(wizard, {
-    target: "local-n8n-stack",
-    publicAccess: "ngrok",
-    ngrokHostname: stackPlan.ngrokHostname,
-    n8nPort: String(stackPlan.n8nPort),
-    timezone: stackPlan.timezone,
-    assistantMode: stackPlan.assistantMode,
-  });
-  const body = {
-    planId: planned.planId,
-    confirmed: true,
-    ngrokAuthtoken: authtoken,
-    basicAuthUsername: "relmio",
-    basicAuthPassword: password,
-  };
-  const first = await postJson(wizard, "/api/local/install", body);
-  assert.equal(first.status, 400);
-  const text = await first.text();
-  assert.partialDeepStrictEqual(JSON.parse(text), {
-    code: LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE, retryablePlan: true,
-  });
-  assert.equal(text.includes(authtoken), false);
-  assert.equal(text.includes(password), false);
-  assert.equal(text.includes("C:\\private\\stack"), false);
-  assert.equal(text.includes(dockerHost), false);
+  for (const [failureKind, code] of [["searxng-search-verification", LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE],
+    ["stack-image-pull", "local_docker_download_failed"]]) await t.test(failureKind, async (t) => {
+    const dockerHost = "unix:///var/run/docker.sock";
+    const stackPlan = {
+      kind: "local-n8n-stack",
+      target: "local-n8n-stack",
+      label: "Disposable self-hosted n8n + ngrok",
+      dockerHost,
+      publicAccess: "ngrok",
+      ngrokHostname: "workflow.example.ngrok.app",
+      n8nPort: 5679,
+      timezone: "Asia/Manila",
+      assistantMode: "sandbox-with-searxng",
+      localUrl: "http://localhost:5679",
+      ngrokPublicUrl: "https://workflow.example.ngrok.app",
+      n8nContainerName: null,
+      networkName: null,
+      hostPublication: "loopback-only",
+      deploymentMode: "new-disposable-stack",
+      managedPath: "~/.relmio/local/n8n-stack",
+    };
+    const authtoken = "ngrok-never-return-this";
+    const password = "never-return-this-password";
+    let installCalls = 0;
+    const wizard = await startLocalWizard(t, {
+      async getLocalDockerStatus() {
+        return { dockerAvailable: true, dockerHost };
+      },
+      prepareLocalN8nStackPlan() {
+        return stackPlan;
+      },
+      async installLocalN8nStack() {
+        installCalls += 1;
+        throw Object.assign(
+          new Error(
+            `docker stderr in C:\\private\\stack with ${authtoken} and ${password}`,
+          ),
+          {
+            code: LOCAL_N8N_STACK_RETRYABLE_STARTUP_ERROR_CODE,
+            failureKind,
+            safeMessage:
+              "The selected SearXNG service did not return a valid JSON search result. Relmio removed the failed owned resources.",
+          },
+        );
+      },
+    });
+    const planned = await createPlan(wizard, {
+      target: "local-n8n-stack",
+      publicAccess: "ngrok",
+      ngrokHostname: stackPlan.ngrokHostname,
+      n8nPort: String(stackPlan.n8nPort),
+      timezone: stackPlan.timezone,
+      assistantMode: stackPlan.assistantMode,
+    });
+    const body = {
+      planId: planned.planId,
+      confirmed: true,
+      ngrokAuthtoken: authtoken,
+      basicAuthUsername: "relmio",
+      basicAuthPassword: password,
+    };
+    const first = await postJson(wizard, "/api/local/install", body);
+    assert.equal(first.status, 400);
+    const text = await first.text();
+    assert.partialDeepStrictEqual(JSON.parse(text), { code, retryablePlan: true });
+    assert.equal(text.includes(authtoken), false);
+    assert.equal(text.includes(password), false);
+    assert.equal(text.includes("C:\\private\\stack"), false);
+    assert.equal(text.includes(dockerHost), false);
 
-  const retry = await postJson(wizard, "/api/local/install", body);
-  assert.equal(retry.status, 400);
-  assert.equal(installCalls, 2);
+    const retry = await postJson(wizard, "/api/local/install", body);
+    assert.equal(retry.status, 400);
+    assert.equal(installCalls, 2);
+  });
 });
 
 test("stopped stack resume requires an explicit user action and returns no Docker details", async (t) => {

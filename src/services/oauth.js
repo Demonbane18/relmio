@@ -11,7 +11,13 @@ const RESOURCE = 'https://api.openai.com/v1';
 const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const CALLBACK = '/auth/callback';
 const randomValue = () => randomBytes(32).toString('base64url');
-const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>ChatGPT sign-in</title><body><p>Return to Relmio to continue.</p></body></html>';
+// The tab closes itself when Relmio's page opened it, which leads back there. The person closes any other tab.
+const page = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
+  '<title>Back to Relmio</title><style>:root{color-scheme:light dark}body{font:1.25rem/1.5 system-ui;margin:25vh auto;max-width:24rem;padding:0 1rem;text-align:center}</style>' +
+  '<body><p>Go back to the Relmio tab. You can close this one.</p><script>close()</script></body></html>';
+const PAGE_TYPE = 'text/html; charset=utf-8';
+// ChatGPT can send the person back after the time is up. Until then the address answers with the page above.
+const LATE_RETURN_MS = 60 * 60_000;
 const failure = () => new Error('ChatGPT sign-in could not be verified. Start a fresh sign-in.');
 const cancelled = () => Object.assign(new Error('ChatGPT sign-in was cancelled.'), { cancelled: true });
 async function tokenExchangeFailure(response) {
@@ -105,14 +111,16 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
     if (error) rejectCompletion(error);
     else resolveCompletion(result);
   };
-  const cancel = async (reason = cancelled()) => {
+  const cancel = async (reason = cancelled(), { answerLate = false } = {}) => {
     if (!pending) return;
     accepting = false;
     cancelReason = reason;
     abort.abort(reason);
     if (inFlight) await inFlight;
     if (pending) settle(reason);
-    await close();
+    if (!answerLate || closePromise) return close();
+    server.unref();
+    setTimeout(close, LATE_RETURN_MS).unref();
   };
   const handler = async (request, response) => {
     if (request.method !== 'GET' || !request.url || request.url.length > 4096) {
@@ -124,14 +132,14 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
     catch { response.writeHead(400).end(); return; }
     if (url.pathname !== CALLBACK || url.hash || request.headers.host !== `127.0.0.1:${server.address()?.port}` ||
         !accepting) {
-      response.writeHead(400, { 'cache-control': 'no-store' }).end(page);
+      response.writeHead(400, { 'cache-control': 'no-store', 'content-type': PAGE_TYPE }).end(page);
       return;
     }
     const suppliedStates = url.searchParams.getAll('state');
     const suppliedState = Buffer.from(suppliedStates.length === 1 ? suppliedStates[0] : '');
     const expectedState = Buffer.from(state);
     if (suppliedState.length !== expectedState.length || !timingSafeEqual(suppliedState, expectedState)) {
-      response.writeHead(400, { 'cache-control': 'no-store', 'content-type': 'text/html; charset=utf-8' }).end(page);
+      response.writeHead(400, { 'cache-control': 'no-store', 'content-type': PAGE_TYPE }).end(page);
       return;
     }
     // State is consumed synchronously, before code exchange or any other await.
@@ -194,11 +202,11 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
           throw cancelled();
         }
         settle(null, account);
-        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        response.writeHead(200, { 'content-type': PAGE_TYPE, 'cache-control': 'no-store',
           'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }).end(page);
       } catch (error) {
         settle(error?.retryBlocked || error?.safeOAuth ? error : abort.signal.aborted ? cancelReason ?? cancelled() : failure());
-        if (!response.writableEnded) response.writeHead(400, { 'content-type': 'text/html; charset=utf-8',
+        if (!response.writableEnded) response.writeHead(400, { 'content-type': PAGE_TYPE,
           'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(page);
       } finally { await close(); }
     })();
@@ -227,7 +235,7 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
       ...(purpose === 'enable-plan' ? { prompt: 'consent' } : {}),
     };
     for (const [key, value] of Object.entries(params)) authorization.searchParams.set(key, value);
-    timeout = setTimeout(() => { void cancel(new Error('ChatGPT sign-in expired. Start again.')); }, timeoutMs);
+    timeout = setTimeout(() => { void cancel(new Error('ChatGPT sign-in expired. Start again.'), { answerLate: true }); }, timeoutMs);
     let browserAuthorization = launchMode === 'same-browser' ? authorization.href : null;
     if (launchMode === 'system-browser' && !await openAuthorization(authorization.href)) throw failure();
     return Object.freeze({ launchMode, attemptId, completion, cancel,

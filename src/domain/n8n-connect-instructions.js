@@ -33,7 +33,7 @@ const COMPANIONS = Object.freeze({
 
 const NOTES = Object.freeze({
   n8n_version_unknown: "Relmio could not tell which n8n version this is, so both setups are shown.",
-  n8n_version_untested: "Relmio has not tested this setup with your n8n version. Send a test request first.",
+  n8n_version_untested: "Relmio has not tested your n8n version.",
   tools_unknown: "Tool support is unverified. Start with a simple prompt in a Basic LLM Chain.",
   n8n_agent_reroute: "On this n8n version, AI Agent nodes older than version 3 send Chat Completions to a custom address even with Use Responses API on. The sidecar answers both.",
   text_only: "Text only. Use a Basic LLM Chain, not AI Agent tools or the n8n Assistant.",
@@ -71,8 +71,9 @@ function openAiCredentialRecipe({ apiFormat, settings }, { baseUrl, binding, par
       fields: [
         { id: "url", label: "Base URL", value: baseUrl, copy: true },
         keyField(binding),
-        { id: "organizationId", label: "Organization ID", value: "", copy: false, note: "Leave empty." },
-        { id: "customHeader", label: "Add Custom Header", value: "Off", copy: false },
+        // n8n fills these in like this by itself.
+        { id: "organizationId", label: "Organization ID", value: "", copy: false, note: "Leave empty.", preset: true },
+        { id: "customHeader", label: "Add Custom Header", value: "Off", copy: false, preset: true },
       ],
     },
     node: {

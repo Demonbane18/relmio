@@ -240,6 +240,17 @@
   text-overflow: ellipsis;
 }
 
+/* On a phone the plain chip is only its face, so it sits in the margin and covers no text. */
+@media (max-width: 30rem) {
+  .rm-guide-chip:not([data-error="true"]) {
+    padding-inline: var(--rm-space-2);
+  }
+
+  .rm-guide-chip:not([data-error="true"]) > span:last-child {
+    display: none;
+  }
+}
+
 .rm-guide-chip:hover {
   background: var(--rm-surface-muted);
 }

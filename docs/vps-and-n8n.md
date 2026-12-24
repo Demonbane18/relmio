@@ -80,124 +80,156 @@ disabled. See [Private local models](local-models.md) and
 
 ## Use the wizard
 
-The browser wizard has five steps: **Choose setup**, **Check server**,
-**Choose n8n**, **Review**, and **Ready**. The route chooser appears before
-ChatGPT sign-in. It is available from stable `@latest` and hosted installers.
+The browser wizard has five steps: **Choose**, **Server**, **n8n**,
+**Install** and **Done**. Each screen asks one thing and has one main button.
+Warnings that matter stay on the screen. Everything else waits under
+**Details**, **More options** and **Manage**.
 
 The wizard runs on this computer. It checks the server's SSH identity before it
 signs in, then sets up the companion next to n8n on your server.
 
 ![This computer runs the Relmio wizard. It reaches your server over an SSH connection whose fingerprint is checked first. On the server, n8n and the Relmio companion run side by side.](../src/ui/figures/computer-server.svg)
 
-1. Answer where n8n runs and which AI you want. Open a matching setup, or use
-   **Other setups** to see the rest. Claude answers put the API-key guide
-   first; the experimental companion is a separate choice. The Gemini link
-   opens n8n API-key instructions without a Relmio companion. On the ChatGPT
-   route, **Check the server** works without a ChatGPT sign-in on this
-   computer, so an installed sidecar can be updated or refreshed right away. A
-   new install needs a sign-in here before the review. An identity-only
-   registration stays connected but cannot use models until you separately
-   allow plan use in ChatGPT. SuperGrok uses its own device
-   sign-in; Claude signs in in your own terminal and needs no ChatGPT sign-in;
-   **Self-hosted model on my server** needs no provider sign-in.
-2. Choose **Hosting product** beside the step title. Hostinger KVM VPS starts
-   selected. **What this server needs** explains the account, SSH and Docker
-   requirements, including a missing `/docker` folder. This guidance does not
-   check the server or change your sign-in fields. If your hosting is not a
-   Linux server, choose **Not a Linux server** and follow **Hosting options**;
-   the start page also offers setup on this computer.
+1. **Choose.** On **Where is your n8n?** choose **On my server**. On **Which AI
+   should n8n use?** choose your AI. Claude then asks whether you want to use
+   an API key (recommended) or your Claude plan (experimental). **Show me how**
+   opens n8n's Gemini API-key instructions, without a Relmio companion. Grok
+   uses its own device sign-in, Claude signs in in your own terminal, and a
+   local model needs no sign-in. None of these needs a ChatGPT sign-in.
+2. **Server.** Type the **Server address** and press **Continue**. Under **Is
+   this your server?** Relmio shows the server's fingerprint. Open **Where do I
+   see it?** for the command to run in your host's web console or browser
+   terminal. Copy it there yourself; Relmio does not run it. You may paste the
+   output into the optional field for a browser-only SHA256 comparison. A
+   match does not tick the box. Compare the fingerprint yourself, then tick
+   **The codes match. This is my server.** A mismatch is a stop.
 
-   Enter the server address and port, then press **Check this server**.
-   Open **Where do I find it?** beside the fingerprint for the command to run
-   in your host's web console or browser terminal. Copy it there yourself;
-   Relmio does not run it. You may paste the output into the optional field
-   for a browser-only SHA256 comparison. A match does not tick the checkbox.
-   Independently compare and confirm the fingerprint before entering your
-   actual SSH username and choosing **Local SSH agent** or an approved password.
-   A mismatch is a stop. Never upload a private key or enable root/password
-   SSH just for this wizard.
-3. Connect and check the verified administrative identity. The ChatGPT
-   sidecar, SuperGrok, Claude and Assistant VPS operations require the approved
-   direct-root connection; agent authentication does not change that privilege
-   boundary. **Passwordless sudo -n (model only)** is limited to local-model
-   management and common read-only discovery.
-4. Select a running official n8n container and one eligible existing Docker
-   network. When Relmio picks the main n8n or a shared network, a reason line
-   explains the choice; you can change it before review. Findings show the
-   next step, with a copy button for a supplied command or a link to help.
-   If n8n is stopped, start it yourself and check again. A custom-image
-   candidate is explained but is not selectable. When n8n runs without
-   Docker, the finding links to n8n's Docker setup guide. If another container
-   system was detected, the finding says this setup needs standard Docker
-   Engine. Relmio does not convert or restart n8n.
+   Now type the **Server password** and press **Connect**. For a key in your
+   local SSH agent, another port or another sign-in name, open **More options**
+   first. Never upload a private key or enable root/password SSH just for this
+   wizard. See [More options on the server screen](#more-options-on-the-server-screen).
+3. **n8n.** Relmio looks for n8n and for an earlier Relmio setup, then shows one
+   screen that says what it found. See [What Relmio found](#what-relmio-found).
+4. **Install.** A new install needs a ChatGPT sign-in here. If your account on
+   this computer is ready, press **Continue**. If not, the main button is the
+   one thing it needs, such as **Continue with ChatGPT** or **Allow ChatGPT plan
+   use**. An identity-only registration stays connected but cannot use models
+   until you separately allow plan use in ChatGPT.
 
-   Rootful Docker Engine and Compose v2 must use the same local daemon in
-   the selected administrative context. Buildx is expected; without it the
-   review warns and does not refuse. If SSH connected but this read-only
-   check fails, fix the problem on the server and choose **Retry discovery**.
-   The ChatGPT wizard keeps the verified connection and does not ask for the
-   password again. Changing the server details requires a fresh identity
-   check. Relmio then checks the installed sidecar on that n8n. Management
-   controls appear only after an earlier install is found. The check does not
-   change the sidecar, but a running sidecar may renew its ChatGPT sign-in
-   and ask OpenAI for the account's model list. One line says which account is
-   installed and whether it needs anything. The main button then says what
-   comes next:
+   **Ready to install** names the server and the account. **Details** has the
+   SSH fingerprint, the n8n container and network, and the full list of what
+   Relmio will and will not do. Back up your n8n workflows, tick **My n8n
+   workflows may use my ChatGPT plan** and press **Install**. This is the final
+   confirmation for the remote write.
+5. **Done.** **Now connect n8n** shows four numbered steps with the one-time
+   Relmio key. Enter that key in n8n yourself. Relmio closes the server
+   connection after an install, unless an image sign-in is still open. To close
+   it earlier, go back to **Server** and press **Disconnect**.
 
-   | Main button | When it appears |
-   | --- | --- |
-   | **Review the exact plan** | Nothing is installed here, and your ChatGPT account on this computer is ready. |
-   | **Sign in with ChatGPT** | Nothing is installed here, and no selected account can use its plan yet. The server stays connected while you sign in. |
-   | **Review sidecar update** | The sidecar runs, and it may be older than this Relmio version. |
-   | **Open installed sidecar** | The sidecar is up to date, or it is stopped. |
-   | **Refresh ChatGPT sign-in** | The sidecar's ChatGPT sign-in has ended, or you signed it out and no other account is ready on this computer. |
-   | **Finish sidecar update** | An update was interrupted. |
-   | **Open recovery** | An install or migration was interrupted. |
-   | **Review replacement** | You signed the sidecar out, and another account is ready on this computer. |
+### What Relmio found
 
-   A second install on the same n8n is refused, so these buttons open the
-   matching controls instead.
-5. Review the selected registration, verified SSH identity, target, and exact
-   write plan. Confirm the SSH fingerprint before authentication and separately
-   confirm the final remote write. Explicitly approve background n8n use.
-   After installation, enter the one-time Relmio bearer manually in n8n. Select
-   **Disconnect from VPS** when finished.
+Each screen has one main button. A second install on the same n8n is refused,
+so an installed sidecar always gets its own screen.
 
-The first time you open the wizard, it asks whether to start the setup guide.
-The guide points at each box and button in turn and explains errors with the
-next step. See [Use the setup guide](getting-started.md#use-the-setup-guide).
+| Screen | What it means | Main button |
+| --- | --- | --- |
+| **Found your n8n** | No Relmio ChatGPT sidecar is installed on this n8n network. | **Continue** |
+| **Relmio is working** | The sidecar runs and uses your ChatGPT plan. | **Add another AI** |
+| **A Relmio update is ready** | The sidecar runs, but it may be older than this Relmio version, or someone rebuilt it outside Relmio. | **Update** |
+| **Sign in to ChatGPT again** | The sidecar's ChatGPT sign-in has ended, plan use is no longer allowed, or you signed it out. | **Refresh sign-in** |
+| **Relmio needs a repair** | The sidecar's container was removed from the server. | **Repair** |
+| **An update did not finish** | An update was interrupted. | **Finish update** |
+| **An earlier setup did not finish** | An install or migration was interrupted. | **Repair** |
+| **Relmio is stopped** | The sidecar is stopped, for example because plan use was paused. | **Look it up**, then **Start** |
+| **Relmio is signed out** | You signed the sidecar out, and another account is ready on this computer. | **Continue** |
+| **An older Relmio is here** | A credential-copy sidecar from an older Relmio is installed. | **Continue** |
+
+Updating or refreshing an installed sidecar needs no ChatGPT sign-in on this
+computer first.
+
+**Manage** on these screens opens **Manage Relmio**. It has a row for each
+topic: **ChatGPT account**, **Version**, **Usage**, **Images**, **Models**,
+**Repair** and **Server**. Press a row to open it.
+
+The check itself does not change the sidecar, but a running sidecar may renew
+its ChatGPT sign-in and ask OpenAI for the account's model list.
+
+Relmio picks the running official n8n container and one eligible existing
+Docker network for you. **Details** gives the reason, and **Change** lets you
+pick others before you install. When several main n8n containers run, the page
+asks **Which n8n do you use?** first. If something is in the way, the screen
+says what to do next, with a copy button for a supplied command or a link to
+help. If n8n is stopped, start it yourself and check again. A custom-image
+candidate is explained but is not selectable. When n8n runs without Docker, the
+screen links to n8n's Docker setup guide. If another container system was
+detected, it says this setup needs standard Docker Engine. Relmio does not
+convert or restart n8n.
+
+If the read-only check fails after you connected, fix the problem on the server
+and press **Check again**. The wizard keeps the verified connection and does
+not ask for the password again. Changing the server details requires a fresh
+identity check.
+
+### More options on the server screen
+
+- **Connection port** is the SSH port, usually 22.
+- **Hosting product** starts on Hostinger KVM VPS. **What this server needs**
+  then explains the account, SSH and Docker requirements, including a missing
+  `/docker` folder. This guidance does not check the server or change your
+  sign-in fields. If your hosting is not a Linux server, choose **Not a Linux
+  server** and follow **Hosting options**, or set up on this computer.
+- **Sign-in name** is your actual SSH username, `root` by default.
+- **SSH authentication** offers **Password** or **Local SSH agent**.
+
+The ChatGPT sidecar, SuperGrok, Claude and Assistant operations require the
+approved direct-root connection; agent authentication does not change that
+privilege boundary. Only the local model page has **Server permissions** with
+**Passwordless sudo -n**. It is limited to local-model management and common
+read-only discovery.
+
+Rootful Docker Engine and Compose v2 must use the same local daemon in the
+selected administrative context. Buildx is expected; without it the wizard
+warns and does not refuse.
+
+### Get help while you work
+
+A small **Setup guide** button waits in the corner. The guide points at each box
+and button in turn and explains errors with the next step. See [Use the setup
+guide](getting-started.md#use-the-setup-guide).
 
 **Help** remains available when the walkthrough is off. If a new install still
-needs something from your ChatGPT account, read the account status and choose
-**Help with Check the server**. The mascot points to the actual prerequisite:
-**Allow ChatGPT plan use** only for missing plan permission, **Use ChatGPT
-plan** for a paused plan, **Review plan notice** for an unread notice, or the
-relevant recovery for an unresolved registration. A pending sign-in is not a
+needs something from your ChatGPT account, the mascot points to the actual
+prerequisite: **Allow ChatGPT plan use** only for missing plan permission, **Use
+ChatGPT plan** for a paused plan, **Review plan notice** for an unread notice,
+or **Repair** for an unresolved registration. A pending sign-in is not a
 verified account. **Show me** highlights the control without approving it.
 
-The plan review shows short IDs for the selected n8n container and network.
-Relmio checks those exact IDs again before its first write and before the
-credential transfer. If either changed, the install stops and asks for a new
-review. After the install completes, Relmio recognizes the server by its SSH
-host key and its own sidecar by its files and exact settings. Status, refresh,
-update and sign-out keep working if n8n, its network or the sidecar is
-recreated, for example by a redeploy in Hostinger's Docker Manager, or if you
-reach the server by another address or sign-in method. The network name must
-stay the same.
+### How Relmio recognizes your server
+
+**Details** on **Ready to install** shows short IDs for the selected n8n
+container and network. Relmio checks those exact IDs again before its first
+write and before the credential transfer. If either changed, the install stops
+and asks for a new review. After the install completes, Relmio recognizes the
+server by its SSH host key and its own sidecar by its files and exact settings.
+Status, refresh, update and sign-out keep working if n8n, its network or the
+sidecar is recreated, for example by a redeploy in Hostinger's Docker Manager,
+or if you reach the server by another address or sign-in method. The network
+name must stay the same.
 
 ### What the server check reports
 
-After you connect, the page shows a host report built from the connection
-probe and cached discovery. It does not open a second connection or call
-OpenAI. The connection keeps bounded host facts: operating system, kernel,
-architecture, Docker Engine, Compose and Buildx versions, memory, CPU count,
-and short Docker security-option names. Unknown facts stay empty. The report
-starts closed, with one summary line that counts warnings and names a failed
-check, if any. Opening it shows the host facts, n8n and hosting findings,
-warnings and problems, with a next step for the top coded problem. These
-facts do not prove a later build, network connectivity, model access, or provider
-approval. After authentication, Relmio removes the password property from its
-SSH config objects. That is not secure erasure of the password from memory.
+After you connect, Relmio builds a host report from the connection probe and
+cached discovery. Read it under **Details** on **Found your n8n**, or later
+under **Manage**, **Server**, **Server check**. It does not open a second
+connection or call OpenAI. The connection keeps bounded host facts: operating
+system, kernel, architecture, Docker Engine, Compose and Buildx versions,
+memory, CPU count, and short Docker security-option names. Unknown facts stay
+empty. The report counts warnings, names a failed check, if any, and lists the
+host facts, n8n and hosting findings, warnings and problems, with a next step
+for the top coded problem. These facts do not prove a later build, network
+connectivity, model access, or provider approval. After authentication, Relmio
+removes the password property from its SSH config objects. That is not secure
+erasure of the password from memory.
 
 Missing Buildx is a warning. Compose can still build. If a build fails, install
 Docker's Buildx plugin and try the reviewed action again. Docker Engine older
@@ -206,9 +238,9 @@ CPUs are warnings, not refusals. An arm64 CPU warns on every flow: Relmio is
 untested on arm64 servers. A known CPU other than `x86_64` or `aarch64`
 refuses a new SuperGrok, Claude or self-hosted model install. The ChatGPT
 bridge and the Assistant get a warning on that CPU and are not refused by it.
-Unknown CPU facts do not refuse the install. Claude's Replace companion and
-key action runs the architecture check again; other management actions on
-an installed companion do not.
+Unknown CPU facts do not refuse the install. Updating Claude or making it a new
+key runs the architecture check again; other management actions on an installed
+companion do not.
 
 A refusal carries a code, and **Help** states what to do. The
 [symptom table](troubleshooting.md#symptom-table) lists each code. In short:
@@ -374,17 +406,20 @@ a provider approval claim.
 
 ### Recover an interrupted install
 
-- **Install stopped partway:** status shows the install as staged. Select the
-  account, choose the resume action, review the plan, and confirm it. Relmio
-  continues the same installation without deleting data or starting a second
-  refresh writer. Turning plan use on or off, or a token refresh, before you
-  resume does not block it. If the session had already moved, the one-time
-  key is replaced.
-- **Destination accepted the session but the acknowledgment was lost:**
-  choose the reconcile action and confirm it within five minutes of the
-  review. Relmio reads the destination's receipt and finishes the handoff.
-  Without a receipt, the sender stays frozen and needs a fresh sign-in; old
-  tokens are never restored.
+The screen says **An earlier setup did not finish**. Press **Repair** to open
+the **Repair** row under **Manage**. Looking changes nothing.
+
+- **Install stopped partway:** status shows the install as staged. Pick the
+  account under **ChatGPT account**, press **Finish the install**, read the plan
+  and press **Install**. Relmio continues the same installation without deleting
+  data or starting a second refresh writer. Turning plan use on or off, or a
+  token refresh, before you resume does not block it. If the session had already
+  moved, the one-time key is replaced.
+- **The server accepted the session but its answer was lost:** the account says
+  **setup not finished**. Press **Check the sign-in**, tick the approval and
+  press **Ask now** within five minutes. Relmio reads the server's receipt and
+  finishes the handoff. Without a receipt, the sender stays frozen and needs a
+  fresh sign-in; old tokens are never restored.
 - **Switching to a fresh account after "not accepted":** allowed only after a
   confirmed not-accepted result. Relmio refuses while a one-off sidecar helper
   container is still present or if the original receipt appears.
@@ -455,22 +490,18 @@ SIWC Terms leave persistent remote token storage unresolved.
 
 Installing a newer Relmio package does not change a sidecar that is already
 running. To rebuild an installed VPS sidecar from your current Relmio version,
-connect to the server and select its n8n container and network. You do not
-need a ChatGPT sign-in on this computer for this. If the sidecar may be older,
-the main button reads **Review sidecar update**. It opens **Manage the
-installed ChatGPT session**, checks the installed account again if the last
-check is more than four minutes old, and runs the review in step 2. To do the
-same by hand:
+connect to the server. You do not need a ChatGPT sign-in on this computer for
+this.
 
-1. Open **Manage the installed ChatGPT session** and choose **Check installed
-   account**. The panel says whether a newer sidecar runtime is available.
-2. Choose **Review sidecar update**. The review shows how many runtime files
-   change and the short image and container IDs. If nothing needs rebuilding,
-   it says `Already current. Nothing to update.`
-3. Select **I approve rebuilding and restarting only this owned sidecar**,
-   which also names your SSH user, host and port. Then choose **Update the
-   sidecar**. The account check and the review each expire after five
-   minutes; check and review again if they do.
+1. The screen says **A Relmio update is ready**. Press **Update**. Relmio
+   compares the versions first and changes nothing yet.
+2. **Update Relmio?** names your server. Press **Update now**. It takes about a
+   minute, so keep the page open.
+
+You can also start it from **Manage**, under **Version**: press **Check for an
+update**. If nothing needs rebuilding, Relmio says `Relmio is up to date.` That
+row also shows how many runtime files change and the short image and container
+IDs. A review expires after five minutes; press the button again if it does.
 
 Relmio uploads this version's runtime files, builds a new image and replaces
 only the sidecar container. The old container keeps serving while the image
@@ -483,19 +514,20 @@ checks the sidecar again. If the update fails or cannot be confirmed, it
 disconnects, and you connect again to see the current state.
 
 The sidecar must be running. Pausing plan use stops it, and Relmio refuses to
-update a stopped sidecar, so choose **Use ChatGPT plan** first. A sidecar that
-was rebuilt outside Relmio is the exception. Relmio neither starts it nor gives
-it a new sign-in before its update, so that update works even when it is
-stopped. If it was paused or signed out, it stays stopped.
+update a stopped sidecar, so [start it](#start-a-stopped-sidecar) first. A
+sidecar that was rebuilt outside Relmio is the exception. Relmio neither starts
+it nor gives it a new sign-in before its update, so that update works even when
+it is stopped. If it was paused or signed out, it stays stopped.
 
 If the image build fails and Relmio can confirm the old sidecar is still the
 one running, it keeps that sidecar and marks the install as complete again, so
 status, pause and sign-out keep working. Review the update again later.
 
 If the update stops partway for another reason, status reports `updating` and
-the panel says the update did not finish. The main button reads **Finish
-sidecar update**; it runs the same review. You can also choose **Check
-installed account**, then **Review sidecar update**, and confirm to finish it.
+the screen says **An update did not finish**. Press **Finish update** and
+confirm. If the sidecar's container was removed, for example with `docker
+compose down`, the screen says **Relmio needs a repair**. Press **Repair** and
+confirm with **Repair now**. The sign-in and the key are still there.
 Relmio rebuilds the image on every attempt. The staged-install resume and new
 install plans for this server are refused until the update finishes. If the
 new sidecar fails its checks, Relmio stops it and the update stays open for
@@ -505,25 +537,23 @@ it until you inspect it.
 ### Refresh the ChatGPT sign-in
 
 The installed sidecar renews its own ChatGPT sign-in. If OpenAI stops
-accepting it, or Relmio cannot confirm that a renewal worked, **Check
-installed account** shows `Needs a fresh sign-in.`, and model checks may pause
-with `Checks paused: ChatGPT sign-in is needed.` Sign in once more:
+accepting it, or Relmio cannot confirm that a renewal worked, the wizard says
+**Sign in to ChatGPT again**, and model checks may pause with `Checks paused:
+ChatGPT sign-in is needed.` Sign in once more:
 
-1. Connect to the server and select its n8n container and network. The main
-   button on **Choose your n8n** reads **Refresh ChatGPT sign-in**. The same
-   button is under **Manage the installed ChatGPT session** after **Check
-   installed account**.
-2. The dialog **Refresh the ChatGPT sign-in?** names the account and the
-   server, and says that your n8n workflows can then use the plan in the
-   background. If that is right, choose **Sign in and refresh**.
+1. Connect to the server and press **Refresh sign-in**. The same button is
+   under **Manage**, **ChatGPT account**.
+2. **Refresh your ChatGPT sign-in?** names the account and the server, and says
+   that n8n can use this plan in the background. If that is right, press
+   **Continue with ChatGPT**.
 3. ChatGPT opens in a new tab. Sign in with the same ChatGPT account and
    choose the same workspace. Relmio then saves the new sign-in in the sidecar.
 
 The Relmio key stays the same, so n8n needs no change and is not restarted. A
 running sidecar keeps running. A stopped or signed-out one starts again after
-the refresh; if Relmio asks, approve **Inspect stopped owner** first. This
-works for sidecars installed by Relmio 0.19.0 and later, without updating them
-first.
+the refresh. If the screen says **Relmio is stopped**, press **Look it up**
+first, so Relmio can read which account it uses. This works for sidecars
+installed by Relmio 0.19.0 and later, without updating them first.
 
 Relmio uses the app the sidecar already has in ChatGPT, so no new app appears
 there, and usage settings you made for it stay. This computer verifies the
@@ -534,11 +564,20 @@ expires on its own. The
 OpenAI's guides.
 
 If you sign in with another ChatGPT account, Relmio refuses with
-`siwc_account_mismatch` and the sidecar keeps its account. To switch accounts
-on purpose, see
-[Replace the account on an installed target](maintenance.md#replace-the-account-on-an-installed-target).
-If only plan use is paused, choose **Use ChatGPT plan** instead; that needs no
-new sign-in.
+`siwc_account_mismatch` and the sidecar keeps its account. To switch accounts on
+purpose, see [Replace the account on an installed
+target](maintenance.md#replace-the-account-on-an-installed-target). If only plan
+use is paused, [start the sidecar](#start-a-stopped-sidecar) instead; that needs
+no new sign-in.
+
+### Start a stopped sidecar
+
+**Pause plan use** stops the sidecar, so n8n can't use your ChatGPT plan until
+you start it again. The screen then says **Relmio is stopped**:
+
+1. Press **Look it up** and confirm. Relmio adds a temporary Docker helper for
+   one short read of the account, then removes it. n8n is not touched.
+2. Tick **My n8n workflows may use my ChatGPT plan** and press **Start**.
 
 ### Turn on image generation (optional)
 
@@ -574,46 +613,43 @@ Read these points before you turn it on:
   through `/proc/<pid>/root`. Keep UID and GID `1000` free of other host
   accounts and services.
 
-The easiest time to turn it on is while you install the sidecar. On the
-**Review** step, open **Image generation (optional)**, read the notes and
-select **I understand. After installation, start Codex sign-in for images on
-…**. After the install, the Ready step shows `Image generation: Sidecar
-installed. Image sign-in pending.` below your one-time Relmio key. Open **Enter
+The easiest time to turn it on is while you install the sidecar. On **Ready to
+install**, open **Details**, then **Images (optional)**. Read the
+notes and tick **I understand. After installation, start Codex sign-in for
+images on …**. After the install, the last screen shows `Image generation:
+Relmio is installed. Image sign-in is open.` below the n8n steps. Open **Enter
 the Codex sign-in code**, choose **Open the Codex sign-in page** and enter the
 code at `https://auth.openai.com/codex/device`. Relmio keeps the SSH
 connection open until you finish or cancel, so keep the tab open. When you
-approve, the Ready step says `Codex image sign-in complete`. Leave the box
+approve, the screen says `Codex image sign-in complete`. Leave the box
 unticked to skip starting a new image sign-in. A failed image sign-in does
 not fail the install.
 
-If Relmio cannot verify the SSH identity after installation, **Ready** still
-shows the installed account, the model check result and the one-time key.
+If Relmio cannot verify the SSH identity after installation, the last screen
+still shows the installed account, the model check result and the one-time key.
 Save the key before leaving the page. Relmio stops checking the image sign-in.
-Reconnect to the same server and choose **Check installed account** before
-continuing.
+Reconnect to the same server and open **Manage**, **Images** before continuing.
 
-To turn it on later for an installed sidecar, connect to the server and
-select its n8n container and network, then:
+To turn it on later for an installed sidecar, connect to the server, then:
 
-1. Open **Manage the installed ChatGPT session** and choose **Check installed
-   account**. The image controls appear when this install owns the running
-   sidecar. If the panel asks you to update, choose **Review sidecar
-   update**, [update the sidecar](#update-the-installed-sidecar) and check
-   again. Updating Relmio on your computer does not update a running sidecar.
-2. Select **I understand. Sign in to Codex for images on …**, which names
-   your SSH user, host and port, then choose **Sign in for images**.
+1. Press **Manage** and open **Images**. The row appears when this install owns
+   the running sidecar. If it says `Needs an update`, open **Version** first and
+   [update the sidecar](#update-the-installed-sidecar). Updating Relmio on your
+   computer does not update a running sidecar.
+2. Tick **I understand. Sign in to Codex for images on …**, which names
+   your server, then press **Sign in for images**.
 3. Choose **Open the Codex sign-in page**
-   (`https://auth.openai.com/codex/device`), sign in, and enter the code the
-   panel shows. The code expires after 15 minutes. Relmio checks every
-   5 seconds while this browser tab is visible. Hiding the tab waits, then
-   checks once when the tab is shown again. That pause does not stop n8n
-   requests, ChatGPT plan use, or every other wizard poll, and it does not
-   revoke the image sign-in. To stop, choose **Cancel image sign-in** and
-   confirm. This cancels only that attempt. If you open another wizard, finish
-   in the original one or cancel before starting again. Checking status
-   does not complete a sign-in or change the saved session.
+   (`https://auth.openai.com/codex/device`), sign in, and enter the code the row
+   shows. The code expires after 15 minutes. Relmio checks every 5 seconds while
+   this browser tab is visible. Hiding the tab waits, then checks once when the
+   tab is shown again. That pause does not stop n8n requests, ChatGPT plan use,
+   or every other wizard poll, and it does not revoke the image sign-in. To
+   stop, choose **Cancel image sign-in** and confirm. This cancels only that
+   attempt. If you open another wizard, finish in the original one or cancel
+   before starting again. Checking status does not complete a sign-in or change
+   the saved session.
 
-When you approve, the panel says `Images on for` your account and Relmio
+When you approve, Relmio says that images are on for your account and
 disconnects from the VPS. If you decline or the code expires, image
 generation stays off.
 
@@ -637,23 +673,23 @@ Limits:
   most 48 MiB per request.
 - Relmio waits up to 5 minutes for an image and does not retry a failed one.
 
-To turn it off, choose **Check installed account**, select **I approve
-signing out of images on this server**, then choose **Sign out of images**.
-Relmio turns off images and asks OpenAI to revoke the sign-in. If the
-request fails, Relmio keeps only the refresh token for a retry. It cannot
-use that token to make images or renew the sign-in. There is no automatic
-deletion date. The token stays until OpenAI returns HTTP 200 or you choose
-**Delete retry token**. Relmio disconnects from the VPS after each attempt.
+To turn it off, open **Manage**, **Images**, tick **I approve signing out of
+images on this server**, then press **Sign out of images**. Relmio turns off
+images and asks OpenAI to revoke the sign-in. If the request fails, Relmio keeps
+only the refresh token for a retry. It cannot use that token to make images or
+renew the sign-in. There is no automatic deletion date. The token stays until
+OpenAI returns HTTP 200 or you choose **Delete retry token**. Relmio disconnects
+from the VPS after each attempt.
 
-The standalone image controls need a running sidecar. **Sign out and revoke**
-also tries to sign out the Codex image session if it is set up, even if the
-sidecar is already stopped. Check the separate image result. `unavailable`
-means the image helper module was missing. `unknown` means Relmio could not
-confirm that image sign-out finished, for example because Docker could not
-start the helper or the helper returned an unrecognized result. Neither
-result confirms image sign-out or revocation. The image sign-in may still
-be saved on the VPS and authorized at OpenAI; the separate ChatGPT sign-out
-does not clear or revoke it.
+The **Images** row needs a running sidecar. **Sign out** under **ChatGPT
+account** also tries to sign out the Codex image session if it is set up, even
+if the sidecar is already stopped. Check the separate image result.
+`unavailable` means the image helper module was missing. `unknown` means Relmio
+could not confirm that image sign-out finished, for example because Docker could
+not start the helper or the helper returned an unrecognized result. Neither
+result confirms image sign-out or revocation. The image sign-in may still be
+saved on the VPS and authorized at OpenAI; the separate ChatGPT sign-out does
+not clear or revoke it.
 
 **Pause plan use** stops the sidecar and keeps the Codex image sign-in on the
 server, so sign out of images first if you want it gone. For errors, see
@@ -663,7 +699,7 @@ server, so sign out of images first if you want it gone. For errors, see
 
 Each new image sign-in belongs to one ChatGPT connection. A replacement
 sidecar cannot show, renew or use the old sign-in. Text workflows can use
-the new connection while images are off. **Refresh ChatGPT sign-in** and an
+the new connection while images are off. **Refresh sign-in** and an
 update keep the same connection, so they are not a replacement.
 
 A sidecar built by Relmio 0.25.2 or earlier still runs the old code. If you
@@ -674,21 +710,21 @@ only the current active registration and no evidence of an account change.
 A matching email alone is not enough. Otherwise, Relmio asks you to sign
 out of images and sign in again.
 
-If sign-out was not confirmed, reconnect and choose **Check installed
-account**. If the old sign-in remains, choose **Sign out of images**.
-If a retry token remains, select the approval box and choose **Retry image
-sign-out**. Retry before choosing **Delete retry token**. Deleting the
-token does not revoke the sign-in. It may remain valid at OpenAI.
-ChatGPT's [Active sessions](https://help.openai.com/articles/20001257)
-does not manage Codex CLI sessions. Older sidecars deleted the token even
-when revocation failed. If you can no longer retry, contact
-[OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
+If sign-out was not confirmed, reconnect and open **Manage**, **Images**. If the
+old sign-in remains, choose **Sign out of images**. If a retry token remains,
+select the approval box and choose **Retry image sign-out**. Retry before
+choosing **Delete retry token**. Deleting the token does not revoke the sign-in.
+It may remain valid at OpenAI. ChatGPT's [Active
+sessions](https://help.openai.com/articles/20001257) does not manage Codex CLI
+sessions. Older sidecars deleted the token even when revocation failed. If you
+can no longer retry, contact [OpenAI
+Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
 
 ### See models and turn on model checks
 
-**Check installed account** also loads a Models group when this install owns
-the running sidecar. It lists up to 64 models from your catalog. Each row has
-the model's name and ID, a **Copy ID** button, and two labels:
+Open **Manage**, **Models**. The row appears when this install owns the running
+sidecar. It lists up to 64 models from your catalog. Each one has the model's
+name and ID, a **Copy ID** button, and two labels:
 
 - **In n8n** or **Not in n8n**: whether the sidecar lists the model to n8n
   right now.
@@ -700,10 +736,10 @@ The status line names the Codex version the catalog was read as. How models
 are found and hidden is explained in
 [Model discovery and checks](n8n-configuration.md#model-discovery-and-checks).
 
-If the panel says `Update the sidecar first (Review sidecar update) to show
-models.`, [update the sidecar](#update-the-installed-sidecar) and check again.
+If the row says `Update Relmio under Version first to show models.`,
+[update the sidecar](#update-the-installed-sidecar) and open it again.
 
-Model checks are off by default. The panel explains them:
+Model checks are off by default. The row explains them:
 
 > When on, the sidecar sends one short test request ('Reply with OK') to
 > models in your catalog: now for up to 12 of them, then for each new model,
@@ -713,68 +749,67 @@ Model checks are off by default. The panel explains them:
 > until any model has answered, n8n shows the full catalog except models that
 > recently failed. Each test uses a small amount of your plan.
 
-To turn them on, select **I approve model checks on …**, which names your SSH
-user, host and port, then choose **Turn on model checks**. The sidecar tests up
-to 12 models one at a time, which can take a few minutes. These controls show
-only when the catalog could be read.
+To turn them on, tick **I approve model checks on …**, which names your server,
+then press **Turn on model checks**. The sidecar tests up to 12 models one at a
+time, which can take a few minutes. These controls show only when the catalog
+could be read.
 
-To turn them off, select **I approve turning off model checks. New models then
-show in n8n without a test request.**, then choose **Turn off model checks**.
-This makes no request to OpenAI and works even when the catalog is
-unavailable. **Sign out and revoke** also turns model checks off, as a best
-effort.
+To turn them off, tick **I approve turning off model checks. New models then
+show in n8n without a test request.**, then press **Turn off model checks**.
+This makes no request to OpenAI and works even when the catalog is unavailable.
+**Sign out** also turns model checks off, as a best effort.
 
 Turning checks on or off needs the same running sidecar that was checked, and
-the check expires after 20 minutes; choose **Check installed account** again
-if it does. For the status messages, see
+the check expires after 20 minutes; press **Check installed account** under
+**ChatGPT account** if it does. For the status messages, see
 [Troubleshooting](troubleshooting.md#symptom-table).
 
 ### See plan and usage
 
-**Check installed account** also shows **Plan and usage** when this install
-owns the sidecar. It lists the account and its email, whether plan use is on,
-the image add-on's plan type while that add-on is signed in, and how many
-models OpenAI lists and how many a completed request verified.
+Open **Manage**, **Usage**. **Plan and usage** lists the account and its email,
+whether plan use is on, the image add-on's plan type while that add-on is
+signed in, and how many models OpenAI lists and how many a completed request
+verified.
 
-Choose **Refresh usage** to read the sidecar's request counts for the last 30
-days: total requests and tokens, active days, the peak day, how requests
-ended, and the three busiest models, with the rest under a **more models**
-disclosure. Days are UTC days. A plan-usage error stays on the panel with what
-to do next until a later request completes; for a usage limit it offers
-**Manage usage**.
+Press **Refresh usage** to read the sidecar's request counts for the last 30
+days: total requests and tokens, active days, the peak day, how requests ended,
+and the three busiest models, with the rest folded below them. Days are UTC
+days. A plan-usage error stays there with what to do next until a later request
+completes; for a usage limit it offers **Manage usage**.
 
 These are requests sent through Relmio, not your plan's usage. Relmio shows no
 plan percent, reset time or credits; they stay on ChatGPT's Usage page, which
 **Manage usage** opens.
 
 Refresh usage only reads from the server. The wizard allows 10 reads in 15
-minutes. The account check lasts five minutes, so choose **Check installed
-account** again when it expires. A sidecar built before this Relmio version
-counts nothing until you [update the sidecar](#update-the-installed-sidecar),
-and requests from before the update never appear. The Ready screen after an
-install points here. What the sidecar stores is in
-[Request counts](security.md#request-counts), and the panel's messages are in
+minutes. The account check lasts five minutes, so press **Check installed
+account** under **ChatGPT account** when it expires. A sidecar built before this
+Relmio version counts nothing until you [update the
+sidecar](#update-the-installed-sidecar), and requests from before the update
+never appear. What the sidecar stores is in [Request
+counts](security.md#request-counts), and the panel's messages are in
 [Troubleshooting](troubleshooting.md#symptom-table).
 
 ## Claude on a VPS (experimental)
 
-Since Relmio 0.24.0, choose **Claude on my server**, or **Claude** under
-**Other companions** on the detected-n8n screen, to add a private Claude Code
-companion beside an existing n8n. It uses your own Claude Pro or Max plan. The
-companion is `relmio-claude` at `http://relmio-claude:14502/v1`. Relmio writes
-only to `/docker/n8n-openai-oauth/claude`, under the operation lock
-`/docker/n8n-openai-oauth/.claude-operation.lock`. It publishes no host port
-and does not change or restart n8n. It needs the direct-root connection
-described above.
+Choose **On my server**, **Claude**, then **With my Claude plan** to add a
+private Claude Code companion beside an existing n8n. If you are already
+connected, open **Manage**, **Server** and choose **Claude** there. It uses your
+own Claude Pro or Max plan. The companion is `relmio-claude` at
+`http://relmio-claude:14502/v1`. Relmio writes only to
+`/docker/n8n-openai-oauth/claude`, under the operation lock
+`/docker/n8n-openai-oauth/.claude-operation.lock`. It publishes no host port and
+does not change or restart n8n. It needs the direct-root connection described
+above.
 
-You sign in yourself, in your own terminal, with
-`ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh`. Relmio never
-handles the paste code or Claude credentials. The wizard can then check
-sign-in, list the approved models, renew approval (it expires within 7 days),
-sign out, replace the companion and remove it. In n8n use a Basic LLM Chain
-with an OpenAI Chat Model: Use Responses API off, Max Retries 0, Timeout at
-least 135000 ms, Batch Size 1. It is text only. See
-[Set up in the browser wizard](claude-subscription.md#set-up-in-the-browser-wizard),
+You sign in yourself, in your own terminal, with `ssh -t root@<host> sh
+/docker/n8n-openai-oauth/claude/login.sh`. Relmio never handles the paste code
+or Claude credentials. The wizard can then check sign-in, list the approved
+models, renew approval (it expires within 7 days), sign out, make a new key and
+remove the companion. In n8n use a Basic LLM Chain with an OpenAI Chat Model:
+Use Responses API off, Max Retries 0, Timeout at least 135000 ms, Batch Size 1.
+It is text only. See [Set up in the browser
+wizard](claude-subscription.md#set-up-in-the-browser-wizard),
 [Security](security.md#claude-companion-custody) and
 [Troubleshooting](troubleshooting.md#symptom-table).
 

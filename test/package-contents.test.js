@@ -73,6 +73,8 @@ const claudeAdapterFiles = [
   "src/ui/claude-vps.html",
   "src/ui/claude-vps.js",
   "src/ui/claude-vps.css",
+  "src/ui/route.js",
+  "src/ui/route.css",
   "src/ui/guide/content-claude-vps.js",
   "src/gateway/claude-chat.js",
   "src/templates/claude-companion/Dockerfile",

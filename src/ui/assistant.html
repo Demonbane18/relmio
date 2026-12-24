@@ -10,14 +10,17 @@
     <title>Relmio | n8n AI Assistant</title>
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
+    <link rel="stylesheet" href="/route.css" />
     <link rel="stylesheet" href="/assistant.css" />
+    <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
-    <script src="/assistant.js" type="module"></script>
+    <!-- Before the page's own script, so error help also gets an error from its very start. -->
     <script src="/guide.js" type="module"></script>
+    <script src="/assistant.js" type="module"></script>
   </head>
-  <body class="rm-app rm-app--fit assistant-wizard" data-current-step="1" data-guide-page="assistant">
+  <body class="rm-app rm-app--fit assistant-wizard" data-guide-page="assistant">
     <a class="rm-skip-link" href="#main-content">Skip to AI Assistant setup</a>
 
     <header class="rm-topbar">
@@ -72,380 +75,257 @@
     </header>
 
     <main id="main-content" class="rm-app__main" tabindex="-1">
-      <noscript><p class="rm-callout rm-callout--warning">This setup needs JavaScript to check server identity and show the plan. Enable JavaScript, then reload before continuing.</p></noscript>
-      <div class="rm-split">
-        <aside class="rm-split__rail assistant-rail" aria-label="AI Assistant setup">
-          <h1 id="page-title" class="assistant-title">Add private AI Assistant tools</h1>
-
-          <nav aria-label="AI Assistant setup progress">
-            <ol class="rm-stepper rm-stepper--track">
-              <li class="rm-stepper__item" data-step-marker="1" aria-current="step"><span class="rm-stepper__link"><span class="rm-stepper__marker">1</span><span class="rm-stepper__label">Check</span></span></li>
-              <li class="rm-stepper__item" data-step-marker="2"><span class="rm-stepper__link"><span class="rm-stepper__marker">2</span><span class="rm-stepper__label">Choose</span></span></li>
-              <li class="rm-stepper__item" data-step-marker="3"><span class="rm-stepper__link"><span class="rm-stepper__marker">3</span><span class="rm-stepper__label">Review</span></span></li>
-              <li class="rm-stepper__item" data-step-marker="4"><span class="rm-stepper__link"><span class="rm-stepper__marker">4</span><span class="rm-stepper__label">Ready</span></span></li>
-            </ol>
-          </nav>
-          <section
-            id="operation-progress"
-            class="operation-progress"
-            role="status"
-            aria-live="polite"
-            aria-atomic="false"
-            tabindex="-1"
-            hidden
-          >
-            <div class="operation-progress__content">
-              <p id="operation-progress-label" class="operation-progress__label">
-                No operation is running.
-              </p>
-              <p class="operation-progress__elapsed" aria-live="off">
-                Elapsed
-                <time id="operation-progress-elapsed" datetime="PT0S">00:00</time>
-              </p>
-              <div
-                id="operation-progress-bar"
-                class="rm-progress rm-progress--indeterminate operation-progress__track"
-                role="progressbar"
-                aria-label="Current setup operation"
-                aria-valuetext="No operation is running."
-              >
-                <span class="rm-progress__bar" aria-hidden="true"></span>
-              </div>
-              <p id="operation-progress-note" class="operation-progress__note">
-                Timing varies with your remote server and network. Keep this page open until this step finishes.
-              </p>
-            </div>
-          </section>
+      <noscript><p class="rm-callout rm-callout--warning">This setup needs JavaScript to check your server and show the plan. Turn on JavaScript, then reload this page.</p></noscript>
+      <div class="rm-split route-layout">
+        <aside class="rm-split__rail route-rail" aria-label="AI Assistant setup progress">
+          <ol class="rm-stepper rm-stepper--track" aria-label="Steps">
+            <li class="rm-stepper__item" data-stage-marker="1" data-state="done"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--list-checks" aria-hidden="true"></span></span><span class="rm-stepper__label">Choose</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="2" aria-current="step"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--server" aria-hidden="true"></span></span><span class="rm-stepper__label">Server</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="3"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--workflow" aria-hidden="true"></span></span><span class="rm-stepper__label">n8n</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="4"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--download" aria-hidden="true"></span></span><span class="rm-stepper__label">Install</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="5"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--check" aria-hidden="true"></span></span><span class="rm-stepper__label">Done</span></span></li>
+          </ol>
+          <h1 class="route-note"><span class="rm-icon rm-icon--wrench rm-icon--sm" aria-hidden="true"></span>Assistant tools for n8n</h1>
+          <p id="approval-note" class="route-note"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Nothing changes until you approve.</p>
         </aside>
-
-        <section class="rm-panel assistant-step" data-step="1" aria-labelledby="vps-title">
-          <header class="rm-panel__header">
-            <div class="rm-panel__heading">
-              <span class="rm-eyebrow">Step 1 of 4</span>
-              <h2 id="vps-title" class="rm-h1" tabindex="-1">Check your server</h2>
-            </div>
-            <div class="assistant-hosting">
-              <label class="rm-field assistant-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
-              <span id="hosting-summary" class="rm-field__hint"></span>
-              <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
-            </div>
-          </header>
-
-          <form id="vps-form" class="assistant-form">
-            <div class="rm-panel__body">
-              <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
-                <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
-                <div class="rm-callout__content">
-                  <strong class="rm-callout__title">This setup needs a Linux server you can sign in to over SSH.</strong>
-                  <p class="rm-callout__body">Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
-                </div>
-              </div>
-              <div class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Preview and privileged runner warning">
-                <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-                <div class="rm-callout__content">
-                  <p><strong class="rm-callout__title">n8n marks AI Assistant as Preview.</strong> This privileged runner is for testing.</p>
-                  <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                    <summary>Details</summary>
-                    <div class="rm-disclosure__body"><p>It uses privileged Docker-in-Docker, so treat it like host root. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p></div>
-                  </details>
-                </div>
-              </div>
-
-              <div class="assistant-fields assistant-fields--server">
-                <div class="rm-field assistant-field--wide">
-                  <label class="rm-field__label" for="host">Server address</label>
-                  <input id="host" class="rm-input" name="host" inputmode="url" autocomplete="off" aria-describedby="host-hint" required />
-                  <p id="host-hint" class="rm-field__hint">Use the full IP address or hostname. Do not add <code>ssh root@</code>.</p>
-                </div>
-                <div class="rm-field assistant-field--port">
-                  <label class="rm-field__label" for="port">Connection port</label>
-                  <input id="port" class="rm-input" name="port" type="number" min="1" max="65535" value="22" aria-describedby="port-hint" required />
-                  <p id="port-hint" class="rm-field__hint">Technical name: SSH port.</p>
-                </div>
-                <button id="fingerprint-button" class="rm-button assistant-check" type="button">Check this server</button>
-              </div>
-
-              <div id="fingerprint-box" class="assistant-fingerprint" hidden>
-                <p class="assistant-fingerprint__value"><span>SSH fingerprint</span> <code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
-                <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
-                  <summary>Where do I find it?</summary>
-                  <div class="rm-disclosure__body">
-                    <ol class="rm-disclosure__list">
-                      <li>Open this server's web console or browser terminal at your host.</li>
-                      <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
-                      <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
-                    </ol>
-                    <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
-                    <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
-                    <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
-                  </div>
-                </details>
-                <label class="rm-check">
-                  <input id="fingerprint-confirm" type="checkbox" aria-describedby="fingerprint-hint" />
-                  <span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span></span>
-                </label>
-              </div>
-
-              <div class="assistant-fields">
-                <div class="rm-field">
-                  <label class="rm-field__label" for="username">Sign-in name</label>
-                  <input id="username" class="rm-input" name="username" autocomplete="username" value="root" aria-describedby="username-hint" required />
-                  <p id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</p>
-                </div>
-                <div class="rm-field">
-                  <label class="rm-field__label" for="ssh-authentication">SSH authentication</label>
-                  <select id="ssh-authentication" class="rm-select" aria-describedby="ssh-agent-status"><option value="password">Password</option><option value="agent">Local SSH agent</option></select>
-                  <p id="ssh-agent-status" class="rm-field__hint" role="status">Checking local SSH agent configuration…</p>
-                </div>
-                <div class="rm-field">
-                  <label class="rm-field__label" for="password">Server password</label>
-                  <input id="password" class="rm-input" name="password" type="password" autocomplete="current-password" aria-describedby="password-hint" disabled required />
-                  <p id="password-hint" class="rm-field__hint">Unlocks after the identity check. Clears after you connect.</p>
-                </div>
-              </div>
-
-            </div>
-
-            <footer class="rm-panel__footer">
-              <label class="rm-check assistant-consent">
-                <input id="privileged-confirm" type="checkbox" />
-                <span>I understand this runner is privileged Docker-in-Docker, like host root, and is for testing.</span>
-              </label>
-              <button id="connect-button" class="rm-button rm-button--primary rm-push" type="submit" disabled>Connect</button>
-            </footer>
-          </form>
-        </section>
-
-        <section class="rm-panel assistant-step" data-step="2" aria-labelledby="n8n-title" hidden>
-          <header class="rm-panel__header">
-            <div class="rm-panel__heading">
-              <span class="rm-eyebrow">Step 2 of 4</span>
-              <h2 id="n8n-title" class="rm-h1" tabindex="-1">Choose n8n</h2>
-              <p class="rm-muted">This step only looks. It does not run commands inside n8n.</p>
-            </div>
-          </header>
-          <div class="rm-panel__body">
-            <div class="assistant-fields assistant-fields--two">
-              <div class="rm-field">
-                <label class="rm-field__label" for="container-select">Running n8n container</label>
-                <select id="container-select" class="rm-select"></select>
-              </div>
-              <div class="rm-field">
-                <label class="rm-field__label" for="network-select">Existing shared Docker network</label>
-                <select id="network-select" class="rm-select" aria-describedby="network-hint"></select>
-                <p id="network-hint" class="rm-field__hint">The sandbox joins this network. n8n stays unchanged.</p>
-                <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details>
-              </div>
-            </div>
-            <p id="connect-reason" class="rm-small rm-muted assistant-connect-reason" hidden></p>
-            <div id="connect-next" class="assistant-next" data-connect-next hidden></div>
-            <p id="instance-ai-status" class="assistant-note" role="status">
-              Check whether the AI Assistant module is available in this n8n container.
-            </p>
-            <div
-              id="instance-ai-guidance"
-              class="rm-callout rm-callout--warning assistant-callout"
-              role="note"
-              aria-labelledby="instance-ai-guidance-title"
-            >
-              <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-              <div class="rm-callout__content">
-                <p><strong id="instance-ai-guidance-title" class="rm-callout__title">AI Assistant module required.</strong> n8n 2.35 or later loads it by default unless it is disabled.</p>
-                <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                  <summary>How to check the module</summary>
-                  <div class="rm-disclosure__body assistant-guidance">
-                    <p>If the module is disabled, remove <code>instance-ai</code> from <code>N8N_DISABLED_MODULES</code>. On an older release that includes the module, add <code>instance-ai</code> to <code>N8N_ENABLED_MODULES</code> and keep the entries already there. Upgrade n8n only if your release does not include it.</p>
-                    <ol class="assistant-steps">
-                      <li>Update n8n with your existing deployment workflow.</li>
-                      <li>Redeploy or restart n8n, then check that it is healthy.</li>
-                      <li>Reconnect and run discovery again.</li>
-                    </ol>
-                    <p>Relmio cannot apply this change. It will not edit the n8n Compose file, image or environment, restart or recreate n8n, or exec into n8n. It never shows the raw setting.</p>
-                  </div>
-                </details>
-              </div>
-            </div>
-            <div class="assistant-fields assistant-fields--two">
-              <label class="rm-check rm-check--boxed">
-                <input id="include-searxng" type="checkbox" />
-                <span>
-                  <strong>Add SearXNG web search</strong>
-                  <span class="rm-check__hint">If search is already on, it stays on.</span>
-                </span>
-              </label>
-              <label class="rm-check rm-check--boxed">
-                <input id="rotate-key" type="checkbox" autocomplete="off" />
-                <span>
-                  <strong>Replace an existing sandbox key</strong>
-                  <span class="rm-check__hint">The old key will stop working. You must update n8n with the new key.</span>
-                </span>
-              </label>
-            </div>
+        <div class="rm-split__content route-content">
+          <div id="error-message" class="rm-callout rm-callout--danger" role="alert" tabindex="-1" hidden>
+            <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+            <div class="rm-callout__content"><p id="error-text"></p><div id="error-next" class="route-next" data-connect-next hidden></div></div>
           </div>
-          <footer class="rm-panel__footer">
-            <button class="rm-button rm-button--ghost back-button" type="button" data-back="1">Back</button>
-            <p id="review-readiness" class="assistant-hint" role="status">
-              Check <code>instance-ai</code> before you review a plan.
-            </p>
-            <button
-              id="review-button"
-              class="rm-button rm-button--primary"
-              type="button"
-              aria-describedby="review-readiness"
-              disabled
-            >
-              Review
-            </button>
-          </footer>
-        </section>
-
-        <section class="rm-panel assistant-step" data-step="3" aria-labelledby="review-title" hidden>
-          <header class="rm-panel__header">
-            <div class="rm-panel__heading">
-              <span class="rm-eyebrow">Step 3 of 4</span>
-              <h2 id="review-title" class="rm-h1" tabindex="-1">Review the plan</h2>
-              <p id="review-current" class="rm-muted">Nothing is written until you approve this plan.</p>
-              <p id="ssh-review-identity" class="assistant-identity"></p>
-            </div>
-          </header>
-          <div class="rm-panel__body">
-            <div id="plan-warnings" class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Plan warnings" hidden>
-              <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-              <ul id="plan-warnings-list" class="rm-callout__content assistant-warnings"></ul>
-            </div>
-            <div class="assistant-review">
-              <section aria-labelledby="will-title">
-                <h3 id="will-title" class="rm-h3">The wizard will</h3>
-                <ul class="assistant-list assistant-list--will">
-                  <li id="review-action"></li>
-                  <li>Use network <strong id="review-network">Not selected</strong></li>
-                  <li id="review-key"></li>
-                  <li id="review-instance-ai">AI Assistant prerequisite has not been reviewed</li>
-                  <li id="review-web-search">Web search selection has not been reviewed</li>
-                  <li>Use <code>/docker/n8n-openai-oauth/assistant-sandbox</code></li>
-                  <li>Check sandbox health, expected services, and no published host port</li>
-                </ul>
-              </section>
-              <section aria-labelledby="wont-title">
-                <h3 id="wont-title" class="rm-h3">The wizard will not</h3>
-                <ul class="assistant-list assistant-list--wont">
-                  <li>Edit, rebuild, stop, restart, recreate, or exec into n8n</li>
-                  <li>Upload your OpenAI Platform API key or ChatGPT/Codex OAuth</li>
-                  <li>Publish sandbox, runner, or SearXNG ports to the SSH host</li>
-                  <li>Enable a model provider or change n8n settings automatically</li>
-                </ul>
-              </section>
-            </div>
-            <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><p class="rm-small">This drawing shows a plan-based companion. This setup adds Assistant tools instead; you choose its model provider separately in n8n.</p><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This Assistant setup adds tools, not a model provider." data-figure="connect"></div></figure></div></details>
-          </div>
-          <footer class="rm-panel__footer">
-            <button class="rm-button rm-button--ghost back-button" type="button" data-back="2">Back</button>
-            <label class="rm-check assistant-consent">
-              <input id="install-confirm" type="checkbox" />
-              <span>I approve this privileged Assistant companion for testing. AI Assistant is Preview, and workflows need human review.</span>
-            </label>
-            <button id="install-button" class="rm-button rm-button--primary" type="button" disabled>Install</button>
-          </footer>
-        </section>
-
-        <section class="rm-panel assistant-step" data-step="4" aria-labelledby="ready-title" hidden>
-          <header class="rm-panel__header">
-            <div class="rm-panel__heading">
-              <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
-              <h2 id="ready-title" class="rm-h1" tabindex="-1">AI Assistant companion is ready</h2>
-              <p id="ready-key-note" class="rm-muted"></p>
-            </div>
-          </header>
-          <div class="rm-panel__body">
-            <div class="rm-callout rm-callout--warning assistant-callout">
-              <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-              <div class="rm-callout__content">
-                <p><strong class="rm-callout__title">Preview with human review.</strong> For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review every generated workflow.</p>
-              </div>
-            </div>
-
-            <div class="assistant-ready">
-              <div class="assistant-ready__column">
-                <h3 class="assistant-ready__heading">1. Sandbox settings</h3>
-                <dl class="assistant-values">
-                  <div><dt>Sandbox Service URL</dt><dd><code id="sandbox-url">Not installed</code></dd></div>
-                  <div><dt>Sandbox API key</dt><dd><code id="sandbox-api-key">Shown after installation</code></dd></div>
-                </dl>
-                <h3 class="assistant-ready__heading">2. Web search settings</h3>
-                <dl class="assistant-values">
-                  <div><dt>SearXNG Instance URL</dt><dd><code id="searxng-url">Web search disabled</code></dd></div>
-                </dl>
-                <p id="searxng-note" class="assistant-ready__note">Web search is off, so no SearXNG service or settings file was installed. Its secret stays private.</p>
-              </div>
-
-              <div class="assistant-ready__column">
-                <h3 class="assistant-ready__heading">3. Model provider</h3>
-                <dl class="assistant-values assistant-values--inline">
-                  <div><dt>Model provider</dt><dd><code>OpenAI</code></dd></div>
-                  <div><dt>Model</dt><dd><code>Keep the current supported selection</code></dd></div>
-                </dl>
-                <p>Enter your OpenAI Platform API key in n8n. Relmio does not read, receive, or store that key. A ChatGPT or Codex sign-in is not a Platform API key, so Relmio does not offer it as the model provider.</p>
-                <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>About the model choice</summary><div class="rm-disclosure__body"><p>Keep your current supported n8n model, including <code>openai/gpt-5.6-sol</code>, while n8n accepts it. Change it only if n8n rejects it or you choose another supported model. A listed model is not proof that every workflow works.</p></div></details>
-                <div class="rm-callout rm-callout--warning assistant-callout" role="note" aria-label="Platform account limits">
-                  <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-                  <div class="rm-callout__content">
-                    <p><strong class="rm-callout__title">No setup can promise an account will never be flagged.</strong></p>
-                    <details class="rm-disclosure rm-disclosure--plain assistant-callout__more">
-                      <summary>Platform account limits</summary>
-                      <div class="rm-disclosure__body">
-                        <p>Use a dedicated OpenAI Platform project and key. Keep it in n8n, set spend limits, review use, and do not expose this path publicly. Relmio cannot add per-user safety identifiers or moderation to n8n’s direct provider path.</p>
+          <div class="route-stack">
+            <div id="route-steps-content" class="route-steps" aria-busy="false">
+              <section id="ssh-panel" class="rm-panel route-panel" data-stage="2" aria-labelledby="ssh-title">
+                <form id="vps-form" class="route-form">
+                  <div class="rm-panel__body">
+                    <div class="rm-stage">
+                      <h2 id="ssh-title" class="rm-h1" tabindex="-1">Connect your server</h2>
+                      <p class="rm-muted">Relmio adds a private place where n8n's AI Assistant runs code. You paste its address into n8n.</p>
+                      <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
+                        <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                        <div class="rm-callout__content">
+                          <strong class="rm-callout__title">This needs a Linux server you can sign in to</strong>
+                          <p class="rm-callout__body">Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
+                        </div>
                       </div>
-                    </details>
+                      <div class="rm-field">
+                        <label class="rm-field__label" for="host">Server address</label>
+                        <span class="rm-input-icon"><span class="rm-icon rm-icon--server" aria-hidden="true"></span><input id="host" class="rm-input" inputmode="url" autocomplete="off" required placeholder="203.0.113.10" aria-describedby="host-hint" /></span>
+                        <span id="host-hint" class="rm-field__hint">At Hostinger: VPS, then Overview. Copy the IP address.</span>
+                      </div>
+                      <div id="fingerprint-box" class="route-identity" hidden>
+                        <h3 id="fingerprint-title" class="rm-h3" tabindex="-1" aria-describedby="fingerprint-hint">Is this your server?</h3>
+                        <p class="route-fingerprint"><code id="fingerprint-value" class="rm-fingerprint"></code><button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                        <p id="fingerprint-hint" class="rm-field__hint">Compare this code with the one your host shows. If they differ, stop.</p>
+                        <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                          <summary>Where do I see it?</summary>
+                          <div class="rm-disclosure__body">
+                            <ol class="rm-disclosure__list">
+                              <li>Open this server's web console or browser terminal at your host.</li>
+                              <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                              <li>One line that starts with SHA256 must match the code above exactly. If none matches, stop.</li>
+                            </ol>
+                            <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                            <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                            <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                          </div>
+                        </details>
+                        <label class="rm-check rm-check--boxed"><input id="fingerprint-confirm" type="checkbox" aria-describedby="fingerprint-hint" /><span><strong>The codes match. This is my server.</strong></span></label>
+                      </div>
+                      <div class="rm-field" data-ssh-part="login">
+                        <label class="rm-field__label" for="password">Server password</label>
+                        <span class="rm-input-icon"><span class="rm-icon rm-icon--lock" aria-hidden="true"></span><input id="password" class="rm-input" type="password" autocomplete="current-password" disabled required aria-describedby="password-hint" /></span>
+                        <span id="password-hint" class="rm-field__hint">For the root account. Used once, never saved.</span>
+                      </div>
+                      <p id="ssh-agent-status" class="rm-small rm-muted" role="status" data-ssh-part="login" hidden>Checking your local SSH agent…</p>
+                      <details class="rm-disclosure rm-disclosure--plain"><summary>More options</summary><div class="rm-disclosure__body">
+                        <div class="rm-form-grid">
+                          <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" value="22" min="1" max="65535" required /></label>
+                          <label class="rm-field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
+                          <label class="rm-field" data-ssh-part="login"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required /></label>
+                          <label class="rm-field" data-ssh-part="login"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>
+                        </div>
+                        <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+                        <p>Sign in as root, the server's main account (UID 0). An account with passwordless sudo works only for a local model.</p>
+                        <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
+                        <p id="ssh-session" role="status"></p>
+                      </div></details>
+                    </div>
+                  </div>
+                  <footer class="rm-panel__footer">
+                    <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                    <button id="ssh-disconnect" class="rm-button" type="button" hidden>Disconnect</button>
+                    <button id="fingerprint-button" class="rm-button rm-button--primary rm-push" type="button">Continue</button>
+                    <button id="connect-button" class="rm-button rm-button--primary rm-push" type="submit" disabled>Connect</button>
+                  </footer>
+                </form>
+              </section>
+              <section id="choice-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="choice-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <h2 id="choice-title" class="rm-h1" tabindex="-1">Which n8n do you use?</h2>
+                    <div id="n8n-tiles" class="rm-tiles"></div>
                   </div>
                 </div>
-                <details class="rm-disclosure rm-disclosure--plain assistant-endpoint">
-                  <summary>Optional Ollama-style custom endpoint</summary>
-                  <div class="rm-disclosure__body">
-                    <p>n8n’s custom screen defaults to an Ollama-style endpoint. Use it only with a separate n8n-reachable Relmio endpoint that uses your own OpenAI Platform API key. This wizard does not create one.</p>
-                    <dl class="assistant-values">
-                      <div><dt>Base URL</dt><dd><code>your Platform-key-backed Relmio /v1 endpoint</code></dd></div>
-                      <div><dt>API key</dt><dd>Use that endpoint’s private Relmio client credential. It is not an OpenAI-issued API key.</dd></div>
-                      <div><dt>Model ID</dt><dd>Use a model ID exposed by that Platform-key-backed endpoint.</dd></div>
-                    </dl>
-                    <p>The existing ChatGPT/Codex OAuth sidecar may work, but it remains unofficial, private, and policy-uncertain. It is not auto-selected, enabled, or presented as TOS-approved.</p>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                </footer>
+              </section>
+              <section id="selection-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="selection-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="selection-title" class="rm-h1" tabindex="-1">Found your n8n</h2>
+                    <ul class="rm-facts">
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="success" aria-hidden="true"><span class="rm-icon rm-icon--workflow"></span></span><span class="rm-facts__text"><strong id="n8n-version">n8n</strong><span id="n8n-place"></span></span><button class="rm-button rm-button--sm" type="button" data-change aria-expanded="false" aria-controls="n8n-choices">Change<span class="rm-visually-hidden"> n8n</span></button></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--wrench"></span></span><span class="rm-facts__text"><strong>Adds a private code sandbox</strong>n8n's AI Assistant runs code in it. You paste its address into n8n.</span></li>
+                    </ul>
+                    <div id="n8n-choices" class="route-choices" hidden>
+                      <div class="rm-form-grid">
+                        <label class="rm-field"><span class="rm-field__label">n8n on this server</span><select id="container-select" class="rm-select"></select></label>
+                        <label class="rm-field"><span class="rm-field__label">Private network</span><select id="network-select" class="rm-select"></select></label>
+                      </div>
+                      <button id="disconnect-button" class="rm-button rm-button--sm" type="button">Use another server</button>
+                    </div>
+                    <label class="rm-check rm-check--boxed"><input id="include-searxng" type="checkbox" /><span><strong>Also add web search</strong><span class="rm-check__hint">Private search for the Assistant.</span></span></label>
+                    <details class="rm-disclosure rm-disclosure--plain" data-host-report><summary>Details</summary><div class="rm-disclosure__body">
+                      <p id="connect-reason" hidden></p>
+                      <div id="connect-next" class="route-next" data-connect-next hidden></div>
+                      <p>The sandbox joins the private network n8n already uses. Relmio runs no commands inside n8n, and n8n does not change.</p>
+                      <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure>
+                      <label class="rm-check"><input id="rotate-key" type="checkbox" autocomplete="off" /><span>Replace an existing sandbox key<span class="rm-check__hint">The old key stops working. You must update n8n with the new one.</span></span></label>
+                      <p>Web search uses SearXNG. If it is already on, it stays on.</p>
+                      <div class="rm-cluster"><button id="refresh-button" class="rm-button rm-button--sm" type="button" data-check><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Check again</button></div>
+                    </div></details>
                   </div>
-                </details>
+                </div>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                  <button id="selection-continue" class="rm-button rm-button--primary rm-push" type="button">Continue</button>
+                </footer>
+              </section>
+              <section id="state-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="state-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <div id="route-state" class="rm-state">
+                      <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span id="state-icon" class="rm-icon rm-icon--check"></span></span>
+                      <h2 id="state-title" class="rm-state__title" tabindex="-1"></h2>
+                      <p id="state-text" class="rm-state__text"></p>
+                      <div id="state-next" class="route-next" data-connect-next hidden></div>
+                    </div>
+                    <details id="module-help" class="rm-disclosure rm-disclosure--plain" hidden><summary>How do I turn it on?</summary><div class="rm-disclosure__body">
+                      <p>n8n 2.35 or later loads its Assistant module by default. If it is turned off, remove <code>instance-ai</code> from <code>N8N_DISABLED_MODULES</code>. On an older release that includes the module, add <code>instance-ai</code> to <code>N8N_ENABLED_MODULES</code> and keep the entries already there. Upgrade n8n only if your release does not include it.</p>
+                      <ol class="rm-disclosure__list">
+                        <li>Update n8n the way you usually do.</li>
+                        <li>Restart n8n, then check that it works.</li>
+                        <li>Come back and press Check again.</li>
+                      </ol>
+                      <p>Relmio cannot apply this change. It does not edit n8n's Compose file, image or environment, and it does not restart n8n.</p>
+                    </div></details>
+                    <details class="rm-disclosure rm-disclosure--plain" data-host-report><summary>Details</summary><div class="rm-disclosure__body">
+                      <div class="rm-cluster"><button class="rm-button rm-button--sm" type="button" data-check><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Check again</button></div>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                  <div class="rm-cluster rm-push">
+                    <button id="state-other" class="rm-button" type="button" hidden></button>
+                    <button id="state-action" class="rm-button rm-button--primary" type="button" hidden></button>
+                    <a id="state-another" class="rm-button rm-button--primary" href="/" data-wizard-route="/" data-wizard-intent="server">Add another AI</a>
+                  </div>
+                </footer>
+              </section>
+              <section id="review-panel" class="rm-panel route-panel" data-stage="4" aria-labelledby="review-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="review-title" class="rm-h1" tabindex="-1">Ready to install</h2>
+                    <div id="plan-warnings" class="rm-callout rm-callout--warning" role="note" aria-label="Plan warnings" hidden>
+                      <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                      <ul id="plan-warnings-list" class="rm-callout__content assistant-warnings"></ul>
+                    </div>
+                    <ul class="rm-facts">
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-facts__text"><strong id="review-server"></strong><span id="review-effect"></span></span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--key"></span></span><span class="rm-facts__text"><strong>Sandbox key</strong><span id="review-key"></span></span></li>
+                      <li id="review-search-row" class="rm-facts__item" hidden><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--globe"></span></span><span class="rm-facts__text"><strong>Web search</strong><span id="review-search"></span></span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="success" aria-hidden="true"><span class="rm-icon rm-icon--shield"></span></span><span class="rm-facts__text"><strong>Your n8n stays unchanged</strong>No restart, nothing opens to the internet.</span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="warning" aria-hidden="true"><span class="rm-icon rm-icon--alert"></span></span><span class="rm-facts__text"><strong>Back up your n8n workflows first.</strong></span></li>
+                    </ul>
+                    <label class="rm-check rm-check--boxed"><input id="install-confirm" type="checkbox" /><span><strong>I know this test feature can control my whole server</strong><span class="rm-check__hint">n8n's Assistant is a preview. Check every workflow it makes.</span></span></label>
+                    <details class="rm-disclosure rm-disclosure--plain"><summary>Details</summary><div class="rm-disclosure__body">
+                      <p>The sandbox is a privileged Docker-in-Docker runner, so treat it like host root. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data. Review generated workflows before use.</p>
+                      <p id="review-current"></p>
+                      <dl class="rm-dl">
+                        <div><dt>Server</dt><dd id="ssh-review-identity"></dd></div>
+                        <div><dt>Action</dt><dd id="review-action"></dd></div>
+                        <div><dt>Private network</dt><dd id="review-network"></dd></div>
+                        <div><dt>Directory</dt><dd><code>/docker/n8n-openai-oauth/assistant-sandbox</code></dd></div>
+                      </dl>
+                      <p>Relmio checks sandbox health, the expected services and that no host port is published. It does not edit, rebuild, stop, restart, recreate or run commands in n8n, does not publish sandbox, runner or SearXNG ports, does not upload your OpenAI Platform API key or ChatGPT sign-in, and does not turn on a model provider or change n8n settings.</p>
+                      <p>The drawing shows a setup with an AI plan. This setup adds Assistant tools instead. You choose the model provider in n8n.</p>
+                      <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This Assistant setup adds tools, not a model provider." data-figure="connect"></div></figure>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <button id="cancel-review" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+                  <button id="install-button" class="rm-button rm-button--primary rm-push" type="button" disabled>Install</button>
+                </footer>
+              </section>
+              <section id="settings-panel" class="rm-panel route-panel" data-stage="5" aria-labelledby="settings-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <div class="rm-cluster"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span><h2 id="settings-title" class="rm-h1" tabindex="-1">Now connect n8n</h2></div>
+                    <div id="n8n-settings" class="n8n-recipe">
+                      <ol class="rm-howto">
+                        <li id="sandbox-key-step"><div class="rm-howto__body">
+                          <h3 class="rm-howto__title">Copy the sandbox key</h3>
+                          <div class="n8n-recipe__key"><span class="rm-icon rm-icon--key rm-icon--sm" aria-hidden="true"></span><code id="sandbox-api-key"></code><button id="copy-sandbox-key" class="rm-button rm-button--primary" type="button" data-copy-from="sandbox-api-key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy key</button></div>
+                          <p id="ready-key-note" class="rm-small rm-muted"></p>
+                        </div></li>
+                        <li><div class="rm-howto__body">
+                          <h3 class="rm-howto__title">In n8n: Settings &gt; n8n Assistant</h3>
+                          <dl class="rm-dl n8n-recipe__fields">
+                            <div><dt>Sandbox Service URL</dt><dd class="n8n-recipe__value"><code id="sandbox-url"></code><button class="rm-icon-button rm-icon-button--sm" type="button" data-copy-from="sandbox-url" aria-label="Copy Sandbox Service URL" title="Copy Sandbox Service URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
+                            <div><dt>Sandbox API key</dt><dd id="sandbox-key-value"></dd></div>
+                            <div id="searxng-row"><dt>SearXNG Instance URL</dt><dd class="n8n-recipe__value"><code id="searxng-url"></code><button class="rm-icon-button rm-icon-button--sm" type="button" data-copy-from="searxng-url" aria-label="Copy SearXNG Instance URL" title="Copy SearXNG Instance URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
+                          </dl>
+                        </div></li>
+                        <li><div class="rm-howto__body">
+                          <h3 class="rm-howto__title">Add a model there too</h3>
+                          <p class="rm-small rm-muted">With your own OpenAI Platform API key. Relmio never sees it.</p>
+                        </div></li>
+                      </ol>
+                    </div>
+                    <details class="rm-disclosure rm-disclosure--plain"><summary>Details</summary><div class="rm-disclosure__body">
+                      <p>n8n marks its AI Assistant as Preview, so review every generated workflow. For production, n8n recommends its sandbox service with Sysbox runners on infrastructure you control, or Daytona if a third party may process workflow data.</p>
+                      <p id="searxng-note"></p>
+                      <p>A ChatGPT or Codex sign-in is not a Platform API key, so Relmio does not offer it as the model provider. Keep your current supported n8n model, including <code>openai/gpt-5.6-sol</code>, while n8n accepts it. Change it only if n8n rejects it or you choose another supported model. A listed model is not proof that every workflow works.</p>
+                      <p>No setup can promise an account will never be flagged. Use a dedicated OpenAI Platform project and key. Keep it in n8n, set spend limits, review use, and do not expose this path publicly. Relmio cannot add per-user safety identifiers or moderation to n8n's direct provider path.</p>
+                      <p>n8n's custom endpoint screen needs a separate Relmio endpoint that n8n can reach and that uses your own OpenAI Platform API key: its <code>/v1</code> address, its private Relmio key and one of its model IDs. This wizard does not create one. The ChatGPT setup for n8n may work there, but it remains unofficial, private and policy-uncertain, and Relmio does not select it for you.</p>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-push" href="/" data-wizard-route="/" data-wizard-intent="server">Add another AI</a>
+                </footer>
+              </section>
+            </div>
+            <section id="operation-progress" class="rm-panel route-working" role="status" aria-live="polite" aria-atomic="false" tabindex="-1" hidden>
+              <div class="rm-panel__body">
+                <div class="rm-stage">
+                  <div class="rm-state">
+                    <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span id="operation-progress-icon" class="rm-icon rm-icon--clock"></span></span>
+                    <p id="operation-progress-label" class="rm-state__title"></p>
+                    <p id="operation-progress-note" class="rm-state__text"></p>
+                    <div id="operation-progress-bar" class="rm-progress rm-progress--indeterminate" role="progressbar" aria-label="Current step" aria-valuetext=""><span class="rm-progress__bar" aria-hidden="true"></span></div>
+                    <p class="rm-small rm-muted" aria-live="off"><span class="rm-visually-hidden">Elapsed </span><time id="operation-progress-elapsed" datetime="PT0S">00:00</time></p>
+                  </div>
+                </div>
               </div>
-            </div>
+            </section>
           </div>
-          <footer class="rm-panel__footer">
-            <a id="setup-another-assistant" class="rm-button rm-push">Set up another option</a>
-          </footer>
-        </section>
-
-        <aside class="assistant-aside" aria-label="AI Assistant safety and status">
-          <div id="global-error" class="rm-callout rm-callout--danger" role="alert" tabindex="-1" hidden>
-            <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-            <div class="rm-callout__content"><span id="global-error-text"></span><div id="global-error-next" class="assistant-next" data-connect-next hidden></div></div>
-          </div>
-          <div id="global-message" class="assistant-message" role="status" aria-live="polite">
-            <span id="global-message-text">Check the server identity before you connect.</span>
-          </div>
-          <div class="assistant-session">
-            <p id="ssh-session" class="assistant-session__text" role="status"></p>
-            <button id="ssh-disconnect" class="rm-button rm-button--sm" type="button" hidden>Disconnect from VPS</button>
-          </div>
-          <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact assistant-signin-more">
-            <summary>More details about SSH sign-in</summary>
-            <div class="rm-disclosure__body">
-              <p>Passwordless sudo works only on the local model page.</p>
-              <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
-            </div>
-          </details>
-          <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
-
-          <div class="assistant-safety">
-            <p class="assistant-safety__item">
-              <span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>
-              <span><strong>n8n stays unchanged.</strong> No Compose edit, restart, host port, or proxy route.</span>
-            </p>
-          </div>
-        </aside>
+          <p id="status-message" class="rm-visually-hidden" role="status" aria-live="polite"></p>
+        </div>
       </div>
     </main>
   </body>

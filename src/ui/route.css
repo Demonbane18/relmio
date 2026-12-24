@@ -1,0 +1,296 @@
+/* The server setup pages: Claude, Grok, local model and Assistant tools. Hosting options
+   shares the rows and the panel. Components come from relmio-ui.css; kit tokens only. */
+
+/* The step panel fills the space under the track, so its footer stays at the bottom. */
+.route-layout {
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100%;
+}
+
+@media (min-width: 64rem) {
+  .route-layout {
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+.route-rail {
+  gap: var(--rm-space-3);
+}
+
+.route-rail .rm-stepper__link {
+  cursor: default;
+}
+
+.route-rail .rm-stepper__link:hover {
+  background: none;
+}
+
+/* One quiet line with an icon. */
+.route-note {
+  display: flex;
+  align-items: center;
+  gap: var(--rm-space-2);
+  margin: 0;
+  color: var(--rm-ink-muted);
+  font-size: var(--rm-text-sm);
+  font-weight: 400;
+}
+
+.route-rail .route-note {
+  padding-inline: var(--rm-space-2);
+}
+
+h1.route-note {
+  color: var(--rm-ink);
+  font-size: var(--rm-text-md);
+  font-weight: 650;
+}
+
+/* The step panel and the working panel share one place. */
+.route-stack {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.route-stack > * {
+  grid-area: 1 / 1;
+}
+
+.route-steps {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.route-form {
+  display: contents;
+}
+
+.route-panel > .rm-panel__body,
+.route-form > .rm-panel__body,
+.hosting-view > .rm-panel__body {
+  padding-top: var(--rm-space-5);
+}
+
+@media (min-width: 64rem) and (max-width: 79.99rem) {
+  .route-panel > .rm-panel__body,
+  .route-form > .rm-panel__body {
+    padding-top: var(--rm-space-4);
+  }
+}
+
+/* Titles and the working panel take focus when the view changes; they are not controls. */
+:is(.route-stack, .hosting-view) :is(h2, h3, .route-working)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* While a step runs its panel keeps the space and steps aside. A quick step ends before
+   anything moves. */
+.route-stack:has(> .route-working:not([hidden])) > .route-steps {
+  visibility: hidden;
+  transition: visibility 0s 250ms;
+}
+
+.route-working {
+  animation: rm-fade-in var(--rm-duration-fast) var(--rm-ease) 250ms backwards;
+}
+
+.route-working .rm-progress {
+  width: min(18rem, 100%);
+  margin-top: var(--rm-space-3);
+}
+
+@media (max-width: 63.99rem) {
+  .route-working {
+    position: sticky;
+    top: calc(var(--rm-topbar-height) + var(--rm-space-3));
+    align-self: start;
+  }
+}
+
+/* On phones the track shows no labels, so the panel says where it is. */
+@media (max-width: 29.99rem) {
+  .route-panel::before {
+    padding: var(--rm-space-4) var(--rm-space-4) 0;
+    color: var(--rm-accent-ink);
+    font-family: var(--rm-font-mono);
+    font-size: var(--rm-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    content: "Step " attr(data-stage) " of 5";
+  }
+}
+
+/* The fingerprint, its help and the confirmation belong together. */
+.route-identity {
+  display: grid;
+  gap: var(--rm-space-2);
+}
+
+.route-fingerprint {
+  display: flex;
+  align-items: center;
+  gap: var(--rm-space-2);
+  margin: 0;
+  padding: var(--rm-space-2) var(--rm-space-4);
+  border-radius: var(--rm-radius-md);
+  background: var(--rm-surface-muted);
+}
+
+/* A value to copy: its text, then the button. */
+.route-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--rm-space-3);
+  padding: var(--rm-space-3) var(--rm-space-4);
+  border: 1px solid var(--rm-line-strong);
+  border-radius: var(--rm-radius-lg);
+  background: var(--rm-surface-muted);
+}
+
+.route-copy > .rm-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+:is(.route-copy, .route-fingerprint, .route-receipt) code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+
+/* A product without a server sign-in shows only where to go instead. */
+.rm-stage:has(> #hosting-alternative:not([hidden])) > :is(.rm-field, .route-identity) {
+  display: none;
+}
+
+/* A hint shows only while its question is open. */
+[data-ssh-stage]:not([data-ssh-stage="address"]) #host-hint,
+[data-ssh-stage="login"] :is(#fingerprint-hint, #fingerprint-help) {
+  display: none;
+}
+
+/* What Relmio chose, opened with the fact's Change button. */
+.route-choices {
+  display: grid;
+  justify-items: start;
+  gap: var(--rm-space-3);
+  padding: var(--rm-space-4);
+  border: 1px solid var(--rm-line);
+  border-radius: var(--rm-radius-lg);
+}
+
+.route-choices > .rm-form-grid {
+  width: 100%;
+}
+
+/* What to do next, under an error or an answer. The command and the links share a line when
+   there is room. */
+.route-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-1) var(--rm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.route-next > p {
+  margin: 0;
+}
+
+.route-next > p:first-child {
+  flex-basis: 100%;
+}
+
+.rm-state > .route-next {
+  justify-content: center;
+}
+
+/* What opens under an answer sits in the middle with it. */
+.rm-state ~ .rm-disclosure {
+  justify-self: center;
+}
+
+/* Management rows and hosting products: an icon, a name, its state and what is behind it. */
+.route-rows {
+  display: grid;
+  gap: var(--rm-space-2);
+}
+
+/* Above them a key that is shown once needs its room. */
+.route-receipt:not([hidden]) ~ .route-stack .route-rows {
+  gap: var(--rm-space-1);
+}
+
+.route-receipt:not([hidden]) ~ .route-stack .rm-stage:has(> .route-rows) {
+  gap: var(--rm-space-3);
+}
+
+.route-row__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--rm-space-3);
+  width: 100%;
+  padding: var(--rm-space-2) var(--rm-space-4);
+  border-radius: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  list-style: none;
+}
+
+/* A row that only leads on is its own head. */
+.route-row {
+  border: 1px solid var(--rm-line);
+  border-radius: var(--rm-radius-lg);
+  background: var(--rm-surface);
+}
+
+.route-row__head::-webkit-details-marker {
+  display: none;
+}
+
+:is(a, button, summary).route-row__head:hover {
+  background: var(--rm-surface-muted);
+  text-decoration: none;
+}
+
+.route-row__head > .rm-icon {
+  color: var(--rm-ink-muted);
+  transition: transform var(--rm-duration) var(--rm-ease);
+}
+
+.route-row[open] > .route-row__head > .rm-icon {
+  transform: rotate(180deg);
+}
+
+.route-row__body {
+  display: grid;
+  justify-items: start;
+  gap: var(--rm-space-3);
+  padding: 0 var(--rm-space-4) var(--rm-space-4) calc(var(--rm-space-4) + 2.25rem + var(--rm-space-3));
+  color: var(--rm-ink-muted);
+  font-size: var(--rm-text-md);
+  overflow-wrap: anywhere;
+}
+
+.route-row__body > :is(p, .rm-disclosure) {
+  margin: 0;
+}
+
+.route-row__body > .rm-field {
+  width: min(24rem, 100%);
+}
+
+/* What the n8n steps leave out sits in the page's own Details with everything else there. */
+#recipe-more {
+  display: contents;
+}

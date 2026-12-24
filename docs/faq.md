@@ -15,18 +15,18 @@ historical.
 
 ## Do I need a ChatGPT sign-in to check my server?
 
-No. **Check the server** works without a ChatGPT sign-in on this computer. If
+No. You can connect your server without a ChatGPT sign-in on this computer. If
 Relmio's ChatGPT sidecar already runs there, you can update it or refresh its
 sign-in right away.
 
-A new install needs a ChatGPT sign-in before the review. If something is
-missing, the account status says what, and **Help with Check the server**
-points to it. Verified identity without plan permission needs **Allow ChatGPT
+A new install asks you to sign in before **Ready to install**. If something is
+missing, the main button on that screen is the one thing you need, and **Help**
+explains it. Verified identity without plan permission needs **Allow ChatGPT
 plan use**. A paused plan needs **Use ChatGPT plan** if you want to enable it.
 A granted plan with an unread first-use notice needs **Review plan notice**,
 then **Got it**. An account that an installed connection already uses is
 managed there; choose **Sign in here too** to set up another connection with
-it. An unresolved transfer needs recovery first. A preview or a running
+it. An unresolved transfer needs **Repair** first. A preview or a running
 operation has its own restriction. Help never enables a disabled action or
 accepts consent for you.
 
@@ -155,11 +155,10 @@ offline. Old tokens are never imported. If migration is uncertain, it stays
 stopped for inspection; Relmio does not automatically restart the old service
 or delete the preserved data.
 
-If an install stops partway, the wizard shows it as staged and offers a
-reviewed resume. If the destination accepted the session but the
-acknowledgment was lost, a reviewed reconcile finishes the handoff from the
-destination's receipt. Without a receipt the sender stays frozen and needs a
-fresh sign-in.
+If an install stops partway, the wizard says so and offers a reviewed resume
+under **Repair**. If the destination accepted the session but the acknowledgment
+was lost, a reviewed reconcile finishes the handoff from the destination's
+receipt. Without a receipt the sender stays frozen and needs a fresh sign-in.
 
 ## Can I use this local flow for the public website?
 
@@ -175,11 +174,11 @@ This documentation does not claim that. Relmio gives the destination its own
 host ID, freezes the source before transfer, and clears source tokens only after
 a matching destination receipt. An uncertain transfer stays frozen, and the
 destination is the only refresh owner after completion. When that sign-in ends,
-[Refresh ChatGPT sign-in](vps-and-n8n.md#refresh-the-chatgpt-sign-in) repeats it
-with the saved client ID and the server's own host ID, as OpenAI's guides
-describe. Relmio makes no new registration for it. This sends new tokens to the
-server, just as an install does; see the
-[2026-12-23 source check](openai-source-check-2026-12-23.md).
+[Refresh sign-in](vps-and-n8n.md#refresh-the-chatgpt-sign-in) repeats it with
+the saved client ID and the server's own host ID, as OpenAI's guides describe.
+Relmio makes no new registration for it. This sends new tokens to the server,
+just as an install does; see the [2026-12-23 source
+check](openai-source-check-2026-12-23.md).
 
 The self-hosted VM guide describes a protected transfer. SIWC Terms §1,
 effective November 4, 2026, says persistent authentication tokens must be local
@@ -220,7 +219,7 @@ server.
 
 To avoid more of them, use the sign-in you already have. The wizard offers
 **Sign in again** for a saved account and **Finish sign-in** for an unfinished
-one first. **Refresh ChatGPT sign-in** and **Sign in here too** also keep using
+one first. **Refresh sign-in** and **Sign in here too** also keep using
 the existing app.
 
 To remove an app you no longer use, open ChatGPT and go to **Settings >
@@ -257,23 +256,22 @@ Assistant sandbox setup and does not establish reliable tool calling. See
 ## Can I use my Claude plan in the wizard?
 
 Yes, as an experiment, for text workflows in your own n8n. Whether Anthropic
-authorizes this use is unresolved, as
-[the answer below](#is-the-claude-route-approved-by-anthropic) explains. Since
-Relmio 0.24.0 the browser wizard can set up a private Claude Code companion on
-a VPS (**Claude on my server**) or in local Docker (**Claude for n8n**). The VPS
-route and **Hosting options** are not limited to macOS and Linux. The VPS
-Claude page is untested on Windows. The companion on this computer needs
-macOS or Linux and is unavailable on native Windows. Native n8n and the
-advanced Docker path use the `relmio claude`
-commands. n8n needs a
-Basic LLM Chain with an OpenAI Chat Model: Use Responses API off, Max Retries 0,
-Timeout at least 135000 ms, Batch Size 1. There are no AI Agent tools, no n8n
-AI Assistant and no Fable. The local wizard passed an owner-run live test on
-2026-11-05. VPS discovery also passed; VPS install, replace, renew, sign-out and
-removal have not been run live. See
-[Claude subscription](claude-subscription.md#set-up-in-the-browser-wizard).
-For the AI Agent's tools, Chat Hub or the n8n AI Assistant, use
-[your own Anthropic API key in n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n)
+authorizes this use is unresolved, as [the answer
+below](#is-the-claude-route-approved-by-anthropic) explains. Since Relmio 0.24.0
+the browser wizard can set up a private Claude Code companion on a VPS or in
+local Docker: choose **Claude**, then **With my Claude plan**. The VPS route and
+**Hosting options** are not limited to macOS and Linux. The VPS Claude page is
+untested on Windows. The companion on this computer needs macOS or Linux and is
+unavailable on native Windows. Native n8n and the advanced Docker path use the
+`relmio claude` commands. n8n needs a Basic LLM Chain with an OpenAI Chat Model:
+Use Responses API off, Max Retries 0, Timeout at least 135000 ms, Batch Size 1.
+There are no AI Agent tools, no n8n AI Assistant and no Fable. The local wizard
+passed an owner-run live test on 2026-11-05. VPS discovery also passed; VPS
+install, replace, renew, sign-out and removal have not been run live. See
+[Claude subscription](claude-subscription.md#set-up-in-the-browser-wizard). For
+the AI Agent's tools, Chat Hub or the n8n AI Assistant, use [your own Anthropic
+API key in
+n8n](claude-subscription.md#recommended-your-own-anthropic-api-key-in-n8n)
 instead. It needs no Relmio companion.
 
 ## Does Relmio see my Claude login?

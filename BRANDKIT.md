@@ -217,7 +217,9 @@ Do not mix icon sets, fill outline icons, or use emoji as icons. One
 exception: the hosted site footer's X, LinkedIn, YouTube and Facebook links use
 filled brand marks from `simple-icons@13.21.0` (CC0-1.0), drawn in
 `currentColor` by the web `Icon` component. Use them only to identify those
-services.
+services. Do not use AI providers' logos: OpenAI's brand rules, checked
+2026-12-23, forbid using them without permission or in a way that implies a
+partnership. A neutral icon and the provider's name identify each choice.
 
 ## Voice
 
