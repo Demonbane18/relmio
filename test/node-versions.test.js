@@ -68,6 +68,8 @@ test("the check is quiet until Node.js publishes a fix, and a lost connection is
   for (const text of ["Node.js 24: 24.98.0", "npm run node:update"]) assert.ok(found.text.includes(text), found.text);
 
   assert.equal(found.text.split("\n")[0], "Node.js security fix: 24.98.0", "the title of the issue");
+  const { current } = await known();
+  assert.equal((await run(["--check", current[24]], { fetchImpl: flagged.fetchImpl })).code, 1, "a version by hand does not hide a newer fix");
 
   const announced = published({ releases, advisories: [ANNOUNCED, ...advisories] });
   const early = await run(["--check"], { fetchImpl: announced.fetchImpl });

@@ -128,7 +128,7 @@ export async function main(argv, { root = fileURLToPath(new URL("..", import.met
         newer(current[majorOf(version)], version)) {
       throw new Error(`${version} is not a Node.js 22, 24 or 26 release that is newer than Relmio's.`);
     }
-    next[majorOf(version)] = version;
+    if (newer(version, next[majorOf(version)])) next[majorOf(version)] = version;
   }
   const raised = Object.keys(next).filter((major) => next[major] !== current[major]);
   const [read] = ADVISORY.exec(files.get(GUIDE));
