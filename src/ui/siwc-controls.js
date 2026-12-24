@@ -130,6 +130,7 @@ export function createSiwcRefresh({ root: dialog, api }) {
       // One that still waits from before a page reload would block this one.
       const earlier = await api("/api/oauth/status");
       if (earlier.status === "pending") await stop(earlier.attemptId);
+      if (request !== current) return;
       const result = await api(current.path, { method: "POST",
         body: { ...current.body, launchMode: browser.launchMode, confirmed: true } });
       if (request !== current) { await stop(result.attemptId); return; }

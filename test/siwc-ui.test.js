@@ -556,13 +556,27 @@ test("a sign-in that was saved just before it was stopped counts as refreshed", 
 
 test("a sign-in left over from before a page reload is stopped before the new one starts", async (t) => {
   const leftover = "7c1f3f5e-6f0a-4c55-9d0e-2f1f5f6f7a09";
+  const cancelled = Promise.withResolvers();
   const harness = refreshHarness(t, (path) => path === REFRESH.path ? { attemptId: ATTEMPT_ID, launchMode: "same-browser" }
-    : path === "/api/oauth/cancel" ? { status: "cancelled", attemptId: leftover } : { status: "success", attemptId: ATTEMPT_ID });
+    : path === "/api/oauth/cancel" ? cancelled.promise : { status: "success", attemptId: ATTEMPT_ID });
   const opened = harness.open();
   await harness.press({ status: "pending", attemptId: leftover });
-  assert.deepEqual(harness.calls.slice(0, 2).map(({ path, body }) => [path, body.attemptId]),
-    [["/api/oauth/cancel", leftover], [REFRESH.path, undefined]]);
+  assert.deepEqual(harness.calls, [{ path: "/api/oauth/cancel", body: { attemptId: leftover } }], "the new one waits for the end of the old one");
+  cancelled.resolve({ status: "cancelled", attemptId: leftover });
+  await harness.settle();
+  assert.equal(harness.sent(REFRESH.path).length, 1);
   assert.equal(opened.result, true);
+});
+
+test("a refresh dialog that closes before its attempt was requested sends nothing", async (t) => {
+  const checked = Promise.withResolvers();
+  const harness = refreshHarness(t, () => { throw new Error("nothing must be sent"); });
+  const opened = harness.open();
+  await harness.press(checked.promise);
+  await harness.leave.Escape();
+  checked.resolve({ status: "idle" });
+  await harness.settle();
+  assert.deepEqual([opened.result, harness.calls, harness.tabs[0].closed], [false, [], true]);
 });
 
 test("an attempt that starts after the refresh dialog closed is stopped and never opens ChatGPT", async (t) => {

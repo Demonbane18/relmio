@@ -299,14 +299,13 @@ registration before transfer, and clears sender tokens only after an attested
 destination receipt. An uncertain transfer stays frozen until inspected. The
 reviewed n8n container and network IDs are checked again before the first
 write and before the transfer. After the install completes, status, refresh,
-update and sign-out need only the same SSH host identity and network name, so
-they keep working if n8n or its network is recreated, or if the SSH login
-method changes. If an install
-stops partway, status shows it as staged and the wizard offers a reviewed
-resume for the selected account. A lost acceptance acknowledgment is
-reconciled from the destination's receipt; without one, the sender stays
-frozen and needs a fresh sign-in. Relmio never restarts an old writer
-automatically.
+update and sign-out need the same SSH host identity and a running n8n on a
+network with the same name. They keep working if n8n or its network is
+recreated, or if the SSH login method changes. If an install stops partway,
+status shows it as staged and the wizard offers a reviewed resume for the
+selected account. A lost acceptance acknowledgment is reconciled from the
+destination's receipt; without one, the sender stays frozen and needs a fresh
+sign-in. Relmio never restarts an old writer automatically.
 Transferred credentials are refreshed only by the destination installation. If
 that sign-in ends, **Refresh ChatGPT sign-in** renews it there with a new
 sign-in from you.
