@@ -112,10 +112,10 @@ simpler: one question per screen, few words, and one main button.
   was still there. Such a server can now be resumed or switched normally.
 - **Downloads on a line that drops connections.** On this computer, Docker gives
   up on a download after one lost connection, and the whole setup failed with it.
-  Relmio now tries the same download again for several minutes and keeps the
-  parts it already has. If it still fails, the page says so in plain words and
-  keeps your choices. The help beside it no longer asks for ngrok secrets when
-  your n8n is private.
+  Relmio now tries the same download up to eight more times and keeps the parts
+  it already has. If it still fails, the page says so in plain words, and
+  **Try again** goes on where the setup stopped. The help beside it no longer
+  asks for ngrok secrets when your n8n is private.
 - **ChatGPT on a line that drops connections.** A request from n8n, an image and
   the model list now also try again when the connection to OpenAI was never
   made. If OpenAI still can't be reached, the wizard says so. It used to show

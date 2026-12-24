@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   lockDownLocalPath, recallWindowsLockdown, refreshWindowsLockdown, rememberWindowsLockdown, retryWindowsFileSharing,
 } from '../infrastructure/local-process.js';
@@ -43,7 +44,8 @@ export async function readSiwcJson(response) {
   }
 }
 const settings = deps => ({ fileSystem: deps?.fileSystem ?? fs, fetchImpl: deps?.fetchImpl ?? fetch, now: deps?.now ?? Date.now, platform: deps?.platform ?? process.platform, lockDownPath: deps?.lockDownPath ?? lockDownLocalPath,
-  pauseRetry: deps?.pauseRetry ?? pause,
+  // Someone who leaves ends the pause.
+  pauseRetry: deps?.pauseRetry ?? ((milliseconds, signal) => delay(milliseconds, undefined, { signal }).catch(() => {})),
   getProcessIdentity: deps?.getProcessIdentity, getPidNamespaceIdentity: deps?.getPidNamespaceIdentity,
   waitForLock: deps?.waitForLock ?? pause, monotonicNow: deps?.monotonicNow ?? monotonicMilliseconds,
   signal: deps?.signal, callerSignal: deps && Object.hasOwn(deps, 'callerSignal') ? deps.callerSignal : deps?.signal,
@@ -643,6 +645,10 @@ const neverConnected = error => {
   return cause?.code === 'UND_ERR_CONNECT_TIMEOUT' ||
     causes.every(item => item?.syscall === 'connect' || item?.syscall === 'getaddrinfo');
 };
+// Node only says "fetch failed" or "aborted due to timeout". A page shows this sentence instead.
+export const unreachable = error => Object.assign(error, {
+  safeMessage: 'Relmio could not reach OpenAI. Check your internet connection, then try again.',
+  statusCode: 503, recovery: 'retry-later' });
 // Without `timeoutMs`, only the caller's own signal ends the request, such as a long answer for n8n.
 export async function fetchSiwc(url, init, { timeoutMs, repeatable = false } = {}, deps = {}) {
   const cfg = settings(deps);
@@ -650,14 +656,15 @@ export async function fetchSiwc(url, init, { timeoutMs, repeatable = false } = {
     try { return await cfg.fetchImpl(url, { ...init, signal: networkSignal(cfg, timeoutMs) }); }
     catch (error) {
       if (cfg.signal?.aborted) throw error;
-      // Node only says "fetch failed". A page shows this sentence instead.
-      if (attempt === 5 || !neverConnected(error) && !(repeatable && error?.name === 'TimeoutError')) throw Object.assign(error, {
-        safeMessage: 'Relmio could not reach OpenAI. Check your internet connection, then try again.',
-        statusCode: 503, recovery: 'retry-later' });
-      await cfg.pauseRetry(200 * attempt);
+      if (attempt === 5 || !neverConnected(error) && !(repeatable && error?.name === 'TimeoutError')) throw unreachable(error);
+      await cfg.pauseRetry(200 * attempt, cfg.signal);
     }
   }
 }
+// `fetch` for code with its own time limits. It tries a connection again that was never made, and never sends
+// a request twice that may have arrived.
+export const reconnectingFetch = (fetchImpl = fetch) => (url, { signal, ...init } = {}) =>
+  fetchSiwc(url, init, {}, { fetchImpl, signal });
 export async function getSiwcDiscovery(deps = {}) {
   const response = await fetchSiwc(`${ISSUER}/.well-known/openid-configuration`, {}, { timeoutMs: 5000, repeatable: true }, deps);
   if (!response.ok) throw new Error('OpenAI discovery is unavailable.');

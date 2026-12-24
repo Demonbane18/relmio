@@ -118,6 +118,25 @@ test("a connection that was never made is tried again, for the account's models 
   }
 });
 
+test("a request with the person's plan is never sent on to another address", async () => {
+  let options;
+  const { handler } = fake((...request) => {
+    options = request.at(-1);
+    return new Response(terminal("response.completed", completed), { headers: { "content-type": "text/event-stream" } });
+  });
+  await handler(request("/v1/responses", { model: "gpt-7-nova", input: [{ role: "user", content: "Hi" }] }));
+  assert.equal(options.redirect, "error");
+});
+
+test("a model list that stops halfway ends with a reason a person can read", async () => {
+  const body = new ReadableStream({ pull(controller) { controller.error(new DOMException("The operation was aborted due to timeout", "TimeoutError")); } });
+  await assert.rejects(listSiwcModels({ ...registration, runtimeId: "runtime-1", getToken: async () => ({ accessToken: "provider-token" }),
+    fetchImpl: async () => new Response(body, { headers: { "content-type": "application/json" } }) }), (error) => {
+    assert.match(error.safeMessage, /could not reach OpenAI/u);
+    return error.recovery === "retry-later";
+  });
+});
+
 test("models route lists the discovery catalog in order without a lease or provider call of its own", async () => {
   const models = [{ id: "gpt-7-nova", display_name: "GPT 7 Nova" }, { id: "gpt-6.1-sol", display_name: "GPT 6.1 Sol" }];
   const { handler, calls, tokenCalls } = fake(undefined, { discovery: fakeDiscovery(async () => ({ models, clientVersion: "0.161.0", checksEnabled: true })) });

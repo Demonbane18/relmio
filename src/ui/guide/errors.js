@@ -787,10 +787,10 @@ export const GUIDE_ERRORS = {
     },
     local_docker_download_failed: {
       title: "The download did not finish",
-      say: "Docker could not download a part of this setup, even after Relmio had tried several times.",
+      say: "Docker could not download a part of this setup.",
       steps: [
         "Check that other websites open, and that Docker has free disk space.",
-        "Then press Install again. Docker keeps the parts it already has.",
+        "Then try again. Docker keeps the parts it already has.",
         "If it keeps failing, wait an hour. Docker's download site may be busy, or it may limit your address.",
       ],
     },

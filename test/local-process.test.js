@@ -1241,15 +1241,23 @@ async function runDownload(args, failures, { timeoutMs = 600_000, tryMs = 0 } = 
   let tries = 0;
   const waits = [];
   const timeouts = [];
+  let endTry = null;
   const result = runLocalProcess({ file: "docker", args, cwd: "/tmp", timeoutMs }, {
     now: () => clock,
     wait: async (milliseconds) => { waits.push(milliseconds); clock += milliseconds; },
-    setTimer(_callback, milliseconds) { timeouts.push(milliseconds); return {}; },
+    // The first timer of a try is its time limit. A later one only waits for the process to end.
+    setTimer(callback, milliseconds) { if (!endTry) { endTry = callback; timeouts.push(milliseconds); } return {}; },
     clearTimer() {},
     spawnProcess() {
       const failure = failures[tries];
       tries += 1;
+      endTry = null;
       return createFakeChild((child) => {
+        if (tryMs > timeouts.at(-1)) {
+          clock += timeouts.at(-1);
+          endTry();
+          return;
+        }
         clock += tryMs;
         child.stdout.end("");
         child.stderr.end(failure ?? "");
@@ -1271,6 +1279,11 @@ test("a download that loses its connection is tried again, whatever the connecti
     "read tcp 10.0.0.2:51044->104.18.43.178:443: read: connection reset by peer",
     "dial tcp: lookup registry-1.docker.io: no such host",
     "received unexpected HTTP status: 503 Service Unavailable",
+    'Get "https://registry-1.docker.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)',
+    "dial tcp 104.18.43.178:443: connect: connection timed out",
+    "net/http: timeout awaiting response headers",
+    "http2: client connection lost",
+    "npm error code ERR_SOCKET_TIMEOUT",
     "npm error code ETIMEDOUT",
     "curl: (28) Connection timed out after 10001 milliseconds",
     "Temporary failure resolving 'deb.debian.org'",
@@ -1292,7 +1305,7 @@ test("a download that never gets through ends with a plain reason and nothing Do
   assert.ok(tries() > 1 && tries() < 10, String(tries()));
 });
 
-test("the tries of one download share its time limit", async () => {
+test("the tries of one download share its time limit, and the last one may run out of it", async () => {
   const { outcome, tries, timeouts } = await runDownload(DOWNLOADS[0], Array(50).fill("i/o timeout"), { timeoutMs: 60_000, tryMs: 25_000 });
   assert.equal(outcome.code, "local_docker_download_failed");
   assert.equal(tries(), timeouts.length);

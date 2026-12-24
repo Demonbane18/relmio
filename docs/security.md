@@ -270,7 +270,8 @@ conversational contract for a trusted local backend.
   recorded container and image. If the image is not the one Relmio built,
   status says so. Until the update has brought Relmio's own version back, that
   image gets no new ChatGPT or image sign-in, and Relmio does not start a stopped
-  one with the saved sign-in. What someone else built could still
+  one again. Signing out is the exception: it runs that image once to end the
+  saved sign-in. What someone else built could still
   run after they lost access to the server. This check notices changes. It
   cannot stop someone with root access to the server, who can already read what
   is stored there.

@@ -417,7 +417,8 @@ must also match its recorded container and image. Status reports `rebuilt` when
 the running or tagged image is not the one Relmio built, and `updating` with
 stage `missing` when the container was removed; the reviewed update resolves
 both. Until then a `rebuilt` sidecar gets no new ChatGPT or image sign-in, and a
-stopped one is neither read nor started. It can be updated while it is stopped.
+stopped one is not looked up or started again. It can be updated or signed out
+while it is stopped; signing out runs its image once to end the saved sign-in.
 A stopped sidecar starts with `--force-recreate`. Local n8n installs record the
 n8n container and network IDs in their ownership marker.
 

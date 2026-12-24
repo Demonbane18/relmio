@@ -490,7 +490,7 @@ fix for you.
 | `n8n_agents_module_off` | `N8N_DISABLED_MODULES` lists `agents`, which the n8n Assistant needs. | Remove it there and redeploy n8n yourself. |
 | `local_docker_env_override` | `DOCKER_HOST`, `DOCKER_CONTEXT` or another Docker setting overrides the selected local context. | Unset it and restart Relmio. |
 | `local_docker_context_unsupported` | The selected Docker context is not a local engine, or on Windows not `desktop-linux`. | Switch to the local context. |
-| `local_docker_download_failed` | Docker could not download a part of the setup, because the connection to Docker Hub or npm kept dropping. Relmio had already tried again for several minutes. | Check that other websites open, then press **Install** again. Docker keeps the parts it already has. If it keeps failing, wait an hour. |
+| `local_docker_download_failed` | Docker could not download a part of the setup. Most often the connection to Docker Hub or npm kept dropping, also after Relmio had tried again. | Check that other websites open and that Docker has free disk space, then try again on the same page. Docker keeps the parts it already has. If it keeps failing, wait an hour. |
 
 ## Local n8n stack
 

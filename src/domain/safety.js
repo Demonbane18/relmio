@@ -44,7 +44,7 @@ const safeCatalogField = value => typeof value === "string" &&
 
 export function safeSiwcCatalogFailure(error) {
   return {
-    error: "OpenAI did not send this account's model list.",
+    error: "This account's model list did not load.",
     status: Number.isInteger(error?.status) && error.status >= 400 &&
       error.status <= 599 ? error.status : 503,
     ...(safeCatalogField(error?.code) ? { code: error.code } : {}),

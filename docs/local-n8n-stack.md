@@ -152,9 +152,10 @@ explicit after removing Compose's incompatible `internal: true` flags; it does
 not publish any Assistant host ports.
 
 If the connection drops while Docker downloads the images, Relmio tries the same
-download again for several minutes. Docker keeps the parts it already
-has. If the download still fails, Relmio removes what it had started and keeps
-your choices, so you only press **Install** again.
+download up to eight more times. Docker keeps the parts it already has. If the
+download still fails, Relmio removes what it had started and keeps your choices,
+so you can try again on the same page. With a public link, you enter the ngrok
+token, name and password again.
 
 If ngrok rejects an otherwise well-formed token or reserved hostname during
 first startup while ngrok is enabled, Relmio rechecks ownership and removes

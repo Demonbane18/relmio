@@ -96,6 +96,12 @@ test('a request that OpenAI never answers ends with a reason a person can read',
     }, name);
     assert.equal(calls, tries, name);
   }
+  // Someone who leaves during a pause is not kept waiting for the next try.
+  const leaving = new AbortController(), started = performance.now();
+  const waiting = fetchSiwc('https://api.openai.com/v1/responses', {}, {}, { signal: leaving.signal,
+    fetchImpl: async (_url, { signal }) => { signal.throwIfAborted(); setTimeout(() => leaving.abort(new Error('The client left.')), 10); throw neverMade[Object.keys(neverMade)[0]](); } });
+  await assert.rejects(waiting, /The client left/u);
+  assert.ok(performance.now() - started < 150, 'the first pause alone takes 200 ms');
   const left = AbortSignal.abort(new Error('The client left.'));
   await assert.rejects(fetchSiwc('https://api.openai.com/v1/responses', {}, {}, { signal: left,
     fetchImpl: async (_url, { signal }) => { signal.throwIfAborted(); } }), error => error.safeMessage === undefined);

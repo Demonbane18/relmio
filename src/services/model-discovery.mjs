@@ -968,7 +968,7 @@ export async function runModelDiscoveryCli({ command, env = process.env, output 
     if (!matches(registrationId, ID) || !matches(runtimeId, ID)) throw invalidConfiguration();
     const getAccessToken = deps?.getAccessToken ?? session.getAccessToken;
     const discovery = createModelDiscovery({
-      storageRoot, registrationId, pinnedClientVersion: CODEX_CLI_VERSION, deps,
+      storageRoot, registrationId, pinnedClientVersion: CODEX_CLI_VERSION, deps: { ...deps, fetchImpl: session.reconnectingFetch(deps?.fetchImpl) },
       getLease: ({ signal } = {}) => getAccessToken({ storageRoot, registrationId }, { runtimeId, minValidityMs: 60_000, signal }),
     });
     result = await COMMANDS[command](discovery, budgetMs);

@@ -496,6 +496,31 @@ test("a failed install says what to do and keeps every choice", async () => {
   assert.equal(pending.el("local-siwc-recovery").querySelectorAll("select")[0].value, "registration_1");
 });
 
+test("Try again goes on with a setup that stopped partway, as Home does", async () => {
+  const stopped = { ...installed.model({ model: { state: "missing", id: "qwen3:0.6b", digest: null } }), "n8n-openai-oauth": { managed: true, state: "staged",
+    staging: { registrationId: "registration_1", installId: "a".repeat(32), stage: "build" }, actions: ["setup"] } };
+  const setUp = {
+    [CHATGPT]: (api) => readyChatgpt({ api }),
+    "n8n-local-model": (api) => openLocal({ intent: "n8n-local-model", api: { ...discovery(n8nFound()), ...plan(), ...api } }),
+  };
+  for (const [target, title] of [[CHATGPT, "Finish an earlier setup"], ["n8n-local-model", "Download the model again?"]]) {
+    let sent = false;
+    const page = await setUp[target]({
+      "GET /api/local/dashboard": () => dashboard(sent ? { [target]: stopped[target] } : {}),
+      "POST /api/local/install": () => { sent = true; throw failure("Docker could not download what this setup needs.", { status: 503, recovery: "retry-later" }); },
+      "POST /api/local/model/plan": ({ action }) => ({ reviewId: "0f0f0f0f-0000-4000-8000-000000000000", action, installId: "a".repeat(32), modelId: "qwen3:0.6b", endpoint: "http://n8n-local-model:11434/v1",
+        modelDigest: null, networkName: "n8n_default", containerName: "relmio-local-model", resourceBudget: { contextTokens: 8192, memoryBytes: 2147483648, cpus: 2 }, removeModelData: false }),
+    });
+    if (page.shows("#local-background-consent")) await page.press("#local-background-consent");
+    await page.press("Install");
+    assert.equal(page.title(), "The install did not finish", target);
+    const reviewed = page.requests.filter(({ path }) => path === "/api/local/plan").length;
+    await page.press("Try again");
+    assert.ok([page.title(), page.text(page.el("siwc-refresh"))].some((text) => text.includes(title)), `${target}: ${page.title()}`);
+    assert.equal(page.requests.filter(({ path }) => path === "/api/local/plan").length, reviewed, "the server refuses a second plan");
+  }
+});
+
 test("a second try that works leaves nothing of the first one's error", async () => {
   const { routes } = chatgpt();
   let answers = 0;

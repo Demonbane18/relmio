@@ -819,9 +819,10 @@ function validateTerminationGrace(milliseconds) {
 const DOWNLOAD_RETRY_DELAYS_MS = Object.freeze([2, 3, 5, 10, 10, 10, 10, 10].map((seconds) => seconds * 1_000));
 const CONNECTION_LOST = new RegExp([
   "TLS handshake timeout", "i/o timeout", "context deadline exceeded", "\\bEOF\\b", "connection reset", "no such host",
-  "network is unreachable", "no route to host", "HTTP status: 5\\d\\d",
+  "network is unreachable", "no route to host", "HTTP status: 5\\d\\d", "connection timed out", "client connection lost",
+  "request canceled while waiting for connection", "Client\\.Timeout", "timeout awaiting response headers",
   // npm, curl and apt inside a build.
-  "\\bE(?:TIMEDOUT|CONNRESET|AI_AGAIN|NOTFOUND|NETUNREACH)\\b", "curl: \\((?:6|7|18|28|35|52|56)\\)", "Temporary failure resolving",
+  "\\bE(?:TIMEDOUT|CONNRESET|AI_AGAIN|NOTFOUND|NETUNREACH)\\b", "ERR_SOCKET_TIMEOUT", "curl: \\((?:6|7|18|28|35|52|56)\\)", "Temporary failure resolving",
 ].join("|"), "iu");
 
 export async function runLocalProcess(spec, options = {}) {
@@ -834,7 +835,8 @@ export async function runLocalProcess(spec, options = {}) {
     if (!connectionLost()) return result;
     if (end - now() - delay < 1_000) break;
     await wait(delay);
-    result = await runOnce({ ...spec, timeoutMs: end - now() }, options);
+    // When the time runs out during a try, the lost connection before it stays the reason.
+    try { result = await runOnce({ ...spec, timeoutMs: end - now() }, options); } catch { break; }
   }
   if (!connectionLost()) return result;
   // Loaded only here: the ChatGPT sidecar's image has this file too, but not the list of messages.

@@ -2555,7 +2555,24 @@ element("secrets-continue").addEventListener("click", () => {
   clearError();
   openStep("install-panel");
 });
-element("install-review-again").addEventListener("click", () => { void reviewPlan(); });
+element("install-review-again").addEventListener("click", () => { void tryAgain(); });
+
+// ChatGPT, Codex and a private model keep what an install had done before it failed, and the server takes no
+// second plan for them. They go on there, as Home does. Everything else is reviewed again with the same choices.
+async function tryAgain() {
+  const { target } = state;
+  let unfinished;
+  await runSetup(async () => {
+    const snapshot = normalizeDashboardSnapshot(await api("/api/local/dashboard"));
+    unfinished = snapshot.services.find((service) => dashboardToWizardTarget(service.target) === target &&
+      (service.state === "staged" || connectionStatus(service).action === "retry-model"));
+    if (unfinished) state.dashboardSnapshot = snapshot;
+    else await requestPlan();
+  });
+  if (!unfinished) return;
+  const { action, row } = connectionStatus(unfinished);
+  await runDashboardAction(unfinished, action, row);
+}
 
 element("target-form").addEventListener("submit", (event) => {
   event.preventDefault();
