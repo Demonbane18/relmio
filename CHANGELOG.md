@@ -7,6 +7,10 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+## [0.27.2] - 2026-12-24
+
+Relmio 0.27.2 corrects the Windows ZIP archives on the release page.
+
 ### Fixed
 
 - **Windows ZIP archives on the release page** had Windows line endings in
@@ -2880,6 +2884,7 @@ local or VPS n8n deployments without requiring a ChatGPT sign-in.
 [0.11.0]: https://github.com/Demonbane18/relmio/compare/v0.10.0...v0.11.0
 [0.9.0]: https://github.com/Demonbane18/relmio/compare/v0.8.1...v0.9.0
 
+[0.27.2]: https://github.com/Demonbane18/relmio/compare/v0.27.1...v0.27.2
 [0.27.1]: https://github.com/Demonbane18/relmio/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/Demonbane18/relmio/compare/v0.26.2...v0.27.0
 [0.26.2]: https://github.com/Demonbane18/relmio/compare/v0.26.1...v0.26.2
