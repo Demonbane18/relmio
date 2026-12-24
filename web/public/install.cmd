@@ -81,7 +81,7 @@ if errorlevel 1 (
 )
 set "RELMIO_TEMPORARY_DIRECTORY=%RELMIO_CANDIDATE_DIRECTORY%"
 
-rem Official SHA-256 values of the Node.js 24.24.0 Windows archives (security release of 2026-12-09).
+rem Official SHA-256 values of this version's Windows archives. "npm run node:update" changes all three.
 set "RELMIO_NODE_VERSION=v24.24.0"
 set "RELMIO_ARCHIVE_NAME=node-%RELMIO_NODE_VERSION%-win-%RELMIO_NODE_ARCHITECTURE%.zip"
 set "RELMIO_EXPECTED_CHECKSUM="
@@ -194,8 +194,8 @@ for /f "tokens=1-3 delims=." %%A in ("%RELMIO_NODE_VERSION:~1%") do (
   set "RELMIO_NODE_MINOR=%%B"
   set "RELMIO_NODE_PATCH=%%C"
 )
-rem Floors from the Node.js security fixes of 2026-12-09 and, for 26, 2026-12-17. Only lines
-rem 24 and 26 are reused; raise both floors with each Node.js security release.
+rem The newest security fix of each Node.js line. Only lines 24 and 26 are reused.
+rem "npm run node:update" raises both with every fix.
 set "RELMIO_NODE_FLOOR="
 if "%RELMIO_NODE_MAJOR%"=="24" set "RELMIO_NODE_FLOOR=24.24.0"
 if "%RELMIO_NODE_MAJOR%"=="26" set "RELMIO_NODE_FLOOR=26.15.1"

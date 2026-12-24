@@ -16,6 +16,7 @@
 - Lint: `npm run lint`
 - Audit: `npm audit --audit-level=high`
 - Package preview: `npm pack --dry-run`
+- Node.js security fix: `npm run node:check`, then `npm run node:update` ([steps](docs/maintenance.md#when-nodejs-publishes-a-security-fix))
 
 ## Conventions
 

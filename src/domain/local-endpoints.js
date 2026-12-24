@@ -6,8 +6,8 @@ import packageManifest from "../../package.json" with { type: "json" };
 import { CODEX_CLI_VERSION } from "../services/model-discovery.mjs";
 
 export const GROK_BUILD_CLI_VERSION = "1.0.13";
-// Node.js base images patched by the security release of 2026-12-09, pinned to the
-// multi-arch index digest Docker Hub serves for each tag. Raise both with each release.
+// Node.js base images with the newest security fixes, pinned to the multi-arch index digest
+// Docker Hub serves for each tag. `npm run node:update` raises both.
 export const NODE_24_IMAGE = "node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202";
 export const NODE_22_IMAGE = "node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 // What earlier releases wrote into the files they generated: their version and the Grok image base,
@@ -474,8 +474,9 @@ export function createCodexChatRequirements() {
   });
 }
 
-// Relmio's own files are private to the person, and COPY keeps that mode. From 24.24.0 on, Node.js refuses
-// to start a program whose package.json it cannot read, so the service's user must own it.
+// Relmio's own files are private to the person, and COPY keeps that mode. Since the security release of
+// December 9, 2026, Node.js refuses to start a program whose package.json it cannot read, so the
+// service's user must own it.
 const CODEX_PACKAGE_COPY = "COPY --chown=node:node package.json package-lock.json ./";
 // A new volume takes this folder's mode, and the sign-in store refuses a folder that others can read.
 const CODEX_STORE_MODE = " \\\n    && chmod 0700 /home/node/.relmio-siwc";

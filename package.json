@@ -64,6 +64,8 @@
     "test:n8n-nodes": "node --test test/integration/n8n-nodes/*.test.js && node test/integration/n8n-nodes/run.mjs",
     "lint": "node scripts/check-syntax.js",
     "release:check": "node scripts/check-release-metadata.js",
+    "node:check": "node scripts/update-node.mjs --check",
+    "node:update": "node scripts/update-node.mjs",
     "check": "npm run lint && npm run release:check && npm test"
   },
   "dependencies": {

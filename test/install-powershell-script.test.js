@@ -211,7 +211,7 @@ printf "foreground=%s\\n" "\${RELMIO_FOREGROUND_WIZARD-unset}" >> "$RELMIO_TEST_
           { env },
         );
 
-        assert.match(stdout, /Using installed Node\.js v24\.24\.0 runtime/u);
+        assert.ok(stdout.includes("Using installed Node.js v24.24.0 runtime"), stdout);
         assert.match(stdout, /PREFERENCES:Continue\/Continue/u);
         assert.match(stdout, new RegExp(`FOREGROUND:${scenario.expectedRestoration}`, "u"));
         assert.deepEqual(
@@ -472,9 +472,9 @@ test("PowerShell installer refuses a latest-v24.x manifest older than the patche
     },
   );
 
-  assert.match(
+  assert.ok(
+    stdout.includes("ERROR:Relmio installer: The Node.js manifest offered v24.22.1, which is older than the patched 24.24.0."),
     stdout,
-    /ERROR:Relmio installer: The Node\.js manifest offered v24\.22\.1, which is older than the patched 24\.24\.0\./u,
   );
   assert.deepEqual((await readFile(downloadLog, "utf8")).trim().split(/\r?\n/u), [
     "https://nodejs.org/download/release/latest-v24.x/SHASUMS256.txt",

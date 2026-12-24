@@ -112,8 +112,6 @@ test("double-click launchers only install local dependencies and start the wizar
 
   for (const launcher of launchers) {
     assert.match(launcher, /versions\.node/);
-    assert.match(launcher, /\{ ?24: ?\[24, ?0\], ?26: ?\[15, ?1\] ?\}/);
-    assert.match(launcher, /Node\.js 24 \^?\(24\.24\.0 or newer\^?\) or Node\.js 26 \^?\(26\.15\.1 or newer\^?\)/);
     assert.match(launcher, /npm ci --ignore-scripts/);
     assert.match(launcher, /npm start/);
     assert.doesNotMatch(
@@ -285,7 +283,7 @@ test(
       return { status: result.status, output: result.stdout, npm: (await readFile(npmLog, "utf8")).trim().split("\n") };
     }
 
-    for (const version of ["24.24.0", "24.25.1", "26.15.1", "26.16.0"]) {
+    for (const version of ["24.24.0", "24.99.1", "26.15.1", "26.99.0"]) {
       const { status, npm, output } = await launch(version);
       assert.equal(status, 0, `${version}: ${output}`);
       assert.equal(npm.at(-1), "start", version);
@@ -383,7 +381,7 @@ test("trusted publishing uses short-lived GitHub OIDC credentials", async () => 
   assert.match(workflow, /contents: read/u);
   assert.match(workflow, /id-token: write/u);
   assert.match(workflow, /environment: npm/u);
-  assert.match(workflow, /node-version: "24\.24\.0"/u);
+  assert.ok(workflow.includes('node-version: "24.24.0"'));
   assert.match(workflow, /npm@11\.13\.0/u);
   assert.match(workflow, /npm run package:build -- \.release/u);
   assert.match(workflow, /npm publish/u);

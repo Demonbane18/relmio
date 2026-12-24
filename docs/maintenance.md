@@ -374,13 +374,11 @@ companions, so plan how they stay manageable before you make it.
 
 ### Node.js security floors and base images
 
-Relmio follows the Node.js security releases. The current floors are Node.js 24
-(24.24.0 or newer), from the
-[2026-12-09 security release](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases),
-and Node.js 26 (26.15.1 or newer), from the
-[2026-12-17 `JSON.parse` fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
-Check that page as well as the release index, which does not flag 26.15.1 as a
-security release. The hosted
+Relmio follows the Node.js security releases. It accepts Node.js 24 (24.24.0 or
+newer) and Node.js 26 (26.15.1 or newer), the newest security fix of each line.
+The newest advisory they cover is
+<https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability>.
+The hosted
 installers, both Start Wizard launchers, `engines.node` and the `relmio`
 startup warning use the same rule. Other release lines, including end-of-life
 25, line 22 and unreleased majors, are not reused. The installers check only
@@ -414,25 +412,34 @@ Ownership checks remain separate from that warning, as described in
 The other targets in the table do not carry this freshness fact; follow their
 listed update steps even if their status has no warning.
 
-To raise the floors after a Node.js security release:
+### When Node.js publishes a security fix
 
-1. Read the advisory and each linked release post on
-   [nodejs.org](https://nodejs.org/en/blog/vulnerability) and pick the newest
-   patched version on lines 24 and 26 (and 22 for the SuperGrok images).
-2. Change the floors in `web/public/install.sh`, `install.ps1`, `install.cmd`,
-   both Start Wizard launchers, `src/cli.js` and `engines.node`, and the
-   installer manifest messages.
-3. Pin the new Node.js 24 Windows archives in `install.cmd` with the SHA-256
-   values from that release's official `SHASUMS256.txt`.
-4. Resolve each new `node:<version>-bookworm-slim` tag to its OCI index digest
-   from the registry, confirm `linux/amd64` and `linux/arm64` entries, and update
-   `NODE_24_IMAGE`, `NODE_22_IMAGE` and the Claude companion `Dockerfile`.
-5. Pin the CI, publish and package-manager workflows to the new Node.js 24.
-   Update the separate Linux root test job for Node.js 26 when its floor changes.
-6. Keep the version and base of the earlier entries in `PREVIOUS_RELEASES`, and
-   add `node-base` to the security rebuild reasons of any entry that lacks it.
-   The release that ships the new base adds its own entry with the new
-   `NODE_22_IMAGE` and no `node-base` reason.
+The **Node.js security** workflow looks for a new
+[advisory](https://nodejs.org/en/blog/vulnerability) or security release every
+day and opens an issue. `npm run node:check` gives the same answer here.
+
+1. Read the advisory. Node.js often announces a fix some days before its
+   release. Go on when the release is out.
+2. Run `npm run node:update`. It takes the newest security releases of Node.js
+   22, 24 and 26 from nodejs.org, the digests of the Docker images and the
+   checksums of the Windows archives. Then it changes the installers, launchers,
+   images, workflows, tests and guides. If something is missing, for example
+   because Docker Hub does not have the image yet, it changes nothing and says so.
+   When an advisory names a version that the command does not find, add it:
+   `npm run node:update -- <version>`.
+3. Add a line to `CHANGELOG.md` and run `npm run check`. A test fails if any
+   file still names another Node.js version.
+4. Publish a release. npm, the website's installers and the packages use the new
+   versions from then on. Installed connections get their new base as the table
+   above describes.
+5. n8n's image has its own Node.js. When n8n has released the fix, raise
+   `LOCAL_N8N_PINS` for **n8n on this computer**, and update your own n8n.
+
+The command keeps records: `CHANGELOG.md`, files and lines with a date like
+2026-12-09, and what earlier releases were built on. It adds `node-base` to the
+rebuild reasons of every entry in `PREVIOUS_RELEASES` when an image gets a new
+base. The release that ships it adds its own entry with the new `NODE_22_IMAGE`
+and no `node-base` reason.
 
 ## Recheck OpenAI sources
 
