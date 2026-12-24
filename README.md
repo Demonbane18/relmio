@@ -40,7 +40,7 @@ of Terms compliance. The
 SuperGrok path. SpaceXSI (xAI) has not approved it, and whether its terms allow
 this use is unresolved.
 
-Relmio 0.27.1 is the current stable release. Its wizard asks one question per
+Relmio 0.27.2 is the current stable release. Its wizard asks one question per
 screen. Installed ChatGPT connections can get a new sign-in, an update or a
 repair in place, and keep their key. It is available through npm `latest` and
 the hosted installers.
@@ -79,7 +79,7 @@ npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 Run this from your home directory or another trusted folder. `--maxsockets=1`
 keeps npm to one connection. Some networks stall its default of up to 15.
 
-`@latest` selects stable 0.27.1, including the setup guide. Hosted
+`@latest` selects stable 0.27.2, including the setup guide. Hosted
 installers use the same stable default.
 
 
