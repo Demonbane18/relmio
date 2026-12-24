@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { assertUnixLineEndings } from "../scripts/build-npm-package.js";
 import {
   buildWingetPortablePackage,
   createDeterministicZip,
@@ -384,6 +385,17 @@ test("portable ARM64 package accepts the versioned release archive", async (t) =
   assert.deepEqual(entries.get("relmio.exe"), createPe(0xaa64));
   assert.deepEqual(entries.get("runtime/node.exe"), createPe(0xaa64));
   assert.equal(entries.has("app/node_modules/relmio/src/cli.js"), true);
+});
+
+test("packaging refuses text files with Windows line endings, which stop scripts on a Linux server", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "relmio-line-endings-"));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  // A PNG signature holds these two bytes, and that is fine.
+  await writeFixture(join(directory, "src", "ui", "icon.png"), Buffer.from("89504e470d0a1a0a0000000d", "hex"));
+  await writeFixture(join(directory, "src", "templates", "login.sh"), "#!/bin/sh\nset -eu\n");
+  await assertUnixLineEndings(directory);
+  await writeFixture(join(directory, "src", "templates", "login.sh"), "#!/bin/sh\r\nset -eu\r\n");
+  await assert.rejects(assertUnixLineEndings(directory), /login\.sh has Windows line endings/u);
 });
 
 test("portable packaging rejects a mismatched Windows executable architecture", () => {

@@ -7,6 +7,14 @@ checks the registry separately after publication.
 
 ## Unreleased
 
+### Fixed
+
+- **Windows ZIP archives on the release page** had Windows line endings in
+  Relmio's own files. Relmio copies some of them to your server, where the
+  Claude sign-in script then stopped at its first command. The archives now hold
+  the same Relmio files as the npm package. The normal install commands were not
+  affected.
+
 ## [0.27.1] - 2026-12-24
 
 Relmio 0.27.1 corrects a wrong message at the end of a Claude sign-in on a
