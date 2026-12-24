@@ -6,12 +6,13 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { collectSiwcRuntimeAssets } from "../src/services/siwc-runtime-assets.js";
@@ -77,6 +78,19 @@ async function copyPublishEntry({ entry, stagingDirectory, unpublished }) {
   });
 }
 
+// Relmio copies some of these files unchanged to Linux servers, where a shell script with Windows
+// line endings stops at its first command. Like Git, a NUL byte near the start marks a binary file.
+export async function assertUnixLineEndings(directory) {
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const contents = await readFile(path);
+    if (!contents.subarray(0, 8000).includes(0) && contents.includes("\r\n")) {
+      throw new Error(`${relative(directory, path)} has Windows line endings. Package a checkout that follows .gitattributes.`);
+    }
+  }
+}
+
 export async function stageNpmPackage(stagingDirectory) {
   const packageJson = JSON.parse(
     await readFile(join(sourceRoot, "package.json"), "utf8"),
@@ -102,6 +116,7 @@ export async function stageNpmPackage(stagingDirectory) {
   await writeFile(join(stagingDirectory, "src", "services", "siwc-runtime-lock.json"), packageLock, {
     mode: 0o644,
   });
+  await assertUnixLineEndings(stagingDirectory);
 
   return packageJson;
 }
