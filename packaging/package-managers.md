@@ -60,6 +60,10 @@ npm/npx), the npm-package contents, and the production dependency tree. The
 launcher always invokes the bundled `runtime\node.exe`, preserving Relmio's
 Windows `npx` resolution relative to `process.execPath`.
 
+Relmio's own files in the ZIP keep Unix line endings, because Relmio copies some
+of them to Linux servers. `.gitattributes` sets this for Windows checkouts, and
+the build refuses a text file with Windows line endings.
+
 Build one ZIP per architecture from checksum-verified official Node.js runtime
 archives. The output names are fixed:
 
