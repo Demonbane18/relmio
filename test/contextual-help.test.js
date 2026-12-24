@@ -16,7 +16,7 @@ test("help follows the actual permission, notice, ownership and preview prerequi
     [{ accountState: "plan-active", usageLimited: true, noticePending: true }, "usage-limit", "[data-siwc=usage]"],
     [{ accountState: "reauthorize" }, "sign-in-again", "[data-siwc=return]"],
     [{ accountState: "signed-out" }, "sign-in-again", "[data-siwc=return]"],
-    [{ accountState: "transferred", noticePending: true }, "ownership-transferred", "[data-siwc=recover]"],
+    [{ accountState: "transferred", noticePending: true }, "ownership-transferred", "[data-siwc=return]"],
     [{ accountState: "handoff-pending" }, "ownership-pending", "[data-siwc=recover]"],
     [{ accountState: "host-unavailable" }, "ownership-host", "[data-siwc=new]"],
     [{ accountState: "identity-only", preview: true }, "preview", "[data-siwc=state]"],

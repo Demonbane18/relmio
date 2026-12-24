@@ -191,7 +191,7 @@ async function api(path, body = {}, method = "POST") {
   let response;
   try {
     response = await fetch(path, {
-      method, credentials: "omit", mode: "same-origin", redirect: "error", cache: "no-store",
+      method, credentials: "omit", redirect: "error", cache: "no-store",
       headers: { "Content-Type": "application/json", "X-Setup-Token": token },
       ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
     });

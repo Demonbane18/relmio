@@ -19,6 +19,10 @@ and verified subject. A new registration remains separate even when it has the
 same email. If sign-in succeeds without the ChatGPT plan scope, identity stays
 connected but model access remains disabled.
 
+This covers accounts saved on this computer. A connection that is already
+installed keeps its own sign-in; see
+[Refresh the sign-in of an installed connection](#refresh-the-sign-in-of-an-installed-connection).
+
 If plan use was paused locally, re-enable it only if the selected registration
 still has the provider grant. The first-use plan notice must be acknowledged
 before model access. **Manage usage** opens ChatGPT's usage settings.
@@ -104,18 +108,51 @@ This describes the local migration path only. VPS legacy migration has its own
 reviewed state and is not provider-approved by these controls. The current
 source check records the separate, unresolved VPS token-storage question.
 
+## Refresh the sign-in of an installed connection
+
+An installed connection renews its own ChatGPT sign-in. If OpenAI stops
+accepting it, or Relmio cannot confirm that a renewal worked, you sign in once
+more. For a sidecar on a server, follow
+[Refresh the ChatGPT sign-in](vps-and-n8n.md#refresh-the-chatgpt-sign-in).
+
+On this computer, the dashboard shows **Sign-in needed** for a running ChatGPT
+sidecar, Codex endpoint or Codex Chat Adapter:
+
+1. Select the connection and choose **Refresh ChatGPT sign-in**. The same
+   button is in its **Installed ChatGPT account** panel.
+2. The dialog names the account. Choose **Sign in and refresh**.
+3. Sign in with the same ChatGPT account and choose the same workspace.
+
+Relmio saves the new sign-in only in the installed connection. The connection
+keeps its Relmio app in ChatGPT and its Relmio key, so n8n and your clients need
+no change. A running connection keeps running.
+
+A stopped or signed-out connection shows **Stopped**. Choose **Inspect stopped
+owner**, confirm the inspection in the panel, then choose **Refresh ChatGPT
+sign-in** there. The connection starts again afterwards. If it also misses
+security fixes, Relmio reports `local_security_rebuild_required`:
+[update the connection](#update-a-chatgpt-connection-on-this-computer) first,
+then refresh.
+
+If you sign in with another ChatGPT account, Relmio refuses with
+`siwc_account_mismatch` and changes nothing. If only plan use is paused, choose
+**Use ChatGPT plan** instead.
+
 ## Sign out or disable plan use on an installed target
 
-Choose **Manage account** for the installed Codex or n8n target. Relmio
-re-attests the owned installation and stops the exact service before changing
-the selected registration. If the process cannot be confirmed stopped, the
-account operation does not proceed.
+On this computer, choose **Manage ChatGPT sign-out** or **Pause ChatGPT plan**
+for the installed Codex or n8n target. On a VPS, open **Manage the installed
+ChatGPT session**. Relmio re-attests the owned installation and stops the exact
+service before changing the selected registration. If the process cannot be
+confirmed stopped, the account operation does not proceed.
 
 After **Pause plan use**, you have five minutes to confirm **Use ChatGPT
 plan** or **Sign out and revoke** without another stopped-owner inspection.
-On a VPS, reconnect and check the same destination first. Resuming an n8n
-sidecar still requires approval for background use. A runtime marked
-**Replace with this version** must be replaced before plan use can resume.
+On a VPS, the wizard stays connected for this. Resuming an n8n sidecar still
+requires approval for background use. On this computer, a connection that
+misses security fixes must be
+[updated](#update-a-chatgpt-connection-on-this-computer) before plan use can
+resume.
 
 Sign-out attempts provider revocation and clears local access, refresh, and ID
 tokens. The account mapping remains. The result distinguishes confirmed,
@@ -127,16 +164,31 @@ provider-side deletion.
 
 ## Replace the account on an installed target
 
-Choose **Sign out and revoke** on the installed account. Pausing plan use
-alone does not allow replacement. On this computer, choose **Review
-replacement with a fresh account**. Sign in with a new SIWC registration,
-allow plan use and acknowledge the plan notice if asked.
+Use this to move an installed connection to another ChatGPT account. You do not
+need it to [renew a sign-in](#refresh-the-sign-in-of-an-installed-connection)
+or to get a [newer version](#update-the-runtime).
+
+1. Approve the sign-out and choose **Sign out and revoke** on the installed
+   account. Pausing plan use alone does not allow replacement. The connection
+   is unavailable until the replacement finishes.
+2. Choose **Review replacement with another account**. Select the other saved
+   account or add it, allow plan use and acknowledge the plan notice if asked.
+   On a VPS, choose **Check the server** again if you had to sign in first.
+3. Review the replacement plan and confirm it separately.
+4. Copy the new one-time Relmio key into your n8n OpenAI credential, and into
+   the Assistant's API key if you use it, or into your client. The old key no
+   longer works.
 
 Relmio keeps the sign-out review for 15 minutes so you can finish sign-in.
 It checks that the same installation is still stopped before showing the
-replacement plan. On a VPS, reconnect to the same server, container and
-network. If the review expires, inspect the stopped owner again. Review the
-replacement plan and confirm it separately.
+replacement plan. On a VPS, the server, container and network must be the same.
+If the review expires, inspect the stopped owner again.
+
+An account you add gets its own Relmio app in ChatGPT, and usage settings from
+the old app do not carry over. The FAQ explains
+[how to remove an app you no longer use](faq.md#why-do-i-see-several-relmio-apps-in-chatgpt).
+The replacement cannot use the old image sign-in; see
+[Image sign-in after replacement](vps-and-n8n.md#image-sign-in-after-replacement).
 
 The old registration mapping and any Codex history or credential volumes remain
 preserved separately and offline; only the new registration is activated after
@@ -153,13 +205,17 @@ target and retained data; Relmio does not restore the old account automatically.
   and follow the shown retry-later action. A partial answer is not success.
 - **Token discovery fails before refresh:** no refresh POST was sent, so the
   session is unchanged; retry later as shown.
+- **OpenAI could not be reached for a refresh:** Relmio tries again while no
+  connection was made. If none succeeds, nothing was sent and the saved sign-in
+  is unchanged; retry later.
 - **Refresh POST returns 503 `temporarily_unavailable`:** the pre-refresh
   session is restored and Relmio reports retry-later. This assumes OpenAI did
   not rotate the refresh token, which OpenAI does not document.
 - **Refresh POST returns another error, or its network outcome is
   uncertain:** plan use is frozen before the POST. Protected token bytes may
   remain, but the old refresh token is never retried. Complete a fresh SIWC
-  sign-in for the same registration before model use.
+  sign-in for the same registration before model use. For an installed
+  connection, that is **Refresh ChatGPT sign-in**.
 - **Refresh response cannot be verified:** replacement tokens remain frozen
   with no access lease until successful authentication. `invalid_grant` clears
   unusable tokens and requires reauthorization.
@@ -180,12 +236,38 @@ not replace a running sidecar. Do not apply old Dockerfile or Compose snippets
 from the former credential-copy guide to an existing installation.
 
 For local endpoints, select the exact target and use the dashboard's reviewed
-management action. For VPS, confirm the SSH host fingerprint before
-authentication, review the selected server identity, and give a separate
-final confirmation for remote writes. Never publish port `10531` or change
-the existing n8n service to recover the sidecar. To rebuild an installed VPS
-ChatGPT sidecar from the current version, follow
+management action. ChatGPT connections are
+[updated in place](#update-a-chatgpt-connection-on-this-computer). For VPS,
+confirm the SSH host fingerprint before authentication, review the selected
+server identity, and give a separate final confirmation for remote writes.
+Never publish port `10531` or change the existing n8n service to recover the
+sidecar. To rebuild an installed VPS ChatGPT sidecar from the current version,
+follow
 [Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar).
+
+### Update a ChatGPT connection on this computer
+
+This works for the ChatGPT sidecar, the Codex endpoint and the Codex Chat
+Adapter:
+
+1. On the dashboard, select the connection and choose **Update this
+   connection**. The button is there when an update is due. A running
+   connection also shows **Update available** or **Security update needed**.
+2. Select **I approve rebuilding and restarting only this Relmio companion.**,
+   then choose **Update this connection**. Keep the page open; it takes a few
+   minutes.
+
+Relmio builds an image from this version's files and restarts only that
+companion. The sign-in, the Relmio key and n8n stay as they are. A stopped
+companion is updated and stays stopped. An ended ChatGPT sign-in does not block
+the update; refresh it afterwards.
+
+If a step fails, Relmio tries to put the old version back and says whether that
+worked. If it could not, or if the update was interrupted, for example because
+Docker stopped, the dashboard shows
+**Needs recovery** or still offers the update. Start Docker and choose **Update
+this connection** again to finish it. Until then, plan use cannot resume and
+you cannot create a new Relmio key for a Codex endpoint.
 
 ### Companions after a Relmio upgrade
 
@@ -201,13 +283,14 @@ Passing that check does not make the companion's runtime current. Relmio
 local ChatGPT sidecar also included `ws` versions below 8.23.4, which lack
 denial-of-service fixes. SuperGrok does not include `ws`.
 
-The dashboard marks affected companions as **Replace with this version**.
+The dashboard marks an affected ChatGPT connection as **Security update
+needed** and other affected companions as **Replace with this version**.
 Follow the steps in
 [Node.js security floors and base images](#nodejs-security-floors-and-base-images).
 Sign-out, key rotation and removal stay available where supported while the
 runtime image is present. Relmio never stops the companion on its own.
 Relmio does not resume plan use on an affected Codex companion or local ChatGPT
-sidecar until it is replaced.
+sidecar until it is updated.
 
 Credential and account maintenance for both local Codex endpoints, both local
 SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
@@ -269,8 +352,8 @@ If the image is also gone, helpers stop with `local_image_missing`. They do
 not repair it by building old files.
 For Codex, use the separately reviewed
 [missing-image recovery](local-endpoints.md#recover-a-schema-3-codex-installation-with-no-image).
-Fresh setup and reviewed replacement are separate operations that build this
-release's generated runtime.
+Fresh setup, **Update this connection** and reviewed replacement are separate
+operations that build this release's generated runtime.
 
 A Claude companion keeps the Claude Code release it was built with. The
 dashboard and VPS page flag older companions that lack the security fix.
@@ -314,7 +397,7 @@ with until it is rebuilt:
 | Companion | How it gets the patched base |
 | --- | --- |
 | ChatGPT sidecar on a VPS | **Review sidecar update**. The sign-in and key stay. |
-| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Sign out and revoke**, then **Review replacement with a fresh account**, or remove it and set it up again. n8n or the client needs the new key. If Relmio cannot confirm revocation, disconnect the old connection in ChatGPT under Settings, Security and login. |
+| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Update this connection**. The sign-in and key stay. |
 | SuperGrok (Grok Build) on this computer | Set it up again on **Set up on this computer**. The Grok sign-in stays; clients need the new key. |
 | SuperGrok for n8n on this computer or a VPS | Remove it and set it up again, then sign in to Grok and give n8n the new key. |
 | Claude on a VPS | **Replace companion and key**. The Claude login stays. |
@@ -470,8 +553,9 @@ After an n8n upgrade:
 3. Retry the OpenAI credential.
 4. Verify one simple OpenAI Chat Model prompt.
 
-If the network ID changed, Relmio will not adopt the replacement. On the
-original Docker host, you can still remove an owned local companion. The
+On a VPS, the ChatGPT sidecar joins a new network of the same name when it
+starts again. On this computer, Relmio will not adopt a network whose ID
+changed. On the original Docker host, you can still remove an owned local companion. The
 ChatGPT sidecar must already be signed out. Do not edit the ownership marker
 or rebuild n8n to repair the sidecar.
 

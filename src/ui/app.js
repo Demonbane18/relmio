@@ -1,4 +1,4 @@
-import { accountUiState, createSiwcControls, createSiwcRecovery, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText } from "./siwc-controls.js";
+import { accountUiState, createSiwcControls, createSiwcRecovery, createSiwcRefresh, normalizeSiwcAccount, prepareSiwcBrowser, siwcErrorFromResponse, siwcErrorText, waitForSignIn } from "./siwc-controls.js";
 import { bindWizardNavigation, flashCopied, readWizardSession, showInstallSuccess, whenVisible } from "./session.js";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearFieldError, createCredentialSshGuard, findingError, markRejectedField, renderNextStep, sameSshIdentity, showConnectFindings, supportsServerHosting, topFinding } from "./ssh-form.js";
 import { initWizardTopbar } from "./topbar.js";
@@ -20,7 +20,6 @@ const state = {
   oauthLoginGeneration: 0,
   oauthLoginWindow: null,
   integrationKind: "sidecar",
-  vpsSignInRefresh: null,
   operationBusy: false,
   operationAllowedSelector: null,
   operationButton: null,
@@ -454,35 +453,6 @@ function blockOAuthRetry() {
   loginButton.disabled = true;
 }
 
-// The server ends an unfinished attempt at its own deadline and reports it as an error.
-async function waitForOAuthCompletion(expectedAttemptId) {
-  for (let attempt = 0; ; attempt += 1) {
-    const result = await api("/api/oauth/status");
-    if (result.retryBlocked === true) {
-      const error = siwcErrorFromResponse(result, result.upstreamStatus ?? 409);
-      error.oauthRetryBlocked = true;
-      throw error;
-    }
-    if (result.attemptId !== expectedAttemptId) {
-      throw new Error(
-        "The ChatGPT sign-in was replaced by a newer attempt. Start again.",
-      );
-    }
-    if (result.status === "success") {
-      return;
-    }
-    if (result.status === "error") {
-      const error = siwcErrorFromResponse(result, result.upstreamStatus ?? 400);
-      error.oauthRetryBlocked = result.retryBlocked === true;
-      throw error;
-    }
-    if (result.status === "cancelled") {
-      throw new Error("ChatGPT sign-in was stopped. Start again.");
-    }
-    await delay(attempt < 40 ? 250 : 1_000);
-  }
-}
-
 async function recoverPendingOAuthAttempt() {
   let loginGeneration = null;
   try {
@@ -514,7 +484,7 @@ async function recoverPendingOAuthAttempt() {
         loginLink.removeAttribute("href");
         setOAuthStopControlVisible(true);
         updateOperationLabel("Reconnecting to ChatGPT sign-in…");
-        await waitForOAuthCompletion(attemptId);
+        await waitForSignIn(api, attemptId);
         if (state.oauthLoginGeneration !== loginGeneration) {
           return { pending: true, status: null };
         }
@@ -1062,7 +1032,6 @@ function resetVpsOwner() {
   element("vps-owner-inspect").hidden = true;
   element("vps-owner-replace").hidden = true;
   element("vps-owner-refresh-row").hidden = true;
-  element("vps-owner-refresh-next").hidden = true;
   element("vps-owner-confirm").checked = false;
   element("vps-owner-background-confirm").checked = false;
   renderVpsOwnerUpdate(null);
@@ -1092,6 +1061,7 @@ const siwc = createSiwcControls({
   },
   onError: showError,
 });
+const siwcRefresh = createSiwcRefresh({ root: element("siwc-refresh"), api });
 element("vps-siwc").querySelector('[data-siwc="recover"]').addEventListener("click", () => {
   if (state.operationBusy) return;
   showVpsRecovery();
@@ -1099,11 +1069,13 @@ element("vps-siwc").querySelector('[data-siwc="recover"]').addEventListener("cli
   setMessage("Verify the destination server, then open recovery beside its installed account controls.");
 });
 
+const planReady = (account) => accountUiState(account) === "plan-active" && !account.needsPlanWelcome;
+
 function renderAuthStatus(account, { fresh = false } = {}) {
   const mode = accountUiState(account);
   const welcomePending = mode === "plan-active" && account.needsPlanWelcome === true;
   const usageLimited = siwc.isUsageLimited();
-  const ready = mode === "plan-active" && !welcomePending && !usageLimited;
+  const ready = planReady(account) && !usageLimited;
   const indicator = element("auth-indicator");
   indicator.classList.toggle("ready", ready);
   element("auth-updated").hidden = true;
@@ -1113,7 +1085,7 @@ function renderAuthStatus(account, { fresh = false } = {}) {
       : welcomePending ? "Review the plan notice"
         : mode === "identity-only" ? "Connected for identity"
           : mode === "plan-paused" ? "Plan use paused"
-            : mode === "transferred" ? "Owned by the installation"
+            : mode === "transferred" ? "This account runs on your server"
               : mode === "handoff-pending" ? "Transfer needs review"
                 : mode === "reauthorize" ? "Sign in again"
                   : "ChatGPT sign-in needed";
@@ -1126,20 +1098,21 @@ function renderAuthStatus(account, { fresh = false } = {}) {
         : welcomePending
           ? "Read the ChatGPT plan notice and choose Got it before reviewing a model installation."
           : mode === "identity-only"
-            ? "Identity is verified. Choose Allow ChatGPT plan use and review the separate consent before Check the server."
+            ? "Identity is verified. Choose Allow ChatGPT plan use and review the separate consent before a new setup."
             : mode === "plan-paused"
               ? "Plan permission is granted, but plan use is paused. Choose Use ChatGPT plan if you want to continue with this account."
               : mode === "host-unavailable"
-                ? "This registration belongs to another host or runtime. Choose Continue with ChatGPT to connect an account here."
+                ? "This registration belongs to another host or runtime. Choose Use another ChatGPT account to connect one here."
             : mode === "transferred"
-              ? "Use the installed owner's controls to manage this session; start a fresh registration for another installation."
+              ? "Press Check the server to update it or to refresh its ChatGPT sign-in there."
               : mode === "handoff-pending"
                 ? "No plan request is allowed until destination ownership is resolved."
-                : "Continue with ChatGPT or select a different registration above.";
+                : "Already set up on your server? Press Check the server; you do not need a new sign-in here. For a new setup, sign in with ChatGPT first.";
   element("signin-next").hidden = false;
-  element("signin-next").disabled = !ready;
-  // One primary button: Check the server leads only once it can be used.
-  element("signin-next").classList.toggle("rm-button--primary", ready);
+  // An installed connection is managed on its server, so the check never waits for a sign-in here.
+  element("signin-next").disabled = siwc.isPreview() && !ready;
+  // One primary button: Check the server leads once this page has nothing left to ask for.
+  element("signin-next").classList.toggle("rm-button--primary", ready || mode === "transferred");
   const helpButton = element("signin-help");
   if (helpButton) helpButton.hidden = ready && !siwc.isPreview();
 }
@@ -1485,7 +1458,8 @@ function renderDiscovery({ discovery, networks }) {
     })),
     (discovery.containers.find((container) => container.recommended === true) ?? discovery.containers[0]).name,
   );
-  renderIntegrationManagement();
+  // This may be another server, so an owner read before does not count here.
+  resetVpsOwner();
   showStep(3);
   renderNetworks(networks);
   queueVpsOwnerCheck();
@@ -1540,7 +1514,7 @@ element("login-button").addEventListener("click", async (event) => {
         state.oauthAttemptId = attemptId;
         selectChatGptSetup({ focus: false });
         setOAuthStopControlVisible(true);
-        await waitForOAuthCompletion(attemptId);
+        await waitForSignIn(api, attemptId);
         if (state.oauthLoginGeneration !== loginGeneration) {
           return undefined;
         }
@@ -1552,17 +1526,12 @@ element("login-button").addEventListener("click", async (event) => {
           "Finish sign-in on the ChatGPT sign-in page Relmio opened. The selected registration changes only after verified identity. Keep this page open or use Stop.",
       },
     );
-    if (!status || state.oauthLoginGeneration !== loginGeneration) {
-      if (state.oauthLoginGeneration === loginGeneration) abandonVpsSignInRefresh();
-      return;
-    }
+    if (!status || state.oauthLoginGeneration !== loginGeneration) return;
     loginLink.hidden = true;
     loginLink.removeAttribute("href");
     renderAuthStatus(status, { fresh: true });
-    finishVpsSignInRefresh(intent, status);
   } catch (error) {
     if (state.oauthLoginGeneration === loginGeneration) {
-      abandonVpsSignInRefresh();
       if (error.oauthRetryBlocked === true) {
         blockOAuthRetry();
       }
@@ -2003,7 +1972,6 @@ element("install-button").addEventListener("click", async (event) => {
     const verifiedCatalog = assistant || result.readiness === "verified";
     invalidateReviewedPlan();
     if (!assistant) {
-      state.vpsSignInRefresh = null;
       element("result-url").textContent = result.baseUrl;
       element("result-key").textContent = result.clientCredential;
       element("result-account").textContent =
@@ -2117,14 +2085,16 @@ element("manage-vps-integration").addEventListener("click", () => {
   element("vps-owner-check").click();
 });
 
+// Another account takes over through the reviewed replacement. Choosing it comes first, so a saved
+// account is used before a new one is added in ChatGPT.
 element("refresh-vps-chatgpt").addEventListener("click", () => {
   clearError();
   state.integrationKind = "sidecar";
   element("manage-vps-sidecar").checked = true;
   renderIntegrationManagement();
   sshSession.refreshHostReport();
-  state.loginIntent = { purpose: "sign-in" };
-  element("login-button").click();
+  selectChatGptSetup();
+  setMessage("Choose or add the other ChatGPT account, then press Check the server. Sign out the installed account there and review the replacement.");
 });
 
 element("result-model-picker").addEventListener("change", (event) => {
@@ -2139,40 +2109,43 @@ element("result-model-picker").addEventListener("change", (event) => {
 // writes; every write keeps its own review and confirmation.
 const SIDECAR_ACTIONS = Object.freeze({
   plan: "Review the exact plan",
+  "sign-in": "Sign in with ChatGPT",
   update: "Review sidecar update",
   finish: "Finish sidecar update",
   recover: "Open recovery",
   manage: "Open installed sidecar",
   refresh: "Refresh ChatGPT sign-in",
   replace: "Review replacement",
-  "sign-out": "Continue sign-in refresh",
 });
 const SIDECAR_REFUSALS = new Set(["vps_sidecar_owned", "vps_sidecar_updating", "vps_sidecar_staged", "vps_sidecar_partial"]);
-// Leave a minute for the server check. A replacement can include a ten-minute
-// sign-in after sign-out. The refresh flow already signed in before stopping.
-const recentOwnerReview = (time, owner) => {
-  const needsSignIn = owner?.account?.session === "signed-out" &&
-    state.vpsSignInRefresh?.registrationId !== owner.registrationId;
-  return time > Date.now() - (needsSignIn ? 14 : 4) * 60_000;
-};
+// Leave a minute for the server check. A replacement can include a ten-minute sign-in after sign-out.
+const recentOwnerReview = (time, owner) =>
+  time > Date.now() - (owner?.account?.session === "signed-out" ? 14 : 4) * 60_000;
 
-function sidecarRoute(owner, selected, refresh) {
+// The installed account can be signed in here as well, for another connection. The server refuses it as its own replacement.
+const canReplace = (owner, selected) => planReady(selected) && selected.registrationId !== owner?.registrationId;
+
+function sidecarRoute(owner, selected) {
+  const session = owner?.account?.session;
   switch (owner?.state) {
     case "owned":
-      if (refresh?.registrationId === owner.registrationId && refresh.newRegistrationId &&
-        selected?.registrationId === refresh.newRegistrationId && accountUiState(selected) === "plan-active" &&
-        !selected.needsPlanWelcome) return "sign-out";
-      return owner.account?.session === "reauthorize" ? "refresh" : "update";
+      // A new sign-in goes to Relmio's own build, so an image from elsewhere is replaced first.
+      if (session === "reauthorize" && !owner.rebuilt) return "refresh";
+      return owner.runtimeUpdateAvailable === false ? "manage" : "update";
     case "updating": return "finish";
     case "staged":
     case "partial": return "recover";
-    case "stopped": return owner.reviewedStopped && owner.account?.session === "signed-out" ? "replace" : "manage";
-    default: return "plan";
+    case "stopped":
+      if (owner.rebuilt) return "update";
+      if (!owner.reviewedStopped || session === "connected") return "manage";
+      // Signed out: another account that is ready here takes over, otherwise the same one signs in again.
+      return session === "signed-out" && canReplace(owner, selected) ? "replace" : "refresh";
+    default: return planReady(selected) ? "plan" : "sign-in";
   }
 }
 
 function currentSidecarRoute() {
-  return sidecarRoute(state.vpsOwner, siwc.selected(), state.vpsSignInRefresh);
+  return sidecarRoute(state.vpsOwner, siwc.selected());
 }
 
 function vpsOwnerFresh(owner = state.vpsOwner) {
@@ -2185,12 +2158,19 @@ async function reviewNextStep(button) {
   clearError();
   if (!vpsOwnerFresh()) {
     // Nothing read yet usually means a new install: a refused read keeps that review, and the
-    // server still refuses a second install. A known owner shows why its read failed.
-    const known = Boolean(state.vpsOwner);
-    if (!await checkVpsOwner(null, { quiet: !known })) return known ? undefined : reviewPlan(button);
+    // server still refuses a second install. A known owner shows why its read failed, and so does
+    // a page without a usable account: the refused read may hide an install that needs none.
+    const required = Boolean(state.vpsOwner) || !planReady(siwc.selected());
+    if (!await checkVpsOwner(null, { quiet: !required }) && required) return undefined;
   }
   const route = currentSidecarRoute();
   if (route === "plan") return reviewPlan(button);
+  if (route === "sign-in") {
+    selectChatGptSetup();
+    setMessage("A new setup needs a ChatGPT sign-in. Sign in here, then press Check the server. Your server stays connected.");
+    return undefined;
+  }
+  if (route === "refresh") return refreshVpsSignIn();
   if (route === "replace") return reviewReplacement(button);
   if (route === "recover") {
     const recovery = element("vps-siwc-recovery").querySelector("details");
@@ -2198,8 +2178,6 @@ async function reviewNextStep(button) {
     return focusVisible(recovery.querySelector("summary"));
   }
   element("vps-siwc-owner").open = true;
-  if (route === "refresh") return element("vps-owner-refresh").click();
-  if (route === "sign-out") return focusVisible(element("vps-owner-confirm"));
   if (route === "manage") {
     return focusVisible(["vps-owner-inspect-confirm", "vps-owner-confirm", "vps-owner-check"]
       .map(element).find((control) => !control.closest("[hidden]")));
@@ -2209,22 +2187,38 @@ async function reviewNextStep(button) {
 }
 
 function reviewReplacement(button) {
-  const selected = siwc.selected();
-  if (accountUiState(selected) !== "plan-active" || selected.needsPlanWelcome) {
-    selectChatGptSetup();
-    setMessage("Sign in with a fresh independent registration, then check the same server again to review the replacement.");
-    return undefined;
+  if (canReplace(state.vpsOwner, siwc.selected())) return reviewPlan(button);
+  selectChatGptSetup();
+  setMessage("Choose or add the other ChatGPT account, then press Check the server to review the replacement.");
+  return undefined;
+}
+
+// The installed companion signs in again with the app it already has in ChatGPT and keeps its key.
+async function refreshVpsSignIn() {
+  const owner = state.vpsOwner;
+  const identity = sshSession.adoptedIdentity();
+  if (!owner?.account || !identity || state.operationBusy) return;
+  clearError();
+  const saved = await siwcRefresh.open({
+    path: "/api/siwc/vps/refresh",
+    body: { containerName: owner.containerName, networkName: owner.networkName, registrationId: owner.registrationId },
+    account: owner.account,
+    place: `${identity.username}@${identity.host}:${identity.port}`,
+    stopped: owner.state === "stopped",
+  });
+  // The server's own answer counts, also when a stop came too late.
+  const read = await checkVpsOwner(null, { quiet: true });
+  if (saved) {
+    setMessage(`ChatGPT sign-in refreshed. n8n keeps the same Relmio key, so there is nothing to change there.${read &&
+      state.vpsOwner.runtimeUpdateAvailable ? " An update for this sidecar is ready to review." : ""}`);
   }
-  // A sign-in refresh replaces the old sign-in only with the one it just made, never with
-  // another account saved on this computer.
-  const refresh = state.vpsSignInRefresh;
-  if (refresh?.newRegistrationId && refresh.registrationId === state.vpsOwner?.registrationId &&
-      selected.registrationId !== refresh.newRegistrationId) {
-    selectChatGptSetup();
-    setMessage("Select the account from your new ChatGPT sign-in. Then check the server again and inspect the stopped sidecar before the replacement.");
-    return undefined;
-  }
-  return reviewPlan(button);
+}
+
+// A failed or unconfirmed change closes the server connection; a confirmed one keeps it.
+async function endVpsSession() {
+  await api("/api/disconnect", { method: "POST", body: {} }).catch(() => {});
+  clearEndedVpsConnectionState({ preserveOwner: true });
+  showStep(2);
 }
 
 function sameVpsOwnerTarget(left, right) {
@@ -2245,6 +2239,7 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
   };
   state.vpsOwner = { ...target, state: status.state,
     registrationId: status.registrationId ?? account?.registrationId ?? status.staging?.registrationId, account,
+    runtimeUpdateAvailable: status.runtimeUpdateAvailable, rebuilt: status.rebuilt === true,
     reviewedStopped, reviewedAt, checkedAt: 0 };
   // Reconnecting checks the default n8n first. Keep the stopped owner separate
   // from the selection until fresh status matches the reviewed destination.
@@ -2252,88 +2247,68 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
     state.vpsStoppedOwnerReview = account?.ownership === "owned" ? state.vpsOwner : null;
   }
   const stopped = status.state === "stopped" && !account && Boolean(status.registrationId);
-  element("vps-owner-inspect-row").hidden = !stopped;
-  element("vps-owner-inspect").hidden = !stopped;
+  element("vps-owner-inspect-row").hidden = !stopped || status.rebuilt === true;
+  element("vps-owner-inspect").hidden = !stopped || status.rebuilt === true;
   element("vps-owner-inspect-confirm").checked = false;
   element("vps-owner-confirm").checked = false;
   element("vps-owner-background-confirm").checked = false;
   renderVpsOwnerUpdate(status, account);
-  const mutable = account?.ownership === "owned" && account.session !== "signed-out" &&
-    (status.state === "owned" || reviewedStopped);
+  const live = status.state === "owned" && account?.ownership === "owned";
+  // A look-up, a start and a new sign-in wait for this sidecar's update.
+  const updateFirst = status.rebuilt === true;
+  const manageable = live || (account?.ownership === "owned" && reviewedStopped);
+  const mutable = manageable && account.session !== "signed-out";
+  // Resuming a paused plan needs no new sign-in; it has its own button.
+  element("vps-owner-refresh-row").hidden = !manageable || updateFirst ||
+    (account.session === "connected" && account.planPermission === "granted" && !account.planEnabled);
   element("vps-owner-actions").hidden = !mutable;
-  element("vps-owner-enable").hidden = !mutable || account.planEnabled ||
-    account.planPermission !== "granted";
+  // A stopped sidecar with plan use on starts again through the same approved action.
+  element("vps-owner-enable").hidden = !mutable || updateFirst || account.session !== "connected" ||
+    account.planPermission !== "granted" || (live && account.planEnabled);
   element("vps-owner-background-row").hidden = element("vps-owner-enable").hidden;
   element("vps-owner-disable").hidden = !mutable || !account.planEnabled;
   element("vps-owner-logout").hidden = !mutable;
   for (const id of ["vps-owner-enable", "vps-owner-disable", "vps-owner-logout"]) element(id).disabled = true;
   element("vps-owner-replace").hidden = !(account?.session === "signed-out" &&
     account.planEnabled === false && reviewedStopped);
-  const live = status.state === "owned" && account?.ownership === "owned";
-  // Refresh only a sign-in that needs it: each refresh makes a new ChatGPT connection.
-  element("vps-owner-refresh-row").hidden = !(live && account.session === "reauthorize");
-  const refreshNext = element("vps-owner-refresh-next");
-  refreshNext.hidden = currentSidecarRoute() !== "sign-out";
-  refreshNext.textContent = refreshNext.hidden ? "" : vpsRefreshNext();
   element("vps-owner-status").textContent = account
     ? `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}. ${account.session === "connected"
       ? account.planEnabled ? "Using ChatGPT plan." : "Plan use paused."
-      : account.session === "reauthorize" ? `Needs a fresh sign-in.${live ? " Press Refresh ChatGPT sign-in." : ""}`
+      : account.session === "reauthorize" ? `Needs a fresh sign-in. ${updateFirst ? "Update the sidecar first" : "Press Refresh ChatGPT sign-in"}.`
         : "Signed out."}`
-    : stopped ? "The sidecar is stopped. Confirm a one-off owner inspection before changing its session."
+    : stopped ? status.rebuilt ? "The sidecar is stopped and was rebuilt outside Relmio. Update it first."
+      : "The sidecar is stopped. Confirm a one-off owner inspection before changing its session."
       : status.state === "legacy" ? "Legacy bridge found. Review a fresh SIWC migration. The old credential stays offline."
-        : status.state === "updating" ? "A sidecar update did not finish."
+        : status.state === "updating" ? status.staging?.stage === "missing"
+          ? "The sidecar's container was removed from this server." : "A sidecar update did not finish."
           : status.state === "staged" ? "An earlier install stopped partway. Open Recover a transfer or staged installation to resume it."
             : status.state === "partial" ? "An earlier migration did not finish. Open Recover a transfer or staged installation."
               : "No attested installed ChatGPT account was found on this selected network.";
-  // A first install sees one quiet line; the management controls are for an earlier install.
+  // One line says what is installed here; the management controls are for an earlier install.
   const earlier = ["owned", "stopped", "legacy", "updating", "staged", "partial"].includes(status.state);
   element("detected-vps-integration-management").hidden = !earlier && state.integrationKind !== "assistant" && !state.vpsRecoveryRequested;
-  element("vps-owner-pending").hidden = earlier;
-  element("vps-owner-pending").textContent = earlier ? "" : "No earlier Relmio install was found on this network.";
+  element("vps-owner-pending").hidden = false;
+  element("vps-owner-pending").textContent = !earlier ? "No earlier Relmio install was found on this network."
+    : !live ? `Relmio is already installed here. ${element("vps-owner-status").textContent}`
+      : `Relmio is already installed here for ${account.email ?? account.label}. ${account.session === "reauthorize"
+        ? updateFirst ? "It was rebuilt outside Relmio. Update it first, then refresh its ChatGPT sign-in." : "It needs a fresh ChatGPT sign-in."
+        : status.runtimeUpdateAvailable ? "An update is available." : status.runtimeUpdateAvailable === false ? "It is up to date." : ""}`;
   renderIntegrationManagement();
-}
-
-// The sign-in refresh's next step, once the new sign-in on this computer can take over.
-function vpsRefreshNext() {
-  return "Your new sign-in is ready. Tick the approval and press Sign out and revoke. " +
-    "Then reconnect and press Review replacement within four minutes.";
-}
-
-// A sign-in refresh takes only the first-time sign-in its own button started, and only for the
-// email the installed sidecar uses. Any other finished sign-in ends a refresh still waiting for
-// one; once it has its sign-in, later sign-ins such as allowing plan use leave it alone.
-function finishVpsSignInRefresh(intent, account) {
-  const refresh = state.vpsSignInRefresh;
-  if (!refresh || refresh.newRegistrationId) return;
-  if (refresh.intent !== intent || intent.registrationId !== undefined) {
-    state.vpsSignInRefresh = null;
-    return;
-  }
-  if (account.email !== refresh.email) {
-    state.vpsSignInRefresh = null;
-    throw new Error(`The new sign-in is for ${account.email ?? "an account without an email"}, but the installed sidecar uses ${refresh.email}. ` +
-      "The sign-in refresh stopped. Refresh again with the sidecar's account, or sign the sidecar out and use Review replacement to move it to another account.");
-  }
-  refresh.newRegistrationId = account.registrationId;
-  setMessage("New sign-in saved. Once plan use is on, press Check the server to give it to the installed sidecar.");
-}
-
-function abandonVpsSignInRefresh() {
-  if (!state.vpsSignInRefresh?.newRegistrationId) state.vpsSignInRefresh = null;
 }
 
 function renderVpsOwnerUpdate(status, account = null) {
   state.vpsOwnerUpdate = null;
   const owned = status?.state === "owned" && account?.ownership === "owned";
   const updating = status?.state === "updating";
-  element("vps-owner-update").hidden = !owned && !updating;
+  element("vps-owner-update").hidden = !owned && !updating && !status?.rebuilt;
   element("vps-owner-update-plan").hidden = true;
   element("vps-owner-update-confirm").checked = false;
   element("vps-owner-update-apply").disabled = true;
   element("vps-owner-update-summary").textContent = "";
-  element("vps-owner-update-status").textContent = updating
-    ? `A sidecar update was interrupted at stage ${status.staging?.stage ?? "unknown"}. Review it to finish.`
+  element("vps-owner-update-status").textContent = updating ? status.staging?.stage === "missing"
+    ? "Review the update to build and start the sidecar again. Its sign-in and Relmio key are still here."
+    : `A sidecar update was interrupted at stage ${status.staging?.stage ?? "unknown"}. Review it to finish.`
+    : status?.rebuilt ? "This sidecar was rebuilt outside Relmio. Review the update to get Relmio's own version back."
     : status?.runtimeUpdateAvailable === true ? "A newer sidecar runtime is available."
       : status?.runtimeUpdateAvailable === false ? "The sidecar runtime is current."
         : "Review the sidecar update to compare it with this Relmio version.";
@@ -2813,13 +2788,13 @@ element("vps-owner-inspect").addEventListener("click", async (event) => {
     if (!result) return;
     renderVpsOwner({ state: "stopped", registrationId: owner.registrationId,
       account: result.account, destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } }, { reviewedStopped: true });
-    setMessage("Stopped owner verified. Reconnect to the same server before a separately confirmed session change.");
-  } catch (error) { showError(error); }
-  finally {
-    await api("/api/disconnect", { method: "POST", body: {} }).catch(() => {});
-    clearEndedVpsConnectionState({ preserveOwner: true });
-    showStep(2);
+  } catch (error) {
+    showError(error);
+    await endVpsSession();
+    return;
   }
+  await checkVpsOwner(null, { quiet: true });
+  setMessage("Stopped owner verified. Changing its session needs a separate confirmation.");
 });
 
 // The image sign-out that VPS sign-out runs too, reported after the session result.
@@ -2841,6 +2816,7 @@ async function manageVpsOwner(action, button) {
     return;
   }
   clearError();
+  let message;
   try {
     const result = await runOperation(button, "Checking installed owner…", () =>
       api("/api/siwc/vps/manage", { method: "POST", body: {
@@ -2856,24 +2832,20 @@ async function manageVpsOwner(action, button) {
       registrationId: result.account.registrationId, account: result.account,
       destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } },
     { reviewedStopped: result.runtimeStopped === true });
-    const message = (result.revocation === "unconfirmed"
-      ? "Local credentials were cleared but provider revocation was not confirmed. " + (state.vpsSignInRefresh?.newRegistrationId
-        ? "Finish the replacement first. Then you can disconnect the old Relmio connection in ChatGPT settings and keep the new one."
-        : "Disconnect Relmio in ChatGPT settings.")
+    message = (result.revocation === "unconfirmed"
+      ? "Local credentials were cleared but provider revocation was not confirmed. Disconnect Relmio in ChatGPT settings."
       : action === "sign-out" ? "The installed account was signed out. Old credentials stay separate."
         : action === "disable-plan" ? "Plan use paused. Only this owned sidecar stopped."
           : "Plan use enabled. Only this owned sidecar started.") +
-      imagesRevocationText(result.imagesRevocation) +
-      (action === "sign-out" && state.vpsSignInRefresh?.newRegistrationId
-        ? " To finish the sign-in refresh, reconnect and press Review replacement within four minutes." : "");
-    element("vps-owner-status").textContent = message;
-    setMessage(message);
-  } catch (error) { showError(error); }
-  finally {
-    await api("/api/disconnect", { method: "POST", body: {} }).catch(() => {});
-    clearEndedVpsConnectionState({ preserveOwner: true });
-    showStep(2);
+      imagesRevocationText(result.imagesRevocation);
+  } catch (error) {
+    showError(error);
+    await endVpsSession();
+    return;
   }
+  await checkVpsOwner(null, { quiet: true });
+  element("vps-owner-status").textContent = message;
+  setMessage(message);
 }
 for (const [id, action] of [
   ["vps-owner-enable", "enable-plan"], ["vps-owner-disable", "disable-plan"],
@@ -2887,7 +2859,7 @@ element("vps-owner-update-review").addEventListener("click", (event) => {
 
 async function reviewVpsOwnerUpdate(button) {
   const owner = state.vpsOwner;
-  if (!owner?.registrationId || !["owned", "updating"].includes(owner.state)) {
+  if (!owner?.registrationId || !(owner.rebuilt || ["owned", "updating"].includes(owner.state))) {
     showError(new Error("Check the installed account before reviewing a sidecar update."));
     return;
   }
@@ -2946,18 +2918,22 @@ element("vps-owner-update-apply").addEventListener("click", async (event) => {
         reviewId: update.reviewId, confirmed: true,
       } }));
     if (!result) return;
-    renderVpsOwner({ state: "owned", registrationId: result.account.registrationId, account: result.account,
-      runtimeUpdateAvailable: false,
+    // One that was paused or signed out stays stopped. The server forgot its account, so it has to be looked up again.
+    state.vpsStoppedOwnerReview = null;
+    renderVpsOwner({ registrationId: result.account.registrationId,
+      ...(result.runtimeState === "stopped" ? { state: "stopped" }
+        : { state: "owned", account: result.account, runtimeUpdateAvailable: false }),
       destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } });
-    const message = "Sidecar updated. The one-time key and sign-in are unchanged.";
-    element("vps-owner-update-status").textContent = message;
-    setMessage(message);
-  } catch (error) { showError(error); }
-  finally {
-    await api("/api/disconnect", { method: "POST", body: {} }).catch(() => {});
-    clearEndedVpsConnectionState({ preserveOwner: true });
-    showStep(2);
+  } catch (error) {
+    showError(error);
+    await endVpsSession();
+    return;
   }
+  await checkVpsOwner(null, { quiet: true });
+  const message = `Sidecar updated. The one-time key and sign-in are unchanged.${
+    state.vpsOwner?.account?.session === "reauthorize" ? " It still needs a fresh ChatGPT sign-in." : ""}`;
+  element("vps-owner-update-status").textContent = message;
+  setMessage(message);
 });
 
 element("vps-owner-replace").addEventListener("click", () => {
@@ -2970,23 +2946,7 @@ element("vps-owner-replace").addEventListener("click", () => {
   void reviewReplacement(element("review-button"));
 });
 
-// A fresh ChatGPT sign-in on this computer, for the same account, takes over through the reviewed
-// replacement: sign out the installed sign-in, reconnect, then review and confirm the replacement.
-element("vps-owner-refresh").addEventListener("click", () => {
-  const owner = state.vpsOwner;
-  if (owner?.state !== "owned" || owner.account?.session !== "reauthorize") return;
-  clearError();
-  // Without an email Relmio cannot check that the new sign-in is the same account.
-  if (!owner.account.email) {
-    showError(new Error("Relmio cannot tell which ChatGPT account the installed sidecar uses, so it cannot refresh that sign-in. " +
-      "Tick the approval and press Sign out and revoke, then reconnect and use Review replacement with the account you want."));
-    return;
-  }
-  const intent = { purpose: "sign-in" };
-  state.vpsSignInRefresh = { registrationId: owner.registrationId, email: owner.account.email, intent };
-  state.loginIntent = intent;
-  element("login-button").click();
-});
+element("vps-owner-refresh").addEventListener("click", () => { void refreshVpsSignIn(); });
 
 createSiwcRecovery({
   root: element("vps-siwc-recovery"), api, vps: true,

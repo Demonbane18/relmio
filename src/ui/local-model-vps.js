@@ -169,7 +169,7 @@ async function api(path, body) {
   if (!token) throw new Error("Open a fresh private Relmio wizard session.");
   const response = await fetch(path, {
     method: "POST", headers: { "Content-Type": "application/json", "X-Setup-Token": token },
-    body: JSON.stringify(body), credentials: "omit", mode: "same-origin", redirect: "error",
+    body: JSON.stringify(body), credentials: "omit", redirect: "error",
   });
   const data = await response.json().catch(() => null);
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Unreadable wizard response. Reconnect and inspect again.");

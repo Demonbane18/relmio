@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import {
   validateDockerName, validateHostname, validatePort, validateUsername,
@@ -8,6 +10,7 @@ import {
   assertSidecarOnlyCommands, createDeploymentCommands,
   createVerificationCommands, safeSiwcCatalogFailure, validateSiwcAuthBinding, parseManagedFileHashes,
 } from "../src/domain/safety.js";
+import { SIWC_RENEWAL_PROGRAM } from "../src/domain/siwc-renewal.js";
 import { attestVpsSiwcCompose, attestVpsSiwcContainer, attestVpsSiwcImage,
   createComposeFile } from "../src/domain/templates.js";
 import { assertVpsNetworkSupported, describeVpsNetworkSupport } from "../src/domain/vps-network.js";
@@ -93,6 +96,36 @@ test("sidecar CLI commands exec only the live sidecar's fixed module; variants a
   }
 });
 
+const composeArguments = ["compose", "--project-name", "n8n-openai-oauth", "--file", "/docker/n8n-openai-oauth/docker-compose.yml"];
+
+test("the sign-in renewal runs one fixed program in the sidecar; any other program or container is refused", () => {
+  const { renewal, renewalLive } = createVerificationCommands();
+  for (const command of [renewal, renewalLive]) {
+    assert.doesNotThrow(() => assertSidecarOnlyCommands([command]));
+    for (const variant of [
+      `${command} --force`, `${command}; docker stop n8n`, `${command}\nid`,
+      command.replace(SIWC_RENEWAL_PROGRAM, "console.log(process.env)"),
+      command.replace("/app/services/siwc-session.mjs", "/tmp/injected.mjs"),
+      command.replace(/ openai-oauth (?=node|--input-type)/u, " n8n "),
+      command.replace("--entrypoint node ", "--entrypoint node --privileged ").replace(" exec -T ", " exec -T --user 0 "),
+    ]) assert.throws(() => assertSidecarOnlyCommands([variant]), /sidecar|n8n/i, variant);
+  }
+});
+
+test("the server's shell passes the renewal program on unchanged", {
+  skip: process.platform === "win32" && "the commands run in a remote Linux /bin/sh",
+}, async () => {
+  const { renewal, renewalLive } = createVerificationCommands();
+  for (const [command, target] of [
+    [renewalLive, ["exec", "-T", "openai-oauth", "node"]],
+    [renewal, ["run", "--rm", "--no-deps", "-T", "--entrypoint", "node", "openai-oauth"]],
+  ]) {
+    const { stdout } = await promisify(execFile)("/bin/sh", ["-c", `docker() { printf '%s\\0' "$@"; }\n${command}`]);
+    assert.deepEqual(stdout.split("\0").slice(0, -1),
+      [...composeArguments, ...target, "--input-type=module", "-e", SIWC_RENEWAL_PROGRAM]);
+  }
+});
+
 test("untrusted catalog metadata cannot carry token-like fields into a failure view", () => {
   const accessToken = `sk-${"credential".repeat(5)}`;
   const failure = safeSiwcCatalogFailure({
@@ -172,6 +205,11 @@ test("immutable executable and container attestation binds actual image and kern
     { NetworkSettings: { Networks: { proxy: { NetworkID: "e".repeat(64) } } } },
     { Mounts: [{ ...container.Mounts[0], Source: "/outside" }] },
   ]) assert.throws(() => attestVpsSiwcContainer({ ...container, ...mutation }, target));
+  // A stopped container still names the network it last joined, which can have been recreated since.
+  const stopped = { State: { Running: false, Paused: false } };
+  const joined = networks => ({ ...container, ...stopped, NetworkSettings: { Networks: networks } });
+  assert.equal(attestVpsSiwcContainer(joined({ proxy: { NetworkID: "e".repeat(64) } }), target).running, false);
+  assert.throws(() => attestVpsSiwcContainer(joined({ other: { NetworkID: "d".repeat(64) } }), target));
 });
 
 test("managed hash manifests reject traversal, duplicate identities and oversized output", () => {

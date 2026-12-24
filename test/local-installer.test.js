@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import * as fs from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -11,6 +12,7 @@ import {
   acquireLocalEndpointChangeLock, activateLocalClientCredentialRotation, attestLocalGrokBuildInstallation,
   getLocalDockerStatus, getManagedLocalEndpointStatus, installLocalEndpoint,
   inspectStoppedLocalSiwcInstallation, manageLocalSiwcInstallation,
+  readLocalSiwcConnection, renewLocalSiwcSignIn, updateLocalSiwcRuntime,
   prepareLocalClientCredentialRotation, resolveLocalInstallRoot,
   reviewLocalCodexLegacyMigration, reviewLocalCodexSiwcReplacement,
   reviewLocalSiwcResume, reconcileLocalSiwcHandoff,
@@ -23,6 +25,7 @@ import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
 } from "../src/services/siwc-session.mjs";
 import { failLocalAcceptPreparation, withTestLocalSecurity } from "./helpers/local-security.js";
+import { signInAgain } from "./helpers/siwc-sign-in.js";
 import { acquireLocalIntegrationLifecycleLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { RELEASE_SHA256, oneByteEdit, releaseFiles } from "./fixtures/local-companions-releases.mjs";
 
@@ -30,6 +33,8 @@ const DOCKER_HOST = process.platform === "win32"
   ? "npipe:////./pipe/dockerDesktopLinuxEngine" : "unix:///var/run/docker.sock";
 const installId = "d".repeat(32);
 const CONTAINER_ID = "c".repeat(64);
+const IMAGE_ID = `sha256:${"7".repeat(64)}`;
+const UPDATED_IMAGE_ID = `sha256:${"5".repeat(64)}`;
 const registrationId = "registration_codex_test";
 
 async function fixture(t, target = "codex-chat") {
@@ -76,6 +81,16 @@ const fakeRevocationProvider = async url => {
   throw new Error("Unexpected provider request in local fixture.");
 };
 
+// What Docker makes of the Codex files in an install folder. COPY keeps a file's owner and private mode unless
+// the Dockerfile changes them, and Node.js 24.24 does not start when it cannot read package.json.
+async function buildCodexImage(installRoot) {
+  const dockerfile = await readFile(join(installRoot, "Dockerfile"), "utf8");
+  return {
+    starts: /^COPY --chown=node:node package\.json /mu.test(dockerfile) || ((await stat(join(installRoot, "package.json"))).mode & 0o004) !== 0,
+    storeMode: /chmod 0700 \/home\/node\/\.relmio-siwc\b/u.test(dockerfile) ? 0o700 : 0o755,
+  };
+}
+
 function fakeDocker({
   target, destinationRoot, failAccept = false, failStart = false, foreignResource = false,
   contextHost = DOCKER_HOST, projectInstallId = installId,
@@ -98,6 +113,11 @@ function fakeDocker({
   let volumesReady = false;
   let installed = false;
   let running = false;
+  let neverStarted = false;
+  let builtImage = IMAGE_ID;
+  let codexImage = { starts: true, storeMode: 0o700 };
+  let containerImage = projectInstallId === installId ? IMAGE_ID : `sha256:${"6".repeat(64)}`;
+  const tags = new Map([[ownTag, IMAGE_ID]]);
   const labels = resource => [
     `com.docker.compose.project=${projectName}`,
     "io.relmio.managed=true", `io.relmio.target=${target}`,
@@ -122,6 +142,8 @@ function fakeDocker({
     const args = spec.args;
     const joined = args.join(" ");
     const ok = stdout => ({ code: 0, stdout, stderr: "" });
+    if (args[0] === "image" && args[1] === "tag") { tags.set(args[3], args[2]); return ok(""); }
+    if (args[0] === "image" && args[1] === "rm") return tags.delete(args[2]) ? ok("") : { code: 1, stdout: "", stderr: "No such image" };
     if (args[0] === "image" && args[1] === "inspect") {
       const image = args.at(-1);
       if (!imageMissing && image === `sha256:${"7".repeat(64)}` && !args.includes("{{.Id}}")) {
@@ -131,7 +153,7 @@ function fakeDocker({
       }
       return !imageMissing && (image === `sha256:${"7".repeat(64)}` ||
         (serviceImage.test(image) && !(tagMissing && image === ownTag)))
-        ? ok(`sha256:${"7".repeat(64)}\n`) : { code: 1, stdout: "", stderr: "No such image" };
+        ? ok(`${tags.get(image) ?? IMAGE_ID}\n`) : { code: 1, stdout: "", stderr: "No such image" };
     }
     if (joined === "context inspect --format {{json .Endpoints.docker.Host}}") return ok(`${JSON.stringify(contextHost)}\n`);
     if (joined === "context show") return ok("desktop-linux\n");
@@ -147,7 +169,7 @@ function fakeDocker({
         [containerId, `${projectName}-${service}-1`].includes(args.at(-1))) {
       return ok(JSON.stringify({
         Id: containerId, Name: `/${projectName}-${service}-1`,
-        Image: `sha256:${(projectInstallId === installId ? "7" : "6").repeat(64)}`,
+        Image: containerImage,
         State: { Running: running, Paused: false },
         Config: { Image: ownTag, Labels: {
           "com.docker.compose.project": projectName,
@@ -198,11 +220,17 @@ function fakeDocker({
     if (joined.includes("ps --all -q") || joined.includes("ps -q")) return ok(installed ? `${containerId}\n` : "");
     if (joined.includes("ps --status running --services")) return ok(running ? `${service}\n` : "");
     if (joined.includes("ps --all --format json") || joined.includes("ps --format json")) {
-      return ok(JSON.stringify({ Name: `${projectName}-${service}-1`, Service: service,
-        State: running ? "running" : "exited", Health: "healthy",
-        Publishers: [{ URL: "127.0.0.1", PublishedPort: port, TargetPort: containerPort, Protocol: "tcp" }] }));
+      return ok(installed ? JSON.stringify({ Name: `${projectName}-${service}-1`, Service: service,
+        State: running ? "running" : neverStarted ? "created" : "exited", Health: neverStarted ? "" : "healthy",
+        Publishers: running ? [{ URL: "127.0.0.1", PublishedPort: port, TargetPort: containerPort, Protocol: "tcp" }] : [] }) : "");
     }
     if (args.includes("/app/services/siwc-handoff.mjs")) {
+      if (!codexImage.starts) return { code: 1, stdout: "", stderr: "Error: EACCES: permission denied, open '/app/package.json'" };
+      // A volume takes the mode of the image's folder for as long as it is empty. Windows has no such modes.
+      if (process.platform !== "win32") {
+        await mkdir(destinationRoot, { recursive: true });
+        if (!(await readdir(destinationRoot)).length) await chmod(destinationRoot, codexImage.storeMode);
+      }
       const command = args.at(-1);
       if (command === "accept" && failAccept) throw new Error("Docker response ambiguous");
       if (command === "account" && args.includes("exec") && !running) return { code: 1, stdout: "" };
@@ -212,17 +240,35 @@ function fakeDocker({
       return result;
     }
     if (grok && args.at(-1) === "--version") return ok(`grok ${GROK_BUILD_CLI_VERSION} (abcdef0)\n`);
-    if (joined.includes(`build ${service}`)) { imageBuilt = true; return ok(""); }
+    if (joined.includes(`build ${service}`)) {
+      assert.equal(spec.timeoutMs, 600_000, "a first build can take minutes");
+      if (!grok) codexImage = await buildCodexImage(spec.cwd);
+      imageBuilt = true; tags.set(ownTag, builtImage);
+      return ok("");
+    }
+    if (joined.includes(`rm --force ${service}`)) {
+      assert.equal(running, false, "Compose removes only a stopped container");
+      installed = false;
+      return ok("");
+    }
+    if (joined.includes("up --no-start")) {
+      installed = true; neverStarted = true; containerImage = tags.get(ownTag);
+      return ok("");
+    }
     if (joined.includes("up -d --wait")) {
-      if (failStart) return { code: 1, stdout: "", stderr: "start failed" };
+      if (failStart || !codexImage.starts) return { code: 1, stdout: "", stderr: "start failed" };
       // Codex creates its volumes with the host helper first; Grok gets its network and volume here.
-      installed = true; running = true; volumesReady = true; return ok("");
+      installed = true; running = true; volumesReady = true; neverStarted = false;
+      if (projectInstallId === installId) containerImage = tags.get(ownTag);
+      return ok("");
     }
     if (joined.includes(`stop --timeout 30 ${service}`)) { running = false; return ok(""); }
     if (foreignResource) return { code: 1, stdout: "", stderr: "foreign resource" };
     return ok("");
   };
   runner.calls = calls;
+  runner.setBuiltImage = value => { builtImage = value; };
+  runner.docker = () => ({ container: installed ? containerImage : null, running, tags: Object.fromEntries(tags) });
   runner.isBuilt = () => imageBuilt;
   runner.setFailStart = value => { failStart = value; };
   runner.setRegistrationId = value => { selectedRegistrationId = value; };
@@ -695,24 +741,40 @@ async function useEarlierCodexRuntime(root, target, release) {
   await writeFile(path, (await readFile(path, "utf8")).replace(NODE_24_IMAGE, "node:24-bookworm-slim"), { mode: 0o600 });
 }
 
-test("Codex 0.160.0 on the 0.25.2 base keeps key rotation and account controls without a security rebuild", async t => {
-  for (const target of ["codex-chat", "codex-chatgpt"]) {
+// SHA-256 of the Codex Dockerfiles that these releases wrote on the patched Node.js base.
+const PATCHED_DOCKERFILES = {
+  "codex-chatgpt": { "0.25.2": "7f933c94d64ca8872ac489951debe7c658d9ff68f3df2a5a61b4409078421bb2",
+    "0.26.2": "cdd8622ee3d442dcc15cf206d7e429243a4e3aa9a9fefe5fdb3f73aba7f8b100" },
+  "codex-chat": { "0.25.2": "697523d018f362fd792a6f1eda160d300b7e4e15154627fb2a8623d21920a530",
+    "0.26.2": "a68f62ccc77bd74cd474c3fb6cafe77636f2a08249f60dc89dd1cbc4ddf52eec" },
+};
+// That release's Dockerfile, from the current one in the install folder.
+async function patchedDockerfile(root, target, release) {
+  const text = (await readFile(join(root, "Dockerfile"), "utf8"))
+    .replace("COPY --chown=node:node package.json ", "COPY package.json ")
+    .replace(" \\\n    && chmod 0700 /home/node/.relmio-siwc", "")
+    .replace("@openai/codex@0.179.0 ", `@openai/codex@${release === "0.25.2" ? "0.160.0" : "0.179.0"} `);
+  assert.equal(createHash("sha256").update(text).digest("hex"), PATCHED_DOCKERFILES[target][release],
+    `this must stay the text that ${release} wrote, which hasPatchedCodexBase has to recognize`);
+  return text;
+}
+
+test("a Codex endpoint from 0.25.2 or 0.26.2 is offered an update, misses no security fix and keeps its controls", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) for (const release of ["0.25.2", "0.26.2"]) {
     const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
     const runner = fakeDocker({ target, destinationRoot });
     const dependencies = deps(homeDirectory, runner);
     await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
     const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
     const dockerfile = join(root, "Dockerfile");
-    const fresh = await readFile(dockerfile, "utf8");
-    const prior = fresh.replace("@openai/codex@0.179.0 ", "@openai/codex@0.160.0 ");
-    assert.notEqual(prior, fresh);
+    const prior = await patchedDockerfile(root, target, release);
     await writeFile(dockerfile, prior);
     const compose = join(root, "docker-compose.yml");
-    await writeFile(compose, (await readFile(compose, "utf8")).replace(/RELMIO_PACKAGE_VERSION: ".+"/u, 'RELMIO_PACKAGE_VERSION: "0.25.2"'));
+    await writeFile(compose, (await readFile(compose, "utf8")).replace(/RELMIO_PACKAGE_VERSION: ".+"/u, `RELMIO_PACKAGE_VERSION: "${release}"`));
     const before = runner.calls.length;
     const status = await getManagedLocalEndpointStatus({ target }, dependencies);
     assert.equal(status.state, "healthy");
-    assert.equal(status.snapshot.securityRebuild, undefined);
+    assert.deepEqual([status.snapshot.securityRebuild, status.snapshot.runtimeUpdateAvailable], [undefined, true], `${target} ${release}`);
     const staged = await prepareLocalClientCredentialRotation({ target }, dependencies);
     await activateLocalClientCredentialRotation(staged, dependencies);
     const manage = (action, expectedGeneration) => manageLocalSiwcInstallation({
@@ -725,6 +787,32 @@ test("Codex 0.160.0 on the 0.25.2 base keeps key rotation and account controls w
     assert.equal((await manage("sign-out", resumed.account.generation)).account.session, "signed-out");
     assert.equal(await readFile(dockerfile, "utf8"), prior);
     assert.equal(runner.calls.slice(before).some(({ args }) => args.includes("build") || args.includes("pull")), false);
+  }
+});
+
+test("a Codex install that an earlier release could not finish keeps the account here and is completed by this one", {
+  skip: process.platform === "win32" ? "POSIX file modes" : false,
+}, async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) for (const release of ["0.25.2", "0.26.2"]) {
+    await t.test(`${target} ${release}`, async t => {
+      const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+      const runner = fakeDocker({ target, destinationRoot });
+      const dependencies = deps(homeDirectory, runner);
+      const earlier = async spec => {
+        if (spec.args.includes("build")) await writeFile(join(spec.cwd, "Dockerfile"), await patchedDockerfile(spec.cwd, target, release));
+        return runner(spec);
+      };
+      const before = await readRegistration(registration);
+      await assert.rejects(() => installLocalEndpoint({ plan, registration, confirmed: true }, { ...dependencies, runProcess: earlier }));
+      assert.equal((await getManagedLocalEndpointStatus({ target }, dependencies)).state, "staged");
+      assert.deepEqual(await readRegistration(registration), before);
+
+      const resume = await reviewLocalSiwcResume({ target, registration }, dependencies);
+      const result = await installLocalEndpoint({ plan: resume.plan, registration, resume, confirmed: true }, dependencies);
+      assert.equal(result.runtimeState, "running");
+      const status = await getManagedLocalEndpointStatus({ target }, dependencies);
+      assert.deepEqual([status.state, status.snapshot.runtimeUpdateAvailable], ["healthy", undefined]);
+    });
   }
 });
 
@@ -769,6 +857,182 @@ test("a Codex runtime an earlier release built needs a security rebuild and is n
     // Sign-out still works on such a runtime.
     await useEarlierCodexRuntime(root, target, "0.22.2");
     assert.equal((await manage("sign-out", generation)).account.session, "signed-out", target);
+  }
+});
+
+const renewedTokens = {
+  access_token: "fake-renewed-access", refresh_token: "fake-renewed-refresh", token_type: "Bearer", expires_in: 3600,
+  scope: "openid profile offline_access resource.invoke chatgpt.tokens.use.direct",
+};
+
+async function installedCodex(t, target) {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+  const runner = fakeDocker({ target, destinationRoot });
+  // The fake container runs the real renewal program against its own SIWC storage.
+  const docker = async spec => {
+    if (!spec.args.includes("--input-type=module")) return runner(spec);
+    runner.calls.push(spec);
+    const { status: code, stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", spec.args.at(-1)
+      .replace("/app/services/siwc-session.mjs", new URL("../src/services/siwc-session.mjs", import.meta.url).href)], {
+      input: spec.input, encoding: "utf8",
+      env: { ...process.env, N8N_OPENAI_OAUTH_HOME: destinationRoot, RELMIO_RUNTIME_ID: installId, RELMIO_REGISTRATION_ID: registrationId },
+    });
+    return { code, stdout, stderr };
+  };
+  const dependencies = deps(homeDirectory, docker);
+  await installLocalEndpoint({ plan, registration, confirmed: true }, dependencies);
+  const root = await resolveLocalInstallRoot({ target, homeDirectory, env: {} });
+  const record = () => readRegistration({ storageRoot: destinationRoot, registrationId });
+  return {
+    root, runner, docker, dependencies, record, destinationRoot,
+    status: () => getManagedLocalEndpointStatus({ target }, dependencies),
+    manage: async action => manageLocalSiwcInstallation({ target, registrationId, action, confirmed: true,
+      expectedGeneration: (await record()).generation }, dependencies),
+    read: request => readLocalSiwcConnection({ target, registrationId, ...request }, dependencies),
+    renew: request => renewLocalSiwcSignIn({ target, tokens: renewedTokens, confirmed: true, ...request }, dependencies),
+    update: (runProcess = docker) => updateLocalSiwcRuntime({ target, registrationId, confirmed: true }, { ...dependencies, runProcess }),
+  };
+}
+
+test("a Codex endpoint takes over a repeated sign-in, running or stopped, with the same app and owner", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    const { runner, record, status, manage, read, renew } = await installedCodex(t, target);
+    const before = await record();
+    let from = runner.calls.length;
+    const connection = await read();
+    assert.deepEqual(connection, { registrationId, clientId: "oaiapp_codex_fixture", issuer: before.identity.issuer,
+      subject: before.identity.subject, hostId: before.owner.hostId, generation: before.generation });
+    const { account } = await renew({ connection, identity: before.identity });
+    assert.equal(account.generation, (await record()).generation);
+    assert.deepEqual(changing(runner.calls.slice(from)), [], "a running endpoint is not restarted");
+    assert.equal(JSON.stringify(runner.calls.slice(from).map(({ args }) => args)).includes("fake-renewed"), false);
+
+    await manage("disable-plan");
+    from = runner.calls.length;
+    await renew({ connection: await read(), identity: before.identity });
+    const calls = runner.calls.slice(from).map(({ args }) => args);
+    assert.ok(calls.findIndex(args => args.includes("run")) < calls.findIndex(args => args.includes("up")));
+    assert.equal((await status()).snapshot.auth.configured, true);
+    const after = await record();
+    assert.deepEqual([after.clientId, after.owner, after.session.refreshToken],
+      [before.clientId, before.owner, renewedTokens.refresh_token]);
+
+    from = runner.calls.length;
+    await assert.rejects(() => read({ registrationId: "registration_other" }), /not installed/u);
+    await assert.rejects(() => read({ target: "xai-grok-build" }), /Codex/u);
+    await assert.rejects(() => renew({ connection: { ...connection, registrationId: "registration_other" }, identity: before.identity }),
+      /not installed/u);
+    assert.equal(runner.calls.length, from, "nothing reached Docker");
+    // The first connection's generation is outdated, and the refusal never repeats what was sent.
+    await assert.rejects(() => renew({ connection, identity: before.identity }),
+      error => !/fake-renewed/u.test(`${error.stack}${error.cause}`));
+  }
+});
+
+test("an earlier Codex endpoint is updated in place, running or stopped, and keeps its key", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) {
+    for (const running of [true, false]) {
+      const label = `${target} ${running ? "running" : "stopped"}`;
+      const { root, runner, record, destinationRoot, status, manage, update } = await installedCodex(t, target);
+      const service = target === "codex-chat" ? "codex-chat" : "codex";
+      const image = target === "codex-chat" ? `relmio-codex-chat-${installId}:local` : `relmio-codex-chatgpt-${installId}-codex`;
+      const names = ["docker-compose.yml", "Dockerfile", ".managed-by-relmio.json"];
+      const files = () => Promise.all(names.map(name => readFile(join(root, name), "utf8")));
+      const current = await files();
+      await useEarlierCodexRuntime(root, target, "0.22.2");
+      // An expired sign-in does not matter.
+      await assert.rejects(() => getAccessToken({ storageRoot: destinationRoot, registrationId },
+        { runtimeId: installId, minValidityMs: 3_600_000 }, { fetchImpl: async url => url.endsWith("/oauth/token")
+          ? Response.json({ error: "invalid_grant" }, { status: 400 }) : fakeRevocationProvider(url) }));
+      if (!running) {
+        await manage("disable-plan");
+        await assert.rejects(() => manage("enable-plan"),
+          { code: "local_security_rebuild_required", message: /Update this connection/u }, label);
+      }
+      const outdated = await status();
+      assert.deepEqual([outdated.state, outdated.snapshot.runtimeUpdateAvailable], [running ? "healthy" : "stopped", true], label);
+      const before = await record();
+      runner.setBuiltImage(UPDATED_IMAGE_ID);
+
+      // A failed build changes nothing.
+      const installed = await files();
+      const from = runner.calls.length;
+      await assert.rejects(() => update(async spec => spec.args.includes("build")
+        ? { code: 1, stdout: "", stderr: "" } : runner(spec)), /could not be built/u, label);
+      assert.deepEqual(await files(), installed, label);
+      assert.deepEqual(runner.docker(), { container: IMAGE_ID, running, tags: { [image]: IMAGE_ID } }, label);
+      assert.deepEqual(changing(runner.calls.slice(from)).filter(({ args }) => !args.includes("run")), [], label);
+
+      const result = await update();
+      assert.deepEqual([result.runtimeState, result.keyChanged, result.account.session],
+        [running ? "running" : "stopped", false, "reauthorize"], label);
+      assert.deepEqual(await files(), current, `${label}: the same key, port and account, and this release's version`);
+      assert.deepEqual(runner.docker(), { container: UPDATED_IMAGE_ID, running, tags: { [image]: UPDATED_IMAGE_ID } }, label);
+      assert.ok(runner.calls.some(({ args }) => args.includes("build") && args.at(-1) === service), label);
+      const updated = await status();
+      assert.equal(updated.state, running ? "healthy" : "stopped", label);
+      assert.equal(updated.snapshot.securityRebuild, undefined, label);
+      assert.equal(updated.snapshot.runtimeUpdateAvailable, undefined, label);
+      assert.deepEqual(await record(), before, label);
+      const again = runner.calls.length;
+      await update();
+      assert.equal(runner.calls.slice(again).some(({ args }) => args.includes("build")), false, `${label}: nothing left to update`);
+    }
+  }
+});
+
+test("a Codex update that does not start is undone, and an interrupted one blocks a new key until it is finished", async t => {
+  const target = "codex-chatgpt";
+  const { root, runner, docker, dependencies, status, manage, update } = await installedCodex(t, target);
+  await useEarlierCodexRuntime(root, target, "0.25.1");
+  runner.setBuiltImage(UPDATED_IMAGE_ID);
+  const image = `relmio-codex-chatgpt-${installId}-codex`;
+  const compose = () => readFile(join(root, "docker-compose.yml"), "utf8");
+  const earlier = await compose();
+  const notStarting = async spec => spec.args.includes("up") && runner.docker().tags[image] === UPDATED_IMAGE_ID
+    ? { code: 1, stdout: "", stderr: "" } : docker(spec);
+  await assert.rejects(() => update(notStarting), error =>
+    /put the previous version back/u.test(error.message) && !error.remoteOutcomeUnknown);
+  assert.equal(await compose(), earlier);
+  assert.deepEqual(runner.docker(), { container: IMAGE_ID, running: true, tags: { [image]: IMAGE_ID } });
+  assert.equal((await status()).state, "healthy");
+
+  // Docker stops answering after the old container is gone.
+  let gone = false;
+  await assert.rejects(() => update(async spec => {
+    if (gone) throw new Error("Docker is not running");
+    const result = await docker(spec);
+    gone = spec.args.includes("rm") && spec.args.includes("compose");
+    return result;
+  }), { remoteOutcomeUnknown: true });
+  assert.equal(runner.docker().container, null);
+  const interrupted = await status();
+  assert.deepEqual([interrupted.state, interrupted.snapshot.runtimeUpdateAvailable], ["partial", true]);
+  await assert.rejects(() => prepareLocalClientCredentialRotation({ target }, dependencies), /did not finish/u);
+  await assert.rejects(() => manage("enable-plan"), { code: "local_security_rebuild_required" });
+  assert.equal((await update()).runtimeState, "running");
+  assert.deepEqual(runner.docker(), { container: UPDATED_IMAGE_ID, running: true, tags: { [image]: UPDATED_IMAGE_ID } });
+  assert.equal((await status()).snapshot.runtimeUpdateAvailable, undefined);
+  await prepareLocalClientCredentialRotation({ target }, dependencies);
+});
+
+test("a pause or sign-out during an unfinished Codex update also counts for the update", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) for (const action of ["disable-plan", "sign-out"]) {
+    const { root, runner, docker, status, manage, update } = await installedCodex(t, target);
+    await useEarlierCodexRuntime(root, target, "0.25.1");
+    runner.setBuiltImage(UPDATED_IMAGE_ID);
+    let gone = false;
+    await assert.rejects(() => update(async spec => {
+      gone ||= spec.args.includes("build");
+      if (gone) throw new Error("Docker is not running");
+      return docker(spec);
+    }), { remoteOutcomeUnknown: true });
+    assert.equal(runner.docker().running, true, "the old endpoint still runs");
+    assert.equal((await manage(action)).runtimeStopped, true);
+    assert.equal((await update()).runtimeState, "stopped", `${target} ${action}`);
+    assert.deepEqual([runner.docker().container, runner.docker().running], [UPDATED_IMAGE_ID, false]);
+    const updated = await status();
+    assert.deepEqual([updated.state, updated.snapshot.runtimeUpdateAvailable], ["stopped", undefined]);
   }
 });
 
@@ -1433,6 +1697,65 @@ test("Codex post-transfer resume rotates bearer without another acceptance", asy
   assert.equal(result.account.ownerRuntimeId, installId);
   assert.equal(result.runtimeState, "running");
   assert.equal(runner.calls.filter(call => call.args.at(-1) === "accept").length, 1);
+});
+
+test("a Codex resume that fails before its new key counts reports the error, not a key", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const runner = fakeDocker({ target: plan.target, destinationRoot, failStart: true });
+  await installLocalEndpoint({ plan, registration, confirmed: true }, deps(homeDirectory, runner));
+  runner.setFailStart(false);
+  const resumed = async extra => {
+    const resume = await reviewLocalSiwcResume({ target: plan.target, registration }, deps(homeDirectory, runner));
+    return installLocalEndpoint({ plan: resume.plan, registration, resume, confirmed: true }, deps(homeDirectory, runner, extra));
+  };
+  await assert.rejects(resumed({ collectAssets: async () => { throw new Error("The package files are unreadable."); } }), /unreadable/u);
+  assert.equal((await resumed()).runtimeState, "running");
+});
+
+test("a Codex start that failed is finished after its account signed in here again, without a second transfer", async t => {
+  for (const target of ["codex-chat", "codex-chatgpt"]) await t.test(target, async t => {
+    const { homeDirectory, registration, destinationRoot, plan } = await fixture(t, target);
+    const runner = fakeDocker({ target, destinationRoot, failStart: true });
+    const install = request => installLocalEndpoint({ registration, confirmed: true, ...request }, deps(homeDirectory, runner));
+    assert.equal((await install({ plan })).runtimeState, "stopped");
+    assert.equal((await readRegistration(registration)).handoff.state, "transferred");
+    runner.setFailStart(false);
+
+    await signInAgain(registration, renewedTokens);
+    const here = await readRegistration(registration);
+    assert.equal(here.handoff.state, "owned");
+    const resume = await reviewLocalSiwcResume({ target, registration }, deps(homeDirectory, runner));
+    assert.equal((await install({ plan: resume.plan, resume })).runtimeState, "running");
+    assert.equal((await getManagedLocalEndpointStatus({ target }, deps(homeDirectory, runner))).state, "healthy");
+    assert.equal(runner.calls.filter(call => call.args.at(-1) === "accept").length, 1);
+    assert.deepEqual(await readRegistration(registration), here, "this computer keeps its own sign-in");
+  });
+});
+
+test("an account that moved to another Codex connection before is still transferred when an interrupted one resumes", async t => {
+  const { homeDirectory, registration, destinationRoot, plan } = await fixture(t);
+  const other = { ...plan, target: "codex-chatgpt", port: 14500 };
+  await installLocalEndpoint({ plan: other, registration, confirmed: true },
+    deps(homeDirectory, fakeDocker({ target: other.target, destinationRoot: `${destinationRoot}-other` })));
+  const authBinding = await signInAgain(registration, renewedTokens);
+
+  // This connection is interrupted once its host ID is recorded, before it receives anything.
+  const { target } = plan;
+  const runner = fakeDocker({ target, destinationRoot });
+  const accepted = () => runner.calls.filter(call => call.args.at(-1) === "accept").length;
+  await assert.rejects(installLocalEndpoint({ plan: { ...plan, authBinding }, registration, confirmed: true }, deps(homeDirectory, async spec => {
+    const result = await runner(spec);
+    if (spec.args.at(-1) === "host") runner.setImageMissing(true);
+    return result;
+  })), { code: "local_image_missing" });
+  assert.equal(accepted(), 0);
+  runner.setImageMissing(false);
+
+  const resume = await reviewLocalSiwcResume({ target, registration }, deps(homeDirectory, runner));
+  assert.equal(resume.stage, "prepared");
+  const result = await installLocalEndpoint({ plan: resume.plan, registration, resume, confirmed: true }, deps(homeDirectory, runner));
+  assert.deepEqual([result.runtimeState, accepted()], ["running", 1]);
+  assert.equal((await readRegistration(registration)).handoff.state, "transferred");
 });
 
 test("Codex interrupted legacy build completes reviewed resume with old writer offline", async t => {

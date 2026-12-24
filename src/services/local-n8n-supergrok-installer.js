@@ -362,7 +362,7 @@ export async function installLocalN8nSuperGrok({ plan, confirmed }, dependencies
         await attestPlan(normalized, runProcess, root, marker);
         await attestOwned(marker, runProcess, root);
         buildAttempted = true;
-        await run(runProcess, { file: "docker", args: composeArgs(marker.projectName, ["build", SERVICE_NAME]), cwd: root, dockerHost: marker.dockerHost }, "SuperGrok image build");
+        await run(runProcess, { file: "docker", args: composeArgs(marker.projectName, ["build", SERVICE_NAME]), timeoutMs: 600_000, cwd: root, dockerHost: marker.dockerHost }, "SuperGrok image build");
         marker.imageId = await getOwnedImageId(marker, runProcess, root);
         const markerText = `${JSON.stringify(marker)}\n`;
         await writeExclusivePrivate(fileSystem, join(root, MARKER_FILE), markerText);

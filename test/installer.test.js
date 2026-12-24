@@ -17,7 +17,7 @@ import {
 import {
   changeVpsCodexImages, changeVpsModelChecks, getVpsCodexImagesStatus, getVpsModelDiscovery,
   getVpsSiwcInstallationStatus, getVpsUsageStatus, installSidecar,
-  inspectStoppedVpsSiwcInstallation, manageVpsSiwcInstallation,
+  inspectStoppedVpsSiwcInstallation, manageVpsSiwcInstallation, readVpsSiwcConnection, renewVpsSiwcSignIn,
   reviewVpsSiwcReplacement, reviewVpsLegacyMigration, reviewVpsSiwcTarget,
   reviewVpsSiwcResume, reconcileVpsSiwcHandoff,
   reviewVpsSiwcRuntimeUpdate, updateVpsSiwcRuntime,
@@ -29,6 +29,7 @@ import { CODEX_CLI_VERSION, createModelDiscovery, runModelDiscoveryCli } from ".
 import {
   commitAuthorization, getAccessToken, listRegistrations, setPlanEnabled, readRegistration,
 } from "../src/services/siwc-session.mjs";
+import { signInAgain } from "./helpers/siwc-sign-in.js";
 
 const registrationId = "registration_test_vps";
 const runtimeId = "vps_n8n";
@@ -75,6 +76,17 @@ const fakeRevocationProvider = async url => {
   throw new Error("Unexpected provider request in VPS fixture.");
 };
 
+// The installed sidecar refreshes its own token, and ChatGPT answers with this permission.
+async function refreshOnServer(destinationRoot, scope = "openid profile offline_access resource.invoke chatgpt.tokens.use.direct") {
+  const installed = { storageRoot: destinationRoot, registrationId };
+  const { session } = await readRegistration(installed);
+  return getAccessToken(installed, { runtimeId, minValidityMs: 60_000 }, { now: () => session.expiresAt - 30_000,
+    fetchImpl: async url => url.endsWith("/api/accounts/oauth/token")
+      ? Response.json({ access_token: "rotated-fake-access", refresh_token: "rotated-fake-refresh",
+          token_type: "Bearer", expires_in: 3600, scope })
+      : fakeRevocationProvider(url) });
+}
+
 function effectiveService(selected, verifier = "a".repeat(64)) {
   return {
     image: "n8n-openai-oauth:local",
@@ -112,9 +124,24 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
   let migrationState = legacy ? "legacy" : null;
   let locked = false, buildState = false, recoveryClaim = false;
   let delayedHandoff;
-  // A build tags a new image; `up -d` recreates the container only when the tag moved.
   let builds = 0, recreations = 0;
   let taggedImage = `sha256:${"7".repeat(64)}`, containerImage = taggedImage, containerId = "c".repeat(64);
+  const currentNetwork = () => faults.networkId ?? "d".repeat(64);
+  let containerNetwork = currentNetwork();
+  const rebuild = () => { taggedImage = `sha256:${String(++builds).padStart(64, "8")}`; };
+  // Relmio's own build. Docker's cache gives the same files the same image again.
+  const build = () => {
+    const sources = createHash("sha256");
+    for (const [path, contents] of files) {
+      if (![".yml", ".json.tmp"].some(end => path.endsWith(end)) && !path.includes("/.")) sources.update(path).update(contents);
+    }
+    taggedImage = `sha256:${sources.digest("hex")}`;
+  };
+  const recreate = () => {
+    containerId = String(++recreations).padStart(64, "b");
+    containerImage = taggedImage;
+    containerNetwork = currentNetwork();
+  };
   if (legacy) {
     files.set(`${INSTALL_ROOT}/Dockerfile`, Buffer.from("legacy image"));
     files.set(`${INSTALL_ROOT}/docker-compose.yml`, Buffer.from("legacy compose"));
@@ -130,10 +157,26 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
     });
     return { code: 0, stdout };
   };
+  // The renewal command runs its own program here, against the destination's store.
+  const renew = (command, input) => new Promise(resolve => {
+    const program = command.slice(command.indexOf(" -e '") + 5, -1).replace("/app/services/siwc-session.mjs",
+      new URL("../src/services/siwc-session.mjs", import.meta.url).href);
+    const { stdin } = execFile(process.execPath, ["--input-type=module", "-e", program], { env: { ...process.env,
+      N8N_OPENAI_OAUTH_HOME: destinationRoot, RELMIO_RUNTIME_ID: runtimeId, RELMIO_REGISTRATION_ID: selected } },
+    (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+    stdin.end(input);
+  });
   const hashes = map => [...map].map(([path, contents]) =>
     `${createHash("sha256").update(contents).digest("hex")}  ${path}\n`).join("");
   const remote = {
     identity, commands, uploads, files, faults,
+    // What the owner or a Docker tool does on the server without Relmio.
+    outside: { rebuild, recreate,
+      // `docker compose down`, or a prune once the sidecar is stopped.
+      remove({ image = false } = {}) {
+        active = containerExists = false;
+        if (image) taggedImage = null;
+      } },
     async completeDelayedAcceptance() {
       if (!delayedHandoff) throw new Error("No delayed fixture acceptance exists.");
       const contents = delayedHandoff;
@@ -176,12 +219,12 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
       commands.push({ command, input, timeoutMs });
       if (command === SIDECAR_MANAGED_CONTEXT_GUARD && faults.guard) return faults.guard();
       if (command === "docker network inspect --format '{{json .}}' proxy") return {
-        code: 0, stdout: JSON.stringify({ Id: faults.networkId ?? "d".repeat(64), Name: "proxy" }),
+        code: 0, stdout: JSON.stringify({ Id: currentNetwork(), Name: "proxy" }),
       };
       if (command === "docker inspect --format '{{json .}}' n8n") return {
         code: 0, stdout: JSON.stringify({ Id: faults.n8nContainerId ?? "e".repeat(64), Name: "/n8n",
           State: { Running: true }, NetworkSettings: { Networks: {
-            proxy: { NetworkID: faults.networkId ?? "d".repeat(64) },
+            proxy: { NetworkID: currentNetwork() },
           } } }),
       };
       if (command === PRECHECK_COMMAND) return {
@@ -244,6 +287,8 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
       if (command === verification.signOut) return cli("sign-out", input);
       if (command === verification.disablePlan) return cli("disable-plan", input);
       if (command === verification.enablePlan) return cli("enable-plan", input);
+      if (command === verification.renewalLive && !active) return { code: 1, stdout: "", stderr: "service is not running" };
+      if (command === verification.renewalLive || command === verification.renewal) return renew(command, input);
       if (command === verification.runningService) return { code: 0, stdout: active ? "openai-oauth\n" : "" };
       if (command === verification.publicationState) return faults.publicationFailure ?? {
         code: 0, stdout: JSON.stringify({ Publishers: faults.publishedHostPort
@@ -262,9 +307,9 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
       }
       if (command === verification.legacyStatus) return { code: 0, stdout: migrationState ?? (managed ? "managed" : "absent") };
       if (command === verification.ownerPresence) return { code: 0, stdout: containerExists ? containerId : "" };
-      if (command === verification.ownerImage) return { code: 0, stdout: JSON.stringify({
+      if (command === verification.ownerImage) return !(faults.imageId ?? taggedImage) ? { code: 1, stdout: "" } : { code: 0, stdout: JSON.stringify({
         Id: faults.imageId ?? taggedImage, Config: { User: "node", WorkingDir: "/app",
-          Entrypoint: ["node", "/app/gateway/openai-oauth-sidecar.mjs"], Cmd: null },
+          Entrypoint: ["node", "/app/gateway/openai-oauth-sidecar.mjs"], Cmd: null, ...faults.imageConfig },
       }) };
       if (command === verification.ownerContainer) return {
         code: containerExists ? 0 : 1,
@@ -287,7 +332,8 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
               ? `${INSTALL_ROOT}/auth` : newCompose ? `${INSTALL_ROOT}/siwc` : `${INSTALL_ROOT}/auth`,
             Destination: legacy && containerExists && !active && migrationState === "partial"
               ? "/home/node/.codex" : newCompose ? "/home/node/.relmio-siwc" : "/home/node/.codex" }],
-          NetworkSettings: { Networks: { proxy: { NetworkID: "d".repeat(64) } }, Ports: { "10531/tcp": null } },
+          NetworkSettings: { Networks: { proxy: { NetworkID: containerNetwork } }, Ports: { "10531/tcp": null } },
+          ...faults.container,
         }),
       };
       if (command === verification.managementConfig) return { code: 0, stdout: JSON.stringify({
@@ -321,16 +367,20 @@ function fakeRemote({ destinationRoot, rejectAccept = false, managed = false, le
       if (command.includes("DOCKER_BUILDKIT=1")) {
         if (faults.buildTimeout) throw Object.assign(new Error("Build deadline elapsed."), { timedOut: true, remoteOutcomeUnknown: true });
         if (faults.buildFailed) return { code: 1, stdout: "" };
-        taggedImage = `sha256:${String(++builds).padStart(64, "8")}`;
+        build();
       }
+      // Compose replaces a container for another image or configuration. Before 5.8 it otherwise starts the
+      // stopped one as it is, and Docker refuses that once the network it last joined was replaced.
       if (command.includes(" up -d ")) {
-        if (faults.failStart) return { code: 1, stdout: "" };
-        if (!containerExists || containerImage !== taggedImage) {
-          containerId = String(++recreations).padStart(64, "b");
-          containerImage = taggedImage;
+        if (faults.failStart || !taggedImage) return { code: 1, stdout: "" };
+        const service = effectiveService(selected, verifier);
+        if (!containerExists || command.includes(" --force-recreate ") || containerImage !== taggedImage ||
+            JSON.stringify(containerService) !== JSON.stringify(service)) recreate();
+        else if (containerNetwork !== currentNetwork()) {
+          return { code: 1, stdout: "", stderr: `Error response from daemon: network ${containerNetwork} not found` };
         }
         active = true; containerExists = true; legacy = false;
-        containerService = effectiveService(selected, verifier);
+        containerService = service;
       }
       return { code: 0, stdout: "" };
     },
@@ -724,11 +774,10 @@ test("unexpected VPS host publication stops only owned sidecar and warns without
   assert.equal(remote.commands.some(entry => /docker (?:stop|restart) n8n\b/u.test(entry.command)), false);
 });
 
-async function freshRegistration(storageRoot, id) {
+async function freshRegistration(storageRoot, id, identity = { issuer: "https://auth.openai.com", subject: randomUUID() }) {
   const registration = { storageRoot, registrationId: id };
   const connected = await commitAuthorization({ ...registration,
-    clientId: `oaiapp_${id}`, runtimeId: "wizard",
-    identity: { issuer: "https://auth.openai.com", subject: randomUUID() },
+    clientId: `oaiapp_${id}`, runtimeId: "wizard", identity,
     tokens: { access_token: "new-fake-access", refresh_token: "new-fake-refresh",
       token_type: "Bearer", expires_in: 3600,
       scope: "openid profile offline_access resource.invoke chatgpt.tokens.use.direct" },
@@ -781,15 +830,7 @@ test("lost accepted receipt reconciles after destination refresh and reviewed n8
   remote.faults.loseAcceptAck = true;
   await assert.rejects(() => installSidecar({ remote, networkName: "proxy", registration,
     authBinding, reviewedTarget, backgroundConsent, confirmed: true }), error => error.remoteOutcomeUnknown);
-  const destination = await readRegistration({ storageRoot: destinationRoot, registrationId });
-  await getAccessToken({ storageRoot: destinationRoot, registrationId }, {
-    runtimeId, minValidityMs: 60_000,
-  }, { now: () => destination.session.expiresAt - 30_000,
-    fetchImpl: async url => url.endsWith("/api/accounts/oauth/token")
-    ? Response.json({ access_token: "rotated-fake-access", refresh_token: "rotated-fake-refresh",
-        token_type: "Bearer", expires_in: 3600,
-        scope: "openid profile offline_access resource.invoke chatgpt.tokens.use.direct" })
-    : fakeRevocationProvider(url) });
+  await refreshOnServer(destinationRoot);
   remote.faults.n8nContainerId = "f".repeat(64);
   reviewedTarget = { ...remote.identity, networkName: "proxy", containerName: "n8n",
     ...await reviewVpsSiwcTarget({ remote, networkName: "proxy", containerName: "n8n" }) };
@@ -834,24 +875,107 @@ test("unaccepted frozen handoff resumes only with independently authorized fresh
   assert.equal(remote.commands.filter(item => item.command === createVerificationCommands().accept).length, 2);
 });
 
+test("an interrupted replacement never takes the server's earlier sign-in back, but the same ChatGPT account returns as a new one", async t => {
+  const { registration, destinationRoot, installed, remote, scope } = await installedOwner(t);
+  const signedOut = await manageVpsSiwcInstallation({ ...scope, action: "sign-out",
+    expectedGeneration: installed.account.generation, confirmed: true });
+  const consent = { backgroundConsent, confirmed: true };
+  const other = await freshRegistration(registration.storageRoot, "registration_vps_other");
+  remote.faults.rejectAccept = true;
+  await assert.rejects(installSidecar({ ...scope, ...other, ...consent, replacementConsent: true,
+    existingBinding: { ...await reviewVpsSiwcReplacement(scope), ownerHostId: signedOut.account.ownerHostId,
+      expectedGeneration: signedOut.account.generation } }), { remoteOutcomeUnknown: true });
+  remote.faults.rejectAccept = false;
+  assert.equal((await reconcileVpsSiwcHandoff({ ...scope, registration: other.registration, confirmed: true })).outcome, "not-accepted");
+
+  // The account that this server had first is signed in here again.
+  const authBinding = await signInAgain(registration, renewedTokens);
+  const files = new Map(remote.files);
+  await assert.rejects(installSidecar({ ...scope, registration, authBinding, ...consent, resume: await reviewVpsSiwcResume(scope) }),
+    { code: "siwc_destination_known" });
+  assert.deepEqual(remote.files, files, "nothing was written");
+  assert.equal((await getAccessToken(registration, { runtimeId: "wizard" })).accessToken, renewedTokens.access_token);
+
+  const { identity } = await readRegistration(registration);
+  const added = await freshRegistration(registration.storageRoot, "registration_vps_added", identity);
+  const resume = await reviewVpsSiwcResume({ ...scope, registrationId: added.registration.registrationId });
+  const result = await installSidecar({ ...scope, ...added, ...consent, resume });
+  assert.deepEqual([result.deploymentMode, result.runtimeState], ["replaced", "running"]);
+  assert.deepEqual((await listRegistrations({ storageRoot: destinationRoot })).map(account => [account.registrationId, account.session]).sort(),
+    [[registrationId, "signed-out"], ["registration_vps_added", "connected"]].sort());
+});
+
+test("a server whose first start failed is finished after its account signed in here again, without a second transfer", async t => {
+  const { registration, destinationRoot, authBinding } = await fixture(t);
+  const { remote, reviewedTarget } = fakeRemote({ destinationRoot, failStart: true });
+  const scope = { remote, networkName: "proxy", reviewedTarget, registrationId };
+  const install = { ...scope, registration, backgroundConsent, confirmed: true };
+  assert.equal((await installSidecar({ ...install, authBinding })).runtimeState, "stopped");
+  assert.equal((await readRegistration(registration)).handoff.state, "transferred");
+  remote.faults.failStart = false;
+
+  const again = await signInAgain(registration, renewedTokens);
+  const here = await readRegistration(registration);
+  assert.equal(here.handoff.state, "owned");
+  const result = await installSidecar({ ...install, authBinding: again, resume: await reviewVpsSiwcResume(scope) });
+  assert.equal(result.runtimeState, "running");
+  assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "owned");
+  assert.equal(remote.commands.filter(item => item.command === createVerificationCommands().accept).length, 1);
+  assert.deepEqual(await readRegistration(registration), here, "this computer keeps its own sign-in");
+});
+
+test("an account that moved to another server before is still transferred when an interrupted installation resumes", async t => {
+  const { registration, destinationRoot, authBinding } = await fixture(t);
+  const install = { networkName: "proxy", registration, backgroundConsent, confirmed: true };
+  await installSidecar({ ...install, ...fakeRemote({ destinationRoot: `${destinationRoot}-other` }), authBinding });
+  const again = await signInAgain(registration, renewedTokens);
+
+  // This server is interrupted once its host ID is recorded, before it receives anything.
+  const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
+  const { accept, host } = createVerificationCommands();
+  const accepted = () => remote.commands.filter(item => item.command === accept).length;
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => {
+    const result = await exec(command, options);
+    if (command === host) remote.faults.networkId = "f".repeat(64);
+    return result;
+  };
+  await assert.rejects(installSidecar({ ...install, remote, reviewedTarget, authBinding: again }), /network changed/u);
+  assert.equal(typeof JSON.parse(remote.files.get(SIWC_STAGING_PATH)).destination.hostId, "string");
+  assert.equal(accepted(), 0);
+  remote.exec = exec;
+  delete remote.faults.networkId;
+
+  const resume = await reviewVpsSiwcResume({ remote, networkName: "proxy", reviewedTarget, registrationId });
+  const result = await installSidecar({ ...install, remote, reviewedTarget, authBinding: again, resume });
+  assert.deepEqual([result.runtimeState, accepted()], ["running", 1]);
+  assert.equal((await readRegistration(registration)).handoff.state, "transferred");
+});
+
+// A reviewed installation: a fresh one, one that takes over a bridge from before 0.19.0, or one for another account.
+async function reviewedInstallation(t, mode) {
+  let { registration, destinationRoot, authBinding } = await fixture(t);
+  const { remote, reviewedTarget } = fakeRemote({ destinationRoot, legacy: mode === "migration" });
+  let consent = {};
+  if (mode === "migration") consent = { migrationConsent: true,
+    legacyBinding: await reviewVpsLegacyMigration({ remote, networkName: "proxy", reviewedTarget }) };
+  if (mode === "replacement") {
+    await installSidecar({ remote, networkName: "proxy", registration, authBinding,
+      reviewedTarget, backgroundConsent, confirmed: true });
+    const status = await getVpsSiwcInstallationStatus({ remote, networkName: "proxy", reviewedTarget });
+    const signedOut = await manageVpsSiwcInstallation({ remote, networkName: "proxy", reviewedTarget,
+      registrationId, action: "sign-out", expectedGeneration: status.account.generation, confirmed: true });
+    const existing = await reviewVpsSiwcReplacement({ remote, networkName: "proxy", reviewedTarget });
+    consent = { replacementConsent: true, existingBinding: { ...existing,
+      ownerHostId: signedOut.account.ownerHostId, expectedGeneration: signedOut.account.generation } };
+    ({ registration, authBinding } = await freshRegistration(registration.storageRoot, "registration_resume_replace"));
+  }
+  return { registration, destinationRoot, authBinding, remote, reviewedTarget, consent };
+}
+
 test("interrupted publication resumes with current generation and reviewed deployment mode without deleting data", async t => {
   for (const mode of ["fresh", "migration", "replacement"]) await t.test(mode, async t => {
-    let { registration, destinationRoot, authBinding } = await fixture(t);
-    const { remote, reviewedTarget } = fakeRemote({ destinationRoot, legacy: mode === "migration" });
-    let consent = {};
-    if (mode === "migration") consent = { migrationConsent: true,
-      legacyBinding: await reviewVpsLegacyMigration({ remote, networkName: "proxy", reviewedTarget }) };
-    if (mode === "replacement") {
-      await installSidecar({ remote, networkName: "proxy", registration, authBinding,
-        reviewedTarget, backgroundConsent, confirmed: true });
-      const status = await getVpsSiwcInstallationStatus({ remote, networkName: "proxy", reviewedTarget });
-      const signedOut = await manageVpsSiwcInstallation({ remote, networkName: "proxy", reviewedTarget,
-        registrationId, action: "sign-out", expectedGeneration: status.account.generation, confirmed: true });
-      const existing = await reviewVpsSiwcReplacement({ remote, networkName: "proxy", reviewedTarget });
-      consent = { replacementConsent: true, existingBinding: { ...existing,
-        ownerHostId: signedOut.account.ownerHostId, expectedGeneration: signedOut.account.generation } };
-      ({ registration, authBinding } = await freshRegistration(registration.storageRoot, "registration_resume_replace"));
-    }
+    let { registration, destinationRoot, authBinding, remote, reviewedTarget, consent } = await reviewedInstallation(t, mode);
     remote.faults.loseUploadAck = `${INSTALL_ROOT}/package.json`;
     await assert.rejects(() => installSidecar({ remote, networkName: "proxy", registration,
       authBinding, reviewedTarget, backgroundConsent, confirmed: true, ...consent }),
@@ -886,6 +1010,59 @@ test("interrupted publication resumes with current generation and reviewed deplo
   });
 });
 
+// The first start fails its check, which leaves its container stopped. The next try writes a new key, and `fault`
+// ends it before Docker recreates that container.
+async function newKeyForOldContainer(t, mode, fault) {
+  const { registration, authBinding, remote, reviewedTarget, consent } = await reviewedInstallation(t, mode);
+  const scope = { remote, networkName: "proxy", reviewedTarget, registrationId: registration.registrationId };
+  const install = { ...scope, registration, backgroundConsent, confirmed: true };
+  const resume = async () => installSidecar({ ...install, resume: await reviewVpsSiwcResume(scope),
+    authBinding: { ...authBinding, generation: (await readRegistration(registration)).generation } });
+  remote.faults.publishedHostPort = true;
+  assert.equal((await installSidecar({ ...install, authBinding, ...consent })).runtimeState, "stopped");
+  remote.faults.publishedHostPort = false;
+  Object.assign(remote.faults, fault);
+  assert.equal((await resume()).deploymentMode, "partial");
+  for (const name of Object.keys(fault)) delete remote.faults[name];
+  await assert.rejects(reviewVpsSiwcReplacement({ ...scope, allowStaged: true }), /container, image, storage or execution changed/u);
+  return { remote, scope, resume };
+}
+
+test("a stopped sidecar that still has an earlier key is started with the new one by the next try, without a second transfer", async t => {
+  const lost = { loseUploadAck: `${INSTALL_ROOT}/docker-compose.yml` }, refused = { failStart: true };
+  for (const [mode, end, fault] of [["fresh", "connection lost", lost], ["fresh", "start refused", refused],
+    ["migration", "start refused", refused], ["replacement", "start refused", refused]]) await t.test(`${mode}, ${end}`, async t => {
+    const { remote, scope, resume } = await newKeyForOldContainer(t, mode, fault);
+    assert.equal((await resume()).runtimeState, "running");
+    assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "owned");
+    // A replacement counts the transfer of the account before it too.
+    assert.equal(remote.commands.filter(item => item.command === createVerificationCommands().accept).length,
+      mode === "replacement" ? 2 : 1);
+  });
+});
+
+test("a sidecar with an earlier key is left alone when it runs, or has another image, folder or project", async t => {
+  const { remote, resume } = await newKeyForOldContainer(t, "fresh", { failStart: true });
+  const verification = createVerificationCommands();
+  const { State, Mounts: [mount], Config } = JSON.parse((await remote.exec(verification.ownerContainer)).stdout);
+  const files = new Map(remote.files);
+  const from = remote.commands.length;
+  for (const [difference, fields] of Object.entries({
+    running: { State: { ...State, Running: true } },
+    "another image": { Image: `sha256:${"9".repeat(64)}` },
+    "another folder": { Mounts: [{ ...mount, Source: "/srv/foreign" }] },
+    "another project": { Config: { ...Config, Labels: { ...Config.Labels, "com.docker.compose.project": "foreign" } } },
+  })) {
+    remote.faults.container = fields;
+    await assert.rejects(resume(), /staged previous writer changed or is not stopped/u, difference);
+  }
+  assert.deepEqual(remote.files, files);
+  assert.equal(remote.commands.slice(from).some(({ command }) => command === verification.stop || command === verification.accept ||
+    command.includes("DOCKER_BUILDKIT=1") || command.includes(" up -d ")), false);
+  delete remote.faults.container;
+  assert.equal((await resume()).runtimeState, "running", "the same sidecar, unchanged, is taken over");
+});
+
 test("post-transfer journal, migration marker and lock failures retain committed one-time key", async t => {
   for (const fault of ["journal", "marker", "lock", "migration-lock"]) await t.test(fault, async t => {
     const { registration, destinationRoot, authBinding } = await fixture(t);
@@ -911,26 +1088,39 @@ test("post-transfer journal, migration marker and lock failures retain committed
   });
 });
 
-test("changed immutable image or execution rejects management before helper or stop", async t => {
-  for (const fault of ["image", "execution", "container-execution"]) await t.test(fault, async t => {
-    const { registration, destinationRoot, authBinding } = await fixture(t);
-    const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
-    const installed = await installSidecar({ remote, networkName: "proxy", registration,
-      authBinding, reviewedTarget, backgroundConsent, confirmed: true });
-    if (fault === "image") remote.faults.imageId = `sha256:${"9".repeat(64)}`;
-    if (fault === "execution") remote.faults.service = { command: ["node", "/tmp/foreign.mjs"] };
-    if (fault === "container-execution") remote.faults.hostConfig = { ReadonlyRootfs: false };
-    const before = remote.commands.length;
-    await assert.rejects(() => manageVpsSiwcInstallation({ remote, networkName: "proxy", reviewedTarget,
-      registrationId, action: "disable-plan", expectedGeneration: installed.account.generation, confirmed: true }));
-    assert.equal(remote.commands.slice(before).some(item => item.command === createVerificationCommands().account ||
-      item.command === createVerificationCommands().stop ||
-      item.command === createVerificationCommands().disablePlan), false);
-  });
+test("a changed image, execution, name, mount or network rejects management before helper or stop", async t => {
+  const { installed, remote, scope } = await installedOwner(t);
+  const verification = createVerificationCommands();
+  const proxy = { NetworkID: "d".repeat(64) };
+  const disable = () => manageVpsSiwcInstallation({ ...scope, action: "disable-plan",
+    expectedGeneration: installed.account.generation, confirmed: true });
+  const before = remote.commands.length;
+  for (const [change, faults] of Object.entries({
+    "image user": { imageConfig: { User: "root" } },
+    "image folder": { imageConfig: { WorkingDir: "/tmp" } },
+    "image program": { imageConfig: { Entrypoint: ["node", "/tmp/foreign.mjs"] } },
+    "image command": { imageConfig: { Cmd: ["id"] } },
+    "Compose command": { service: { command: ["node", "/tmp/foreign.mjs"] } },
+    "container setting": { hostConfig: { ReadonlyRootfs: false } },
+    "container name": { container: { Name: "/someone-else" } },
+    "container mount": { container: { Mounts: [{ Type: "bind", RW: true, Source: "/srv/foreign",
+      Destination: "/home/node/.relmio-siwc" }] } },
+    "other network": { container: { NetworkSettings: { Networks: { other: proxy } } } },
+    "second network": { container: { NetworkSettings: { Networks: { proxy, other: proxy } } } },
+    "published port": { container: { NetworkSettings: { Networks: { proxy }, Ports: { "10531/tcp": [{ HostPort: "10531" }] } } } },
+  })) {
+    Object.assign(remote.faults, faults);
+    await assert.rejects(getVpsSiwcInstallationStatus(scope), change);
+    await assert.rejects(disable(), change);
+    for (const fault of Object.keys(faults)) delete remote.faults[fault];
+  }
+  assert.equal(remote.commands.slice(before).some(({ command }) => [verification.account, verification.accountLive,
+    verification.stop, verification.disablePlan].includes(command)), false);
+  assert.equal((await disable()).runtimeStopped, true);
 });
 
 test("enable verification errors stop exact service and classify lost stop outcomes", async t => {
-  for (const mode of ["malformed", "nonzero", "lost-ack", "unknown-stop"]) await t.test(mode, async t => {
+  for (const mode of ["malformed", "nonzero", "lost-ack", "unknown-stop", "crashed"]) await t.test(mode, async t => {
     const { registration, destinationRoot, authBinding } = await fixture(t);
     const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
     const installed = await installSidecar({ remote, networkName: "proxy", registration,
@@ -940,7 +1130,8 @@ test("enable verification errors stop exact service and classify lost stop outco
     const exec = remote.exec.bind(remote);
     remote.exec = async (command, options) => {
       if (command === createVerificationCommands().publicationState) {
-        remote.faults.publicationFailure = mode === "nonzero" ? { code: 1, stdout: "" }
+        if (mode === "crashed") remote.faults.container = { State: { Running: false, Paused: false } };
+        else remote.faults.publicationFailure = mode === "nonzero" ? { code: 1, stdout: "" }
           : { code: 0, stdout: "not-json" };
         if (mode === "lost-ack") remote.faults.loseStopAck = true;
         if (mode === "unknown-stop") remote.faults.unknownStop = true;
@@ -1123,24 +1314,224 @@ test("late destination acceptance blocks fresh-registration resume before Compos
   assert.equal(recovered.outcome, "finished");
 });
 
-test("complete installed owner survives reviewed n8n recreation and changed SSH authentication", async t => {
-  for (const change of ["n8n-recreation", "authentication"]) await t.test(change, async t => {
+// A later visit reviews the server and n8n again.
+const revisit = async ({ remote, ...scope }) => ({ ...scope, remote, reviewedTarget: { ...remote.identity,
+  networkName: "proxy", containerName: "n8n",
+  ...await reviewVpsSiwcTarget({ remote, networkName: "proxy", containerName: "n8n" }) } });
+
+test("complete installed owner stays manageable after Docker, its owner or a new address changed what Relmio recorded", async t => {
+  const id = "f".repeat(64);
+  const rebuilt = true;
+  for (const [change, apply, updateOffered = false] of [
+    ["n8n recreated", ({ faults }) => { faults.n8nContainerId = id; }],
+    ["n8n, its network and the sidecar recreated", ({ faults, outside }) => {
+      Object.assign(faults, { n8nContainerId: id, networkId: id });
+      outside.recreate();
+    }],
+    ["other SSH sign-in", ({ identity }) => Object.assign(identity, { authentication: "password", username: "ubuntu",
+      privilege: "sudo-n", loginUid: 1000 })],
+    ["other address", ({ identity }) => Object.assign(identity, { host: "vps.example.test", port: 2222 })],
+    ["sidecar recreated", ({ outside }) => outside.recreate()],
+    ["image rebuilt and started", ({ outside }) => { outside.rebuild(); outside.recreate(); }, rebuilt],
+    ["image rebuilt, not started", ({ outside }) => outside.rebuild(), rebuilt],
+    ["image rebuilt twice, started once", ({ outside }) => { outside.rebuild(); outside.recreate(); outside.rebuild(); }, rebuilt],
+  ]) await t.test(change, async t => {
+    const owner = await renewableOwner(t);
+    apply(owner.remote);
+    const scope = await revisit(owner.scope);
+    const manage = async (action, fields) => manageVpsSiwcInstallation({ ...scope, action, confirmed: true,
+      expectedGeneration: (await owner.record()).generation, ...fields });
+    const status = async () => {
+      const { state, runtimeUpdateAvailable, rebuilt } = await getVpsSiwcInstallationStatus(scope);
+      return [state, runtimeUpdateAvailable, rebuilt];
+    };
+    const renew = async () => {
+      await owner.renew({ connection: await readVpsSiwcConnection(scope), reviewedTarget: scope.reviewedTarget });
+      assert.equal((await owner.record()).session.refreshToken, "fake-renewed-refresh");
+    };
+    const foreign = updateOffered || undefined;
+    assert.deepEqual(await status(), ["owned", updateOffered, foreign]);
+    if (!foreign) await renew();
+    assert.equal((await manage("disable-plan")).runtimeStopped, true);
+    assert.deepEqual(await status(), ["stopped", undefined, foreign]);
+    if (updateOffered) {
+      const compose = owner.remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`);
+      const review = await reviewVpsSiwcRuntimeUpdate(scope);
+      assert.equal(review.rebuildRequired, true);
+      await updateVpsSiwcRuntime({ ...scope, review, confirmed: true });
+      assert.deepEqual(await status(), ["stopped", undefined, undefined], "Relmio's own build, still paused");
+      assert.deepEqual(owner.remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`), compose, "with the same key");
+    }
+    assert.equal((await manage("enable-plan", { backgroundConsent: true })).runtimeStopped, false);
+    assert.deepEqual(await status(), ["owned", false, undefined]);
+    assert.equal((await reviewVpsSiwcRuntimeUpdate(scope)).rebuildRequired, false);
+    if (foreign) await renew();
+    const signedOut = await manage("sign-out");
+    assert.deepEqual([signedOut.account.session, signedOut.runtimeStopped], ["signed-out", true]);
+  });
+});
+
+// Whoever rebuilt the image may be gone, but what they built still runs. It gets no credential that it does not hold yet.
+test("a sidecar that was rebuilt outside Relmio gets no new sign-in and is not started before its update", async t => {
+  const { renewal, renewalLive, imagesLoginStart, account: readAccount, startOwner } = createVerificationCommands();
+  for (const [left, action, runtimeState] of [
+    ["running", undefined, "running"], ["paused", "disable-plan", "stopped"], ["signed out", "sign-out", "stopped"],
+  ]) await t.test(left, async t => {
+    const { remote, scope, since, record, renew } = await renewableOwner(t);
+    if (action) {
+      await manageVpsSiwcInstallation({ ...scope, action, confirmed: true, expectedGeneration: (await record()).generation });
+    }
+    const connection = await readVpsSiwcConnection(scope);
+    const before = await record();
+    remote.outside.rebuild();
+    remote.outside.recreate();
+    const { containerId } = await reviewVpsSiwcReplacement(scope);
+    const start = remote.commands.length;
+    const updateFirst = { message: /rebuilt outside Relmio. Update it first/u };
+    await assert.rejects(readVpsSiwcConnection(scope), updateFirst);
+    await assert.rejects(renew({ connection }), updateFirst, "also when it was rebuilt during the sign-in");
+    if (action) {
+      await assert.rejects(inspectStoppedVpsSiwcInstallation({ ...scope, confirmed: true }), updateFirst);
+      await assert.rejects(manageVpsSiwcInstallation({ ...scope, action: "enable-plan", backgroundConsent: true,
+        confirmed: true, expectedGeneration: before.generation }), updateFirst);
+    } else {
+      await assert.rejects(changeVpsCodexImages({ ...scope, action: "login-start", expectedContainerId: containerId,
+        confirmed: true }), updateFirst);
+    }
+    assert.deepEqual(since(start).filter(command =>
+      [renewal, renewalLive, imagesLoginStart, readAccount, startOwner].includes(command)), []);
+    assert.equal(remote.commands.slice(start).some(item => item.input), false, "no token was sent");
+    assert.deepEqual(await record(), before);
+
+    const updated = await updateVpsSiwcRuntime({ ...scope, review: await reviewVpsSiwcRuntimeUpdate(scope), confirmed: true });
+    assert.deepEqual([updated.runtimeState, updated.keyChanged], [runtimeState, false], "as it was left");
+    assert.deepEqual(await record(), before, "with the same sign-in");
+    assert.equal((await renew()).account.session, "connected");
+    const status = await getVpsSiwcInstallationStatus(scope);
+    assert.deepEqual([status.state, status.runtimeUpdateAvailable, status.rebuilt], ["owned", false, undefined]);
+  });
+});
+
+test("a stopped sidecar on Relmio's own build is still not updated, and a failed build for a rebuilt one can be finished", async t => {
+  const { remote, scope, pause } = await renewableOwner(t);
+  await pause();
+  await assert.rejects(reviewVpsSiwcRuntimeUpdate(scope, changed), /Turn plan use back on/u);
+  remote.outside.rebuild();
+  const review = await reviewVpsSiwcRuntimeUpdate(scope);
+  remote.faults.buildFailed = true;
+  await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }));
+  remote.faults.buildFailed = false;
+  assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "updating");
+  const again = await reviewVpsSiwcRuntimeUpdate(scope);
+  assert.equal(again.continuing, true);
+  assert.equal((await updateVpsSiwcRuntime({ ...scope, review: again, confirmed: true })).runtimeState, "stopped");
+  const status = await getVpsSiwcInstallationStatus(scope);
+  assert.deepEqual([status.state, status.rebuilt], ["stopped", undefined]);
+});
+
+test("a paused sidecar whose network was recreated can be inspected and starts on the current one", async t => {
+  for (const start of ["plan use", "new sign-in"]) await t.test(start, async t => {
+    const { remote, renew, pause, scope: installed } = await renewableOwner(t);
+    await pause();
+    Object.assign(remote.faults, { n8nContainerId: "f".repeat(64), networkId: "f".repeat(64) });
+    const scope = await revisit(installed);
+    assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "stopped");
+    const { account } = await inspectStoppedVpsSiwcInstallation({ ...scope, confirmed: true });
+    if (start === "new sign-in") {
+      await renew({ connection: await readVpsSiwcConnection(scope), reviewedTarget: scope.reviewedTarget });
+    } else await manageVpsSiwcInstallation({ ...scope, action: "enable-plan", backgroundConsent: true,
+      expectedGeneration: account.generation, confirmed: true });
+    const status = await getVpsSiwcInstallationStatus(scope);
+    assert.deepEqual([status.state, status.runtimeUpdateAvailable, status.account.planEnabled], ["owned", false, true]);
+  });
+});
+
+test("another server, and a running sidecar outside n8n's network, are refused for a complete installation", async t => {
+  const { remote, scope: installed } = await installedOwner(t);
+  remote.faults.networkId = "f".repeat(64);
+  await assert.rejects(getVpsSiwcInstallationStatus(await revisit(installed)), /container, image, storage or execution changed/u);
+  delete remote.faults.networkId;
+  remote.identity.fingerprint = "SHA256:another-host-fingerprint";
+  await assert.rejects(getVpsSiwcInstallationStatus(await revisit(installed)), /staging owner or reviewed destination changed/u);
+});
+
+test("an unfinished installation is resumed at another address and on a recreated network", async t => {
+  for (const [stopped, fault] of Object.entries({
+    "before the transfer": { loseUploadAck: `${INSTALL_ROOT}/package.json` },
+    "after it, with a stopped sidecar": { publishedHostPort: true },
+  })) await t.test(stopped, async t => {
     const { registration, destinationRoot, authBinding } = await fixture(t);
     const { remote, reviewedTarget } = fakeRemote({ destinationRoot });
-    await installSidecar({ remote, networkName: "proxy", registration,
-      authBinding, reviewedTarget, backgroundConsent, confirmed: true });
-    if (change === "n8n-recreation") remote.faults.n8nContainerId = "f".repeat(64);
-    else Object.assign(remote.identity, { authentication: "password", username: "ubuntu",
-      privilege: "sudo-n", loginUid: 1000 });
-    const currentTarget = { ...remote.identity, networkName: "proxy", containerName: "n8n",
-      ...await reviewVpsSiwcTarget({ remote, networkName: "proxy", containerName: "n8n" }) };
-    const status = await getVpsSiwcInstallationStatus({ remote, networkName: "proxy", reviewedTarget: currentTarget });
-    assert.equal(status.state, "owned");
-    const result = await manageVpsSiwcInstallation({ remote, networkName: "proxy", reviewedTarget: currentTarget,
-      registrationId, action: "sign-out", expectedGeneration: status.account.generation, confirmed: true });
-    assert.equal(result.account.session, "signed-out");
-    assert.equal(result.runtimeStopped, true);
+    const install = { registration, authBinding, backgroundConsent, confirmed: true };
+    Object.assign(remote.faults, fault);
+    const first = await installSidecar({ ...install, remote, networkName: "proxy", reviewedTarget }).catch(error => error);
+    assert.ok(first.remoteOutcomeUnknown || first.runtimeState === "stopped");
+    delete remote.faults.publishedHostPort;
+    Object.assign(remote.identity, { host: "vps.example.test", port: 2222 });
+    Object.assign(remote.faults, { n8nContainerId: "f".repeat(64), networkId: "f".repeat(64) });
+    const scope = await revisit({ remote, networkName: "proxy", registrationId });
+    assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "staged");
+    const { generation } = await readRegistration(registration);
+    const result = await installSidecar({ ...install, ...scope, authBinding: { ...authBinding, generation },
+      resume: await reviewVpsSiwcResume(scope) });
+    assert.equal(result.runtimeState, "running");
+    assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "owned");
   });
+});
+
+test("an unfinished installation still needs the exact image and container it recorded", async t => {
+  const { remote, scope } = await installedOwner(t);
+  const recorded = JSON.parse(remote.files.get(SIWC_STAGING_PATH));
+  remote.files.set(SIWC_STAGING_PATH, Buffer.from(JSON.stringify({ ...recorded, stage: "transferred" })));
+  const review = () => reviewVpsSiwcReplacement({ ...scope, allowStaged: true });
+  const other = `sha256:${"9".repeat(64)}`;
+  for (const faults of [{ ownerContainerId: "f".repeat(64) }, { imageId: other }, { containerImageId: other },
+    { imageId: other, containerImageId: other }]) {
+    Object.assign(remote.faults, faults);
+    await assert.rejects(review(), JSON.stringify(Object.keys(faults)));
+    for (const fault of Object.keys(faults)) delete remote.faults[fault];
+  }
+  assert.deepEqual([(await review()).containerId, (await review()).imageId], [recorded.containerId, recorded.imageId]);
+});
+
+test("an account is replaced on a sidecar whose image was rebuilt outside Relmio", async t => {
+  for (const started of [true, false]) await t.test(started ? "and started" : "but not started", async t => {
+    const { registration, installed, remote, scope } = await installedOwner(t);
+    remote.outside.rebuild();
+    if (started) remote.outside.recreate();
+    const signedOut = await manageVpsSiwcInstallation({ ...scope, action: "sign-out",
+      expectedGeneration: installed.account.generation, confirmed: true });
+    const next = await freshRegistration(registration.storageRoot, "registration_vps_next");
+    const result = await installSidecar({ ...scope, ...next, backgroundConsent, confirmed: true, replacementConsent: true,
+      existingBinding: { ...await reviewVpsSiwcReplacement(scope), ownerHostId: signedOut.account.ownerHostId,
+        expectedGeneration: signedOut.account.generation } });
+    assert.deepEqual([result.deploymentMode, result.runtimeState], ["replaced", "running"]);
+    const status = await getVpsSiwcInstallationStatus(scope);
+    assert.deepEqual([status.state, status.registrationId, status.runtimeUpdateAvailable],
+      ["owned", "registration_vps_next", true]);
+  });
+});
+
+test("an account is replaced on a server that was migrated from a bridge before 0.19.0", async t => {
+  const { registration, installed, remote, scope } = await installedOwner(t);
+  // The old bridge's program stays in the managed folder after its migration.
+  const leftover = `${INSTALL_ROOT}/openai-oauth-sidecar.mjs`;
+  remote.files.set(leftover, Buffer.from("// the old bridge\n"));
+  const journal = JSON.parse(remote.files.get(SIWC_STAGING_PATH));
+  journal.deploymentMode = "migrated";
+  journal.previousFiles = { ...journal.previousFiles,
+    [leftover]: createHash("sha256").update(remote.files.get(leftover)).digest("hex") };
+  remote.files.set(SIWC_STAGING_PATH, Buffer.from(JSON.stringify(journal)));
+  const signedOut = await manageVpsSiwcInstallation({ ...scope, action: "sign-out",
+    expectedGeneration: installed.account.generation, confirmed: true });
+  const next = await freshRegistration(registration.storageRoot, "registration_vps_next");
+  const result = await installSidecar({ ...scope, ...next, backgroundConsent, confirmed: true, replacementConsent: true,
+    existingBinding: { ...await reviewVpsSiwcReplacement(scope), ownerHostId: signedOut.account.ownerHostId,
+      expectedGeneration: signedOut.account.generation } });
+  assert.deepEqual([result.deploymentMode, result.runtimeState], ["replaced", "running"]);
+  assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "owned");
+  remote.files.set(leftover, Buffer.from("// changed since\n"));
+  await assert.rejects(getVpsSiwcInstallationStatus(scope), /file changed/u);
 });
 
 const runtimeVariant = label => ({ async collectAssets() {
@@ -1280,6 +1671,22 @@ test("interrupted runtime update start stays updating, refuses generic resume an
   });
 });
 
+test("an interrupted runtime update is finished after n8n's network was replaced", async t => {
+  const { remote, scope: installed } = await installedOwner(t);
+  const review = await reviewVpsSiwcRuntimeUpdate(installed, changed);
+  // The new container started, was not verified and is stopped again. n8n is recreated before the owner returns.
+  remote.faults.publishedHostPort = true;
+  await assert.rejects(updateVpsSiwcRuntime({ ...installed, review, confirmed: true }, changed), { runtimeState: "stopped" });
+  delete remote.faults.publishedHostPort;
+  Object.assign(remote.faults, { n8nContainerId: "f".repeat(64), networkId: "f".repeat(64) });
+  const scope = await revisit(installed);
+  const next = await reviewVpsSiwcRuntimeUpdate(scope, changed);
+  assert.equal(next.continuing, true);
+  await updateVpsSiwcRuntime({ ...scope, review: next, confirmed: true }, changed);
+  const { state, runtimeUpdateAvailable } = await getVpsSiwcInstallationStatus(scope, changed);
+  assert.deepEqual([state, runtimeUpdateAvailable], ["owned", false]);
+});
+
 test("runtime update interrupted before its built journal is finished by a rebuilding continuation", async t => {
   const { remote, scope } = await installedOwner(t);
   const verification = createVerificationCommands();
@@ -1394,6 +1801,204 @@ test("confirmed runtime build failure keeps the running previous sidecar install
       expectedGeneration: installed.account.generation, confirmed: true });
     assert.equal(disabled.runtimeStopped, true);
   });
+});
+
+test("a failed build keeps the running sidecar installed and the update offered, and only another builder's image is called rebuilt", async t => {
+  const verification = createVerificationCommands();
+  const rebuildOutside = ({ remote }) => { remote.outside.rebuild(); remote.outside.recreate(); };
+  // Relmio builds its image, then loses the server before the old container stops.
+  const interruptUpdate = async ({ remote, scope }, assets) => {
+    const review = await reviewVpsSiwcRuntimeUpdate(scope, assets);
+    const exec = remote.exec.bind(remote);
+    remote.exec = async (command, options) => command === verification.ownerPresence
+      ? { code: 1, stdout: "" } : exec(command, options);
+    await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }, assets));
+    remote.exec = exec;
+    assert.equal((await getVpsSiwcInstallationStatus(scope)).staging.stage, "built");
+  };
+  for (const [last, prepare, rebuilt, assets] of [
+    ["rebuilt outside Relmio and started", rebuildOutside, true],
+    ["rebuilt outside Relmio, not started", ({ remote }) => remote.outside.rebuild(), true],
+    ["rebuilt outside Relmio, then built by an interrupted Relmio update", async owner => {
+      rebuildOutside(owner);
+      await interruptUpdate(owner);
+    }, true],
+    ["built by an interrupted Relmio update", owner => interruptUpdate(owner, changed), undefined, changed],
+    ["built by an interrupted update of Relmio 0.26.2, which did not record the image before it", async owner => {
+      await interruptUpdate(owner, changed);
+      const { previousImageId, ...journal } = JSON.parse(owner.remote.files.get(SIWC_STAGING_PATH));
+      assert.equal(typeof previousImageId, "string");
+      owner.remote.files.set(SIWC_STAGING_PATH, Buffer.from(JSON.stringify(journal)));
+    }, undefined, changed],
+  ]) await t.test(last, async t => {
+    const owner = await installedOwner(t);
+    const { remote, scope } = owner;
+    await prepare(owner);
+    const running = JSON.parse((await remote.exec(verification.ownerContainer)).stdout).Id;
+    remote.faults.buildFailed = true;
+    const review = await reviewVpsSiwcRuntimeUpdate(scope, assets);
+    await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }, assets),
+      { recovery: "review-again", runtimeState: "running" });
+    remote.faults.buildFailed = false;
+    const status = async () => {
+      const { state, runtimeUpdateAvailable, rebuilt } = await getVpsSiwcInstallationStatus(scope, assets);
+      return [state, runtimeUpdateAvailable, rebuilt];
+    };
+    assert.deepEqual(await status(), ["owned", true, rebuilt]);
+    const again = await reviewVpsSiwcRuntimeUpdate(scope, assets);
+    assert.deepEqual([again.continuing, again.rebuildRequired, again.containerId], [false, true, running]);
+    await updateVpsSiwcRuntime({ ...scope, review: again, confirmed: true }, assets);
+    assert.deepEqual(await status(), ["owned", false, undefined]);
+    assert.equal(Object.hasOwn(JSON.parse(remote.files.get(SIWC_STAGING_PATH)), "previousImageId"), false);
+  });
+});
+
+test("a sidecar whose container was removed is built and started again with the same key and sign-in", async t => {
+  for (const [removed, options, assets] of [
+    ["container", {}],
+    ["container and image", { image: true }],
+    ["container, with an update waiting", {}, changed],
+  ]) await t.test(removed, async t => {
+    const { remote, scope, record } = await renewableOwner(t);
+    const before = await record();
+    const compose = remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`);
+    remote.outside.remove(options);
+    const { state, staging } = await getVpsSiwcInstallationStatus(scope, assets);
+    assert.deepEqual([state, staging.registrationId, staging.stage], ["updating", registrationId, "missing"]);
+    const review = await reviewVpsSiwcRuntimeUpdate(scope, assets);
+    assert.deepEqual([review.missing, review.rebuildRequired, review.continuing, review.changedFiles.length],
+      [true, true, false, assets ? 1 : 0]);
+    const result = await updateVpsSiwcRuntime({ ...scope, review, confirmed: true }, assets);
+    assert.deepEqual([result.runtimeState, result.keyChanged], ["running", false]);
+    assert.deepEqual(remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`), compose, "the same key");
+    assert.deepEqual(await record(), before, "the same sign-in");
+    const after = await getVpsSiwcInstallationStatus(scope, assets);
+    assert.deepEqual([after.state, after.runtimeUpdateAvailable, after.rebuilt], ["owned", false, undefined]);
+    assert.equal((await reviewVpsSiwcRuntimeUpdate(scope, assets)).rebuildRequired, false);
+  });
+});
+
+// `docker system prune` removes stopped containers only, so these are the usual ones to go missing.
+test("a removed sidecar comes back stopped, as it was left: paused until plan use is on again, or signed out for another account", async t => {
+  for (const [action, session] of [["disable-plan", "connected"], ["sign-out", "signed-out"]]) await t.test(action, async t => {
+    const { registration, installed, remote, scope } = await installedOwner(t);
+    const { account } = await manageVpsSiwcInstallation({ ...scope, action, confirmed: true,
+      expectedGeneration: installed.account.generation });
+    remote.outside.remove();
+    const update = async () => updateVpsSiwcRuntime({ ...scope, review: await reviewVpsSiwcRuntimeUpdate(scope), confirmed: true });
+    remote.faults.unknownStop = true;
+    await assert.rejects(update, { remoteOutcomeUnknown: true, runtimeState: "unknown" });
+    remote.faults.unknownStop = false;
+    const result = await update();
+    assert.deepEqual([result.runtimeState, result.account.session, result.account.planEnabled, result.account.generation],
+      ["stopped", session, false, account.generation]);
+    assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "stopped");
+    if (action === "disable-plan") {
+      await manageVpsSiwcInstallation({ ...scope, action: "enable-plan", backgroundConsent: true, confirmed: true,
+        expectedGeneration: account.generation });
+      const status = await getVpsSiwcInstallationStatus(scope);
+      assert.deepEqual([status.state, status.account.planEnabled, status.runtimeUpdateAvailable], ["owned", true, false]);
+      return;
+    }
+    const other = await freshRegistration(registration.storageRoot, "registration_vps_other");
+    const replaced = await installSidecar({ ...scope, ...other, backgroundConsent, confirmed: true, replacementConsent: true,
+      existingBinding: { ...await reviewVpsSiwcReplacement(scope), ownerHostId: account.ownerHostId,
+        expectedGeneration: account.generation } });
+    assert.deepEqual([replaced.deploymentMode, replaced.runtimeState], ["replaced", "running"]);
+  });
+});
+
+test("a sidecar whose plan use ChatGPT withdrew is not taken for a paused one: it runs after an update or a rebuild", async t => {
+  for (const removed of [false, true]) await t.test(removed ? "container removed" : "container kept", async t => {
+    const { destinationRoot, remote, scope } = await installedOwner(t);
+    await assert.rejects(refreshOnServer(destinationRoot, "openid profile offline_access resource.invoke"), { recovery: "enable-plan" });
+    if (removed) remote.outside.remove();
+    const { runtimeState, account } = await updateVpsSiwcRuntime({ ...scope, confirmed: true,
+      review: await reviewVpsSiwcRuntimeUpdate(scope, changed) }, changed);
+    assert.deepEqual([runtimeState, account.session, account.planPermission, account.planEnabled],
+      ["running", "connected", "not-granted", false]);
+    assert.equal((await getVpsSiwcInstallationStatus(scope, changed)).state, "owned");
+  });
+});
+
+test("a removed sidecar is not built again from changed files or settings, and nothing is written", async t => {
+  for (const [change, apply, message] of [
+    ["a runtime file", ({ files }) => files.set(`${INSTALL_ROOT}/services/siwc-session.mjs`, Buffer.from("// changed")), /SIWC file changed/u],
+    ["the Compose file", ({ files }) => files.set(`${INSTALL_ROOT}/docker-compose.yml`, Buffer.from("services: {}")), /SIWC file changed/u],
+    ["a deleted file", ({ files }) => files.delete(`${INSTALL_ROOT}/package.json`), /SIWC file is missing/u],
+    ["the Compose settings in effect", ({ faults }) => { faults.service = { privileged: true }; }, /configuration changed/u],
+  ]) await t.test(change, async t => {
+    const { remote, scope } = await installedOwner(t);
+    remote.outside.remove();
+    const review = await reviewVpsSiwcRuntimeUpdate(scope);
+    apply(remote);
+    const files = new Map(remote.files);
+    const from = remote.commands.length;
+    await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }), message);
+    if (/SIWC file/u.test(message.source)) await assert.rejects(reviewVpsSiwcRuntimeUpdate(scope), message);
+    assert.deepEqual(remote.files, files);
+    assert.equal(remote.commands.slice(from).some(({ command }) =>
+      command.includes("DOCKER_BUILDKIT=1") || command.includes(" up -d ")), false);
+  });
+});
+
+test("a removed sidecar that someone started again after the review is left alone", async t => {
+  const { remote, scope } = await installedOwner(t);
+  remote.outside.remove();
+  const review = await reviewVpsSiwcRuntimeUpdate(scope);
+  await remote.exec(createVerificationCommands().startOwner);
+  const { containerId } = await reviewVpsSiwcReplacement(scope);
+  const files = new Map(remote.files);
+  await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }), /changed after review/u);
+  assert.deepEqual(remote.files, files);
+  assert.equal((await reviewVpsSiwcReplacement(scope)).containerId, containerId);
+  const status = await getVpsSiwcInstallationStatus(scope);
+  assert.deepEqual([status.state, status.runtimeUpdateAvailable], ["owned", false]);
+});
+
+test("a sidecar removed between the review and the approval of its update needs a new review", async t => {
+  const { remote, scope } = await installedOwner(t);
+  const review = await reviewVpsSiwcRuntimeUpdate(scope, changed);
+  remote.outside.remove();
+  const files = new Map(remote.files);
+  await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }, changed));
+  assert.deepEqual(remote.files, files);
+  const next = await reviewVpsSiwcRuntimeUpdate(scope, changed);
+  assert.equal(next.missing, true);
+  assert.equal((await updateVpsSiwcRuntime({ ...scope, review: next, confirmed: true }, changed)).runtimeState, "running");
+});
+
+test("a removed sidecar stays on offer after a failed build or start, and the next attempt finishes it", async t => {
+  for (const [fault, stage] of [["buildFailed", "context"], ["failStart", "built"]]) {
+    for (const image of [false, true]) await t.test(`${fault}, image ${image ? "removed" : "kept"}`, async t => {
+      const { remote, scope } = await installedOwner(t);
+      remote.outside.remove({ image });
+      const review = await reviewVpsSiwcRuntimeUpdate(scope);
+      remote.faults[fault] = true;
+      await assert.rejects(updateVpsSiwcRuntime({ ...scope, review, confirmed: true }), error => error.remoteOutcomeUnknown !== true);
+      remote.faults[fault] = false;
+      const failed = await getVpsSiwcInstallationStatus(scope);
+      assert.deepEqual([failed.state, failed.staging.stage], ["updating", stage]);
+      const next = await reviewVpsSiwcRuntimeUpdate(scope);
+      assert.equal(next.continuing, true);
+      assert.equal((await updateVpsSiwcRuntime({ ...scope, review: next, confirmed: true })).runtimeState, "running");
+      const after = await getVpsSiwcInstallationStatus(scope);
+      assert.deepEqual([after.state, after.runtimeUpdateAvailable], ["owned", false]);
+    });
+  }
+});
+
+test("a sidecar that is there but fails its check, or that Docker can't look up, is never taken for a removed one", async t => {
+  const { remote, scope } = await installedOwner(t);
+  const reads = [getVpsSiwcInstallationStatus, reviewVpsSiwcRuntimeUpdate];
+  remote.faults.hostConfig = { Privileged: true };
+  for (const read of reads) await assert.rejects(read(scope), /storage or execution changed/u);
+  delete remote.faults.hostConfig;
+  remote.outside.remove();
+  const { ownerPresence } = createVerificationCommands();
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => command === ownerPresence ? { code: 1, stdout: "" } : exec(command, options);
+  for (const read of reads) await assert.rejects(read(scope), /presence check failed/u);
 });
 
 test("fresh runtime update review refuses a held operation lock", async t => {
@@ -1520,6 +2125,18 @@ test("Codex image actions run only their fixed command while holding the OAuth o
   }
 });
 
+test("a Codex image sign-in can be cancelled, and signed out, on a sidecar that was rebuilt outside Relmio", async t => {
+  const { remote, scope } = await installedOwner(t);
+  remote.outside.rebuild();
+  remote.outside.recreate();
+  const { containerId } = await getVpsCodexImagesStatus(scope);
+  for (const action of ["login-poll", "login-cancel", "sign-out"]) {
+    const result = await changeVpsCodexImages({ ...scope, action, expectedContainerId: containerId,
+      confirmed: true, attemptId: randomUUID() });
+    assert.equal(result.containerId, containerId, action);
+  }
+});
+
 test("Codex image changes refuse missing confirmation, a changed sidecar or a held lock before running", async t => {
   const { remote, scope } = await installedOwner(t);
   const verification = createVerificationCommands();
@@ -1541,9 +2158,9 @@ test("Codex image changes refuse missing confirmation, a changed sidecar or a he
     await assert.rejects(change({ action, expectedContainerId: "f".repeat(64) }), action);
     await assert.rejects(change({ action, registrationId: "registration_other" }), action);
   }
-  remote.faults.containerImageId = `sha256:${"9".repeat(64)}`;
-  for (const action of actions) await assert.rejects(change({ action }), action);
-  delete remote.faults.containerImageId;
+  remote.faults.hostConfig = { ReadonlyRootfs: false };
+  for (const action of ["login-start", "sign-out"]) await assert.rejects(change({ action }), action);
+  delete remote.faults.hostConfig;
   const exec = remote.exec.bind(remote);
   remote.exec = async (command, options) => {
     const result = await exec(command, options);
@@ -1900,11 +2517,6 @@ test("one owner status request reads the n8n target and the staging record once"
 
 test("the single-read owner status still refuses what the repeated reads refused", async t => {
   const verification = createVerificationCommands();
-  // A changed n8n network is refused by the staging record's reviewed destination.
-  const moved = await installedOwner(t);
-  moved.remote.faults.networkId = "f".repeat(64);
-  await assert.rejects(ownerStatusRequest(moved.remote, moved.scope), /staging owner or reviewed destination changed/u);
-
   // An unsafe managed context is refused by the context guard.
   const unsafe = await installedOwner(t);
   unsafe.remote.faults.guard = () => ({ code: 43, stdout: "" });
@@ -2051,4 +2663,182 @@ test("only confirmed bridge changes set the shared folder mode, once, after thei
   assert.deepEqual(target.remote.commands, []);
   await install({ confirmed: true });
   assert.deepEqual(target.remote.commands.map(item => item.command).filter(setsSharedFolderMode), [SHARED_ROOT_COMMAND]);
+});
+
+const renewedTokens = {
+  access_token: "fake-renewed-access", refresh_token: "fake-renewed-refresh", token_type: "Bearer", expires_in: 3600,
+  scope: "openid profile offline_access resource.invoke chatgpt.tokens.use.direct",
+};
+// Commands that change the server or a container. Every other command in these tests reads.
+const changesServer = command => setsSharedFolderMode(command) || command.includes(".openai-oauth-operation.lock") ||
+  / (?:up -d|stop -t|build|rm|restart) |DOCKER_BUILDKIT/u.test(command.replace(" run --rm ", " run "));
+
+async function renewableOwner(t) {
+  const owner = await installedOwner(t);
+  const { remote, scope, destinationRoot } = owner;
+  const since = start => remote.commands.slice(start).map(item => item.command);
+  return {
+    ...owner, since,
+    record: () => readRegistration({ storageRoot: destinationRoot, registrationId }),
+    renew: async ({ connection, ...fields } = {}) => {
+      const { identity } = await readRegistration({ storageRoot: destinationRoot, registrationId });
+      return renewVpsSiwcSignIn({ ...scope, connection: connection ?? await readVpsSiwcConnection(scope), identity,
+        tokens: renewedTokens, confirmed: true, ...fields });
+    },
+    pause: async () => manageVpsSiwcInstallation({ ...scope, action: "disable-plan", confirmed: true,
+      expectedGeneration: (await readRegistration({ storageRoot: destinationRoot, registrationId })).generation }),
+  };
+}
+
+test("a running VPS sidecar takes over a repeated sign-in without a lock or restart, and keeps its app, owner and key", async t => {
+  const { remote, scope, since, record, renew } = await renewableOwner(t);
+  const { renewalLive } = createVerificationCommands();
+  const before = await record();
+  const { containerId } = await reviewVpsSiwcReplacement(scope);
+  const files = new Map(remote.files);
+  let start = remote.commands.length;
+  const connection = await readVpsSiwcConnection(scope);
+  assert.deepEqual(connection, { registrationId, clientId: before.clientId, ...before.identity,
+    hostId: before.owner.hostId, generation: before.generation });
+  assert.deepEqual(since(start).filter(changesServer), []);
+  assert.deepEqual(await record(), before);
+
+  start = remote.commands.length;
+  const { account } = await renew({ connection });
+  assert.deepEqual(since(start).filter(changesServer), [SHARED_ROOT_TIGHTEN_COMMAND]);
+  assert.ok(since(start).indexOf(SHARED_ROOT_TIGHTEN_COMMAND) < since(start).indexOf(renewalLive));
+  const carriers = remote.commands.slice(start).filter(item => item.input?.includes("fake-renewed"));
+  assert.deepEqual(carriers.map(item => item.command), [renewalLive], "the tokens travel once, on standard input");
+  assert.equal(JSON.stringify(since(start)).includes("fake-renewed"), false);
+  assert.equal(JSON.stringify(account).includes("fake-renewed"), false);
+  const after = await record();
+  assert.equal(account.generation, after.generation);
+  assert.deepEqual([after.clientId, after.owner, after.acceptedHandoff, after.planEnabled, after.session.refreshToken],
+    [before.clientId, before.owner, before.acceptedHandoff, true, "fake-renewed-refresh"]);
+  assert.deepEqual(remote.files, files);
+  assert.equal((await reviewVpsSiwcReplacement(scope)).containerId, containerId);
+});
+
+test("a stopped VPS sidecar takes over a repeated sign-in under the operation lock and is started afterwards", async t => {
+  const { remote, scope, since, record, renew, pause } = await renewableOwner(t);
+  const { renewal, renewalLive, runningService } = createVerificationCommands();
+  await pause();
+  const { imageId } = await reviewVpsSiwcReplacement(scope);
+  let start = remote.commands.length;
+  const connection = await readVpsSiwcConnection(scope);
+  assert.deepEqual(since(start).filter(changesServer), [], "reading does not start it");
+
+  start = remote.commands.length;
+  const { account } = await renew({ connection });
+  assert.equal(account.planEnabled, true);
+  const commands = since(start);
+  assert.equal(commands.includes(renewalLive), false);
+  const order = [commands.findIndex(command => command.includes(LOCK_ACQUIRE)), commands.indexOf(SHARED_ROOT_TIGHTEN_COMMAND),
+    commands.indexOf(renewal), commands.findIndex(command => command.includes(" up -d ")), commands.indexOf(runningService),
+    commands.findIndex(command => command.endsWith(LOCK_RELEASE))];
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.ok(order[0] >= 0, String(order));
+  assert.deepEqual(commands.filter(changesServer).filter(command => !command.includes(".openai-oauth-operation.lock")),
+    [SHARED_ROOT_TIGHTEN_COMMAND, commands[order[3]]]);
+  const status = await getVpsSiwcInstallationStatus(scope);
+  assert.deepEqual([status.state, status.account.generation], ["owned", (await record()).generation]);
+  assert.equal((await reviewVpsSiwcReplacement(scope)).imageId, imageId, "the same image, not a rebuilt one");
+});
+
+test("a sign-in renewal is refused before it is sent for another installation, account, permission or an unconfirmed request", async t => {
+  const { remote, scope, since, record, renew, pause } = await renewableOwner(t);
+  const { renewal, renewalLive } = createVerificationCommands();
+  const before = await record();
+  const connection = await readVpsSiwcConnection(scope);
+  const other = { ...connection, registrationId: "registration_other" };
+  let start = remote.commands.length;
+  for (const [fields, reason] of [
+    [{ confirmed: false }, /Confirm/u], [{ confirmed: "yes" }, /Confirm/u],
+    [{ identity: { ...before.identity, subject: "someone-else" } }, /different account/u],
+    [{ tokens: { ...renewedTokens, scope: "openid profile offline_access" } }, { code: "access_denied", recovery: "enable-plan" }],
+    [{ reviewedTarget: { ...scope.reviewedTarget, fingerprint: "SHA256:other" } }, /identity differs/u],
+  ]) await assert.rejects(renew({ connection, ...fields }), reason);
+  await assert.rejects(readVpsSiwcConnection({ ...scope, registrationId: "../auth" }));
+  assert.deepEqual(since(start), [], "nothing reached the server");
+
+  const refused = async operation => {
+    start = remote.commands.length;
+    await assert.rejects(operation);
+    assert.deepEqual(since(start).filter(command => command === renewal || command === renewalLive), []);
+  };
+  await refused(readVpsSiwcConnection({ ...scope, registrationId: "registration_other" }));
+  await refused(renew({ connection: other }));
+  for (const [fault, value] of Object.entries({ n8nContainerId: "f".repeat(64), networkId: "f".repeat(64),
+    hostConfig: { ReadonlyRootfs: false }, service: { command: ["node", "/tmp/foreign.mjs"] } })) {
+    remote.faults[fault] = value;
+    await refused(readVpsSiwcConnection(scope));
+    await refused(renew({ connection }));
+    delete remote.faults[fault];
+  }
+
+  // The companion refuses an outdated generation itself, and that answer never repeats what was sent.
+  await assert.rejects(renew({ connection: { ...connection, generation: randomUUID() } }),
+    error => /did not confirm/u.test(error.message) && !/fake-renewed/u.test(`${error.stack}${error.cause}`));
+  assert.deepEqual(await record(), before);
+
+  await pause();
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => command.includes(LOCK_ACQUIRE) ? { code: 1, stdout: "" } : exec(command, options);
+  const stopped = await readVpsSiwcConnection(scope);
+  await refused(renew({ connection: stopped }));
+});
+
+test("a renewal that the sidecar does not confirm is never reported as saved, and a stopped sidecar stays stopped", async t => {
+  const { remote, scope, since, renew, pause } = await renewableOwner(t);
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => {
+    const result = await exec(command, options);
+    if (!options?.input?.includes("fake-renewed")) return result;
+    const { account } = JSON.parse(result.stdout);
+    return { ...result, stdout: JSON.stringify({ account: { ...account, planEnabled: false } }) };
+  };
+  await assert.rejects(renew(), /could not be confirmed/u);
+  await pause();
+  const start = remote.commands.length;
+  await assert.rejects(renew(), /could not be confirmed/u);
+  assert.equal(since(start).some(command => command.includes(" up -d ")), false);
+  assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "stopped");
+});
+
+test("a connection lost while a running sidecar saves its sign-in leaves no lock, and the next refresh works", async t => {
+  const { remote, scope, since, record, renew } = await renewableOwner(t);
+  const { renewalLive } = createVerificationCommands();
+  const exec = remote.exec.bind(remote);
+  remote.exec = async (command, options) => {
+    const result = await exec(command, options);
+    if (command === renewalLive && options.input.includes("fake-renewed")) {
+      throw Object.assign(new Error("SSH channel lost"), { remoteOutcomeUnknown: true });
+    }
+    return result;
+  };
+  const start = remote.commands.length;
+  await assert.rejects(renew(), { remoteOutcomeUnknown: true });
+  assert.deepEqual(since(start).filter(changesServer), [SHARED_ROOT_TIGHTEN_COMMAND]);
+  assert.equal((await record()).session.refreshToken, "fake-renewed-refresh", "it was saved after all");
+  remote.exec = exec;
+  assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "owned");
+  const { account } = await renew({ tokens: { ...renewedTokens, refresh_token: "fake-renewed-again" } });
+  assert.equal(account.session, "connected");
+  assert.equal((await record()).session.refreshToken, "fake-renewed-again");
+});
+
+test("a stopped sidecar that starts with a published port after its renewal is stopped again and keeps the new sign-in", async t => {
+  for (const unknown of [false, true]) await t.test(unknown ? "the stop is not confirmed" : "the stop is confirmed", async t => {
+    const { remote, scope, since, record, renew, pause } = await renewableOwner(t);
+    await pause();
+    Object.assign(remote.faults, { publishedHostPort: true, unknownStop: unknown });
+    const start = remote.commands.length;
+    await assert.rejects(renew(), error => {
+      assert.deepEqual([error.runtimeState, error.remoteOutcomeUnknown === true], unknown ? ["unknown", true] : ["stopped", false]);
+      return true;
+    });
+    assert.equal(since(start).some(command => command.endsWith(LOCK_RELEASE)), !unknown);
+    assert.equal((await record()).session.refreshToken, "fake-renewed-refresh");
+    if (!unknown) assert.equal((await getVpsSiwcInstallationStatus(scope)).state, "stopped");
+  });
 });

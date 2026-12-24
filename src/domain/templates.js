@@ -178,8 +178,7 @@ export function attestVpsSiwcContainer(container, { service, networkName, networ
       (host.Dns?.length ?? 0) !== 0 || host.UTSMode === "host" ||
       (container.NetworkSettings?.Networks &&
         Object.keys(container.NetworkSettings.Networks).some(name => name !== networkName)) ||
-      (container.NetworkSettings?.Networks?.[networkName]?.NetworkID &&
-        container.NetworkSettings.Networks[networkName].NetworkID !== networkId) ||
+      // A stopped container can still name a network that was recreated since. Starting it joins the current one.
       (container.State.Running && container.NetworkSettings?.Networks?.[networkName]?.NetworkID !== networkId) ||
       Object.values(container.NetworkSettings?.Ports ?? {}).some(value => value !== null)) {
     throw new Error("The owned VPS container, image, storage or execution changed.");

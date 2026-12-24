@@ -690,6 +690,26 @@ test("local dashboard keeps maintenance for an owned runtime that needs a securi
   }
 });
 
+test("local dashboard passes on that a ChatGPT connection can be updated, also while an update is unfinished", async () => {
+  const absent = async () => ({ managed: false, state: "absent" });
+  const snapshot = { auth: { configured: false, disclosure: "rotate-only" }, registrationId: "registration_update",
+    migrationRequired: false, canRotateCredential: true, runtimeUpdateAvailable: true };
+  const { services } = await getLocalDashboardStatus({
+    getDockerStatus: async () => ({ dockerAvailable: false }),
+    inspectLocalEndpoint: async ({ target }) => ({ target, managed: true, state: target === "codex-chat" ? "partial" : "stopped",
+      snapshot: { ...snapshot, target, endpoint: target === "codex-chatgpt" ? "ws://127.0.0.1:14500" : "http://127.0.0.1:14501/",
+        ...(target === "xai-grok-build" ? { auth: { configured: true, disclosure: "rotate-only" } } : {}) } }),
+    inspectLocalN8nSidecar: async () => ({ target: "n8n-openai-oauth", managed: true, state: "partial",
+      snapshot: { target: "n8n-openai-oauth", endpoint: "http://n8n-openai-oauth:10531/v1",
+        auth: { configured: false, disclosure: "server-managed" }, registrationId: "registration_update",
+        migrationRequired: false, canRefreshCredential: false, canRemove: true, runtimeUpdateAvailable: true } }),
+    inspectLocalN8nSuperGrok: absent, inspectLocalN8nStack: absent, inspectLocalN8nAssistant: absent,
+    inspectLocalN8nClaude: absent, inspectLocalN8nModel: absent,
+  });
+  assert.deepEqual(services.filter(service => service.snapshot?.runtimeUpdateAvailable === true).map(({ target, state }) => [target, state]),
+    [["codex-chatgpt", "stopped"], ["codex-chat", "partial"], ["n8n-openai-oauth", "partial"]]);
+});
+
 test("native Codex health cannot make a legacy credential eligible for SIWC", async (t) => {
   const homeDirectory = await createManagedRoot(t, "codex-chat");
   const runProcess = createEndpointInventoryRunner({

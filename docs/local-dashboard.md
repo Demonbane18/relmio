@@ -163,12 +163,12 @@ Relmio's dashboard always has these nine rows, even when nothing is installed.
 
 | Dashboard service | Verified connection details | Actions after current attestation |
 |---|---|---|
-| **Codex App Server (ChatGPT plan)** | Loopback WebSocket URL | **Set up** when absent; **Sign in**, **Manage account**, or local capability rotation when offered |
-| **Codex Chat Adapter** | Loopback HTTP `/chat` URL | **Set up** when absent; **Manage account** or local capability rotation when offered |
+| **Codex App Server (ChatGPT plan)** | Loopback WebSocket URL | **Set up** when absent; **Refresh ChatGPT sign-in**, **Update this connection**, **Manage ChatGPT sign-out**, **Pause ChatGPT plan** or local capability rotation when offered |
+| **Codex Chat Adapter** | Loopback HTTP `/chat` URL | The same actions as the Codex App Server |
 | **SuperGrok** | Loopback SuperGrok Chat Completions URL | **Set up** when absent; sign-in/sign-out guidance and local capability rotation when offered |
 | **Local n8n stack** | Local n8n URL and, when enabled, the authenticated public URL | **Set up** when absent. **Resume**, **Update n8n** or **Review removal** after ownership checks. **Update and backups** lists saved copies. |
 | **AI Assistant tools** | Private Code Sandbox and optional SearXNG | **Set up**, manage optional search, or **Review removal** after ownership attestation |
-| **ChatGPT plan sidecar** | Private `http://n8n-openai-oauth:10531/v1` | **Set up**, **Manage account**, or **Review removal** after current ownership attestation |
+| **ChatGPT plan sidecar** | Private `http://n8n-openai-oauth:10531/v1` | **Set up** when absent; **Refresh ChatGPT sign-in**, **Update this connection**, **Manage ChatGPT sign-out**, **Pause ChatGPT plan** or **Review removal** after current ownership attestation |
 | **SuperGrok for n8n** | Private `http://n8n-supergrok:14502/v1` | **Set up**, official sign-in/sign-out guidance, or **Review removal** only when offered |
 | **Claude for n8n** | Private `http://relmio-claude:14502/v1`; runtime, approved models and approval expiry | **Set up**, **Manage Claude** (check sign-in, check models, renew approval, sign out) or **Review removal** only when offered |
 | **Local model for n8n** | Private `http://n8n-local-model:11434/v1`; model readiness and selected ID | **Set up**, **Review model retry**, or **Review removal** only when offered |
@@ -207,18 +207,28 @@ for that service.
 |---|---|---|
 | **Checking** | A new inventory is running | Wait; all actions are disabled |
 | **Healthy** | Ownership, boundary, expected resources, and generated health checks passed | Use only the actions shown for that service |
-| **Stopped** | The exact owned service exists but is not running | Resume the owned n8n stack when offered, or review an offered removal |
-| **Needs recovery** | Managed evidence is incomplete or runtime state is mixed | Use only an explicitly attested recovery action; otherwise inspect without changing anything |
-| **Replace with this version** | The service uses an older Node.js base, or a Codex endpoint or local ChatGPT sidecar includes `ws` below 8.23.4 | Follow the steps in the service details. Sign-out, key rotation and removal still work. Replace an affected Codex endpoint or local ChatGPT sidecar before resuming plan use |
+| **Stopped** | The exact owned service exists but is not running | Resume the owned n8n stack when offered, inspect a stopped ChatGPT connection, or review an offered removal |
+| **Needs recovery** | Managed evidence is incomplete or runtime state is mixed | Use only an explicitly attested recovery action; otherwise inspect without changing anything. If a ChatGPT connection offers **Update this connection**, choose it to finish an interrupted update |
+| **Sign-in needed** | A ChatGPT connection has no usable sign-in | Choose **Refresh ChatGPT sign-in** and sign in with the same account |
+| **Update available** | An older Relmio version built this ChatGPT connection, or the n8n stack uses an older image | Choose **Update this connection**, or **Update n8n** for the stack |
+| **Security update needed** | A ChatGPT connection uses an older Node.js base or `ws` below 8.23.4, or the local model needs a security fix | For ChatGPT, choose **Update this connection**. Do this before you resume plan use. For the local model, follow the service details |
+| **Replace with this version** | A SuperGrok or Claude companion misses security fixes | Follow the steps in the service details. Sign-out, key rotation and removal still work where offered |
 | **Unavailable** | Relmio could not prove a safe state | No setup or maintenance action is available for that row |
 | **Stale** | The last verified snapshot is more than five minutes old | Refresh status before using any action |
 | **Not configured** | No Relmio-managed installation exists at the fixed path | Select **Set up** to open that service's reviewed setup flow |
 | **Legacy ChatGPT target** | An old credential-copy sidecar was detected; it is not a verified SIWC installation and may still be running until migration is approved | **Set up** opens a separate fresh-SIWC migration review. Only after final confirmation does Relmio stop the exact attested old service; old credential/workspace volumes remain offline and preserved. Incomplete migrations require inspection; no automatic resume or deletion occurs. |
 
-Installed Codex and n8n sidecars use the selected SIWC registration. **Manage
-account** reports identity, plan permission, enabled/paused state, and
-ownership without exposing provider tokens. Sign-in, permission to use the
-ChatGPT plan, and an actual successful model request remain separate checks.
+Installed Codex and n8n sidecars use the selected SIWC registration. The
+**Installed ChatGPT account** panel shows the account, whether it is signed in,
+and whether plan use is on or paused, without exposing provider tokens.
+Sign-in, permission to use the ChatGPT plan, and an actual successful model
+request remain separate checks.
+
+A refresh and an update keep the connection's Relmio key, so n8n and your
+clients need no change. If both are due, you can do either one first. Only a
+stopped connection that misses security fixes must be updated first. See
+[Refresh the sign-in of an installed connection](maintenance.md#refresh-the-sign-in-of-an-installed-connection)
+and [Update a ChatGPT connection on this computer](maintenance.md#update-a-chatgpt-connection-on-this-computer).
 
 For a local n8n sidecar, sign-out and plan-disable stop the exact attested
 sidecar before changing its registration. If Relmio cannot confirm the stop,
@@ -307,10 +317,10 @@ you intend to use; Relmio does not maintain an account pool or change accounts
 after an error.
 
 After **Pause plan use**, you can confirm **Use ChatGPT plan** or **Sign out
-and revoke** without inspecting the owner again for five minutes. An older
-runtime marked **Replace with this version** cannot resume. To replace it,
-sign out, choose **Review replacement with a fresh account**, then sign in
-and review the plan. Relmio checks the stopped installation again. See
+and revoke** without inspecting the owner again for five minutes. A connection
+that misses security fixes cannot resume until you choose **Update this
+connection**. To move a connection to another ChatGPT account, sign it out and
+choose **Review replacement with another account**. See
 [Replace the account on an installed target](maintenance.md#replace-the-account-on-an-installed-target).
 
 Sign-out clears local tokens and attempts provider revocation. If revocation is

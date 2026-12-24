@@ -17,6 +17,7 @@
     `${window.location.pathname}${window.location.hash ?? ""}`;
   let request;
   try {
+    // No `mode`: without a referrer, Safari then hides the page's origin and the server refuses the request.
     request = fetch("/__relmio/browser/transfer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -27,7 +28,6 @@
       }),
       cache: "no-store",
       credentials: "omit",
-      mode: "same-origin",
       redirect: "error",
       referrerPolicy: "no-referrer",
     });

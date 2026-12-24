@@ -11,6 +11,8 @@ import { acquireLocalIntegrationLifecycleLock } from './local-integration-lifecy
 const ISSUER = 'https://auth.openai.com';
 const RESOURCE = 'https://api.openai.com/v1';
 const MAX_FILE = 128 * 1024;
+// Hosts one sign-in was moved to. Each is a server or a Docker volume.
+const MAX_MOVES = 64;
 export const SIWC_LOCK_OPERATION_TIMEOUT_MS = 120_000;
 export const SIWC_LOCK_LEASE_MS = 600_000;
 export const SIWC_LOCK_WAIT_TIMEOUT_MS = 150_000;
@@ -41,6 +43,7 @@ export async function readSiwcJson(response) {
   }
 }
 const settings = deps => ({ fileSystem: deps?.fileSystem ?? fs, fetchImpl: deps?.fetchImpl ?? fetch, now: deps?.now ?? Date.now, platform: deps?.platform ?? process.platform, lockDownPath: deps?.lockDownPath ?? lockDownLocalPath,
+  pauseRetry: deps?.pauseRetry ?? pause,
   getProcessIdentity: deps?.getProcessIdentity, getPidNamespaceIdentity: deps?.getPidNamespaceIdentity,
   waitForLock: deps?.waitForLock ?? pause, monotonicNow: deps?.monotonicNow ?? monotonicMilliseconds,
   signal: deps?.signal, callerSignal: deps && Object.hasOwn(deps, 'callerSignal') ? deps.callerSignal : deps?.signal,
@@ -352,6 +355,10 @@ function validateRecord(record, id) {
         typeof session.pendingIdToken !== 'boolean' || typeof session.resumePlanEnabled !== 'boolean' ||
         session.pendingIdToken && !session.idToken)) ||
       (record.planEnabled && (!session.accessToken || !session.scopes?.includes('chatgpt.tokens.use.direct')))) throw new Error('Invalid SIWC session.');
+  if (record.movedTo !== undefined) {
+    if (!Array.isArray(record.movedTo) || !record.movedTo.length || record.movedTo.length > MAX_MOVES) throw new Error('Invalid SIWC registration record.');
+    record.movedTo.forEach(validateSiwcHostId);
+  }
   if (record.handoff.state === 'handoff-pending') {
     const binding = record.handoff.binding;
     if (typeof record.handoff.exported !== 'boolean' ||
@@ -481,12 +488,12 @@ export async function getSelectedRegistration({ storageRoot } = {}, deps = {}) {
   if (!selected) return null;
   validateSiwcRegistrationId(selected.registrationId);
   const account = await readRegistration({ storageRoot: root, registrationId: selected.registrationId }, deps);
-  return account?.handoff.state === 'owned' ? selected.registrationId : null;
+  return account && account.handoff.state !== 'handoff-pending' ? selected.registrationId : null;
 }
 export async function selectRegistration({ storageRoot, registrationId }, deps = {}) {
   const cfg = settings(deps), root = rootOf(storageRoot);
   const account = await readRegistration({ storageRoot: root, registrationId }, deps);
-  if (!account || account.handoff.state !== 'owned') throw new Error('The SIWC registration cannot be selected.');
+  if (!account || account.handoff.state === 'handoff-pending') throw new Error('The SIWC registration cannot be selected.');
   await ensureRoot(root, cfg);
   await atomicFile(join(root, 'selection.json'), { registrationId }, cfg);
   return registrationId;
@@ -577,13 +584,18 @@ export async function commitAuthorization({ storageRoot, registrationId = random
       if (old && (old.clientId !== clientId || old.owner.hostId !== host.hostId ||
           old.owner.runtimeId !== runtimeId || old.generation !== expectedGeneration ||
           old.kind !== 'pending' && (old.identity.issuer !== identity.issuer ||
-            old.identity.subject !== identity.subject || old.handoff.state !== 'owned')))
+            old.identity.subject !== identity.subject || old.handoff.state === 'handoff-pending')))
         throw new Error('SIWC registration changed; start a fresh sign-in.');
       if (!old && expectedGeneration !== undefined) throw new Error('Unknown SIWC registration.');
       const session = normalizeTokens(tokens, currentCfg.now());
-      // An established false setting may be an opt-out, so only the first
-      // verified authorization can choose the enabled default.
-      const firstAuthorization = !old || old.kind === 'pending';
+      // An established false setting may be an opt-out, so only a first authorization on this
+      // runtime can choose the enabled default. A moved connection has no session here, and an
+      // ended or uncertain renewal turned the plan off by itself, not the owner.
+      const firstAuthorization = !old || old.kind === 'pending' || old.handoff.state === 'transferred' ||
+        old.session.reauthorize === true ||
+        old.session.refreshUncertain === true && old.session.resumePlanEnabled !== false;
+      // A moved connection keeps this registration on its own host, which never takes it a second time.
+      const movedTo = [...new Set([...(old?.movedTo ?? []), ...(old?.handoff?.receipt ? [old.handoff.receipt.binding.target.hostId] : [])])];
       return { schemaVersion: 1, registrationId,
         label: old?.kind === 'pending' ? identity.email ?? `ChatGPT ${registrationId.slice(0, 8)}`
           : old?.label ?? identity.email ?? `ChatGPT ${registrationId.slice(0, 8)}`,
@@ -592,6 +604,7 @@ export async function commitAuthorization({ storageRoot, registrationId = random
           session.scopes.includes('chatgpt.tokens.use.direct') && (firstAuthorization || old.planEnabled),
         planAcknowledged: !!old?.planAcknowledged, backgroundConsent: old?.backgroundConsent ?? false,
         ...(old?.acceptedHandoff ? { acceptedHandoff: old.acceptedHandoff } : {}),
+        ...(movedTo.length ? { movedTo } : {}),
         handoff: { state: 'owned' } };
     }, () => {
       if (signal?.aborted) throw new Error('SIWC sign-in attempt was cancelled.');
@@ -620,9 +633,28 @@ function networkSignal(cfg, timeoutMs) {
   cfg.checkLock?.();
   return cfg.signal ? AbortSignal.any([cfg.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
 }
-export async function getSiwcDiscovery(deps = {}) {
+// Some home networks drop about half of all new connections. A connection that was never made sent
+// nothing, so another try is always safe. A timeout can come after the request was sent, so only a
+// repeatable request is tried again after one: a read, or the exchange of a code that works once.
+const neverConnected = error => {
+  const cause = error?.cause ?? error;
+  const causes = cause?.errors?.length ? cause.errors : [cause];
+  return cause?.code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    causes.every(item => item?.syscall === 'connect' || item?.syscall === 'getaddrinfo');
+};
+export async function fetchSiwc(url, init, { timeoutMs, repeatable = false }, deps = {}) {
   const cfg = settings(deps);
-  const response = await cfg.fetchImpl(`${ISSUER}/.well-known/openid-configuration`, { signal: networkSignal(cfg, 5000) });
+  for (let attempt = 1; ; attempt++) {
+    try { return await cfg.fetchImpl(url, { ...init, signal: networkSignal(cfg, timeoutMs) }); }
+    catch (error) {
+      if (attempt === 5 || cfg.signal?.aborted ||
+          !neverConnected(error) && !(repeatable && error?.name === 'TimeoutError')) throw error;
+      await cfg.pauseRetry(200 * attempt);
+    }
+  }
+}
+export async function getSiwcDiscovery(deps = {}) {
+  const response = await fetchSiwc(`${ISSUER}/.well-known/openid-configuration`, {}, { timeoutMs: 5000, repeatable: true }, deps);
   if (!response.ok) throw new Error('OpenAI discovery is unavailable.');
   const metadata = await readSiwcJson(response);
   if (metadata?.issuer !== ISSUER || metadata.authorization_endpoint !== `${ISSUER}/api/accounts/authorize` ||
@@ -641,7 +673,7 @@ export async function verifySiwcIdToken(idToken, { clientId, nonce, subject, met
   if (discovery.issuer !== ISSUER || discovery.jwks_uri !== `${ISSUER}/.well-known/jwks.json`) throw new Error('Invalid OpenAI verification metadata.');
   let response, jwks;
   try {
-    response = await cfg.fetchImpl(discovery.jwks_uri, { signal: networkSignal(cfg, 5000) });
+    response = await fetchSiwc(discovery.jwks_uri, {}, { timeoutMs: 5000, repeatable: true }, cfg);
     if (!response.ok) throw new Error('OpenAI signing keys are unavailable.');
     jwks = await readSiwcJson(response);
   } catch {
@@ -660,15 +692,24 @@ export async function verifySiwcIdToken(idToken, { clientId, nonce, subject, met
       payload.sub.length > 512 || !Number.isInteger(payload.iat) ||
       payload.iat > Math.floor(cfg.now() / 1000) + 5 ||
       nonce !== undefined && payload.nonce !== nonce ||
-      subject !== undefined && payload.sub !== subject ||
       payload.email !== undefined && (typeof payload.email !== 'string' || payload.email.length > 256)) throw new Error('SIWC ID token claims do not match.');
+  if (subject !== undefined && payload.sub !== subject) {
+    throw Object.assign(new Error('This sign-in used another ChatGPT account or workspace than the connection. Choose the same one.'),
+      { code: 'siwc_account_mismatch', safeOAuth: true });
+  }
   return payload;
 }
 async function tokenRequest(form, cfg, metadata) {
   let response;
   cfg.checkLock?.();
-  try { response = await cfg.fetchImpl(metadata.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form), signal: networkSignal(cfg, 10000) }); }
-  catch { throw Object.assign(new Error('ChatGPT refresh outcome is uncertain. Sign in again before plan use.'), { recovery: 'reauthorize', rotationUncertain: true }); }
+  // A refresh token works once, so a timeout here is never repeated. Node needs up to 11 seconds to
+  // report a connection that was never made; ending sooner would make that look uncertain too.
+  try { response = await fetchSiwc(metadata.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) }, { timeoutMs: 15000 }, cfg); }
+  catch (error) {
+    if (neverConnected(error)) throw Object.assign(new Error('OpenAI could not be reached. The saved sign-in is unchanged.'),
+      { recovery: 'retry-later', definiteNonRotating: true });
+    throw Object.assign(new Error('ChatGPT refresh outcome is uncertain. Sign in again before plan use.'), { recovery: 'reauthorize', rotationUncertain: true });
+  }
   if (!response.ok) {
     let code;
     try { code = (await readSiwcJson(response))?.error; } catch { /* Keep token response private. */ }
@@ -684,10 +725,10 @@ async function tokenRequest(form, cfg, metadata) {
   try { return { tokens: await readSiwcJson(response), metadata }; }
   catch { throw Object.assign(new Error('ChatGPT session rotation could not be verified.'), { recovery: 'reauthorize', rotationUncertain: true }); }
 }
+// `resumePlanEnabled` stays: the next sign-in brings plan use back unless the owner paused it.
 async function blockCandidate(record, path, cfg) {
   await atomicFile(path, { ...record, generation: randomUUID(),
-    session: { ...record.session, verificationPending: false,
-      pendingIdToken: false, resumePlanEnabled: false } }, cfg);
+    session: { ...record.session, verificationPending: false, pendingIdToken: false } }, cfg);
 }
 async function completeCandidate(record, path, cfg, minValidityMs, signal, knownMetadata) {
   const pending = record.session;
@@ -771,8 +812,8 @@ export async function getAccessToken({ storageRoot, registrationId }, { runtimeI
       rotation = await tokenRequest({ grant_type: 'refresh_token', client_id: record.clientId,
         refresh_token: session.refreshToken, resource: RESOURCE }, protectedCfg, metadata);
     } catch (error) {
-      if (error.definiteNonRotating)
-        await atomicFile(path, { ...record, generation: randomUUID() }, protectedCfg);
+      // Nothing changed, so the record goes back as it was and an open review of it stays valid.
+      if (error.definiteNonRotating) await atomicFile(path, record, protectedCfg);
       else if (error.terminal) await atomicFile(path, { ...frozen, generation: randomUUID(),
         session: { reauthorize: true } }, protectedCfg);
       throw error;
@@ -902,6 +943,19 @@ export async function signOut(registration, { runtimeId }, deps = {}) {
 function proof(secret, handoffId, binding) {
   return createHmac('sha256', Buffer.from(secret, 'base64url')).update(JSON.stringify({ handoffId, binding })).digest('base64url');
 }
+// A destination keeps a sign-in it accepted, also after the person signed in to that account here again.
+export function movedToHost(record, hostId) {
+  return !!record?.movedTo?.includes(hostId);
+}
+// Checked again before the sender freezes: the destination would refuse the transfer, and no receipt could end the freeze.
+export function requireNewDestination(record, hostId) {
+  const known = movedToHost(record, hostId);
+  // A full list could not record this move, and the next sign-in here would then be refused.
+  if (known || record?.movedTo?.length >= MAX_MOVES) {
+    throw Object.assign(new Error(`${known ? 'This server already has an earlier copy of this sign-in' : 'This sign-in was moved too many times'}. Choose Use another ChatGPT account and sign in again. The same ChatGPT account works.`),
+      { code: 'siwc_destination_known', recovery: 'review-again' });
+  }
+}
 export async function prepareAuthHandoff(registration, { expectedGeneration, target, backgroundConsent }, deps = {}) {
   const destination = assertTarget(target);
   assertGeneration(expectedGeneration);
@@ -911,6 +965,7 @@ export async function prepareAuthHandoff(registration, { expectedGeneration, tar
     if (!old || old.generation !== expectedGeneration || old.handoff.state !== 'owned' || !old.session?.refreshToken ||
         !old.planEnabled || !old.session.scopes.includes('chatgpt.tokens.use.direct') ||
         old.owner.hostId === destination.hostId) throw new Error('SIWC session cannot be transferred.');
+    requireNewDestination(old, destination.hostId);
     const handoffId = randomUUID();
     const binding = { registrationId: old.registrationId, clientId: old.clientId, generation: old.generation,
       source: old.owner, target: destination, backgroundConsent };

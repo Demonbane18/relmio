@@ -181,7 +181,7 @@
                       </button>
                       <details class="rm-disclosure rm-disclosure--plain">
                         <summary aria-label="More details about n8n with ChatGPT sign-in">More details</summary>
-                        <div class="rm-disclosure__body"><p>Sign in on this computer first. Review the plan before any write.</p></div>
+                        <div class="rm-disclosure__body"><p>Already set up on your server? Relmio checks it first and updates or refreshes it in place. A new setup signs in on this computer. You review the plan before any write.</p></div>
                       </details>
                     </div>
                     <div class="setup-route">
@@ -276,7 +276,6 @@
                       <div data-siwc="state" class="siwc-state" role="status" aria-live="polite" tabindex="-1">
                         <p data-siwc="plan-badge" class="rm-status" data-tone="success" hidden><span class="rm-status__dot" aria-hidden="true"></span>Using ChatGPT plan</p>
                         <p data-siwc="status" class="rm-small"></p>
-                        <p data-siwc="owner" class="rm-small rm-muted"></p>
                       </div>
                       <div class="rm-cluster siwc-actions">
                         <button type="button" class="rm-button" data-siwc="welcome-open" hidden>Review plan notice</button>
@@ -494,7 +493,7 @@
                   </fieldset>
                   <div class="setup-manage__actions">
                     <button id="manage-vps-integration" class="rm-button rm-button--sm" type="button">Manage selected integration</button>
-                    <button id="refresh-vps-chatgpt" class="rm-button rm-button--sm rm-button--ghost" type="button">Set up another ChatGPT account</button>
+                    <button id="refresh-vps-chatgpt" class="rm-button rm-button--sm rm-button--ghost" type="button">Switch to another ChatGPT account</button>
                   </div>
                   <details id="vps-siwc-owner" class="rm-disclosure">
                     <summary>Manage the installed ChatGPT session</summary>
@@ -507,8 +506,11 @@
                         <span>I approve a temporary one-off read of this stopped Relmio sidecar to inspect its owner. This writes a temporary Docker resource, not n8n.</span>
                       </label>
                       <button id="vps-owner-inspect" class="rm-button rm-button--sm" type="button" hidden>Inspect stopped owner</button>
+                      <div id="vps-owner-refresh-row" hidden>
+                        <p id="vps-owner-refresh-hint" class="rm-small">Sign in to ChatGPT again with the Relmio app this sidecar already uses. The Relmio key stays, so nothing changes in n8n.</p>
+                        <button id="vps-owner-refresh" class="rm-button rm-button--sm" type="button" aria-describedby="vps-owner-refresh-hint">Refresh ChatGPT sign-in</button>
+                      </div>
                       <div id="vps-owner-actions" hidden>
-                        <p id="vps-owner-refresh-next" class="rm-small" hidden></p>
                         <label class="rm-check">
                           <input id="vps-owner-confirm" type="checkbox" />
                           <span>I approve stopping only this owned sidecar to change its ChatGPT session. Sign-out also tries to revoke image access. If that fails, the image refresh token may stay until OpenAI confirms a retry or I delete it. No automatic deletion date. Check both results. n8n will not be stopped or restarted.</span>
@@ -534,10 +536,6 @@
                           </label>
                           <button id="vps-owner-update-apply" class="rm-button rm-button--sm" type="button" disabled>Update the sidecar</button>
                         </div>
-                      </div>
-                      <div id="vps-owner-refresh-row" hidden>
-                        <p id="vps-owner-refresh-hint" class="rm-small">Sign in again on this computer with the same ChatGPT account and workspace. ChatGPT treats it as a new Relmio connection, and the old connection's usage settings do not carry over. Then sign out the old sign-in here and review the replacement. n8n needs the new Relmio key afterward.</p>
-                        <button id="vps-owner-refresh" class="rm-button rm-button--sm" type="button" aria-describedby="vps-owner-refresh-hint">Refresh ChatGPT sign-in</button>
                       </div>
                       <section id="vps-usage" class="usage-panel usage-panel--divided" aria-labelledby="vps-usage-title" hidden>
                         <div class="usage-panel__head">
@@ -611,7 +609,7 @@
                           <p id="vps-owner-models-assistant" class="rm-small rm-muted">n8n's AI Assistant can't list these models. To try one, choose Self-hosted or OpenAI-compatible endpoint in its settings, use the Base URL <code>http://n8n-openai-oauth:10531/v1</code> with the same Relmio key as your n8n OpenAI credential, and paste a model ID. Only do this if nobody else uses this n8n: their Assistant chats would use your ChatGPT plan. Relmio hasn't tested the Assistant with this sidecar, and OpenAI hasn't said whether this use fits its Sign in with ChatGPT terms.</p>
                         </div>
                       </div>
-                      <button id="vps-owner-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with a fresh account</button>
+                      <button id="vps-owner-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with another account</button>
                     </div>
                   </details>
                   <div id="vps-siwc-recovery"></div>
@@ -946,6 +944,7 @@
           </details>
         </div>
       </div>
+      <dialog id="siwc-refresh" class="siwc-dialog"></dialog>
     </main>
   </body>
 </html>

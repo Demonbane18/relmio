@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { bindFingerprintHelper, bindHostingReadiness, bindSshAuthentication, clearConnectFindings, clearHostReport, compareFingerprint, createCredentialSshGuard, describeHostReport, groupFingerprint, readSshIdentity, renderHostReport, renderNextStep, sameSshIdentity, showConnectFindings, topFinding, validateSshIdentity } from "../src/ui/ssh-form.js";
 import { wizardApiError } from "../src/ui/session.js";
-import { normalizeSiwcAccount, siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
+import { accountUiState, normalizeSiwcAccount, siwcErrorFromResponse } from "../src/ui/siwc-controls.js";
 import { siwcInstallResult } from "./helpers/siwc-wizard.js";
 import { HOSTING_PROVIDERS, connectReadiness, getHostingProvider } from "../src/domain/hosting-providers.js";
 import { buildVpsHostReport } from "../src/domain/vps-host-report.js";
@@ -637,7 +637,7 @@ for (const failure of ["before install", "after install", "while polling", "whil
         showInstallSuccess() {}, window, document, fetch, createCredentialSshGuard, sameSshIdentity, normalizeSiwcAccount, siwcErrorFromResponse,
         readWizardSession: () => "fixture", bindWizardNavigation() {}, initWizardTopbar() {}, flashCopied() {},
         bindSshAuthentication: () => ({ sync() {} }), markRejectedField: text => text,
-        createSiwcControls: () => ({ selected: () => result.account }), createSiwcRecovery() {},
+        createSiwcControls: () => ({ selected: () => result.account }), createSiwcRecovery() {}, createSiwcRefresh() {}, accountUiState,
       });
     await sshSession.after("/api/ssh/connect", { identity: rootSession });
     Object.assign(state, { step: 4, planId: "reviewed", reviewedIdentity: rootSession });

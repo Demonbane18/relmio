@@ -56,6 +56,132 @@ export function siwcErrorText(error) {
   return fields.length ? `${text} ${fields.join(". ")}.` : text;
 }
 
+// The server ends an unfinished attempt at its own deadline and reports it as an error.
+export async function waitForSignIn(api, expectedAttemptId) {
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await api("/api/oauth/status");
+    if (result.retryBlocked === true) {
+      const error = siwcErrorFromResponse(result, result.upstreamStatus ?? 409);
+      error.oauthRetryBlocked = true;
+      throw error;
+    }
+    if (result.attemptId !== expectedAttemptId) {
+      throw new Error("The ChatGPT sign-in was replaced by a newer attempt. Start again.");
+    }
+    if (result.status === "success") return;
+    if (result.status === "error") throw siwcErrorFromResponse(result, result.upstreamStatus ?? 400);
+    if (result.status === "cancelled") throw new Error("ChatGPT sign-in was stopped. Start again.");
+    await new Promise((resolve) => setTimeout(resolve, attempt < 40 ? 250 : 1_000));
+  }
+}
+
+// Native dialog traversal can leave the final control for browser chrome.
+// Wrap only the modal's boundaries; preserve native Escape and interior traversal.
+function wrapDialogFocus(dialog) {
+  dialog.addEventListener("keydown", (event) => {
+    if (!dialog.open || event.key !== "Tab") return;
+    const focusable = [...dialog.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
+      .filter((control) => control.tabIndex >= 0 && !control.disabled && control.checkVisibility?.() !== false);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !(event.shiftKey ? document.activeElement === first : document.activeElement === last)) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  });
+}
+
+// Renews the sign-in of an installed companion with the app it already has in ChatGPT. The start
+// button is the final confirmation, so the dialog names the place that saves the sign-in. `open`
+// resolves to true once that place has saved it, and to false when the owner closed the dialog.
+export function createSiwcRefresh({ root: dialog, api }) {
+  const node = (tag, text, className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+  const title = node("h3", "Refresh the ChatGPT sign-in?", "rm-h3");
+  title.id = `${dialog.id}-title`;
+  dialog.setAttribute("aria-labelledby", title.id);
+  const target = node("p", "");
+  const status = node("p", "", "rm-small");
+  status.setAttribute("role", "status");
+  const start = node("button", "Sign in and refresh", "rm-button rm-button--primary");
+  const close = node("button", "Cancel", "rm-button");
+  start.type = close.type = "button";
+  const actions = node("div", "", "rm-cluster");
+  actions.append(start, close);
+  dialog.append(title, target,
+    node("p", "ChatGPT opens in a new tab. The connection keeps its Relmio app in ChatGPT and its Relmio key, so there is nothing else to change."),
+    status, actions);
+  wrapDialogFocus(dialog);
+  let request = null;
+
+  // Resolves to true when it came too late: the sign-in is saved already.
+  const stop = async (attemptId) => {
+    const attempt = await api("/api/oauth/cancel", { method: "POST", body: { attemptId } })
+      .catch(() => api("/api/oauth/status")).catch(() => null);
+    return attempt?.attemptId === attemptId && attempt.status === "success";
+  };
+
+  start.addEventListener("click", async () => {
+    const current = request;
+    if (!current || current.running) return;
+    const browser = prepareSiwcBrowser(globalThis.window);
+    current.running = true;
+    start.disabled = true;
+    status.textContent = "Checking the installed connection…";
+    try {
+      // One that still waits from before a page reload would block this one.
+      const earlier = await api("/api/oauth/status");
+      if (earlier.status === "pending") await stop(earlier.attemptId);
+      if (request !== current) return;
+      const result = await api(current.path, { method: "POST",
+        body: { ...current.body, launchMode: browser.launchMode, confirmed: true } });
+      if (request !== current) { await stop(result.attemptId); return; }
+      current.attemptId = result.attemptId;
+      browser.launch(result);
+      status.textContent = "Finish the sign-in in the ChatGPT tab. Relmio saves it as soon as you are done.";
+      await waitForSignIn(api, result.attemptId);
+      if (request !== current) return;
+      current.saved = true;
+      dialog.close();
+    } catch (error) {
+      // A closed tab or a lost answer leaves the attempt waiting on the server, where it blocks the next try.
+      const saved = request === current && Boolean(current.attemptId) && await stop(current.attemptId);
+      if (request !== current) return;
+      current.saved = saved;
+      if (saved) dialog.close();
+      else status.textContent = siwcErrorText(error);
+    } finally {
+      browser.closeUnused();
+      current.running = false;
+      current.attemptId = null;
+      start.disabled = false;
+    }
+  });
+  close.addEventListener("click", () => dialog.close());
+  // Escape and Cancel both stop a sign-in that is still waiting for ChatGPT.
+  dialog.addEventListener("close", async () => {
+    const current = request;
+    request = null;
+    if (!current) return;
+    if (current.attemptId && !current.saved) current.saved = await stop(current.attemptId);
+    current.resolve(current.saved === true);
+  });
+
+  return {
+    // `place` is plain text, such as the server login or "this computer". `stopped` says that the
+    // connection starts again afterwards. n8n uses the plan without anyone present, so it is named.
+    open({ path, body, account, place, stopped = false }) {
+      target.textContent = `Sign in again as ${account.email ?? account.label}. Relmio saves the new sign-in on ${place}${
+        stopped ? " and starts the stopped connection" : ""}.${path.startsWith("/api/local/siwc/")
+        ? " It can then use this ChatGPT plan." : " Your n8n workflows there can then use this ChatGPT plan in the background."}`;
+      status.textContent = "";
+      return new Promise((resolve) => {
+        request = { path, body, resolve };
+        dialog.showModal();
+        start.focus();
+      });
+    },
+  };
+}
+
 const USAGE_URL = "https://chatgpt.com/settings/usage";
 
 export function accountUiState(account) {
@@ -120,6 +246,10 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     return accounts.find((account) => account.registrationId === selectedId) ?? null;
   }
 
+  function selectable(account) {
+    return account.ownership !== "handoff-pending" && account.hostReady !== false;
+  }
+
   function display(account) {
     return `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}`;
   }
@@ -154,8 +284,8 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     } else {
       picker.add(new Option("Choose an account", ""));
       for (const item of accounts) {
-        const option = new Option(display(item), item.registrationId);
-        option.disabled = item.ownership !== "owned" || item.hostReady === false;
+        const option = new Option(`${display(item)}${item.ownership === "transferred" ? " · installed" : ""}`, item.registrationId);
+        option.disabled = !selectable(item);
         picker.add(option);
       }
     }
@@ -169,34 +299,37 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     field("pending-row").hidden = pendingRegistrations.length === 0;
     pending.disabled = busy || previewMode;
     field("finish").disabled = busy || previewMode;
-    // The status and owner lines describe the selected account; this list names the others.
+    // The status line describes the selected account; this list names unfinished transfers.
     const transferred = field("transferred");
-    const inactiveOwners = accounts.filter((item) => item.ownership !== "owned" && item.registrationId !== selectedId);
-    transferred.replaceChildren(...inactiveOwners.map((item) => {
+    const unfinished = accounts.filter((item) => item.ownership === "handoff-pending" && item.registrationId !== selectedId);
+    transferred.replaceChildren(...unfinished.map((item) => {
       const listItem = document.createElement("li");
-      listItem.textContent = `${display(item)}: ${item.ownership === "transferred"
-        ? `managed by ${item.ownerRuntimeId}` : "transfer pending, plan requests frozen"}.`;
+      listItem.textContent = `${display(item)}: transfer pending, plan requests frozen.`;
       return listItem;
     }));
-    transferred.hidden = inactiveOwners.length === 0;
+    transferred.hidden = unfinished.length === 0;
     status.textContent = [
       limited ? "ChatGPT usage limit reached. Plan requests are paused. Manage usage in ChatGPT; Relmio does not switch accounts or billing."
         : welcome ? "ChatGPT plan use is granted. Review the plan notice before using it."
           : {
-            new: "Continue with ChatGPT to connect an account. A fresh Relmio sign-in is required; old Codex credentials are not imported.",
-            "signed-out": "Signed out. The account label remains here; sign in again to reconnect.",
-            reauthorize: "This account needs a fresh ChatGPT sign-in before it can be used.",
+            new: accounts.length ? "Choose a saved account. Another ChatGPT account adds one more Relmio app in ChatGPT."
+              : pendingRegistrations.length ? "Finish the sign-in you started. It keeps the Relmio app ChatGPT already made for it."
+                : "Continue with ChatGPT to connect an account. A fresh Relmio sign-in is required; old Codex credentials are not imported.",
+            "signed-out": "Signed out. Sign in again to reconnect. It keeps its Relmio app in ChatGPT.",
+            reauthorize: "This account needs a fresh ChatGPT sign-in before it can be used. Sign in again keeps its Relmio app in ChatGPT.",
             "identity-only": "Connected for identity. ChatGPT plan use has not been granted.",
             "plan-paused": "Connected. ChatGPT plan permission is granted, but plan use is paused in Relmio.",
             "plan-active": "Model access and each request still depend on this account and its limits.",
             "handoff-pending": "Transfer is unresolved. Plan requests are frozen until ownership is checked at the destination.",
-            transferred: "This account was transferred to its installation. Manage its plan and sign-out from the installed target.",
+            transferred: "An installed connection uses this account and manages its sign-in. To set up another connection with the same Relmio app in ChatGPT, sign in here too.",
             "host-unavailable": "This registration belongs to another host or runtime. Start a fresh Relmio sign-in here.",
           }[mode],
       previewFixture === "staged" && "Staged installation: build interrupted. Review a resume before another write.",
       notice,
     ].filter(Boolean).join(" ");
-    field("return").hidden = !account || mode === "transferred" || mode === "handoff-pending";
+    field("new").textContent = accounts.length || pendingRegistrations.length ? "Use another ChatGPT account" : "Continue with ChatGPT";
+    field("return").hidden = !account || mode === "handoff-pending";
+    field("return").textContent = mode === "transferred" ? "Sign in here too" : "Sign in again";
     field("grant").hidden = !["identity-only"].includes(mode);
     field("resume").hidden = mode !== "plan-paused";
     field("pause").hidden = mode !== "plan-active" || limited;
@@ -204,9 +337,14 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     for (const name of ["new", "return", "grant", "resume", "pause", "logout"]) {
       field(name).disabled = busy || previewMode;
     }
-    // One primary button per view: Continue with ChatGPT leads only while no
-    // account can use its plan; after that the page's next step leads.
-    field("new").className = mode === "plan-active" ? "rm-button" : "rm-button rm-button--primary";
+    // One primary button per view. A saved or unfinished sign-in leads before a new account, because
+    // each new account adds a Relmio app in ChatGPT. With a usable account the page's next step leads.
+    const lead = { new: accounts.length ? null : pendingRegistrations.length ? "finish" : "new",
+      "signed-out": "return", reauthorize: "return", "identity-only": "grant", "plan-paused": "resume",
+      "host-unavailable": accounts.some(selectable) ? null : "new" }[mode];
+    for (const name of ["new", "finish", "return", "grant", "resume"]) {
+      field(name).classList.toggle("rm-button--primary", name === lead);
+    }
     field("welcome-open").hidden = !welcome || dialog.open;
     field("welcome-open").disabled = busy;
     field("plan-badge").hidden = mode !== "plan-active" || welcome || limited;
@@ -215,8 +353,6 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     usage.hidden = !["plan-active", "plan-paused"].includes(mode);
     // A usage limit makes Manage usage the primary recovery.
     usage.className = limited ? "rm-button rm-button--primary" : "rm-link rm-link--standalone";
-    field("owner").textContent = mode === "transferred" || mode === "handoff-pending"
-      ? `Owner: ${account.ownerRuntimeId ?? "destination not confirmed"}` : "";
   }
 
   // A modal opened in a hidden view is an invisible dialog that makes the page inert, and an
@@ -297,13 +433,16 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     }
   }
 
-  picker.addEventListener("change", () => change(async () => {
-    if (!accounts.some((account) => account.registrationId === picker.value &&
-        account.ownership === "owned" && account.hostReady !== false)) {
-      throw new Error("Choose an account owned by this computer.");
-    }
-    await api("/api/siwc/select", { method: "POST", body: { registrationId: picker.value } });
-  }));
+  picker.addEventListener("change", () => {
+    // Drawing the busy state puts the saved selection back, so the choice is read first.
+    const registrationId = picker.value;
+    return change(async () => {
+      if (!accounts.some((account) => account.registrationId === registrationId && selectable(account))) {
+        throw new Error("Choose an account owned by this computer.");
+      }
+      await api("/api/siwc/select", { method: "POST", body: { registrationId } });
+    });
+  });
   field("new").addEventListener("click", () => onLogin({ purpose: "sign-in" }));
   field("finish").addEventListener("click", () => {
     const registrationId = field("pending").value;
@@ -348,18 +487,7 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     } });
     dialog.close();
   }));
-  // Native dialog traversal can leave the final control for browser chrome.
-  // Wrap only the modal's boundaries; preserve native Escape and interior traversal.
-  dialog.addEventListener("keydown", (event) => {
-    if (!dialog.open || event.key !== "Tab") return;
-    const focusable = [...dialog.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
-      .filter((control) => control.tabIndex >= 0 && !control.disabled && control.checkVisibility?.() !== false);
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !(event.shiftKey ? document.activeElement === first : document.activeElement === last)) return;
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  });
+  wrapDialogFocus(dialog);
   // Escape closes without an acknowledgment: the plan stays unconfirmed and Review plan notice
   // reopens it. Focus returns to the control that opened it, or to the account state.
   dialog.addEventListener("close", () => {

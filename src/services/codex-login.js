@@ -4,10 +4,12 @@ import {
   validateLocalDockerHost,
 } from "../infrastructure/local-process.js";
 import { validateSiwcRegistrationId } from "../domain/safety.js";
+import { SIWC_RENEWAL_PROGRAM } from "../domain/siwc-renewal.js";
 import { inspectLocalServiceImage, withLocalMaintenanceCompose } from "./local-maintenance.js";
 
 const SERVICES = Object.freeze({ "codex-chatgpt": "codex", "codex-chat": "codex-chat" });
-const COMMANDS = new Set(["host", "accept", "receipt", "account", "account-live", "models", "sign-out", "disable-plan", "enable-plan"]);
+const COMMANDS = new Set(["host", "accept", "receipt", "account", "account-live", "renewal", "renewal-live", "models",
+  "sign-out", "disable-plan", "enable-plan"]);
 
 function validateInput(input) {
   if (!Buffer.isBuffer(input) || input.length === 0 || input.length > 128 * 1024) {
@@ -32,7 +34,10 @@ export async function runCodexSiwcCommand({
     throw new TypeError("The installed Codex SIWC operation is invalid.");
   }
   validateLocalDockerHost(dockerHost);
-  const live = command === "account-live" || command === "models";
+  const live = command.endsWith("-live") || command === "models";
+  const program = command.startsWith("renewal")
+    ? ["--input-type=module", "-e", SIWC_RENEWAL_PROGRAM]
+    : ["/app/services/siwc-handoff.mjs", command === "account-live" ? "account" : command];
   if (!live && command !== "host") validateSiwcRegistrationId(registrationId);
   const deferred = command === "accept" && typeof input === "function";
   if (input !== undefined && !deferred) validateInput(input);
@@ -47,8 +52,7 @@ export async function runCodexSiwcCommand({
   const result = live
     ? await execute([
         "compose", "--project-name", projectName, "--file", "docker-compose.yml",
-        "exec", "-T", service, "node", "/app/services/siwc-handoff.mjs",
-        command === "account-live" ? "account" : command,
+        "exec", "-T", service, "node", ...program,
       ])
     : await withLocalMaintenanceCompose({
         ...installation, command, fileSystem, platform, lockDownPath,
@@ -59,7 +63,7 @@ export async function runCodexSiwcCommand({
         return execute([
           ...args, "run", "--rm", "--no-deps", "-T",
           ...(command === "host" ? [] : ["--env", `RELMIO_REGISTRATION_ID=${registrationId}`]),
-          "--entrypoint", "node", service, "/app/services/siwc-handoff.mjs", command,
+          "--entrypoint", "node", service, ...program,
         ]);
       });
   if (result.code !== 0 || typeof result.stdout !== "string" ||

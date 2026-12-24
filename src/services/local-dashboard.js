@@ -214,6 +214,7 @@ function copyEndpointSnapshot(target, snapshot) {
       ...(siwc.migrationState ? { migrationState: siwc.migrationState, legacyResourcesPreserved: true } : {}) } : {}),
     canRotateCredential: snapshot.canRotateCredential,
     ...copySecurityRebuild(snapshot.securityRebuild),
+    ...(chatgpt && snapshot.runtimeUpdateAvailable === true ? { runtimeUpdateAvailable: true } : {}),
   };
 }
 
@@ -275,6 +276,7 @@ function copySidecarSnapshot(snapshot) {
     canRefreshCredential: false,
     canRemove: snapshot.canRemove,
     ...copySecurityRebuild(snapshot.securityRebuild),
+    ...(snapshot.runtimeUpdateAvailable === true ? { runtimeUpdateAvailable: true } : {}),
     ...(!snapshot.canRemove ? { removalBlockedReason: "legacy-archive" } : {}),
   };
 }

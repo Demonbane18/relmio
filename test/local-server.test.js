@@ -1486,7 +1486,7 @@ test("local dashboard returns only the fixed sanitized inventory contract", asyn
               auth: { configured: false, disclosure: "server-managed" },
               registrationId: siwcAccount.registrationId, migrationRequired: false,
               canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive", archivePath: canary,
-              securityRebuild: ["node-base", "codex-ws"],
+              securityRebuild: ["node-base", "codex-ws"], runtimeUpdateAvailable: true,
             },
           },
           absent("local-n8n-assistant", "AI Assistant tools", "n8n-assistant"),
@@ -1587,7 +1587,7 @@ test("local dashboard returns only the fixed sanitized inventory contract", asyn
           auth: { configured: false, disclosure: "server-managed" },
           registrationId: siwcAccount.registrationId, migrationRequired: false,
           canRefreshCredential: false, canRemove: false, removalBlockedReason: "legacy-archive",
-          securityRebuild: ["node-base", "codex-ws"],
+          securityRebuild: ["node-base", "codex-ws"], runtimeUpdateAvailable: true,
         },
       },
       absent("local-n8n-assistant", "AI Assistant tools", "n8n-assistant"),
@@ -1644,6 +1644,7 @@ test("local dashboard accepts only the exact healthy Codex sign-in action matrix
       auth: { configured: true, disclosure: "rotate-only",
         ...(target !== "xai-grok-build" ? { account: siwcAccount } : {}) },
       ...(target !== "xai-grok-build" ? { registrationId: siwcAccount.registrationId, migrationRequired: false } : {}),
+      ...(target === "codex-chatgpt" ? { runtimeUpdateAvailable: true } : {}),
       canRotateCredential: true,
       secret: canary,
     },
@@ -1696,6 +1697,7 @@ test("local dashboard accepts only the exact healthy Codex sign-in action matrix
       ["sign-in-grok-build", "sign-out-grok-build", "rotate-local-capability"],
     ],
   );
+  assert.deepEqual(valid.services.slice(0, 3).map(({ snapshot }) => snapshot.runtimeUpdateAvailable), [true, undefined, undefined]);
   assert.equal(validText.includes("canSignIn"), false);
   assert.equal(validText.includes(canary), false);
 
@@ -4210,6 +4212,211 @@ test("a pause still needs a new inspection after five minutes", async t => {
   const later = Date.now() + 5 * 60_000;
   t.mock.method(Date, "now", () => later);
   assert.equal((await change("enable-plan")).status, 409);
+});
+
+const chatgptTargets = ["codex-chatgpt", "codex-chat", "n8n-openai-oauth"];
+const installedAccount = Object.freeze({ ...siwcAccount, registrationId: "installed_owner", ownerRuntimeId: "a".repeat(32) });
+const localConnection = Object.freeze({ registrationId: installedAccount.registrationId, clientId: "oaiapp_installed",
+  issuer: "https://auth.openai.com", subject: "must-not-leak-subject", hostId: installedAccount.ownerHostId, generation: installedAccount.generation });
+const newSignIn = Object.freeze({ identity: { issuer: localConnection.issuer, subject: localConnection.subject },
+  tokens: { access_token: "must-not-leak-access", refresh_token: "must-not-leak-refresh" } });
+const updated = Object.freeze({ account: { ...installedAccount, refreshToken: "must-not-leak-refresh" }, runtimeState: "running",
+  keyChanged: false, clientCredential: "must-not-leak-key" });
+
+// A wizard with this ChatGPT connection installed. `answers` replaces what reading, renewing, updating or
+// checking it returns, and every call is kept. Each start of a browser sign-in waits in `signIns`, and `finish` is
+// the moment ChatGPT sends the owner back. Every response is checked for secrets.
+async function installedConnectionWizard(t, target, answers = {}, options = {}) {
+  const sidecar = target === "n8n-openai-oauth";
+  const calls = [], signIns = [];
+  const service = (action, result) => async (input) => {
+    calls.push([action, input]);
+    return answers[action] ? answers[action](input) : result;
+  };
+  const read = service("read", localConnection);
+  const renew = service("renew", { account: { ...installedAccount, generation: "renewed_generation", refreshToken: "must-not-leak-refresh" } });
+  const update = service("update", updated);
+  const wizard = await startLocalWizard(t, {
+    ...(sidecar ? { readLocalN8nSiwcConnection: read, renewLocalN8nSiwcSignIn: renew, updateLocalN8nSiwcRuntime: update }
+      : { readLocalSiwcConnection: read, renewLocalSiwcSignIn: renew, updateLocalSiwcRuntime: update }),
+    getLocalN8nCodexImagesStatus: service("images"),
+    async startOAuthLogin(request) {
+      const completion = Promise.withResolvers(), abort = new AbortController();
+      completion.promise.catch(() => {});
+      signIns.push({ request, finish: () => request.installed.save({ ...newSignIn, signal: abort.signal }).then(completion.resolve, completion.reject) });
+      return { launchMode: request.launchMode, completion: completion.promise, consumeBrowserAuthorization() {},
+        async cancel() { abort.abort(); completion.reject(new Error("ChatGPT sign-in was cancelled.")); } };
+    },
+  }, options);
+  const send = async (path, body) => {
+    const response = body === undefined ? await api(wizard, path) : await postJson(wizard, path, body);
+    const text = await response.text();
+    assert.equal(text.includes("must-not-leak"), false, path);
+    return { status: response.status, body: JSON.parse(text) };
+  };
+  const route = (action, base) => (fields) => send(`/api/local/${sidecar ? "n8n/" : ""}siwc/${action}`,
+    { ...(sidecar ? {} : { target }), registrationId: installedAccount.registrationId, confirmed: true, ...base, ...fields });
+  return { calls, signIns, send, installation: { registrationId: installedAccount.registrationId, ...(sidecar ? {} : { target }) },
+    refresh: route("refresh", { launchMode: "system-browser" }), update: route("update"),
+    manage: route("manage", { action: "disable-plan", expectedGeneration: installedAccount.generation }),
+    signInStatus: async () => (await send("/api/oauth/status")).body };
+}
+
+test("a local sign-in refresh or update needs the exact confirmed request for this connection", async (t) => {
+  for (const target of chatgptTargets) await t.test(target, async (subtest) => {
+    const { calls, signIns, refresh, update } = await installedConnectionWizard(subtest, target);
+    const invalid = [{ confirmed: false }, { confirmed: "true" }, { confirmed: undefined }, { registrationId: "../auth" }, { registrationId: undefined },
+      { expectedGeneration: installedAccount.generation }, ...(target === "n8n-openai-oauth" ? [{ target }]
+        : [{ target: "n8n-openai-oauth" }, { target: "xai-grok-build" }, { target: undefined }])];
+    for (const fields of invalid) {
+      for (const action of [refresh, update]) assert.equal((await action(fields)).status, 400, JSON.stringify(fields));
+    }
+    for (const launchMode of ["popup", undefined]) assert.equal((await refresh({ launchMode })).status, 400);
+    assert.equal((await update({ launchMode: "system-browser" })).status, 400);
+    assert.deepEqual([calls, signIns], [[], []]);
+    const preview = await installedConnectionWizard(subtest, target, {}, { previewMode: true });
+    assert.deepEqual([(await preview.refresh()).status, (await preview.update()).status, preview.calls], [403, 403, []]);
+  });
+});
+
+test("a local sign-in refresh repeats the installed connection's sign-in and gives the new tokens only to it", async (t) => {
+  for (const target of chatgptTargets) await t.test(target, async (subtest) => {
+    const { calls, signIns, installation, refresh, signInStatus } = await installedConnectionWizard(subtest, target);
+    const started = await refresh({ launchMode: "same-browser" });
+    assert.deepEqual([started.status, Object.keys(started.body).sort()], [200, ["attemptId", "launchMode"]]);
+    assert.deepEqual(calls, [["read", installation]]);
+    const [{ request, finish }] = signIns;
+    assert.deepEqual([request.launchMode, request.purpose, request.registrationId, request.installed.connection],
+      ["same-browser", "sign-in", installedAccount.registrationId, localConnection]);
+    assert.equal((await signInStatus()).status, "pending");
+    await finish();
+    const { status, account } = await signInStatus();
+    assert.deepEqual([status, account.registrationId, account.generation], ["success", installedAccount.registrationId, "renewed_generation"]);
+    const { registrationId, ...place } = installation;
+    assert.equal(registrationId, installedAccount.registrationId);
+    assert.deepEqual(calls.slice(1), [["renew", { ...place, connection: localConnection, ...newSignIn, confirmed: true }]]);
+  });
+});
+
+test("a local update reports only the account, the state and an unchanged key; anything else is not confirmed", async (t) => {
+  for (const target of chatgptTargets) await t.test(target, async (subtest) => {
+    let result;
+    const { calls, installation, update } = await installedConnectionWizard(subtest, target, { update: async () => result });
+    for (const runtimeState of ["running", "stopped"]) {
+      result = { ...updated, runtimeState };
+      assert.deepEqual(await update(), { status: 200, body: { account: installedAccount, runtimeState, keyChanged: false } });
+    }
+    assert.deepEqual(calls[0], ["update", { ...installation, confirmed: true }]);
+    for (const change of [{ keyChanged: true }, { keyChanged: undefined }, { runtimeState: "partial" },
+      { account: { ...installedAccount, registrationId: "another_owner" } }, { account: { ...installedAccount, ownership: "transferred" } }]) {
+      result = { ...updated, ...change };
+      assert.equal((await update()).status, 502, JSON.stringify(change));
+    }
+  });
+});
+
+test("a local sign-in refresh and an update never run beside another account or installation change", async (t) => {
+  for (const target of ["codex-chat", "n8n-openai-oauth"]) await t.test(target, async (subtest) => {
+    const gate = Promise.withResolvers(), entered = Promise.withResolvers();
+    const { calls, signIns, send, refresh, update, manage, signInStatus } = await installedConnectionWizard(subtest, target, {
+      update: async () => { entered.resolve(); await gate.promise; return updated; },
+    });
+    const select = () => send("/api/siwc/select", { registrationId: siwcAccount.registrationId });
+    await refresh();
+    for (const [name, action] of Object.entries({ refresh, update, manage, select })) {
+      assert.equal((await action()).status, 409, `${name} during a sign-in`);
+    }
+    const { attemptId } = await signInStatus();
+    assert.equal((await send("/api/oauth/cancel", { attemptId })).status, 200);
+
+    const updating = update();
+    await entered.promise;
+    const signIn = () => send("/api/oauth/login", { purpose: "sign-in" });
+    for (const [name, action] of Object.entries({ refresh, update, manage, select, signIn })) {
+      assert.equal((await action()).status, 409, `${name} during an update`);
+    }
+    gate.resolve();
+    assert.equal((await updating).status, 200);
+    assert.deepEqual([calls.map(([action]) => action), signIns.length], [["read", "update"], 1]);
+    assert.equal((await refresh()).status, 200, "both are free again");
+  });
+});
+
+test("a local sign-in that finishes during an image check is saved once the check ends, and no check runs beside the save", async (t) => {
+  const gate = (value) => {
+    const entered = Promise.withResolvers(), opened = Promise.withResolvers();
+    return { entered: entered.promise, open: opened.resolve,
+      pass: async () => { entered.resolve(); await opened.promise; return value; } };
+  };
+  const check = gate({ state: "off", containerId: "c".repeat(64) }), save = gate({ account: installedAccount });
+  const { calls, signIns, send, installation, refresh, signInStatus } = await installedConnectionWizard(t, "n8n-openai-oauth",
+    { images: check.pass, renew: save.pass });
+  const checkImages = () => send("/api/local/n8n/siwc/images/status", installation);
+  const progress = async () => [(await signInStatus()).status, calls.map(([action]) => action)];
+  await refresh();
+  const checking = checkImages();
+  await check.entered;
+  const saving = signIns[0].finish();
+  assert.deepEqual(await progress(), ["pending", ["read", "images"]]);
+  check.open();
+  assert.equal((await checking).status, 200);
+  await save.entered;
+  assert.equal((await checkImages()).status, 409);
+  save.open();
+  await saving;
+  assert.deepEqual(await progress(), ["success", ["read", "images", "renew"]]);
+});
+
+test("a local sign-in that is cancelled while it waits for an image check saves nothing", async (t) => {
+  for (const target of ["codex-chat", "n8n-openai-oauth"]) await t.test(target, async (subtest) => {
+    const entered = Promise.withResolvers(), ended = Promise.withResolvers();
+    const { calls, signIns, send, installation, refresh, signInStatus } = await installedConnectionWizard(subtest, target, {
+      images: async () => { entered.resolve(); await ended.promise; return { state: "off", containerId: "c".repeat(64) }; },
+    });
+    const { attemptId } = (await refresh()).body;
+    const checking = send("/api/local/n8n/siwc/images/status", { registrationId: installation.registrationId });
+    await entered.promise;
+    const saving = signIns[0].finish();
+    const cancelled = await send("/api/oauth/cancel", { attemptId });
+    assert.deepEqual([cancelled.status, cancelled.body.status], [200, "cancelled"]);
+    ended.resolve();
+    assert.equal((await checking).status, 200);
+    await saving;
+    assert.deepEqual([(await signInStatus()).status, calls.map(([action]) => action)], ["cancelled", ["read", "images"]]);
+  });
+});
+
+test("a failed local refresh or update tells why, sends nothing further and can be repeated", async (t) => {
+  for (const target of ["codex-chatgpt", "n8n-openai-oauth"]) await t.test(target, async (subtest) => {
+    const failing = {};
+    const answer = (action, result) => async () => { if (failing[action]) throw failing[action]; return result; };
+    const { signIns, refresh, update, signInStatus } = await installedConnectionWizard(subtest, target, {
+      read: answer("read", localConnection), renew: answer("renew", { account: installedAccount }), update: answer("update", updated),
+    });
+    const refusal = Object.assign(new Error("Update this connection first."), { code: "local_security_rebuild_required", recovery: "review-again" });
+    failing.read = refusal;
+    const unread = await refresh();
+    assert.deepEqual([unread.status, unread.body.error, unread.body.code], [400, refusal.message, refusal.code]);
+    assert.deepEqual(signIns, []);
+    failing.read = null;
+
+    failing.renew = Object.assign(new Error("ChatGPT did not allow plan use."), { code: "access_denied", recovery: "enable-plan" });
+    await refresh();
+    await signIns[0].finish();
+    assert.partialDeepStrictEqual(await signInStatus(),
+      { status: "error", error: "ChatGPT did not allow plan use.", recovery: "enable-plan" });
+    failing.renew = null;
+    await refresh();
+    assert.equal(signIns[1].request.purpose, "enable-plan", "ChatGPT is asked for its consent page this time");
+    await signIns[1].finish();
+    assert.equal((await signInStatus()).status, "success");
+
+    failing.update = Object.assign(new Error("The update did not finish."), { remoteOutcomeUnknown: true });
+    const unfinished = await update();
+    assert.deepEqual([unfinished.body.error, unfinished.body.remoteOutcomeUnknown], ["The update did not finish.", true]);
+    failing.update = null;
+    assert.equal((await update()).status, 200);
+  });
 });
 
 test("SIWC first-use acknowledgment gates installation and account switching invalidates review", async (t) => {

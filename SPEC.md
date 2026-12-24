@@ -58,7 +58,9 @@ claim for VPS transfer/storage.
   skips that ownership and mode check.
 - The persistent host ID belongs to each actual installation. A transferred
   registration binds to the destination host/runtime and is not refreshed by
-  the sender after ownership transfer.
+  the sender after ownership transfer. The user can sign in to it on the sender
+  again with **Sign in here too**; that creates a separate session with the
+  sender's host ID and the same client ID.
 - Safe browser views contain registration ID, label/optional email, verified
   identity state, session state, plan grant/enabled state, ownership, generation,
   owner IDs, and first-use status. They do not contain provider tokens, client
@@ -101,9 +103,14 @@ caller disconnect does not cancel it, and the rotated token is still saved.
 The SIWC store (`N8N_OPENAI_OAUTH_HOME` or the sidecar volume) must stay on a
 local disk used by one kernel. Do not sync it or place it on a network share.
 
+Relmio tries a discovery, signing-key, code-exchange or refresh request up to
+five times while no connection to OpenAI was made. It also repeats the first
+three after a timeout. A refresh POST that timed out is never repeated.
+
 If OpenAI discovery fails before a refresh request is sent, the session
 remains unchanged. Before a refresh POST, Relmio persists `refreshUncertain`
-and disables plan use. An HTTP
+and disables plan use. If no connection was made, nothing was sent, and Relmio
+restores the pre-refresh session and reports retry-later. An HTTP
 `503` with `temporarily_unavailable` restores the pre-refresh session and
 reports retry-later. This assumes OpenAI did not rotate the refresh token;
 OpenAI does not document that guarantee. Another response error or an
@@ -113,6 +120,18 @@ replacement is stored frozen until its ID token is verified. Terminal
 `invalid_grant` clears unusable token state. A fresh SIWC sign-in is required
 to use a registration frozen by refresh uncertainty. Requests never switch
 accounts.
+
+**Refresh ChatGPT sign-in** renews the session of an installed target, on a VPS
+or on this computer. A fixed program in the installed runtime returns its
+registration ID, client ID, issuer, subject, optional email, host ID and
+generation, and no token. The wizard repeats the browser sign-in with that
+client ID and host ID and sends the email as `login_hint`. A different subject
+fails with `siwc_account_mismatch`; a grant without
+`chatgpt.tokens.use.direct` is refused. The runtime then checks the owner,
+client ID, subject and generation and replaces its session. The wizard stores
+no token. The registration and local bearer stay the same, and plan use is on
+afterwards. A running service is not restarted, and a stopped one is started.
+The replaced refresh token is not revoked.
 
 Sign-out attempts revocation at the endpoint returned by OpenAI discovery and
 clears local tokens while retaining the registration identity/label mapping.
@@ -375,15 +394,32 @@ frozen and fails closed. The destination becomes the sole refresh owner.
 Installed sign-out or plan-disable stops and attests the exact managed service
 before changing its local registration.
 
+**Update this connection** rebuilds an installed `codex-chatgpt`, `codex-chat`
+or `n8n-openai-oauth` target on this computer from the current release. It
+needs one confirmation and keeps the registration, session, local bearer and
+volumes. It recreates only the owned container and leaves it running or stopped
+as before. A journal in the managed folder records the earlier files and image
+ID before the first change. After a failed step
+Relmio tries to restore them and reports whether it could confirm that. An
+unfinished journal
+blocks plan resumption and Codex key rotation until another update finishes or
+undoes it. Relmio refuses to resume or refresh a stopped runtime that misses
+security fixes, with `local_security_rebuild_required`.
+
 The review binds the immutable IDs of the selected n8n container and Docker
 network. The VPS installer re-attests both IDs before its first deployment
-write and again before the credential transfer. An interrupted install keeps
-the full reviewed target binding: SSH identity, login method, container, and
-network. A completed install binds only the SSH host identity (host, port, and
-fingerprint) and the Docker network ID, so status and sign-out keep working
-after n8n is recreated or the SSH login method changes. A changed network ID
-is still refused. Local n8n installs record the same identities in their
-ownership marker.
+write and again before the credential transfer. After that, the SSH host key
+identifies the server. A completed VPS install is recognized by its managed
+files, its Compose file with the network name, and the exact settings of its
+container, because Docker gives recreated containers, networks and images new
+IDs. A running container must be on the current network. An unfinished install
+must also match its recorded container and image. Status reports `rebuilt` when
+the running or tagged image is not the one Relmio built, and `updating` with
+stage `missing` when the container was removed; the reviewed update resolves
+both. Until then a `rebuilt` sidecar gets no new ChatGPT or image sign-in, and a
+stopped one is neither read nor started. It can be updated while it is stopped.
+A stopped sidecar starts with `--force-recreate`. Local n8n installs record the
+n8n container and network IDs in their ownership marker.
 
 An interrupted install records a staged checkpoint, and status reports
 `staged`. A resume review requires the selected account. A reviewed,

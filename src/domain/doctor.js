@@ -24,7 +24,9 @@ const FINDINGS = Object.freeze({
   connection_unavailable: ["warn", "Relmio could not check {label}.",
     "Make sure Docker is running, then run relmio open and check Connections."],
   security_rebuild_required: ["warn", "{label} needs security fixes for {securityRebuild}.",
-    "Run relmio open and follow the replacement steps for this connection under Connections."],
+    target => CHATGPT_TARGETS.has(target)
+      ? "Run relmio open and update this connection under Connections. Its sign-in and key stay the same."
+      : "Run relmio open and follow the replacement steps for this connection under Connections."],
   n8n_update_available: ["warn", "{label} uses an older n8n image.",
     "Under Connections, choose Update n8n. Relmio keeps your current data as a backup."],
   n8n_update_running: ["warn", "{label} is being updated.", "Wait for the update to finish, then run relmio doctor again."],
@@ -51,6 +53,7 @@ const FINDINGS = Object.freeze({
   install_newer_version: ["warn", "{label} was set up by Relmio {installedVersion}, a newer version.",
     "Manage it with that Relmio version or a newer one."],
 });
+const CHATGPT_TARGETS = new Set(["codex-chatgpt", "codex-chat", "n8n-openai-oauth"]);
 const WARNING_STATES = new Set(["stopped", "partial", "staged", "legacy", "unavailable"]);
 const UNFINISHED_UPDATES = new Map([["running", "n8n_update_running"], ["recovery-required", "n8n_update_interrupted"]]);
 // Compose files are untrusted. Only release numbers and numbered Relmio preview channels may be displayed.
@@ -159,8 +162,8 @@ export function buildDoctorReport({
     const text = message.replace(/\{(\w+)\}/gu, (_, name) => name === "securityRebuild"
       ? details.securityRebuild.map(reason => reason === "node-base" ? "Node.js" : "ws").join(" and ")
       : details[name]);
-    const next = typeof advice === "function" ? advice(details.target)
-      : exposed.has(details.target) ? "Secure the published port first." : advice;
+    const next = exposed.has(details.target) && code !== "published_port_unexpected" ? "Secure the published port first."
+      : typeof advice === "function" ? advice(details.target) : advice;
     findings.push({ code, level, ...details, message: text, next });
   };
 

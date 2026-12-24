@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { createServer } from 'node:http';
 import { openOpenAiAuthorization } from '../browser.js';
 import {
-  commitAuthorization, ensureSiwcHost, getSiwcDiscovery, listRegistrations,
+  commitAuthorization, ensureSiwcHost, fetchSiwc, getSiwcDiscovery, listRegistrations,
   readPendingSiwcRegistration, readRegistration, readRegistrationView, readSiwcHost, readSiwcJson,
   reserveSiwcClient, signOut, validateSiwcClientId, validateSiwcRegistrationId, verifySiwcIdToken,
 } from './siwc-session.mjs';
@@ -13,7 +13,7 @@ const CALLBACK = '/auth/callback';
 const randomValue = () => randomBytes(32).toString('base64url');
 const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>ChatGPT sign-in</title><body><p>Return to Relmio to continue.</p></body></html>';
 const failure = () => new Error('ChatGPT sign-in could not be verified. Start a fresh sign-in.');
-const cancelled = () => new Error('ChatGPT sign-in was cancelled.');
+const cancelled = () => Object.assign(new Error('ChatGPT sign-in was cancelled.'), { cancelled: true });
 async function tokenExchangeFailure(response) {
   let body;
   try { body = await readSiwcJson(response); } catch { /* Never expose token endpoint bodies. */ }
@@ -50,25 +50,37 @@ export async function getAuthStatus({ storageRoot, registrationId, runtimeId = '
   return { ...account, exists: account.ownerHostId === host.hostId && account.ownerRuntimeId === runtimeId };
 }
 
+// Like any other action on an installation, a failed save reports its own fixed text to the owner.
+async function saveInstalled(installed, result) {
+  try { return await installed.save(result); }
+  catch (error) { throw Object.assign(error, { safeOAuth: true }); }
+}
+
+// `installed` renews the sign-in of a companion that owns its connection on another host:
+// { connection, save }. The browser and callback run here, with that companion's app ID and host ID.
+// The new tokens go only to `save`, which hands them to the companion; nothing is stored here.
 export async function startOAuthLogin({ storageRoot, registrationId, purpose = 'sign-in', runtimeId = 'local',
-  launchMode = 'system-browser' } = {},
+  launchMode = 'system-browser', installed } = {},
   { fetchImpl = fetch, createServerImpl = createServer, openAuthorization = openOpenAiAuthorization,
     now = Date.now, fileSystem, platform, lockDownPath, timeoutMs = 600000 } = {}) {
   if (!['sign-in', 'enable-plan'].includes(purpose) || !['system-browser', 'same-browser'].includes(launchMode) ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600000) throw new TypeError('Invalid SIWC sign-in request.');
   if (purpose === 'enable-plan' && !registrationId) throw new Error('Select a verified account before enabling plan use.');
   const deps = { fetchImpl, now, fileSystem, platform, lockDownPath };
-  const original = registrationId ? await readRegistration({ storageRoot, registrationId }, deps) : null;
+  const original = installed ? { ...installed.connection, identity: installed.connection }
+    : registrationId ? await readRegistration({ storageRoot, registrationId }, deps) : null;
   let pendingRegistration = registrationId && !original
     ? await readPendingSiwcRegistration({ storageRoot, registrationId }, deps) : null;
   if (registrationId && !original && !pendingRegistration) throw new Error('Unknown SIWC registration.');
   if (purpose === 'enable-plan' && !original) throw new Error('Select a verified account before enabling plan use.');
-  const host = original || pendingRegistration
+  const host = installed ? installed.connection : original || pendingRegistration
     ? await readSiwcHost({ storageRoot, runtimeId }, deps)
     : await ensureSiwcHost({ storageRoot, runtimeId }, deps);
-  if ((original || pendingRegistration) && ((original ?? pendingRegistration).owner.hostId !== host.hostId ||
+  // A connection that moved to a server can sign in here again: OpenAI allows one app on several
+  // hosts, each with its own host ID and session.
+  if (!installed && (original || pendingRegistration) && ((original ?? pendingRegistration).owner.hostId !== host.hostId ||
       (original ?? pendingRegistration).owner.runtimeId !== runtimeId ||
-      original && original.handoff.state !== 'owned')) throw new Error('SIWC account belongs to another runtime.');
+      original && original.handoff.state === 'handoff-pending')) throw new Error('SIWC account belongs to another runtime.');
   const metadata = await getSiwcDiscovery(deps);
   const attemptId = randomUUID(), pendingId = registrationId ?? randomUUID();
   const state = randomValue(), nonce = randomValue(), verifier = randomValue();
@@ -97,7 +109,7 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
     if (!pending) return;
     accepting = false;
     cancelReason = reason;
-    abort.abort();
+    abort.abort(reason);
     if (inFlight) await inFlight;
     if (pending) settle(reason);
     await close();
@@ -149,15 +161,16 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
           storageRoot, registrationId: pendingId, clientId, runtimeId,
         }, deps);
         if (abort.signal.aborted) throw failure();
-        const tokenResponse = await fetchImpl(metadata.token_endpoint, {
+        // ChatGPT has already approved the app here, so one lost connection must not lose the sign-in.
+        // The code works once: if a first try did arrive, a repeat is refused and nothing is stored.
+        const tokenResponse = await fetchSiwc(metadata.token_endpoint, {
           method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ grant_type: 'authorization_code', code,
             redirect_uri: redirectUri, client_id: clientId, code_verifier: verifier, resource: RESOURCE }),
-          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
-        });
+        }, { timeoutMs: 10000, repeatable: true }, { ...deps, signal: abort.signal });
         if (!tokenResponse.ok) {
           const error = await tokenExchangeFailure(tokenResponse);
-          error.registrationId = registrationId ?? pendingRegistration.registrationId;
+          if (!installed) error.registrationId = registrationId ?? pendingRegistration.registrationId;
           throw error;
         }
         const tokens = await readSiwcJson(tokenResponse);
@@ -165,12 +178,13 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
         const payload = await verifySiwcIdToken(tokens?.id_token,
           { clientId, nonce, subject: original?.identity.subject, metadata }, deps);
         if (abort.signal.aborted) throw failure();
-        const account = await commitAuthorization({ storageRoot,
+        const identity = { issuer: payload.iss, subject: payload.sub, ...(payload.email ? { email: payload.email } : {}) };
+        const account = installed ? await saveInstalled(installed, { identity, tokens, signal: abort.signal }) : await commitAuthorization({ storageRoot,
           registrationId: original?.registrationId ?? pendingRegistration?.registrationId,
           expectedGeneration: original?.generation ?? pendingRegistration?.generation,
-          clientId, identity: { issuer: payload.iss, subject: payload.sub,
-            ...(payload.email ? { email: payload.email } : {}) }, tokens, runtimeId, signal: abort.signal }, deps);
-        if (abort.signal.aborted) {
+          clientId, identity, tokens, runtimeId, signal: abort.signal }, deps);
+        // A companion that saved its sign-in keeps it; only a sign-in stored here is undone.
+        if (abort.signal.aborted && !installed) {
           // A commit already in the OS rename is linearized before cancellation.
           // Clear it under the registration lock before reporting cancellation.
           try { await signOut({ storageRoot, registrationId: account.registrationId }, { runtimeId }, deps); }
@@ -209,6 +223,7 @@ export async function startOAuthLogin({ storageRoot, registrationId, purpose = '
       scope: SCOPES, resource: RESOURCE, state, nonce, code_challenge_method: 'S256', code_challenge: challenge,
       ext_agent_host_id: host.hostId,
       ...(!original && !pendingRegistration ? { agent_name_hint: 'Relmio' } : {}),
+      ...(original?.identity.email ? { login_hint: original.identity.email } : {}),
       ...(purpose === 'enable-plan' ? { prompt: 'consent' } : {}),
     };
     for (const [key, value] of Object.entries(params)) authorization.searchParams.set(key, value);

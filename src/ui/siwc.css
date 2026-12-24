@@ -3,7 +3,6 @@
 .siwc-controls .rm-field, .siwc-controls .rm-select { min-width: 0; max-width: 100%; }
 .siwc-controls > .rm-button { justify-self: start; }
 .siwc-account { display: grid; gap: var(--rm-space-2); min-width: 0; }
-.siwc-controls [data-siwc="owner"]:empty { display: none; }
 /* The plan badge sits inline with the status sentence and wraps above it when narrow. */
 .siwc-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rm-space-1) var(--rm-space-3); min-width: 0; }
 .siwc-state > [data-siwc="status"] { flex: 1 1 16rem; min-width: 0; }

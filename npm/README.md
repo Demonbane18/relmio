@@ -182,9 +182,20 @@ sidecar. Use the current ownership-attested action for the exact target and
 review its plan; see the
 [maintenance guide](https://github.com/Demonbane18/relmio/blob/main/docs/maintenance.md).
 For an installed VPS ChatGPT sidecar, that action is **Review sidecar update**
-under **Manage the installed ChatGPT session**. It rebuilds only the sidecar
-and keeps the ChatGPT sign-in and the one-time key; see
+under **Manage the installed ChatGPT session**; see
 [Update the installed sidecar](https://github.com/Demonbane18/relmio/blob/main/docs/vps-and-n8n.md#update-the-installed-sidecar).
+For the ChatGPT sidecar, Codex endpoint or Codex Chat Adapter on this computer,
+it is **Update this connection** on the dashboard; see
+[Update a ChatGPT connection](https://github.com/Demonbane18/relmio/blob/main/docs/maintenance.md#update-a-chatgpt-connection-on-this-computer).
+Both rebuild only that companion and keep the ChatGPT sign-in and the one-time
+key.
+
+If OpenAI stops accepting the sign-in of an installed connection, choose
+**Refresh ChatGPT sign-in** and sign in with the same ChatGPT account. Relmio
+saves the new sign-in in the installed connection and keeps its Relmio app in
+ChatGPT. n8n keeps its key and needs no change. See
+[Refresh the sign-in of an installed connection](https://github.com/Demonbane18/relmio/blob/main/docs/maintenance.md#refresh-the-sign-in-of-an-installed-connection).
+
 Relmio leaves retired API-key gateways and their credential volumes untouched.
 
 Older credential-copy ChatGPT bridges are not silently adopted. A reviewed
@@ -215,9 +226,11 @@ on a runtime only that user controls, inside the connected application.
 SIWC Terms §1 says persistent authentication tokens must be local and
 user-controlled, not in a remote or managed environment. The self-hosted VM
 guide describes a protected transfer. Those texts do not resolve persistent
-VPS storage. See the [VPS guide](https://relmio.jpfusin.tech/docs/vps-and-n8n)
-and the
-[2026-12-22 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-22.md).
+VPS storage. See the [VPS guide](https://relmio.jpfusin.tech/docs/vps-and-n8n),
+the
+[2026-12-22 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-22.md)
+and, for refreshing an installed sign-in, the
+[2026-12-23 source check](https://github.com/Demonbane18/relmio/blob/main/docs/openai-source-check-2026-12-23.md).
 
 Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
@@ -461,8 +474,10 @@ separate paid private model service with its own disk/internal DNS is a manual
 option. See [Hosting compatibility](https://relmio.jpfusin.tech/docs/hosting-compatibility)
 for managed and manual routes, login hints, agent setup, and provider limits.
 
-The VPS wizard signs in locally before you select the server and n8n target.
-It confirms the SSH host fingerprint before authentication. Before final write
+The VPS wizard checks your server without a ChatGPT sign-in on this computer. A
+new install needs one before the review. An installed sidecar can be updated or
+refreshed without one. The wizard confirms the SSH host fingerprint before
+authentication. Before final write
 confirmation it shows the verified server identity, the exact plan, and short
 IDs for the reviewed n8n container and network. Relmio checks those exact IDs
 again before it writes and before it transfers the session; a changed ID stops

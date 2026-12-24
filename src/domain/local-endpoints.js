@@ -474,22 +474,29 @@ export function createCodexChatRequirements() {
   });
 }
 
-// 0.25.2 used the same patched Node image and build instructions with a different CLI.
+// Relmio's own files are private to the person, and COPY keeps that mode. From 24.24.0 on, Node.js refuses
+// to start a program whose package.json it cannot read, so the service's user must own it.
+const CODEX_PACKAGE_COPY = "COPY --chown=node:node package.json package-lock.json ./";
+// A new volume takes this folder's mode, and the sign-in store refuses a folder that others can read.
+const CODEX_STORE_MODE = " \\\n    && chmod 0700 /home/node/.relmio-siwc";
+
+// 0.25.2 to 0.26.2 used the same patched Node image without these two, and 0.25.2 a different CLI.
 export function hasPatchedCodexBase(dockerfile, chat) {
   const current = chat ? createCodexChatDockerfile() : createCodexDockerfile();
-  return dockerfile === current || dockerfile === current.replace(`@openai/codex@${CODEX_CLI_VERSION}`, "@openai/codex@0.160.0");
+  const earlier = current.replace(CODEX_PACKAGE_COPY, "COPY package.json package-lock.json ./").replace(CODEX_STORE_MODE, "");
+  return [current, earlier, earlier.replace(`@openai/codex@${CODEX_CLI_VERSION}`, "@openai/codex@0.160.0")].includes(dockerfile);
 }
 
 export function createCodexDockerfile() {
   return `FROM ${NODE_24_IMAGE}
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+${CODEX_PACKAGE_COPY}
 RUN npm ci --omit=dev --ignore-scripts \\
     && npm install --global --ignore-scripts @openai/codex@${CODEX_CLI_VERSION} \\
     && npm cache clean --force \\
     && mkdir -p /etc/codex /home/node/.codex /home/node/.relmio-siwc /workspace \\
-    && chown -R node:node /home/node/.codex /home/node/.relmio-siwc /workspace
+    && chown -R node:node /home/node/.codex /home/node/.relmio-siwc /workspace${CODEX_STORE_MODE}
 
 COPY --chmod=0444 requirements.toml /etc/codex/requirements.toml
 COPY --chown=node:node config.toml /home/node/.codex/config.toml
@@ -509,12 +516,12 @@ export function createCodexChatDockerfile() {
   return `FROM ${NODE_24_IMAGE}
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+${CODEX_PACKAGE_COPY}
 RUN npm ci --omit=dev --ignore-scripts \\
     && npm install --global --ignore-scripts @openai/codex@${CODEX_CLI_VERSION} \\
     && npm cache clean --force \\
     && mkdir -p /etc/codex /home/node/.codex /home/node/.relmio-siwc /workspace \\
-    && chown -R node:node /home/node/.codex /home/node/.relmio-siwc /workspace
+    && chown -R node:node /home/node/.codex /home/node/.relmio-siwc /workspace${CODEX_STORE_MODE}
 
 COPY --chmod=0444 requirements.toml /etc/codex/requirements.toml
 COPY --chown=node:node config.toml /home/node/.codex/config.toml
