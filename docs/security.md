@@ -262,8 +262,9 @@ conversational contract for a trusted local backend.
   labels, storage, limits and no published port. Every start is checked
   against the current network. An unfinished install must also match its
   recorded container and image. If the image is not the one Relmio built,
-  status says so, and Relmio sends it no new ChatGPT or image sign-in until the
-  update has brought its own version back. What someone else built could still
+  status says so. Until the update has brought Relmio's own version back, that
+  image gets no new ChatGPT or image sign-in, and Relmio does not start a stopped
+  one with the saved sign-in. What someone else built could still
   run after they lost access to the server. This check notices changes. It
   cannot stop someone with root access to the server, who can already read what
   is stored there.

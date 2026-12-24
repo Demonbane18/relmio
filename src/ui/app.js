@@ -2247,14 +2247,14 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
     state.vpsStoppedOwnerReview = account?.ownership === "owned" ? state.vpsOwner : null;
   }
   const stopped = status.state === "stopped" && !account && Boolean(status.registrationId);
-  element("vps-owner-inspect-row").hidden = !stopped;
-  element("vps-owner-inspect").hidden = !stopped;
+  element("vps-owner-inspect-row").hidden = !stopped || status.rebuilt === true;
+  element("vps-owner-inspect").hidden = !stopped || status.rebuilt === true;
   element("vps-owner-inspect-confirm").checked = false;
   element("vps-owner-confirm").checked = false;
   element("vps-owner-background-confirm").checked = false;
   renderVpsOwnerUpdate(status, account);
   const live = status.state === "owned" && account?.ownership === "owned";
-  // A new sign-in waits for this sidecar's update.
+  // A look-up, a start and a new sign-in wait for this sidecar's update.
   const updateFirst = status.rebuilt === true;
   const manageable = live || (account?.ownership === "owned" && reviewedStopped);
   const mutable = manageable && account.session !== "signed-out";
@@ -2263,7 +2263,7 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
     (account.session === "connected" && account.planPermission === "granted" && !account.planEnabled);
   element("vps-owner-actions").hidden = !mutable;
   // A stopped sidecar with plan use on starts again through the same approved action.
-  element("vps-owner-enable").hidden = !mutable || account.session !== "connected" ||
+  element("vps-owner-enable").hidden = !mutable || updateFirst || account.session !== "connected" ||
     account.planPermission !== "granted" || (live && account.planEnabled);
   element("vps-owner-background-row").hidden = element("vps-owner-enable").hidden;
   element("vps-owner-disable").hidden = !mutable || !account.planEnabled;
@@ -2276,7 +2276,8 @@ function renderVpsOwner(status, { reviewedStopped = false, reviewedAt = reviewed
       ? account.planEnabled ? "Using ChatGPT plan." : "Plan use paused."
       : account.session === "reauthorize" ? `Needs a fresh sign-in. ${updateFirst ? "Update the sidecar first" : "Press Refresh ChatGPT sign-in"}.`
         : "Signed out."}`
-    : stopped ? `The sidecar is stopped. ${status.rebuilt ? "It was also rebuilt outside Relmio, so update it first. " : ""}Confirm a one-off owner inspection before changing its session.`
+    : stopped ? status.rebuilt ? "The sidecar is stopped and was rebuilt outside Relmio. Update it first."
+      : "The sidecar is stopped. Confirm a one-off owner inspection before changing its session."
       : status.state === "legacy" ? "Legacy bridge found. Review a fresh SIWC migration. The old credential stays offline."
         : status.state === "updating" ? status.staging?.stage === "missing"
           ? "The sidecar's container was removed from this server." : "A sidecar update did not finish."
@@ -2917,8 +2918,11 @@ element("vps-owner-update-apply").addEventListener("click", async (event) => {
         reviewId: update.reviewId, confirmed: true,
       } }));
     if (!result) return;
-    renderVpsOwner({ state: "owned", registrationId: result.account.registrationId, account: result.account,
-      runtimeUpdateAvailable: false,
+    // One that was paused or signed out stays stopped. The server forgot its account, so it has to be looked up again.
+    state.vpsStoppedOwnerReview = null;
+    renderVpsOwner({ registrationId: result.account.registrationId,
+      ...(result.runtimeState === "stopped" ? { state: "stopped" }
+        : { state: "owned", account: result.account, runtimeUpdateAvailable: false }),
       destination: { n8nContainerId: owner.n8nContainerId, networkId: owner.networkId } });
   } catch (error) {
     showError(error);

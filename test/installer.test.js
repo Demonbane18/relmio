@@ -1354,26 +1354,26 @@ test("complete installed owner stays manageable after Docker, its owner or a new
     if (!foreign) await renew();
     assert.equal((await manage("disable-plan")).runtimeStopped, true);
     assert.deepEqual(await status(), ["stopped", undefined, foreign]);
-    assert.equal((await manage("enable-plan", { backgroundConsent: true })).runtimeStopped, false);
-    assert.deepEqual(await status(), ["owned", updateOffered, foreign]);
-
-    const review = await reviewVpsSiwcRuntimeUpdate(scope);
-    assert.equal(review.rebuildRequired, updateOffered);
     if (updateOffered) {
       const compose = owner.remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`);
+      const review = await reviewVpsSiwcRuntimeUpdate(scope);
+      assert.equal(review.rebuildRequired, true);
       await updateVpsSiwcRuntime({ ...scope, review, confirmed: true });
-      assert.deepEqual(await status(), ["owned", false, undefined], "Relmio's own build runs again");
+      assert.deepEqual(await status(), ["stopped", undefined, undefined], "Relmio's own build, still paused");
       assert.deepEqual(owner.remote.files.get(`${INSTALL_ROOT}/docker-compose.yml`), compose, "with the same key");
-      await renew();
     }
+    assert.equal((await manage("enable-plan", { backgroundConsent: true })).runtimeStopped, false);
+    assert.deepEqual(await status(), ["owned", false, undefined]);
+    assert.equal((await reviewVpsSiwcRuntimeUpdate(scope)).rebuildRequired, false);
+    if (foreign) await renew();
     const signedOut = await manage("sign-out");
     assert.deepEqual([signedOut.account.session, signedOut.runtimeStopped], ["signed-out", true]);
   });
 });
 
-// Whoever rebuilt the image may be gone, but what they built still runs. It gets no new credential.
-test("a sidecar that was rebuilt outside Relmio gets no new sign-in before its update, running or stopped", async t => {
-  const { renewal, renewalLive, imagesLoginStart } = createVerificationCommands();
+// Whoever rebuilt the image may be gone, but what they built still runs. It gets no credential that it does not hold yet.
+test("a sidecar that was rebuilt outside Relmio gets no new sign-in and is not started before its update", async t => {
+  const { renewal, renewalLive, imagesLoginStart, account: readAccount, startOwner } = createVerificationCommands();
   for (const [left, action, runtimeState] of [
     ["running", undefined, "running"], ["paused", "disable-plan", "stopped"], ["signed out", "sign-out", "stopped"],
   ]) await t.test(left, async t => {
@@ -1390,11 +1390,16 @@ test("a sidecar that was rebuilt outside Relmio gets no new sign-in before its u
     const updateFirst = { message: /rebuilt outside Relmio. Update it first/u };
     await assert.rejects(readVpsSiwcConnection(scope), updateFirst);
     await assert.rejects(renew({ connection }), updateFirst, "also when it was rebuilt during the sign-in");
-    if (!action) {
+    if (action) {
+      await assert.rejects(inspectStoppedVpsSiwcInstallation({ ...scope, confirmed: true }), updateFirst);
+      await assert.rejects(manageVpsSiwcInstallation({ ...scope, action: "enable-plan", backgroundConsent: true,
+        confirmed: true, expectedGeneration: before.generation }), updateFirst);
+    } else {
       await assert.rejects(changeVpsCodexImages({ ...scope, action: "login-start", expectedContainerId: containerId,
         confirmed: true }), updateFirst);
     }
-    assert.deepEqual(since(start).filter(command => [renewal, renewalLive, imagesLoginStart].includes(command)), []);
+    assert.deepEqual(since(start).filter(command =>
+      [renewal, renewalLive, imagesLoginStart, readAccount, startOwner].includes(command)), []);
     assert.equal(remote.commands.slice(start).some(item => item.input), false, "no token was sent");
     assert.deepEqual(await record(), before);
 

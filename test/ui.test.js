@@ -2521,7 +2521,7 @@ async function vpsOwnerPage(t, { installed = installedAccount, selected = siwcAc
         changedFiles: ["server.mjs"], imageId: "image", containerId: "container" };
       case "/api/siwc/vps/runtime-update/apply":
         server.updateAvailable = server.rebuilt = server.removed = false;
-        server.stopped = server.installed.session === "signed-out";
+        server.stopped = server.installed.session === "signed-out" || !server.installed.planEnabled;
         return { account: server.installed, runtimeState: server.stopped ? "stopped" : "running" };
       case "/api/disconnect": server.connected = null; return { disconnected: true };
       case "/api/oauth/login":
@@ -2787,6 +2787,22 @@ test("an expired sidecar that was rebuilt outside Relmio is updated first and si
     assert.ok(order.indexOf("/api/siwc/vps/runtime-update/apply") < order.indexOf("/api/siwc/vps/refresh"));
     assert.equal(page.sent("/api/siwc/vps/refresh").length, 1);
     assert.equal(page.element("review-button").textContent, "Open installed sidecar", "nothing is left to do");
+  });
+});
+
+test("a paused sidecar that was rebuilt outside Relmio is updated before it is looked up or started", async t => {
+  for (const paused of ["here", "before"]) await t.test(paused, async t => {
+    const page = await vpsOwnerPage(t, paused === "here" ? { rebuilt: true }
+      : { installed: { ...installedAccount, planEnabled: false }, rebuilt: true, stopped: true });
+    if (paused === "here") await VPS_CHANGES["a pause"].run(page);
+    assert.equal(page.element("review-button").textContent, "Review sidecar update");
+    assert.deepEqual(["vps-owner-inspect-row", "vps-owner-enable"].map(id => page.element(id).hidden), [true, true]);
+    await VPS_CHANGES["a sidecar update"].run(page);
+    assert.equal(page.errorText(), "");
+    // The server forgot what it knew about the stopped one, so the page asks to look it up again.
+    assert.deepEqual(["vps-owner-inspect-row", "vps-owner-enable"].map(id => page.element(id).hidden), [false, true]);
+    await VPS_CHANGES["a stopped owner inspection"].run(page);
+    assert.equal(page.element("vps-owner-enable").hidden, false);
   });
 });
 
