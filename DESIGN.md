@@ -13,10 +13,11 @@ CI. Edit only the source file.
 
 ## Principles
 
-1. One screen, one job in the wizard. Each wizard and dashboard view answers
-   one question or completes one step, and it fits the window at laptop size.
-   The next action is always visible. The hosted site is a scrolling page; see
-   [The hosted site](#the-hosted-site).
+1. One screen, one job in the wizard. Each wizard and dashboard view asks one
+   question, gives one answer or does one action, in few words with icons, and it
+   fits the window at laptop size. The next action is always visible. See
+   [Simple by default](#simple-by-default). The hosted site is a scrolling page;
+   see [The hosted site](#the-hosted-site).
 2. Safety stays in sight. Warnings that change a decision are visible without a
    click. Background and technical detail sits behind a labelled disclosure.
 3. Same parts everywhere. A button, field, notice or top bar looks and behaves
@@ -31,9 +32,9 @@ CI. Edit only the source file.
 
 | Surface | Where | Job |
 | --- | --- | --- |
-| Setup wizard | `src/ui/index.html` (`/`) | Choose a route, check the server, choose n8n, review, finish |
+| Setup wizard | `src/ui/index.html` (`/`) | Choose, Server, n8n, Install, Done: one question per screen |
 | Local dashboard | `src/ui/local.html` (`/local`) | See and manage connections on this computer |
-| Route wizards | `/supergrok-vps`, `/local-model-vps`, `/assistant` | Provider or companion setup on a server |
+| Route wizards | `/claude-vps`, `/supergrok-vps`, `/local-model-vps`, `/assistant` | Provider or companion setup on a server |
 | Hosting options | `/hosting` | Compare hosts and build a plan without remote changes |
 | Home | `web/app/page.tsx` (`/`) | Explain Relmio, show the routes and start the install |
 | Install | `/install` | Pick a terminal and copy the command |
@@ -45,6 +46,41 @@ The wizard runs on the user's computer with a strict Content Security Policy:
 same-origin scripts, styles, fonts and images only, no inline styles or
 scripts, and `data:` images allowed. The web app runs as a Cloudflare Worker
 with a per-request nonce policy; see the web implementation rules.
+
+## Simple by default
+
+The wizard is for people who have never used a server. Owner decision,
+2026-12-23. These rules cover every view in `src/ui`:
+
+- The title is the question or the answer, at most 6 words, with at most one
+  sentence below it.
+- Word budget for what is visible in `main` by default, closed disclosures
+  excluded: 50 words on choice and form views, 70 on result and decision views,
+  never above 90. Names, addresses, codes and n8n field values do not count.
+- One main button per view, 1 to 3 words, in the panel footer.
+- Every choice, fact and state has an icon. Use `rm-choice--tile` for choices,
+  `rm-facts` for what Relmio found or will do, `rm-state` for an answer and
+  `rm-howto` for steps in another app.
+- Relmio decides when only one answer makes sense, shows it as a fact and offers
+  Change.
+- Technical detail sits behind one disclosure per view: More options for inputs,
+  Details for facts, More for rare actions. Words such as sidecar, companion,
+  container, registration, owner, runtime, endpoint and SSH stay in there.
+- A warning that changes a decision stays visible at that decision, in one line
+  of at most 20 words with an icon. Its full text is in Details.
+- A press on a button that acts on a named place, such as Install below
+  `root@203.0.113.10`, is the final confirmation. Keep a separate checkbox for
+  background use of a plan, replacing or migrating a connection, deleting data,
+  publishing to the internet, and turning on images or model checks.
+- The server form asks for the address, then whether it is the right server, then
+  the password. `bindSshStages` in `ssh-form.js` shows one part at a time. The
+  second question asks for a comparison, so its tick says "The codes match."
+- Outcomes, errors and warnings are visible text. A live region such as
+  `#status-message` only repeats what the page shows.
+- After a change was sent, no view says that nothing changed until Relmio looked
+  again. "Nothing changes until you approve." is hidden while a change runs.
+- An approval that stands for something names it: Claude's version check shows
+  the version and its checksum.
 
 ## The one-screen rule
 
@@ -258,6 +294,13 @@ caller in both apps.
 | Panel | `rm-panel`, `__header`, `__heading`, `__body`, `__footer` | The working surface of a view |
 | Card | `rm-card`, `--flat`, `--muted`, `--compact` | Grouped content |
 | Choice | `rm-choice` and its `__icon`, `__title`, `__text`, `__meta` | A selectable option row or card; `__meta` is one short fact under the text, such as what the option needs |
+| Tiles | `rm-tiles`, `rm-choice--tile` | The answers to one question: large icon, short name, one short line. A `<button>` when a press goes on, a `<label>` with a radio when a form needs the value |
+| Stage | `rm-stage`, `--wide` | The centered middle of a wizard panel; `--wide` for a row of tiles |
+| Icon tile | `rm-icon-tile`, `--lg`, `data-tone` | A soft square behind an icon |
+| Facts | `rm-facts`, `rm-facts__item`, `rm-facts__text` | What Relmio found or will do: icon tile, one line, optional small button |
+| State | `rm-state`, `__title`, `__text`, `data-tone` | The answer a view gives: large icon, title, one sentence |
+| How-to | `rm-howto`, `rm-howto__body`, `__title` | Numbered steps the person does in another app |
+| Input icon | `rm-input-icon` | An icon inside a field that shows what belongs there |
 | Button | `rm-button`, `--primary`, `--ghost`, `--danger`, `--sm` | Actions; `aria-busy="true"` shows progress; `data-copied` marks a copy button after a copy; `--sm` only for secondary controls |
 | Icon button | `rm-icon-button`, `--outline`, `--sm` | Icon-only actions with an accessible name; `aria-pressed="true"` marks a toggle that is on; `data-copied` as on a button |
 | Link | `rm-link`, `--quiet`, `--standalone` | Text links; `--standalone` for a link outside a sentence |
@@ -285,7 +328,11 @@ Icon names: monitor, sun, moon, menu, x, check, check-circle, alert, info,
 external, coffee, copy, chevron-down, chevron-right, arrow-right, arrow-left,
 arrow-up-right, terminal, server, laptop, shield, lock, book, home, plug, key,
 activity, refresh, network, cloud, bot, message, search, box, star, download,
-help, list-checks, log-out, settings, github. Add an icon by appending its
+help, list-checks, log-out, settings, workflow, cpu, sparkle, orbit, user, gauge,
+image, pause, play, power, wrench, paste, plus, eye, eye-off, globe, life-buoy,
+package, clock, trash, log-in, sliders, github. In the wizard, workflow stands for
+n8n, message for ChatGPT, sparkle for Claude, orbit for Grok and cpu for a local
+model. Add an icon by appending its
 Lucide geometry to the token list in the kit and documenting it here. The
 hosted footer's social links are the only exception: the web `Icon` component
 draws the X, LinkedIn, YouTube and Facebook brand marks from
@@ -317,23 +364,17 @@ Component rules:
   `Highlight` border marks selection without replacing the focus outline.
   Toggles such as the setup guide button use `aria-pressed`; the kit draws a
   pressed `rm-icon-button` or `rm-menu__link` the same way.
-- Start cards say who each route is for in `rm-choice__text` and what the
-  person needs in `rm-choice__meta`, in plain words. Give a duration only when
-  a doc states one.
-- The start page asks two questions: where n8n runs and which AI the person
-  wants. Show matched setups together and keep every other setup in All setups
-  or Other setups. For Claude, put the API-key guide card before the companion
-  card and keep the companion's policy notice. Keep the Gemini guide pointer.
-  Opening the local chooser without a target leaves every choice unselected
-  and Continue disabled.
-- On server-check steps, the hosting product block sits beside the title.
-  Put its label above the select; keep the summary and What this server needs
-  disclosure together below it. List the managed Linux VM products and a final
-  Not a Linux server choice. That choice shows the SSH requirement and a
-  session-preserving Hosting options link; the start page also offers setup on
-  this computer. It must never enable a server check or connection. Choosing
+- The start page asks one question at a time: where n8n runs, then which AI it
+  should use. A press goes straight to that setup. For Claude, ask how the person
+  uses it and put the API-key guide before the plan, with the policy notice on
+  the plan. Keep the Gemini guide pointer and a list of all setups. Give a
+  duration only when a doc states one.
+- On the server form, the hosting product and What this server needs sit under
+  More options. List the managed Linux VM products and a final Not a Linux server
+  choice. That choice shows the SSH requirement and a session-preserving Hosting
+  options link. It must never enable a server check or connection. Choosing
   hosting changes guidance, never sign-in values or server permissions.
-- Show the fingerprint with a copy button and a Where do I find it? disclosure.
+- Show the fingerprint with a copy button and a Where do I see it? disclosure.
   The helper explains the host's console, offers the read-only command to copy,
   and compares an optional paste locally. It may report a match, mismatch or
   unreadable format, but never sends the paste, runs the command, changes the
@@ -408,10 +449,12 @@ until a recorded test qualifies another recipe for that version. Show an
 available Custom Endpoint recipe in a closed disclosure labelled with the
 module's untested note. An unknown version shows the version requirements;
 it does not imply support.
-Keep the version warning visible. Its optional detail explains older AI Agent
-nodes' routing without adding another row to the Ready view. Sign-in commands,
-model checks and management actions stay in labelled disclosures; sign-in
-status stays visible.
+The steps show only what the person has to fill in. Fields that n8n presets
+(`preset` in the instructions) are listed in Details, and the step says "Leave
+the rest as it is." Keep the warning about an untested n8n version visible in
+the last step. Its optional detail explains older AI Agent nodes' routing
+without adding another row to the Ready view. Sign-in commands, model checks and management actions
+stay in labelled disclosures; sign-in status stays visible.
 
 Keep the Relmio key in the page's existing value element. The alternative
 refers to that value without rendering a second copy, and the instruction
@@ -738,8 +781,9 @@ characters per line. Use sentence case for headings, buttons and labels.
   says "Use a test setup". The details hold the stable fallback command.
   Stable releases show no release notice.
 - Label each experimental feature or provider with an `Experimental` badge
-  (`rm-badge rm-badge--accent`) beside its name and one short warning that
-  names the untested part. Do not repeat the warning on the same screen.
+  (`rm-badge rm-badge--accent`) beside its name, or beside the title of the
+  view that installs it, and one short warning that names the untested part. Do
+  not repeat the warning on the same screen.
 - Field errors name the field with its visible label, for example "Server
   address is invalid.", never an internal name such as "Hostname".
 

@@ -7,14 +7,16 @@
     <title>Relmio | Hosting options</title>
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
+    <link rel="stylesheet" href="/route.css" />
     <link rel="stylesheet" href="/hosting.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
-    <script src="/hosting.js" type="module"></script>
+    <!-- Before the page's own script, so error help also gets an error from its very start. -->
     <script src="/guide.js" type="module"></script>
+    <script src="/hosting.js" type="module"></script>
   </head>
-  <body class="rm-app rm-app--fit hosting-page" data-hosting-view="choose" data-guide-page="hosting">
+  <body class="rm-app rm-app--fit hosting-page" data-guide-page="hosting">
     <a class="rm-skip-link" href="#main-content">Skip to hosting options</a>
 
     <header class="rm-topbar">
@@ -69,149 +71,133 @@
     </header>
 
     <main id="main-content" class="rm-app__main" tabindex="-1">
-      <noscript><p class="rm-callout rm-callout--warning">This setup needs JavaScript to build and download a plan. Enable JavaScript, then reload before continuing.</p></noscript>
+      <noscript><p class="rm-callout rm-callout--warning">This page needs JavaScript to build and download a plan. Turn on JavaScript, then reload this page.</p></noscript>
       <div class="hosting-shell">
-        <div class="hosting-head">
-          <div class="hosting-head__title">
-            <h1 id="page-title" class="rm-h1">Hosting options</h1>
-            <p class="rm-muted">Creating a plan checks no server or Docker state and makes no remote changes.</p>
-          </div>
-          <div class="hosting-head__state">
-            <p id="hosting-status" class="hosting-status" role="status" aria-live="polite">Loading hosting options…</p>
-            <p id="hosting-error" class="rm-field__error hosting-error" role="alert" tabindex="-1" hidden></p>
-          </div>
-        </div>
+        <h1 class="rm-visually-hidden">Hosting options</h1>
+        <div id="hosting-error" class="rm-callout rm-callout--danger" role="alert" tabindex="-1" hidden><span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span><p id="hosting-error-text" class="rm-callout__content"></p></div>
+        <p id="hosting-status" class="rm-visually-hidden" role="status" aria-live="polite">Loading hosting options</p>
 
-        <form id="hosting-form" class="hosting-form">
-          <section id="hosting-choose" class="rm-panel hosting-view" aria-labelledby="matrix-title">
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 1 of 3</span>
-                <h2 id="matrix-title" class="rm-h2" tabindex="-1">What is available?</h2>
-                <p class="rm-muted">Relmio is tested on Hostinger KVM VPS and local Docker. Other providers and all generated files are experimental and not live tested.</p>
-              </div>
-            </header>
-            <div class="rm-panel__body">
-              <div class="hosting-compare">
-                <div class="hosting-compare__chooser">
-                  <div class="rm-field">
-                    <label class="rm-field__label" for="hosting-provider">Hosting provider <span id="hosting-provider-experimental" class="rm-badge rm-badge--accent" hidden>Experimental</span></label>
-                    <select id="hosting-provider" class="rm-select" required disabled></select>
-                  </div>
-                  <div class="rm-field">
-                    <label class="rm-field__label" for="hosting-component">What to set up</label>
-                    <select id="hosting-component" class="rm-select" required disabled></select>
-                  </div>
-                  <p id="hosting-capability" class="hosting-capability">Choose what to set up to see what's available.</p>
-                  <details id="hosting-claude-details" class="rm-disclosure" hidden>
-                    <summary>Claude disclaimer and n8n settings</summary>
-                    <div class="rm-disclosure__body"><p>Experimental. Not affiliated with or endorsed by Anthropic. Uses the official Claude Code that you sign in to yourself; Relmio never sees your Claude login. Personal use only; Anthropic's terms apply and this may stop working. Since November 12, 2026, Anthropic's Usage Policy has prohibited providing access to Claude through unauthorized means, including services that route requests through consumer subscriptions. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/claude-subscription#policy-risk" target="_blank" rel="noopener noreferrer">Read about the policy risk<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p><p>Basic LLM Chain + OpenAI Chat Model. Use Responses API off, Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one request at a time; not AI Agent tools or the n8n AI Assistant. Approval expires within 7 days; renew it in the wizard.</p></div>
-                  </details>
-                  <button class="rm-button rm-button--ghost rm-button--sm hosting-notes-trigger" type="button" popovertarget="hosting-notes"><span class="rm-icon rm-icon--info rm-icon--sm" aria-hidden="true"></span>Login notes and sources</button>
-                  <div id="hosting-notes" class="hosting-notes" popover role="dialog" aria-labelledby="hosting-notes-title">
-                    <div class="hosting-notes__header">
-                      <h3 id="hosting-notes-title" class="rm-h3">Login notes and sources</h3>
-                      <button class="rm-icon-button" type="button" popovertarget="hosting-notes" popovertargetaction="hide" aria-label="Close login notes"><span class="rm-icon rm-icon--x" aria-hidden="true"></span></button>
+        <section id="hosting-choose" class="rm-panel hosting-view" aria-labelledby="choose-title">
+          <div class="rm-panel__body">
+            <div class="rm-stage">
+              <h2 id="choose-title" class="rm-h1" tabindex="-1">Where does n8n run?</h2>
+              <div class="route-rows">
+                <button class="route-row route-row__head" type="button" data-provider="hostinger" disabled><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server" aria-hidden="true"></span></span><span class="rm-facts__text"><strong>Hostinger KVM VPS</strong>Tested with Relmio</span><span class="rm-icon rm-icon--chevron-right rm-icon--sm" aria-hidden="true"></span></button>
+                <button class="route-row route-row__head" type="button" data-provider="local" disabled><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--monitor" aria-hidden="true"></span></span><span class="rm-facts__text"><strong>This computer</strong>Tested with Docker</span><span class="rm-icon rm-icon--chevron-right rm-icon--sm" aria-hidden="true"></span></button>
+                <details class="route-row" name="hosting">
+                    <summary class="route-row__head"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server" aria-hidden="true"></span></span><span class="rm-facts__text"><strong>Another Linux server</strong>Hetzner, DigitalOcean, AWS and others</span><span class="rm-icon rm-icon--chevron-down rm-icon--sm" aria-hidden="true"></span></summary>
+                    <div class="route-row__body">
+                      <label class="rm-field"><span class="rm-field__label">Which server?</span><select class="rm-select" data-kind="managed-vm" disabled></select></label>
+                      <button class="rm-button rm-button--sm" type="button" data-choose="managed-vm" disabled>Continue</button>
                     </div>
-                    <p id="hosting-hint">Choose hosting to see what it supports.</p>
-                    <div id="hosting-sources" class="hosting-sources"></div>
-                  </div>
-                </div>
-
-                <div class="hosting-compare__matrix">
+                  </details>
+                <details class="route-row" name="hosting">
+                    <summary class="route-row__head"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--package" aria-hidden="true"></span></span><span class="rm-facts__text"><strong>An app platform</strong>Render, Railway, Fly.io and others</span><span class="rm-icon rm-icon--chevron-down rm-icon--sm" aria-hidden="true"></span></summary>
+                    <div class="route-row__body">
+                      <label class="rm-field"><span class="rm-field__label">Which platform?</span><select class="rm-select" data-kind="manual-platform" disabled></select></label>
+                      <button class="rm-button rm-button--sm" type="button" data-choose="manual-platform" disabled>Continue</button>
+                    </div>
+                  </details>
+                <details class="route-row" name="hosting">
+                    <summary class="route-row__head"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--globe" aria-hidden="true"></span></span><span class="rm-facts__text"><strong>n8n Cloud or a web host</strong>Vercel, Netlify and Cloudflare too</span><span class="rm-icon rm-icon--chevron-down rm-icon--sm" aria-hidden="true"></span></summary>
+                    <div class="route-row__body">
+                      <label class="rm-field"><span class="rm-field__label">Which service?</span><select class="rm-select" data-kind="external-only" disabled></select></label>
+                      <button class="rm-button rm-button--sm" type="button" data-choose="external-only" disabled>Continue</button>
+                    </div>
+                  </details>
+              </div>
+              <details id="hosting-compare" class="rm-disclosure rm-disclosure--plain">
+                <summary>Compare all</summary>
+                <div class="rm-disclosure__body">
                   <div class="rm-table-wrap hosting-matrix-wrap" tabindex="0" role="region" aria-labelledby="hosting-matrix-caption">
                     <table class="rm-table hosting-matrix" aria-describedby="hosting-legend">
                       <caption id="hosting-matrix-caption" class="rm-visually-hidden">Availability by hosting type and component</caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">Hosting</th>
-                          <th scope="col">Model</th>
-                          <th scope="col">OpenAI</th>
-                          <th scope="col">Assistant</th>
-                          <th scope="col">SearXNG</th>
-                          <th scope="col">SuperGrok</th>
-                          <th scope="col">Claude</th>
-                          <th scope="col">Endpoint</th>
-                        </tr>
-                      </thead>
+                      <thead><tr id="hosting-matrix-head"><th scope="col">Hosting</th></tr></thead>
                       <tbody id="hosting-matrix"></tbody>
                     </table>
                   </div>
                   <dl id="hosting-legend" class="hosting-legend">
                     <div><dt><span class="hosting-mark" data-mode="managed"><span class="rm-icon rm-icon--check-circle rm-icon--sm" aria-hidden="true"></span></span>Managed</dt><dd>Relmio setup with checks and a final confirmation before installation</dd></div>
-                    <div><dt><span class="hosting-mark" data-mode="manual"><span class="rm-icon rm-icon--download rm-icon--sm" aria-hidden="true"></span></span>Manual</dt><dd>Files you apply yourself</dd></div>
+                    <div><dt><span class="hosting-mark" data-mode="manual"><span class="rm-icon rm-icon--download rm-icon--sm" aria-hidden="true"></span></span>Manual</dt><dd>Files you upload yourself</dd></div>
                     <div><dt><span class="hosting-mark" data-mode="external"><span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span></span>External</dt><dd>Needs another service</dd></div>
                     <div><dt><span class="hosting-mark" data-mode="unavailable"></span>None</dt><dd>No native route</dd></div>
-                    <div><dt>Two marks</dt><dd>Varies by host. Choose one to see its own row.</dd></div>
+                    <div><dt>Two marks</dt><dd>Varies by host. Choose one to see what it offers.</dd></div>
                   </dl>
+                  <p>Relmio is tested on Hostinger KVM VPS and local Docker. Other providers and all generated files are experimental and not live tested. Creating a plan checks no server or Docker state and makes no remote changes.</p>
                 </div>
-              </div>
+              </details>
             </div>
-            <footer class="rm-panel__footer">
-              <p id="hosting-limits" class="hosting-footer-hint"></p>
-              <a id="hosting-managed-link" class="rm-button rm-button--primary" hidden>Open managed setup</a>
-              <button id="hosting-continue" class="rm-button rm-button--primary" type="button" disabled>Continue</button>
-            </footer>
-          </section>
+          </div>
+        </section>
 
-          <section id="hosting-details" class="rm-panel hosting-view" aria-labelledby="details-title" hidden>
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 2 of 3</span>
-                <h2 id="details-title" class="rm-h2" tabindex="-1">Add plan details</h2>
-              </div>
-            </header>
-            <div class="rm-panel__body">
-              <div class="hosting-fields">
-                <div id="hosting-model-wrap" class="rm-field" hidden>
-                  <label class="rm-field__label" for="hosting-model">Allowlisted model</label>
-                  <select id="hosting-model" class="rm-select" aria-describedby="hosting-model-hint" disabled></select>
-                  <p id="hosting-model-hint" class="rm-field__hint">Model downloads, storage, memory, entitlement and live inference must be checked separately.</p>
-                </div>
-                <div id="hosting-inputs" class="hosting-inputs"></div>
-              </div>
-              <p id="hosting-no-inputs" class="rm-muted" hidden>This plan needs no extra details.</p>
-            </div>
-            <footer class="rm-panel__footer">
-              <button id="hosting-details-back" class="rm-button rm-button--ghost" type="button">Back</button>
-              <p class="hosting-footer-hint">Do not enter passwords, API keys, tokens, or private keys.</p>
-              <button id="hosting-generate" class="rm-button rm-button--primary" type="submit" disabled>Review the plan</button>
-            </footer>
-          </section>
-        </form>
-
-        <section id="hosting-review" class="rm-panel hosting-view hosting-review" aria-labelledby="review-title" hidden>
-          <header class="rm-panel__header">
-            <div class="rm-panel__heading">
-              <span class="rm-eyebrow">Step 3 of 3 · Manual files</span>
-              <h2 id="review-title" class="rm-h2" tabindex="-1">Review the plan</h2>
-            </div>
-          </header>
+        <section id="hosting-setup" class="rm-panel hosting-view" aria-labelledby="setup-title" hidden>
           <div class="rm-panel__body">
-            <div class="hosting-review__layout">
-              <div class="hosting-review__side">
-                <div class="rm-callout rm-callout--warning">
-                  <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-                  <div class="rm-callout__content">
-                    <p class="rm-callout__body hosting-boundary">Relmio does not apply these files. Read the requirements, settings, limitations, and steps before using them in your provider account. Do not apply them to your existing n8n definition.</p>
-                  </div>
+            <div class="rm-stage">
+              <h2 id="setup-title" class="rm-h1" tabindex="-1">What do you want there?</h2>
+              <p class="route-note"><span class="rm-icon rm-icon--server rm-icon--sm" aria-hidden="true"></span><span id="setup-provider"></span><span id="setup-experimental" class="rm-badge">Not tested</span></p>
+              <p id="setup-root" class="rm-callout rm-callout--warning" hidden><span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span><span id="setup-root-text"></span></p>
+              <div id="setup-rows" class="route-rows"></div>
+              <p id="setup-missing" class="rm-small rm-muted"></p>
+              <details id="setup-notes" class="rm-disclosure rm-disclosure--plain">
+                <summary>Details</summary>
+                <div class="rm-disclosure__body">
+                  <p id="setup-hint"></p>
+                  <dl id="setup-capabilities" class="rm-dl"></dl>
+                  <div id="setup-claude"><p>Experimental. Not affiliated with or endorsed by Anthropic. Uses the official Claude Code that you sign in to yourself; Relmio never sees your Claude login. Personal use only; Anthropic's terms apply and this may stop working. Since November 12, 2026, Anthropic's Usage Policy has prohibited providing access to Claude through unauthorized means, including services that route requests through consumer subscriptions. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/claude-subscription#policy-risk" target="_blank" rel="noopener noreferrer">Read about the risk<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p><p>Basic LLM Chain + OpenAI Chat Model. Use Responses API off, Max Retries 0, Timeout at least 135000 ms, Batch Size 1. Text only, one request at a time; not AI Agent tools or the n8n AI Assistant. Approval expires within 7 days; renew it in the wizard.</p></div>
+                  <div id="setup-sources" class="hosting-sources"></div>
                 </div>
-                <dl id="hosting-review-facts" class="rm-dl"></dl>
-                <p class="hosting-zip-note">Download the complete ZIP to keep folders such as <code>api/</code>, <code>src/</code>, and <code>netlify/functions/</code> with hidden configuration files.</p>
-              </div>
+              </details>
+            </div>
+          </div>
+          <footer class="rm-panel__footer"><button id="setup-back" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button></footer>
+        </section>
 
-              <details id="hosting-review-details" class="rm-disclosure">
-                <summary>Read plan instructions and file previews</summary>
+        <section id="hosting-details" class="rm-panel hosting-view" aria-labelledby="details-title" hidden>
+          <form id="hosting-form" class="route-form">
+            <div class="rm-panel__body">
+              <div class="rm-stage">
+                <h2 id="details-title" class="rm-h1" tabindex="-1">Add a few details</h2>
+                <p class="rm-callout rm-callout--warning"><span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span><span>Do not enter passwords, API keys, tokens, or private keys.</span></p>
+                <div class="hosting-fields">
+                  <div id="hosting-model-wrap" class="rm-field" hidden>
+                    <label class="rm-field__label" for="hosting-model">Model</label>
+                    <select id="hosting-model" class="rm-select" aria-describedby="hosting-model-hint" disabled></select>
+                    <p id="hosting-model-hint" class="rm-field__hint">You check downloads, storage, memory and a first answer yourself.</p>
+                  </div>
+                  <div id="hosting-inputs" class="hosting-inputs"></div>
+                </div>
+                <p id="hosting-no-inputs" class="rm-muted" hidden>This plan needs no extra details.</p>
+              </div>
+            </div>
+            <footer class="rm-panel__footer">
+              <button id="details-back" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+              <button id="hosting-generate" class="rm-button rm-button--primary rm-push" type="submit">Make the files</button>
+            </footer>
+          </form>
+        </section>
+
+        <section id="hosting-review" class="rm-panel hosting-view" aria-labelledby="review-title" hidden>
+          <div class="rm-panel__body">
+            <div class="rm-stage">
+              <h2 id="review-title" class="rm-h1" tabindex="-1">Your files are ready</h2>
+              <ul class="rm-facts">
+                <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--package" aria-hidden="true"></span></span><span class="rm-facts__text"><strong id="review-provider"></strong><span id="review-files"></span></span></li>
+                <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--wrench" aria-hidden="true"></span></span><span class="rm-facts__text"><strong>You upload them yourself</strong>Relmio does not upload these files or change a server.</span></li>
+              </ul>
+              <p class="rm-callout rm-callout--warning"><span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span><span>Read the steps first. Do not use the files on your existing n8n.</span></p>
+              <details id="hosting-review-details" class="rm-disclosure rm-disclosure--plain">
+                <summary>Read the steps</summary>
                 <div class="rm-disclosure__body hosting-review__doc">
+                  <p>Read the requirements, settings, limitations, and steps before using the files in your provider account. Check provider access, private routing, resources, storage, and your existing n8n connection first.</p>
                   <section><h3>Ordered steps</h3><ol id="hosting-steps"></ol></section>
                   <section><h3>Requirements</h3><ul id="hosting-requirements"></ul></section>
                   <section><h3>Limitations</h3><ul id="hosting-limitations"></ul></section>
                   <section><h3>Provider settings</h3><dl id="hosting-settings" class="rm-dl"></dl></section>
                   <section><h3>Connection details</h3><pre id="hosting-connection" class="hosting-code"></pre></section>
-                  <section><h3>Reviewed sources</h3><p id="hosting-reviewed-on" class="rm-small"></p><div id="hosting-plan-sources" class="hosting-sources"></div></section>
+                  <section><h3>Reviewed sources</h3><p id="hosting-reviewed-on"></p><div id="hosting-plan-sources" class="hosting-sources"></div></section>
                   <section>
                     <h3>Files</h3>
-                    <p class="hosting-files-note">Individual downloads replace each path separator with <code>__</code> in the filename. Restore the displayed relative path before using a file; use the ZIP to keep folders intact.</p>
+                    <p>The ZIP keeps folders such as <code>api/</code>, <code>src/</code>, and <code>netlify/functions/</code> with hidden configuration files. Individual downloads replace each path separator with <code>__</code> in the filename, so restore the displayed path before you use one.</p>
                     <div id="hosting-files" class="hosting-files"></div>
                   </section>
                 </div>
@@ -219,8 +205,8 @@
             </div>
           </div>
           <footer class="rm-panel__footer">
-            <button id="hosting-review-back" class="rm-button rm-button--ghost" type="button">Back</button>
-            <button id="hosting-download-bundle" class="rm-button rm-button--primary rm-push" type="button"><span class="rm-icon rm-icon--download rm-icon--sm" aria-hidden="true"></span>Download files (ZIP)</button>
+            <button id="review-back" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+            <button id="hosting-download-bundle" class="rm-button rm-button--primary rm-push" type="button"><span class="rm-icon rm-icon--download rm-icon--sm" aria-hidden="true"></span>Download files</button>
           </footer>
         </section>
       </div>

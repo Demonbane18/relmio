@@ -75,10 +75,19 @@ export async function waitForSignIn(api, expectedAttemptId) {
   }
 }
 
+const node = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+const button = (text, className = "rm-button") => Object.assign(node("button", text, className), { type: "button" });
+const iconTile = (name, className = "") => {
+  const tile = node("span", "", `rm-icon-tile ${className}`);
+  tile.setAttribute("aria-hidden", "true");
+  tile.append(node("span", "", `rm-icon rm-icon--${name}`));
+  return tile;
+};
+
 // Native dialog traversal can leave the final control for browser chrome.
 // Wrap only the modal's boundaries; preserve native Escape and interior traversal.
 function wrapDialogFocus(dialog) {
-  dialog.addEventListener("keydown", (event) => {
+  dialog.onkeydown = (event) => {
     if (!dialog.open || event.key !== "Tab") return;
     const focusable = [...dialog.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
       .filter((control) => control.tabIndex >= 0 && !control.disabled && control.checkVisibility?.() !== false);
@@ -87,99 +96,123 @@ function wrapDialogFocus(dialog) {
     if (!first || !(event.shiftKey ? document.activeElement === first : document.activeElement === last)) return;
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
+  };
+}
+
+// One question: an icon, a title, a few facts with icons, one sentence, two buttons. The title takes
+// focus, so a second Enter never confirms by accident.
+function fillDialog(dialog, { icon, title, facts = [], text, buttons }) {
+  const heading = node("h3", title, "rm-h3");
+  heading.id = `${dialog.id}-title`;
+  heading.tabIndex = -1;
+  dialog.setAttribute("aria-labelledby", heading.id);
+  const list = node("ul", "", "rm-facts");
+  for (const [name, fact] of facts) {
+    const item = node("li", "", "rm-facts__item");
+    const line = node("span", "", "rm-facts__text");
+    line.append(node("strong", fact));
+    item.append(iconTile(name), line);
+    list.append(item);
+  }
+  const status = node("p", "", "rm-small siwc-dialog__status");
+  status.setAttribute("role", "status");
+  const actions = node("div", "", "rm-cluster siwc-dialog__actions");
+  actions.append(...buttons);
+  dialog.replaceChildren(iconTile(icon, "rm-icon-tile--lg"), heading, ...(facts.length ? [list] : []), node("p", text, "rm-muted"), status, actions);
+  wrapDialogFocus(dialog);
+  return { heading, status };
+}
+
+// The final confirmation before a change: true only when the person presses the named action.
+export function confirmAction(dialog, { icon, title, facts, text, action }) {
+  const confirm = button(action, "rm-button rm-button--primary");
+  const cancel = button("Cancel");
+  const { heading } = fillDialog(dialog, { icon, title, facts, text, buttons: [confirm, cancel] });
+  return new Promise((resolve) => {
+    let confirmed = false;
+    confirm.addEventListener("click", () => { confirmed = true; dialog.close(); });
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => resolve(confirmed), { once: true });
+    dialog.showModal();
+    heading.focus();
   });
 }
 
-// Renews the sign-in of an installed companion with the app it already has in ChatGPT. The start
-// button is the final confirmation, so the dialog names the place that saves the sign-in. `open`
-// resolves to true once that place has saved it, and to false when the owner closed the dialog.
-export function createSiwcRefresh({ root: dialog, api }) {
-  const node = (tag, text, className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
-  const title = node("h3", "Refresh the ChatGPT sign-in?", "rm-h3");
-  title.id = `${dialog.id}-title`;
-  dialog.setAttribute("aria-labelledby", title.id);
-  const target = node("p", "");
-  const status = node("p", "", "rm-small");
-  status.setAttribute("role", "status");
-  const start = node("button", "Sign in and refresh", "rm-button rm-button--primary");
-  const close = node("button", "Cancel", "rm-button");
-  start.type = close.type = "button";
-  const actions = node("div", "", "rm-cluster");
-  actions.append(start, close);
-  dialog.append(title, target,
-    node("p", "ChatGPT opens in a new tab. The connection keeps its Relmio app in ChatGPT and its Relmio key, so there is nothing else to change."),
-    status, actions);
-  wrapDialogFocus(dialog);
-  let request = null;
-
+// Renews the sign-in of an installed connection with the app it already has in ChatGPT. The start
+// button is the final confirmation, so the dialog names the place that saves the sign-in. Resolves to
+// true once that place has saved it, to false when the person stopped it, and to null when nothing was sent.
+// `place` is plain text, such as the server login or "This computer". n8n uses the plan without
+// anyone present, so that is named, and `stopped` says that the connection starts again.
+export function refreshSignIn(dialog, { api, path, body, account, place, stopped = false }) {
+  const start = button("Continue with ChatGPT", "rm-button rm-button--primary siwc-chatgpt");
+  const cancel = button("Cancel");
+  const { heading, status } = fillDialog(dialog, {
+    icon: "user", title: "Refresh your ChatGPT sign-in?",
+    facts: [["user", account.email ?? account.label], [place === "This computer" ? "laptop" : "server", place]],
+    text: `Your Relmio key stays the same.${path.startsWith("/api/local/siwc/") ? " This connection can then use your ChatGPT plan."
+      : " n8n can use this plan in the background."}${
+      stopped ? " Relmio starts again." : ""}`,
+    buttons: [start, cancel],
+  });
   // Resolves to true when it came too late: the sign-in is saved already.
   const stop = async (attemptId) => {
     const attempt = await api("/api/oauth/cancel", { method: "POST", body: { attemptId } })
       .catch(() => api("/api/oauth/status")).catch(() => null);
     return attempt?.attemptId === attemptId && attempt.status === "success";
   };
-
-  start.addEventListener("click", async () => {
-    const current = request;
-    if (!current || current.running) return;
-    const browser = prepareSiwcBrowser(globalThis.window);
-    current.running = true;
-    start.disabled = true;
-    status.textContent = "Checking the installed connection…";
-    try {
-      // One that still waits from before a page reload would block this one.
-      const earlier = await api("/api/oauth/status");
-      if (earlier.status === "pending") await stop(earlier.attemptId);
-      if (request !== current) return;
-      const result = await api(current.path, { method: "POST",
-        body: { ...current.body, launchMode: browser.launchMode, confirmed: true } });
-      if (request !== current) { await stop(result.attemptId); return; }
-      current.attemptId = result.attemptId;
-      browser.launch(result);
-      status.textContent = "Finish the sign-in in the ChatGPT tab. Relmio saves it as soon as you are done.";
-      await waitForSignIn(api, result.attemptId);
-      if (request !== current) return;
-      current.saved = true;
-      dialog.close();
-    } catch (error) {
-      // A closed tab or a lost answer leaves the attempt waiting on the server, where it blocks the next try.
-      const saved = request === current && Boolean(current.attemptId) && await stop(current.attemptId);
-      if (request !== current) return;
-      current.saved = saved;
-      if (saved) dialog.close();
-      else status.textContent = siwcErrorText(error);
-    } finally {
-      browser.closeUnused();
-      current.running = false;
-      current.attemptId = null;
-      start.disabled = false;
-    }
+  return new Promise((resolve) => {
+    let open = true;
+    let running = false;
+    let attemptId = null;
+    let saved = false;
+    let sent = false;
+    const say = (text, failed = false) => {
+      status.className = `siwc-dialog__status ${failed ? "rm-callout rm-callout--danger" : "rm-small"}`;
+      status.textContent = text;
+    };
+    start.addEventListener("click", async () => {
+      if (running) return;
+      const browser = prepareSiwcBrowser(globalThis.window);
+      running = sent = true;
+      start.disabled = true;
+      say("Checking the connection…");
+      try {
+        // One that still waits from before a page reload would block this one.
+        const earlier = await api("/api/oauth/status");
+        if (earlier.status === "pending") await stop(earlier.attemptId);
+        if (!open) return;
+        const result = await api(path, { method: "POST", body: { ...body, launchMode: browser.launchMode, confirmed: true } });
+        if (!open) { await stop(result.attemptId); return; }
+        attemptId = result.attemptId;
+        browser.launch(result);
+        say("Finish signing in on the ChatGPT tab.");
+        await waitForSignIn(api, attemptId);
+        if (!open) return;
+        saved = true;
+        dialog.close();
+      } catch (error) {
+        // A closed tab or a lost answer leaves the attempt waiting on the server, where it blocks the next try.
+        if (open && attemptId) saved = await stop(attemptId);
+        if (!open) return;
+        if (saved) dialog.close();
+        else say(siwcErrorText(error), true);
+      } finally {
+        browser.closeUnused();
+        running = false;
+        attemptId = null;
+        start.disabled = false;
+      }
+    });
+    cancel.addEventListener("click", () => dialog.close());
+    // Escape and Cancel both stop a sign-in that is still waiting for ChatGPT.
+    dialog.addEventListener("close", async () => {
+      open = false;
+      if (attemptId && !saved) saved = await stop(attemptId);
+      resolve(sent ? saved : null);
+    }, { once: true });
+    dialog.showModal();
+    heading.focus();
   });
-  close.addEventListener("click", () => dialog.close());
-  // Escape and Cancel both stop a sign-in that is still waiting for ChatGPT.
-  dialog.addEventListener("close", async () => {
-    const current = request;
-    request = null;
-    if (!current) return;
-    if (current.attemptId && !current.saved) current.saved = await stop(current.attemptId);
-    current.resolve(current.saved === true);
-  });
-
-  return {
-    // `place` is plain text, such as the server login or "this computer". `stopped` says that the
-    // connection starts again afterwards. n8n uses the plan without anyone present, so it is named.
-    open({ path, body, account, place, stopped = false }) {
-      target.textContent = `Sign in again as ${account.email ?? account.label}. Relmio saves the new sign-in on ${place}${
-        stopped ? " and starts the stopped connection" : ""}.${path.startsWith("/api/local/siwc/")
-        ? " It can then use this ChatGPT plan." : " Your n8n workflows there can then use this ChatGPT plan in the background."}`;
-      status.textContent = "";
-      return new Promise((resolve) => {
-        request = { path, body, resolve };
-        dialog.showModal();
-        start.focus();
-      });
-    },
-  };
 }
 
 const USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -250,8 +283,11 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     return account.ownership !== "handoff-pending" && account.hostReady !== false;
   }
 
+  // The email names an account. A short ID follows only where two saved accounts look the same.
   function display(account) {
-    return `${account.label}${account.email ? ` (${account.email})` : ""} · ${account.registrationId.slice(-8)}`;
+    const name = (item) => item.email ?? item.label;
+    const same = accounts.some((item) => item !== account && name(item) === name(account));
+    return same ? `${name(account)} · ${account.registrationId.slice(-4)}` : name(account);
   }
 
   function welcomePending() {
@@ -296,54 +332,59 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     for (const item of pendingRegistrations) pending.add(new Option(
       `${item.label} · ${item.registrationId.slice(-8)}`, item.registrationId,
     ));
-    field("pending-row").hidden = pendingRegistrations.length === 0;
+    field("account-row").hidden = accounts.length === 0;
+    // One unfinished sign-in needs no choice; its button is enough.
+    field("pending-row").hidden = pendingRegistrations.length < 2;
+    field("finish").hidden = pendingRegistrations.length === 0;
     pending.disabled = busy || previewMode;
-    field("finish").disabled = busy || previewMode;
     // The status line describes the selected account; this list names unfinished transfers.
     const transferred = field("transferred");
     const unfinished = accounts.filter((item) => item.ownership === "handoff-pending" && item.registrationId !== selectedId);
     transferred.replaceChildren(...unfinished.map((item) => {
       const listItem = document.createElement("li");
-      listItem.textContent = `${display(item)}: transfer pending, plan requests frozen.`;
+      listItem.textContent = `${display(item)}: an earlier setup did not finish. Open Repair.`;
       return listItem;
     }));
     transferred.hidden = unfinished.length === 0;
     status.textContent = [
-      limited ? "ChatGPT usage limit reached. Plan requests are paused. Manage usage in ChatGPT; Relmio does not switch accounts or billing."
-        : welcome ? "ChatGPT plan use is granted. Review the plan notice before using it."
+      limited ? "Usage limit reached. Manage it in ChatGPT."
+        : welcome ? "Read the plan notice first."
           : {
-            new: accounts.length ? "Choose a saved account. Another ChatGPT account adds one more Relmio app in ChatGPT."
-              : pendingRegistrations.length ? "Finish the sign-in you started. It keeps the Relmio app ChatGPT already made for it."
-                : "Continue with ChatGPT to connect an account. A fresh Relmio sign-in is required; old Codex credentials are not imported.",
-            "signed-out": "Signed out. Sign in again to reconnect. It keeps its Relmio app in ChatGPT.",
-            reauthorize: "This account needs a fresh ChatGPT sign-in before it can be used. Sign in again keeps its Relmio app in ChatGPT.",
-            "identity-only": "Connected for identity. ChatGPT plan use has not been granted.",
-            "plan-paused": "Connected. ChatGPT plan permission is granted, but plan use is paused in Relmio.",
-            "plan-active": "Model access and each request still depend on this account and its limits.",
-            "handoff-pending": "Transfer is unresolved. Plan requests are frozen until ownership is checked at the destination.",
-            transferred: "An installed connection uses this account and manages its sign-in. To set up another connection with the same Relmio app in ChatGPT, sign in here too.",
-            "host-unavailable": "This registration belongs to another host or runtime. Start a fresh Relmio sign-in here.",
+            new: accounts.length ? "Pick the account n8n should use."
+              : pendingRegistrations.length ? "You started signing in before. Finish it here."
+                : "ChatGPT opens in a new tab. Allow plan use there, then come back.",
+            "signed-out": "Signed out. Sign in again to use this account.",
+            reauthorize: "Your sign-in has ended. Sign in again.",
+            "identity-only": "One more step: let Relmio use your ChatGPT plan.",
+            "plan-paused": "Plan use is paused.",
+            "plan-active": "Ready to use. Your plan's limits apply.",
+            "handoff-pending": "An earlier setup with this account did not finish. Open Repair.",
+            transferred: "This account already runs a Relmio connection. Sign in here to use it for another one.",
+            "host-unavailable": "This account belongs to another computer. Use another account here.",
           }[mode],
-      previewFixture === "staged" && "Staged installation: build interrupted. Review a resume before another write.",
+      previewFixture === "staged" && "An earlier setup stopped partway. Open Repair.",
       notice,
     ].filter(Boolean).join(" ");
-    field("new").textContent = accounts.length || pendingRegistrations.length ? "Use another ChatGPT account" : "Continue with ChatGPT";
+    const another = accounts.length + pendingRegistrations.length > 0;
+    field("new").textContent = another ? "Use another ChatGPT account" : "Continue with ChatGPT";
+    field("new-note").hidden = !another;
     field("return").hidden = !account || mode === "handoff-pending";
     field("return").textContent = mode === "transferred" ? "Sign in here too" : "Sign in again";
-    field("grant").hidden = !["identity-only"].includes(mode);
+    field("grant").hidden = mode !== "identity-only";
     field("resume").hidden = mode !== "plan-paused";
     field("pause").hidden = mode !== "plan-active" || limited;
     field("logout").hidden = !["identity-only", "plan-paused", "plan-active", "reauthorize"].includes(mode);
-    for (const name of ["new", "return", "grant", "resume", "pause", "logout"]) {
-      field(name).disabled = busy || previewMode;
-    }
-    // One primary button per view. A saved or unfinished sign-in leads before a new account, because
-    // each new account adds a Relmio app in ChatGPT. With a usable account the page's next step leads.
+    // One main button per view. A saved or unfinished sign-in leads before a new account, because each
+    // new account adds a Relmio app in ChatGPT. With a usable account the page's next step leads.
     const lead = { new: accounts.length ? null : pendingRegistrations.length ? "finish" : "new",
-      "signed-out": "return", reauthorize: "return", "identity-only": "grant", "plan-paused": "resume",
-      "host-unavailable": accounts.some(selectable) ? null : "new" }[mode];
-    for (const name of ["new", "finish", "return", "grant", "resume"]) {
-      field(name).classList.toggle("rm-button--primary", name === lead);
+      "signed-out": "return", reauthorize: "return", transferred: "return", "identity-only": "grant",
+      "plan-paused": "resume", "host-unavailable": accounts.some(selectable) ? null : "new" }[mode];
+    for (const name of ["new", "finish", "return", "grant", "resume", "pause", "logout"]) {
+      const control = field(name);
+      control.disabled = busy || previewMode;
+      control.classList.toggle("rm-button--primary", name === lead);
+      const slot = field(name === lead ? "lead" : "more-actions");
+      if (control.parentElement !== slot) slot.append(control);
     }
     field("welcome-open").hidden = !welcome || dialog.open;
     field("welcome-open").disabled = busy;
@@ -438,7 +479,7 @@ export function createSiwcControls({ root, api, onChange, onLogin, onError }) {
     const registrationId = picker.value;
     return change(async () => {
       if (!accounts.some((account) => account.registrationId === registrationId && selectable(account))) {
-        throw new Error("Choose an account owned by this computer.");
+        throw new Error("Choose an account from the list.");
       }
       await api("/api/siwc/select", { method: "POST", body: { registrationId } });
     });
@@ -535,53 +576,65 @@ export function createSiwcRecovery({ root, api, vps = false, getTarget, onReview
     return item;
   };
   const details = node("details", "", "rm-disclosure");
-  details.append(node("summary", "Recover a transfer or staged installation"));
+  details.append(node("summary", "Repair an earlier setup"));
   const body = node("div", "", "rm-disclosure__body");
-  const label = node("label", "Recovery account", "rm-field");
+  const label = node("label", "ChatGPT account", "rm-field");
   const account = node("select", "", "rm-select");
   label.append(account);
-  const targetLabel = node("label", "Installation", "rm-field");
+  const targetLabel = node("label", "Connection", "rm-field");
   const target = node("select", "", "rm-select");
   for (const [value, text] of [["codex-chatgpt", "Codex App Server"],
-    ["codex-chat", "Codex Chat Adapter"], ["n8n-openai-oauth", "n8n ChatGPT sidecar"]]) {
+    ["codex-chat", "Codex Chat Adapter"], ["n8n-openai-oauth", "ChatGPT for n8n"]]) {
     const option = node("option", text); option.value = value; target.append(option);
   }
   targetLabel.append(target);
   targetLabel.hidden = vps;
-  const status = node("p", "Review is read-only. Confirm separately before recovery writes.", "rm-small");
+  const status = node("p", "Relmio looks first. It changes nothing until you confirm.", "rm-small");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.tabIndex = -1;
-  const check = node("button", "Review pending transfer", "rm-button rm-button--sm");
-  const resume = node("button", "Review staged resume", "rm-button rm-button--sm");
+  const check = node("button", "Check the sign-in", "rm-button");
+  const resume = node("button", "Finish the install", "rm-button");
   const confirmLabel = node("label", "", "rm-check");
   const confirm = node("input"); confirm.type = "checkbox";
-  confirmLabel.append(confirm, node("span", "I approve checking this reviewed destination and finishing its transfer acknowledgment. No credential export is repeated."));
+  confirmLabel.append(confirm, node("span", "Ask that connection whether it has this sign-in. The sign-in is not sent again."));
   confirmLabel.hidden = true;
-  const apply = node("button", "Reconcile reviewed transfer", "rm-button rm-button--primary");
+  const apply = node("button", "Ask now", "rm-button rm-button--primary");
   for (const button of [check, resume, apply]) button.type = "button";
   apply.hidden = true; apply.disabled = true;
-  body.append(label, targetLabel, status, check, resume, confirmLabel, apply);
+  const actions = node("div", "", "rm-cluster");
+  actions.append(check, resume);
+  body.append(label, targetLabel, status, actions, confirmLabel, apply);
   details.append(body); root.append(details);
   let reviewId = null;
   let busy = false;
   let preview = false;
+  let accounts = [];
+  // One main button: an account whose hand-over is unclear is checked before its install goes on.
+  function lead() {
+    const pending = accounts.find((item) => item.registrationId === account.value)?.ownership === "handoff-pending";
+    check.classList.toggle("rm-button--primary", apply.hidden && pending);
+    resume.classList.toggle("rm-button--primary", apply.hidden && !pending);
+  }
   function clear() {
     reviewId = null; confirm.checked = false; confirmLabel.hidden = true; apply.hidden = true; apply.disabled = true;
+    lead();
   }
   async function load({ target: selectedTarget, registrationId } = {}) {
     clear();
     const result = await api("/api/siwc/accounts");
     preview = result.previewMode === true;
     account.replaceChildren();
-    for (const value of result.accounts.map(normalizeSiwcAccount)) {
-      const ownership = { owned: "owned here", "handoff-pending": "transfer pending", transferred: "transferred" }[value.ownership];
-      const option = node("option", `${value.label} · ${value.registrationId.slice(-8)} (${ownership})`);
+    accounts = result.accounts.map(normalizeSiwcAccount);
+    for (const value of accounts) {
+      const ownership = { owned: "saved here", "handoff-pending": "setup not finished", transferred: "used by a connection" }[value.ownership];
+      const option = node("option", `${value.email ?? value.label} · ${value.registrationId.slice(-4)} (${ownership})`);
       option.value = value.registrationId; account.append(option);
     }
     if (selectedTarget) target.value = selectedTarget;
     if (registrationId) account.value = registrationId;
     check.disabled = resume.disabled = preview || !account.value;
-    if (result.previewFixture === "staged") status.textContent = "Staged installation. Files remain owned; resume needs a fresh read-only review and final approval.";
-    if (result.previewFixture === "handoff-pending") status.textContent = "Transfer acknowledgment is pending. Requests stay frozen; reconciliation reads the destination's original receipt.";
+    lead();
+    if (result.previewFixture === "staged") status.textContent = "The setup stopped partway. Press Finish the install to go on.";
+    if (result.previewFixture === "handoff-pending") status.textContent = "Relmio isn't sure this sign-in arrived. Press Check the sign-in.";
   }
   details.addEventListener("toggle", () => { if (details.open) void load().catch(onError); });
   account.addEventListener("change", clear); target.addEventListener("change", clear);
@@ -604,10 +657,10 @@ export function createSiwcRecovery({ root, api, vps = false, getTarget, onReview
           if (typeof result.reviewId !== "string") throw new Error("Transfer review was not confirmed.");
           reviewId = result.reviewId;
           const ids = result.destination;
-          status.textContent = `Reviewed ${result.account.label} at ${vps
+          status.textContent = `${result.account.email ?? result.account.label} at ${vps
             ? `n8n ${ids.n8nContainerId.slice(0, 12)}, network ${ids.networkId.slice(0, 12)}`
-            : target.options[target.selectedIndex].textContent}. Confirm to reconcile its acknowledgment.`;
-          confirmLabel.hidden = apply.hidden = false; confirm.focus();
+            : target.options[target.selectedIndex].textContent}. Relmio can ask it now.`;
+          confirmLabel.hidden = apply.hidden = false; lead(); confirm.focus();
         }
       } else {
         if (!confirm.checked || !reviewId) throw new Error("Review and confirm this transfer first.");
@@ -616,8 +669,8 @@ export function createSiwcRecovery({ root, api, vps = false, getTarget, onReview
           method: "POST", body: { reviewId: id, confirmed: true },
         });
         status.textContent = result.outcome === "finished"
-          ? "Original receipt confirmed. The destination owns this registration. Review its staged resume if installation is incomplete."
-          : "Destination did not accept this transfer. The old session stays frozen. Start a fresh sign-in before reviewing recovery.";
+          ? "It has your sign-in. If the setup is not complete, press Finish the install."
+          : "It does not have your sign-in. Sign in again first, then repair the setup.";
         status.focus(); await onResult?.(result);
       }
     } catch (error) {

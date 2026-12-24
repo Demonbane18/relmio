@@ -27,13 +27,15 @@ dashboard lifecycle above.
 
 ## VPS authentication and privilege
 
+These controls are under **More options** on the server screen.
+
 | Wizard control | Contract |
 | --- | --- |
-| **SSH username** | Actual existing account; provider/image hints do not replace administrator configuration. |
-| **SSH authentication → Password** | An already-approved password login; never a sudo password or private-key field. |
-| **SSH authentication → Local SSH agent** | Uses a supported agent available to the backend process. No key upload, passphrase collection, forwarding or automatic password fallback. |
-| **Administrative context → Root account (UID 0)** | Must verify an actual UID-0 login. Existing credential-bearing VPS routes retain this requirement. |
-| **Administrative context → Passwordless sudo -n (model only)** | Explicit noninteractive effective-root context for local models and shared discovery; not OAuth bridge, Assistant or SuperGrok management. |
+| **Sign-in name** | Actual existing SSH account; provider/image hints do not replace administrator configuration. |
+| **SSH authentication**, **Password** | An already-approved password login; never a sudo password or private-key field. |
+| **SSH authentication**, **Local SSH agent** | Uses a supported agent available to the backend process. No key upload, passphrase collection, forwarding or automatic password fallback. |
+| **Server permissions**, **Root account (UID 0)** | Must verify an actual UID-0 login. Existing credential-bearing VPS routes retain this requirement. |
+| **Server permissions**, **Passwordless sudo -n** | Only on the local model page. Explicit noninteractive effective-root context for local models and shared discovery; not OAuth bridge, Assistant or SuperGrok management. |
 
 Confirm the server host key before authentication and the exact reviewed plan
 before writes. The existing Docker context must already be `default`, targeting

@@ -1,59 +1,150 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
+import { createHostingDeploymentPlan, getHostingDeploymentProfiles } from "../src/domain/hosting-deployment.js";
 import { HOSTING_PROVIDERS, connectReadiness } from "../src/domain/hosting-providers.js";
 import { validateUsername } from "../src/domain/validation.js";
-import { wizardApiError } from "../src/ui/session.js";
+import { LOCAL_MODEL_CATALOG } from "../src/local-model/catalog.mjs";
+import { failure, openPage } from "./helpers/page-dom.js";
+import { openRoute } from "./helpers/route-page.js";
 
-const ROOT_ONLY = ["openai", "assistant", "searxng", "supergrok", "claude"];
 const vmProviders = HOSTING_PROVIDERS.filter(provider => provider.kind === "managed-vm");
 const rootOff = vmProviders.filter(provider => provider.rootLogin !== "default");
 
-test("Back from Details keeps Choose focused when a pending plan completes", async () => {
-  const script = await readFile("src/ui/hosting.js", "utf8");
-  const views = script.slice(script.indexOf("const VIEW_HEADINGS"), script.indexOf("\nfunction node(", script.indexOf("const VIEW_HEADINGS")));
-  const invalidation = script.slice(script.indexOf("function clearError()"), script.indexOf("\nfunction activeProvider(", script.indexOf("function clearError()")));
-  const handlers = script.slice(script.indexOf('el("hosting-provider").addEventListener'), script.indexOf("\nasync function loadCatalog()", script.indexOf('el("hosting-provider").addEventListener')));
-  const nodes = new Map();
-  let activeElement;
-  const el = id => {
-    if (!nodes.has(id)) nodes.set(id, {
-      id, value: "", disabled: false, hidden: false, handlers: new Map(),
-      addEventListener(name, handler) { this.handlers.set(name, handler); },
-      replaceChildren() {}, reportValidity() { return true; },
-      focus() { activeElement = this; },
-      getBoundingClientRect() { return { top: 100, bottom: 130 }; },
-      closest() { return null; }, scrollIntoView() {},
-    });
-    return nodes.get(id);
-  };
-  const state = { generation: 0, plan: null, archive: null, requestPending: false };
-  const document = {
-    body: { dataset: { hostingView: "details" } },
-    querySelector() { return { getBoundingClientRect() { return { bottom: 56 }; } }; },
-  };
-  let resolveRequest;
-  runInNewContext(`${views}\n${invalidation}\n${handlers}`, {
-    el, document, state, token: "fixture-token", innerHeight: 800,
-    activeProfile() { return { providerId: "fixture", component: "model" }; },
-    planInputs() { return { diskGB: 20 }; },
-    randomDeploymentId() { return "fixture-deployment"; },
-    fetch() { return new Promise(resolve => { resolveRequest = resolve; }); },
-    renderPlan() { document.body.dataset.hostingView = "review"; el("review-title").focus(); },
-    renderProvider() {}, renderComponent() {}, downloadBundle() {}, error() {},
+// The hosting page with the real catalog and planner.
+async function openHosting(api = {}, options = {}) {
+  const guideErrors = [];
+  globalThis.relmioGuide = { error: error => guideErrors.push(error), clearError() {} };
+  const page = await openPage({ html: "hosting.html", script: "hosting.js", path: "/hosting", ...options, api: {
+    "GET /api/hosting/providers": { providers: HOSTING_PROVIDERS, profiles: getHostingDeploymentProfiles(), models: LOCAL_MODEL_CATALOG },
+    "POST /api/hosting/plan": createHostingDeploymentPlan, ...api,
+  } });
+  return Object.assign(page, {
+    guideErrors,
+    view: () => page.document.querySelector(".hosting-view:not([hidden])").id,
+    said: id => page.el(id).textContent.trim(),
+    rows: () => page.el("setup-rows").children,
+    row: label => page.rows().find(row => row.querySelector("strong").textContent === label),
+    // From the first question to what this product offers.
+    async choose(id) {
+      const { kind, tested } = HOSTING_PROVIDERS.find(provider => provider.id === id);
+      if (tested) return page.press(`[data-provider=${id}]`);
+      const select = page.document.querySelector(`[data-kind=${kind}]`);
+      await page.press(select.closest("details").querySelector("summary"));
+      select.value = id;
+      await page.press(`[data-choose=${kind}]`);
+    },
   });
-  el("hosting-model").value = "qwen3:0.6b";
-  const pending = el("hosting-form").handlers.get("submit")({ preventDefault() {} });
-  assert.equal(state.requestPending, true);
-  el("hosting-details-back").handlers.get("click")();
-  assert.equal(document.body.dataset.hostingView, "choose");
-  assert.equal(activeElement, el("matrix-title"));
-  resolveRequest({ ok: true, json: async () => ({ providerId: "fixture", component: "model" }) });
-  await pending;
-  assert.equal(document.body.dataset.hostingView, "choose");
-  assert.equal(activeElement, el("matrix-title"));
-  assert.equal(state.plan, null);
+}
+
+test("every product shows what Relmio can add there, and each row leads on", async () => {
+  const page = await openHosting();
+  assert.equal(page.view(), "hosting-choose");
+  const offered = page.document.querySelectorAll("[data-kind] option").map(option => option.value);
+  assert.deepEqual([...offered, "hostinger", "local"].sort(), HOSTING_PROVIDERS.map(({ id }) => id).sort(), "every product can be chosen once");
+  for (const provider of HOSTING_PROVIDERS) {
+    await page.choose(provider.id);
+    assert.equal(page.view(), "hosting-setup");
+    assert.equal(page.document.activeElement.id, "setup-title");
+    assert.equal(page.said("setup-provider"), provider.label);
+    assert.equal(page.shows("#setup-experimental"), !provider.tested, provider.id);
+    const components = Object.values(provider.components);
+    const count = mode => components.filter(item => item.mode === mode).length;
+    const rows = page.rows();
+    assert.equal(rows.filter(row => row.localName === "a").length, count("managed"), `${provider.id}: a guided setup is a link`);
+    assert.equal(rows.filter(row => row.localName === "button").length, count("manual"), `${provider.id}: files open their form`);
+    assert.equal(rows.length, components.length - count("unavailable"), provider.id);
+    // What each one means at this host stays one press away, also for what is not possible.
+    const facts = page.el("setup-capabilities").textContent;
+    for (const { note } of components) assert.ok(facts.includes(note), provider.id);
+    await page.press("#setup-back");
+    page.document.querySelectorAll(".hosting-view details").forEach(item => { item.open = false; });
+  }
+});
+
+test("a guided setup opens in this wizard session, on the chosen setup", async () => {
+  const page = await openHosting();
+  await page.choose("hostinger");
+  await page.press(page.row("ChatGPT"));
+  assert.deepEqual(page.visits, ["/"]);
+  assert.equal(page.window.history.state.relmioWizardIntent, "server-chatgpt");
+  const local = await openHosting();
+  await local.choose("local");
+  await local.press(local.row("Claude"));
+  assert.deepEqual(local.visits, ["/local"]);
+  assert.equal(local.window.history.state.relmioWizardIntent, "n8n-claude-oauth");
+  assert.match(local.row("Claude").textContent, /Unofficial/u);
+});
+
+test("a plan that its provider has not approved says so where it is chosen, on every host", async () => {
+  const page = await openHosting();
+  for (const provider of HOSTING_PROVIDERS) {
+    await page.choose(provider.id);
+    for (const [component, label, provided] of [["claude", "Claude", /Unofficial\. Anthropic/u], ["supergrok", "Grok", /Unofficial\. SpaceXSI \(xAI\) has not approved this use\./u]]) {
+      if (provider.components[component].mode !== "unavailable") assert.match(page.row(label).textContent, provided, provider.id);
+    }
+    await page.press("#setup-back");
+    page.document.querySelectorAll(".hosting-view details").forEach(item => { item.open = false; });
+  }
+});
+
+test("the hosting page says in sight that its session is lost or that Relmio has ended", async () => {
+  const lost = await openHosting({}, { session: null });
+  assert.equal(lost.shows("#hosting-error"), true);
+  assert.match(lost.said("hosting-error-text"), /lost its link to Relmio/u);
+  assert.equal(lost.guideErrors.at(-1).status, 401);
+  assert.deepEqual(lost.requests, []);
+
+  const page = await openHosting();
+  await page.choose("railway");
+  await page.press(page.row("Local model"));
+  await page.type("hosting-model", "qwen3:0.6b");
+  const { fetch } = globalThis;
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  await page.press("#hosting-generate");
+  assert.match(page.said("hosting-error-text"), /Relmio does not answer/u);
+  assert.equal(page.guideErrors.at(-1).status, 401);
+  assert.equal(page.view(), "hosting-details");
+  assert.equal(page.el("hosting-model").value, "qwen3:0.6b", "what was typed stays");
+  globalThis.fetch = fetch;
+  await page.press("#hosting-generate");
+  assert.equal(page.view(), "hosting-review");
+});
+
+test("the files are made from the typed details and stay for review", async () => {
+  const page = await openHosting();
+  await page.choose("railway");
+  await page.press(page.row("Local model"));
+  assert.equal(page.view(), "hosting-details");
+  await page.type("hosting-model", "qwen3:0.6b");
+  await page.type(page.document.querySelector("[name=memoryGB]").id, "16");
+  await page.press("#hosting-generate");
+  assert.equal(page.view(), "hosting-review");
+  const [{ deploymentId, ...request }] = page.sent("/api/hosting/plan");
+  assert.deepEqual(request, { providerId: "railway", component: "model", modelId: "qwen3:0.6b", inputs: { volumeGB: 20, memoryGB: 16 } });
+  assert.match(deploymentId, /^[a-f0-9]{12}$/u);
+  assert.match(page.said("review-files"), /files for Local model\. Not tested live\./u);
+  assert.match(page.said("hosting-reviewed-on"), new RegExp(`relmio-model-${deploymentId}`, "u"));
+  // Going back keeps the details, and a changed detail makes the plan void.
+  await page.press("#review-back");
+  assert.equal(page.el("hosting-model").value, "qwen3:0.6b");
+  await page.type("hosting-model", "qwen3:1.7b");
+  assert.equal(page.el("hosting-files").childElementCount, 0);
+});
+
+test("Back from the details keeps its view and focus when a pending plan arrives", async () => {
+  let answer;
+  const page = await openHosting({ "POST /api/hosting/plan": request => new Promise(resolve => { answer = () => resolve(createHostingDeploymentPlan(request)); }) });
+  await page.choose("railway");
+  await page.press(page.row("Local model"));
+  await page.type("hosting-model", "qwen3:0.6b");
+  await page.press("#hosting-generate");
+  assert.equal(page.el("hosting-generate").disabled, true, "one plan at a time");
+  await page.press("#details-back");
+  answer();
+  await page.settle();
+  assert.equal(page.view(), "hosting-setup");
+  assert.equal(page.document.activeElement.id, "setup-title");
+  assert.equal(page.el("hosting-files").childElementCount, 0);
 });
 
 test("the catalog records each Linux VM's documented sign-in as guidance only", () => {
@@ -136,128 +227,54 @@ test("the readiness card says what each setup needs from a host, and names the r
   assert.throws(() => connectReadiness("unknown-host", "chatgpt"), RangeError);
 });
 
-test("root-only components show a root sign-in note beside the Managed badge where root is not the default", async () => {
-  const script = await readFile("src/ui/hosting.js", "utf8");
-  const from = (start, end) => script.slice(script.indexOf(start), script.indexOf(end, script.indexOf(start)));
-  const nodes = new Map();
-  const stub = id => ({
-    id, value: "", hidden: false, disabled: false, open: false, textContent: "", children: [],
-    replaceChildren(...children) { this.children = children; },
-    cloneNode() { return stub(id); }, replaceWith(next) { nodes.set(id, next); },
-  });
-  const el = id => {
-    if (!nodes.has(id)) nodes.set(id, stub(id));
-    return nodes.get(id);
-  };
-  const context = {
-    el, provider: null, token: "fixture-token", state: { models: [] },
-    node: (tag, text, className) => ({ tag, text, className }),
-    invalidate() {}, activeProfile() { return null; }, bindWizardNavigation() {}, renderField() {}, option() {},
-  };
-  runInNewContext(`${from("const MANAGED_ROUTES", "const KIND_LABELS")}
-    ${from("const MODE_LABELS", "const FILE_NAME")}
-    function activeProvider() { return provider; }
-    ${from("function modeOf(", "// Compact cell")}
-    ${from("function renderComponent()", "\nfunction renderField(")}
-    globalThis.render = renderComponent; globalThis.note = rootSignInNote;`, context);
-  const shown = (provider, component) => {
-    context.provider = provider;
-    el("hosting-component").value = component;
-    context.render();
-    return el("hosting-capability").children.filter(child => typeof child === "object");
-  };
-
-  for (const provider of rootOff) {
-    for (const component of ROOT_ONLY) {
-      const [badge, note, capability, ...rest] = shown(provider, component);
-      assert.equal(badge.text, "Managed", `${provider.id} ${component}`);
-      assert.equal(note.text, context.note(provider, component));
-      assert.match(note.text, /root sign-in/iu);
-      // It shares the first line with the badge; a longer note wraps and step 1 scrolls at 1280 x 720.
-      assert.ok(note.text.length <= 30, `${provider.id} ${component}: ${note.text.length} characters`);
-      // sudo does not unlock these components, so the note must not hint that it does.
-      assert.doesNotMatch(note.text, /sudo/iu);
-      assert.equal(capability.text, provider.components[component].note);
-      assert.deepEqual(rest, []);
+test("a host without root sign-in says so where the setups that need it are offered", async () => {
+  const page = await openHosting();
+  for (const provider of HOSTING_PROVIDERS) {
+    await page.choose(provider.id);
+    const warned = rootOff.includes(provider);
+    assert.equal(page.shows("#setup-root"), warned, provider.id);
+    if (warned) {
+      // The model accepts a sudo session. It unlocks nothing else, so the note must not hint that it does.
+      assert.match(page.said("setup-root-text"), /root sign-in.*only the local model works/iu, provider.id);
+      assert.doesNotMatch(page.said("setup-root-text"), /sudo/iu);
+      assert.equal(page.row("Local model").localName, "a", provider.id);
     }
-    // The model accepts a sudo session, so it carries no root note.
-    assert.deepEqual(shown(provider, "model").map(child => child.text), ["Managed", provider.components.model.note]);
-  }
-  for (const provider of HOSTING_PROVIDERS.filter(item => !rootOff.includes(item))) {
-    for (const component of Object.keys(provider.components)) {
-      assert.equal(context.note(provider, component), null, `${provider.id} ${component}`);
-      assert.equal(shown(provider, component).length, 2, `${provider.id} ${component}`);
-    }
+    await page.press("#setup-back");
+    page.document.querySelectorAll(".hosting-view details").forEach(item => { item.open = false; });
   }
 });
 
-test("choosing a provider on the server model page never changes the login, authentication or privilege", async t => {
-  const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, MutationObserver: globalThis.MutationObserver };
-  t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
-  const nodes = new Map();
-  const element = id => {
-    if (!nodes.has(id)) nodes.set(id, {
-      value: "", checked: false, disabled: false, hidden: true, textContent: "", handlers: new Map(), attributes: new Map(),
-      addEventListener(event, callback) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), callback]); },
-      dispatch(event) { for (const callback of this.handlers.get(event) ?? []) callback({ currentTarget: this, preventDefault() {} }); },
-      setAttribute(name, value) { this.attributes.set(name, value); }, getAttribute(name) { return this.attributes.get(name) ?? null; },
-      removeAttribute(name) { this.attributes.delete(name); },
-      checkValidity() { return Boolean(this.value); }, focus() {},
-      replaceChildren(...children) { this.children = children; if (!children.some(child => child.value === this.value)) this.value = children[0]?.value ?? ""; },
-    });
-    return nodes.get(id);
-  };
-  globalThis.document = { body: { dataset: {} }, getElementById: element, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({}) };
-  globalThis.window = { history: { state: { relmioWizardSession: "a".repeat(43) }, replaceState() {} }, location: { pathname: "/local-model-vps", hash: "", reload() {} }, addEventListener() {} };
-  globalThis.MutationObserver = class { observe() {} };
-  globalThis.fetch = async path => ({
-    ok: path === "/api/ssh/connection" || path === "/api/ssh/capabilities",
-    json: async () => (path === "/api/ssh/connection" ? { connected: false } : { agent: { status: "configured" } }),
-  });
-  await import("../src/ui/local-model-vps.js");
-  await new Promise(resolve => setImmediate(resolve));
-
+test("choosing a provider on the server model page never changes the login, authentication or privilege", async () => {
+  const page = await openRoute("local-model-vps", { connected: false });
   const chosen = { host: "my-server.example", port: "2222", username: "custom-admin", "ssh-authentication": "password", "ssh-privilege": "root" };
-  for (const [id, value] of Object.entries(chosen)) element(id).value = value;
+  for (const [id, value] of Object.entries(chosen)) page.el(id).value = value;
+  await page.press("More options");
   for (const provider of vmProviders) {
-    element("hosting-provider").value = provider.id;
-    element("hosting-provider").dispatch("change");
-    assert.equal(element("hosting-hint").textContent, provider.sshHint, provider.id);
-    for (const [id, value] of Object.entries(chosen)) assert.equal(element(id).value, value, `${provider.id}: ${id}`);
+    await page.type("hosting-provider", provider.id);
+    assert.equal(page.said("hosting-hint"), provider.sshHint, provider.id);
+    for (const [id, value] of Object.entries(chosen)) assert.equal(page.el(id).value, value, `${provider.id}: ${id}`);
   }
 });
 
 test("hosting plan failures keep server codes and safety flags for guide help", async () => {
-  const script = await readFile("src/ui/hosting.js", "utf8");
-  const errorSource = script.slice(script.indexOf("function error("), script.indexOf("\nfunction clearError("));
-  const handlers = script.slice(script.indexOf('el("hosting-provider").addEventListener'), script.indexOf("\nasync function loadCatalog()"));
-  const nodes = new Map();
-  const el = id => {
-    if (!nodes.has(id)) nodes.set(id, {
-      value: "", handlers: new Map(), textContent: "", hidden: true,
-      addEventListener(event, handler) { this.handlers.set(event, handler); },
-      reportValidity() { return true; }, focus() {},
-    });
-    return nodes.get(id);
-  };
-  const serverFailure = { error: "Review this destination again.", code: "review_required", param: "providerId",
-    remoteOutcomeUnknown: true, retryBlocked: true, recovery: "reauthorize" };
-  let guideError;
-  runInNewContext(`${errorSource}\n${handlers}`, {
-    el, token: "fixture-token", state: { generation: 0, requestPending: false },
-    wizardApiError, relmioGuide: { error(failure) { guideError = failure; } },
-    activeProfile() { return { providerId: "fixture", component: "model" }; },
-    planInputs() { return {}; }, randomDeploymentId() { return "fixture"; },
-    fetch: async () => ({ ok: false, status: 403, json: async () => serverFailure }),
-    invalidate() {}, renderProvider() {}, renderComponent() {}, downloadBundle() {}, showView() {},
-    renderPlan() { assert.fail("A failed request must not render a plan."); },
-  });
-  await el("hosting-form").handlers.get("submit")({ preventDefault() {} });
-  assert.equal(el("hosting-error").textContent, serverFailure.error);
-  assert.equal(el("hosting-error").hidden, false);
+  const page = await openHosting({ "POST /api/hosting/plan": failure("Review this destination again.", { status: 403, code: "review_required", param: "providerId",
+    remoteOutcomeUnknown: true, retryBlocked: true, recovery: "reauthorize" }) });
+  await page.choose("railway");
+  await page.press(page.row("Local model"));
+  await page.type("hosting-model", "qwen3:0.6b");
+  await page.press("#hosting-generate");
+  assert.equal(page.view(), "hosting-details");
+  assert.equal(page.said("hosting-error-text"), "Review this destination again.");
+  assert.equal(page.document.activeElement.id, "hosting-error");
+  const [guideError] = page.guideErrors;
   assert.deepEqual(
     [guideError.code, guideError.status, guideError.param, guideError.remoteOutcomeUnknown, guideError.retryBlocked],
     ["review_required", 403, "providerId", true, true],
   );
   assert.equal(Object.hasOwn(guideError, "recovery"), false);
+  // The next attempt starts without the old error.
+  page.routes["POST /api/hosting/plan"] = createHostingDeploymentPlan;
+  await page.press("#hosting-generate");
+  assert.equal(page.view(), "hosting-review");
+  assert.equal(page.shows("#hosting-error"), false);
 });

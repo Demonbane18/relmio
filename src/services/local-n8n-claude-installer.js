@@ -416,6 +416,7 @@ export async function getLocalN8nClaudeStatus(dependencies = {}) {
     const snapshot = createSafeLocalN8nClaudeSnapshot({ target: LOCAL_N8N_CLAUDE_TARGET, endpoint: LOCAL_N8N_CLAUDE_ENDPOINT,
       auth: { configured: true, disclosure: "one-time" }, canRemove: true, models: marker.models,
       expiresAt: marker.expiresAt, approvalExpired: Date.parse(marker.expiresAt) <= deps.now().getTime(), runtime,
+      version: marker.launchConfig.version, executableSha256: marker.launchConfig.executableSha256,
       ...(marker.launchConfig.version !== CANDIDATE_VERSION ? { securityRebuild: ["claude-code"] } : {}) });
     let healthy = false;
     try {

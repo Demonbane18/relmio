@@ -149,7 +149,7 @@ export function connectReadiness(providerId, flow) {
       providerId, tested: false, items: [],
       summary: local ? "Uses the setup on this computer." : "Does not use managed server SSH.",
       alternative: local ? { kind: "route", href: "/local", text: "Local Docker needs no server sign-in." }
-        : { kind: "bundle", href: "/hosting", text: "Hosting options prepare files you apply yourself." },
+        : { kind: "bundle", href: "/hosting", text: "Hosting options prepare files you upload yourself." },
     };
   }
   const rootOnly = flow !== "local-model";

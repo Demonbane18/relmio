@@ -24,7 +24,7 @@ Relmio's tested hosting paths are local Docker and Hostinger KVM VPS. Other
 Linux VPS hosts, including Hetzner, and all hosting-plan platforms are
 experimental; the provider documentation review is not a live deployment test.
 
-Provider selection in **Hosting options** is distinct from **Self-hosted model on my server**: the former compares component capabilities, manual plans and endpoint handoffs; the latter uses the existing managed SSH flow for an actual eligible Docker VM. The managed catalog has 15 Linux VM presets (generic, Hostinger KVM, Hetzner, Contabo, AWS EC2, Lightsail VM, DigitalOcean Droplet, OCI Compute, GCE, Azure VM, Linode, Vultr, OVHcloud, Scaleway and UpCloud) plus local Docker. These labels give source-linked login guidance only; they do not attest SSH reachability, image defaults on a customized host, Docker readiness, root access or provider-account permissions.
+Provider selection in **Hosting options** is distinct from **On my server**, **Local model**: the former compares component capabilities, manual plans and endpoint handoffs; the latter uses the existing managed SSH flow for an actual eligible Docker VM. The managed catalog has 15 Linux VM presets (generic, Hostinger KVM, Hetzner, Contabo, AWS EC2, Lightsail VM, DigitalOcean Droplet, OCI Compute, GCE, Azure VM, Linode, Vultr, OVHcloud, Scaleway and UpCloud) plus local Docker. These labels give source-linked login guidance only; they do not attest SSH reachability, image defaults on a customized host, Docker readiness, root access or provider-account permissions.
 
 Each server-check page lists those 15 Linux VM products, followed by **Not a
 Linux server**. Choose that last option for a container platform, n8n Cloud
@@ -224,10 +224,10 @@ Relmio does not install/upgrade Docker, install n8n, restart the daemon, alter f
 
 ### SSH agent and administrative access
 
-In **SSH authentication**, choose **Local SSH agent** or **Password** explicitly.
-The model page's **Administrative context** offers **Root account (UID 0)** and
-**Passwordless sudo -n (model only)**. Provider choice never silently replaces
-an entered SSH username or grants either privilege.
+In **SSH authentication**, choose **Local SSH agent** or **Password**
+explicitly. The model page's **Server permissions** offers **Root account (UID
+0)** and **Passwordless sudo -n**. Provider choice never silently replaces an
+entered SSH username or grants either privilege.
 
 Root-sign-in notes are guidance. Choosing a provider never fills the sign-in name, authentication or privilege fields. The catalog records a documented default root login for Hostinger KVM, Hetzner, Contabo, DigitalOcean Droplet, Linode, Vultr, Scaleway and UpCloud. Their hints still say a custom or limited account may be the one you actually have: Linode's Docker Quick Deploy uses a chosen sudo user, and Vultr's Limited User Login uses `linuxuser`. AWS EC2, Lightsail, OCI, Google Compute Engine and OVHcloud are off by default, and the page says a root sign-in is required and is not the provider default. Generic Linux VM and Azure are operator-chosen. Documented default accounts are `ubuntu`, `ec2-user` and `admin` on AWS; those plus `bitnami` on Lightsail; `ubuntu` and `opc` on OCI; `ubuntu`, `debian` and `rocky` on OVHcloud. Google Compute Engine and Azure list no default account. `sudo` does not turn a non-root login into a root-only ChatGPT, Assistant, SuperGrok or Claude session. Only the self-hosted model accepts passwordless `sudo -n`.
 

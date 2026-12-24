@@ -49,27 +49,25 @@ npx --yes --ignore-scripts --maxsockets=1 relmio@latest
 up to 15.
 
 The foreground wizard opens on `127.0.0.1` without creating persistent Relmio
-state. On a first-run machine with no `.relmio` directory or local n8n stack,
-it still opens and presents missing prerequisites in the browser.
-On **Choose your setup**, answer **Where does your n8n run?** and **Which AI do
-you want to use?** The wizard shows matching setups. **All setups**, or
-**Other setups** after you answer, keeps the remaining choices available.
-For Claude, **Claude with your own API key** comes first and opens the guide;
-the experimental companion stays a separate choice. The Gemini link explains
-how to connect n8n with your own Gemini API key, without a Relmio companion.
+state. On a first-run machine with no `.relmio` directory or local n8n stack, it
+still opens and presents missing prerequisites in the browser. The wizard asks
+one question per screen. Explanations and extra settings wait under **Details**,
+**More options** and **Manage**, so you can open them when you want them.
 
-**Set up on this computer** opens the local chooser directly if a fresh check
-finds no earlier Relmio installation. When the setup your answers pointed to
-is available, it starts selected so you can read its notices before pressing
-**Continue**. Otherwise choose a connection yourself; **Continue** stays
-unavailable until you choose. On Windows, choose a different setup because
-local Claude requires macOS or Linux. For **Set up new n8n**, check the
-notice beside **Continue**. Older Docker versions may let other computers
-reach n8n even when you choose a private address.
-The shortcut is used once, so refreshing or
-returning does not reopen the chooser. If Docker is
-unavailable, use **Install Docker**, then **Refresh status** after installing
-or starting it.
+1. **Where is your n8n?** Choose **On my server**, **On this computer** or
+   **I don't have n8n yet**.
+2. **Which AI should n8n use?** Choose **ChatGPT**, **Claude**, **Grok** or
+   **Local model**. If you choose Claude, answer **How do you use Claude?** too:
+   **With an API key** is recommended and opens its guide, **With my Claude
+   plan** is experimental. For Gemini, press **Show me how** to connect n8n
+   with your own Gemini API key, without a Relmio companion.
+3. Follow the screens for [your server](#on-your-server) or [this
+   computer](#on-this-computer).
+
+**See all setups** lists every choice on one page, also **Assistant tools**,
+**Hosting options**, **Developer tools** and **Saved ChatGPT accounts**, where
+you can pause or sign out an account saved on this computer.
+
 Run `relmio local` to open local setup directly. If you use NPX, run
 `npx --yes --ignore-scripts --maxsockets=1 relmio@latest local` instead.
 
@@ -99,34 +97,69 @@ credits; they stay on ChatGPT's Usage page. See
 [VPS and n8n](vps-and-n8n.md#see-plan-and-usage) and
 [the local dashboard](local-dashboard.md#plan-and-usage).
 
-The VPS wizard has five visible steps: **Choose setup**, **Check server**,
-**Choose n8n**, **Review**, and **Ready**. On **Check your server**, choose the
-**Hosting product** beside the title and read **What this server needs**.
-The checklist is guidance, not a successful server check. If your hosting is
-not a Linux server you can sign in to over SSH, choose **Not a Linux server**.
-The page links to **Hosting options** and setup on this computer instead of
-checking a server.
+### On your server
 
-Enter the server address and port, then press **Check this server**.
-**Where do I find it?** beside the fingerprint explains how to read the
-server's host-key fingerprints in your host's web console. You can copy the
-command and optionally paste its output to compare it in the browser.
-The helper never confirms for you. Check the trusted fingerprint yourself
-and tick the confirmation before signing in.
+The server pages have five steps: **Choose**, **Server**, **n8n**, **Install**
+and **Done**.
 
-**Choose n8n** lists running containers from the official n8n image and their
-eligible private networks. A reason line explains an automatic choice.
-Findings say what to do next: start a stopped n8n yourself and check again,
-or use the official image when only a custom-image candidate was found.
-If the server check finds n8n running without Docker, it points to n8n's
-Docker setup guide. Relmio does not move or restart n8n for you. On this
-computer, the discovery detail also explains why a network was left out.
+1. **Connect your server.** Type the **Server address** and press **Continue**.
+   Relmio then shows a code, the server's fingerprint, under **Is this your
+   server?** Compare it with the one your host shows. **Where do I see it?**
+   gives you the command to run in your host's web console and a box to paste
+   the result, which is compared in your browser. Relmio never confirms for
+   you. Tick **The codes match. This is my server.** only if they do. Then type
+   the **Server password** and press **Connect**. Relmio uses the password once
+   and never saves it.
+2. **See what Relmio found.** One screen names it, with one main button.
+   **Found your n8n** means nothing is installed yet. If Relmio already runs
+   there, the screen says so, for example **Relmio is working** or **A Relmio
+   update is ready**. Everything else about it is under **Manage**.
+3. **Install.** Sign in with ChatGPT if you are asked to. On **Ready to
+   install**, check the server and the account, tick **My n8n workflows may use
+   my ChatGPT plan** and press **Install**. **Now connect n8n** then shows
+   [four numbered steps](n8n-configuration.md#follow-the-ready-screen).
 
-Review shows the verified server identity and exact write plan; the final
-remote-write confirmation is separate. For transfer, Relmio initializes a
-distinct destination host ID, freezes the source session, and makes the
-destination the sole refresh owner after it verifies a receipt. An unknown
-transfer outcome stays frozen for inspection.
+**More options** on the server screen holds the connection port, the hosting
+product, the sign-in name and the local SSH agent. **What this server needs** is
+there too. It is guidance, not a successful server check. If your hosting is
+not a Linux server you can sign in to over SSH, choose **Not a Linux server**
+as the **Hosting product**. The page then links to **Hosting options** and to
+setup on this computer.
+
+Relmio lists running containers from the official n8n image and picks the main
+one. If it can't tell, the page asks **Which n8n do you use?** **Change**
+beside the n8n lets you pick another one or another private network, and
+**Details** says why Relmio picked this one. If something is in the way, the
+screen says what to do next: start a stopped n8n yourself and check again, or
+use the official image when only a custom one was found. If n8n runs without
+Docker, it points to n8n's Docker setup guide. Relmio does not move or restart
+n8n for you.
+
+### On this computer
+
+If Docker is off, the page says **Start Docker first**. Start it, or press
+**Get Docker**. The page checks again every five seconds and goes on by itself.
+
+If you already picked an AI, its setup starts right away. Otherwise you see
+**What should Relmio set up?**, or the list **On this computer** when
+something is installed already. The steps are **Choose**, **Sign in** (for
+ChatGPT), **Install** and **Done**. Relmio finds your n8n by itself and asks
+only if it can't tell which one you mean.
+
+On Windows, choose another setup than your Claude plan, because Claude on this
+computer needs macOS or Linux. Before you install a new n8n, read the notices
+on **Ready to install**. Older Docker versions may let other computers reach
+n8n even when it is meant to be private.
+
+See [the local dashboard](local-dashboard.md) for the page after setup.
+
+### What happens when you install
+
+**Details** on **Ready to install** shows the verified server identity and the
+exact plan. Nothing is written until you press **Install**. For transfer,
+Relmio initializes a distinct destination host ID, freezes the source session,
+and makes the destination the sole refresh owner after it verifies a receipt.
+An unknown transfer outcome stays frozen for inspection.
 
 Local endpoints use `127.0.0.1`; n8n sidecars join a selected private Docker
 network and publish no host port. Installing for n8n needs separate background
@@ -149,20 +182,20 @@ process. Native PowerShell and Command Prompt installers are also available.
 
 ## Use the setup guide
 
-The first time you open the wizard, it asks whether to start the setup guide.
-Relmio, the mascot from the logo, then takes you through the page one quest
-at a time, such as **Check your server**. It points at the box or button you
-need with a short label like **Type here** or **Press this** and says what it
-is for in plain words. Where it helps, it shows an example such as
-`203.0.113.10`, and **Where do I find this?** says where to look the value
-up. Examples are documentation values, and the guide never types into a
-field for you.
+The guide starts as a small **Setup guide** button in the corner. Press it and
+choose **Start the guide**. Relmio, the mascot from the logo, then takes you
+through the page one quest at a time, such as **Connect your server**. It
+points at the box or button you need with a short label like **Type here** or
+**Press this** and says what it is for in plain words. Where it helps, it shows
+an example such as `203.0.113.10`, and **Where do I find this?** says where to
+look the value up. Examples are documentation values, and the guide never types
+into a field for you.
 
 **Next tip** and **Back** move between tips. **Show me** points at the
 quest's tips one after another, then scrolls to the one you need and moves
 focus to it. A key press, click, scroll or touch stops it. If your system is
 set to reduce motion, it numbers the tips instead. Each finished quest earns
-a badge, and the Ready screen lists your badges and next steps.
+a badge, and the last screen lists your badges and next steps.
 
 If a step fails, the guide explains the error, lists what to do next and
 points at the control that fixes it. A **Need help with this error?** button
@@ -171,13 +204,13 @@ you skip the walkthrough. Open it for the current step, or choose a topic under 
 **Questions** or **Words**. Open an optional section first to include its
 controls in **This step**.
 
-**Check the server** needs no ChatGPT sign-in on this computer. If a new
-install still needs something from your account, choose **Help with Check the
-server** beside the account status. Identity-only sign-in points to **Allow
+Connecting a server needs no ChatGPT sign-in on this computer. If a new install
+still needs something from your account, the sign-in screen has one main button
+for it, and **Help** explains it. Identity-only sign-in points to **Allow
 ChatGPT plan use**. A paused plan points to **Use ChatGPT plan**. A granted plan
 with an unread notice points to **Review plan notice**, then **Got it**. An
 account that an installed connection uses points to **Sign in here too**, and an
-unresolved registration points to its recovery. Preview and busy states explain
+unresolved registration points to **Repair**. Preview and busy states explain
 their own restriction. None of these actions verifies model access by itself.
 
 In contextual help, **Show me** highlights the named control and moves focus
@@ -186,11 +219,11 @@ anything. If that control is absent or hidden, help says so and omits **Show
 me**. Choose **Current step** or open the relevant section to recover.
 
 The down arrow at the top of the guide (**Hide guide**), or Escape while the
-guide has focus, folds it into a chip. The chip shows the current tip title
-while the walkthrough is on, **Help** when it is off, and **Need help with
-this error?** after a failure. Press the chip to open that tip. An unopened
-guide stays clear of the field you are using, the step's buttons and error
-messages, and folds instead of covering them when the window is too small.
+guide has focus, folds it back into the small button. The button shows the
+current tip title while the walkthrough is on, **Help** when it is off, and
+**Need help with this error?** after a failure. Press it to open that tip. An
+unopened guide stays clear of the field you are using, the step's buttons and
+error messages, and folds instead of covering them when the window is too small.
 **Skip guide** turns the walkthrough off and keeps **Help** available. The
 **Setup guide** button in the top bar, or in the menu on very narrow
 windows, turns it on or off at any time. Read marks and badges stay in session
@@ -211,20 +244,20 @@ the next run remembers it. See [Security](security.md#what-the-wizard-does).
 
 ## Existing cloud n8n and SSH access
 
-For a provider-free model on an existing Linux VM, choose **Self-hosted model
-on my server**. Hosting guidance covers Hetzner, Contabo, AWS EC2/Lightsail, DigitalOcean
-Droplets and OCI Compute. Enter the actual image/administrator username, use a
-key already loaded into a local SSH agent or an approved password, verify the
-host fingerprint, and review the final plan. Relmio does not collect private
-keys or change SSH policy.
+For a provider-free model on an existing Linux VM, choose **On my server**, then
+**Local model**. Hosting guidance covers Hetzner, Contabo, AWS EC2/Lightsail,
+DigitalOcean Droplets and OCI Compute. Enter the actual image/administrator
+username, use a key already loaded into a local SSH agent or an approved
+password, verify the host fingerprint, and review the final plan. Relmio does
+not collect private keys or change SSH policy.
 
 The host needs rootful Docker Engine, Compose v2 and Buildx targeting that same
 local daemon, a running official n8n container on an eligible existing bridge,
 sufficient measured resources and a safe preexisting root-owned `/docker`.
-The model route can use verified
-**Passwordless sudo -n (model only)**; OAuth bridge, AI Assistant, SuperGrok and Claude
-VPS routes still require existing approved direct-root access. Agent setup
-does not grant sudo or expand those routes.
+The model route can use verified **Passwordless sudo -n** under **Server
+permissions**; OAuth bridge, AI Assistant, SuperGrok and Claude VPS routes
+still require existing approved direct-root access. Agent setup does not grant
+sudo or expand those routes.
 
 Render's service SSH is not host administration. A separate paid Render private
 model service is possible with manual setup, its own persistent disk and

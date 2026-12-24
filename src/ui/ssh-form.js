@@ -1,12 +1,15 @@
 import { CONNECT_CODES, NEXT_KINDS } from "../domain/connect-codes.js";
 import { HOSTING_PROVIDERS, connectReadiness } from "../domain/hosting-providers.js";
 import { bindFigureDisclosures } from "./figures.js";
-import { bindWizardNavigation, flashCopied, publishConnectFacts, wizardApiError } from "./session.js";
+import { bindWizardNavigation, flashCopied, lostSession, publishConnectFacts, relmioEnded, wizardApiError } from "./session.js";
 
 const element = (id) => document.getElementById(id);
+// A request that gets no answer at all: Relmio has ended.
+const noAnswer = () => { throw relmioEnded(); };
 
 async function sshRead(token, path) {
-  const response = await fetch(path, { headers: { "X-Setup-Token": token }, credentials: "omit", mode: "same-origin", redirect: "error", cache: "no-store" });
+  if (!token) throw lostSession();
+  const response = await fetch(path, { headers: { "X-Setup-Token": token }, credentials: "omit", mode: "same-origin", redirect: "error", cache: "no-store" }).catch(noAnswer);
   const result = await response.json();
   if (!response.ok) throw wizardApiError(result, response.status, "The SSH session could not be inspected.");
   return result;
@@ -83,7 +86,7 @@ export function renderHostReport(report, flow) {
     home.key = key;
     home.region?.remove();
     home.region = null;
-    home.summary.textContent = view ? view.label : home.label;
+    home.summary.textContent = !view ? home.label : home.own ? view.label : `${home.label} · ${view.label}`;
     if (level) box.dataset.level = level;
     else delete box.dataset.level;
     if (home.own) {
@@ -263,7 +266,7 @@ export function createCredentialSshGuard({ token, onMismatch, onIdentityDecision
   };
 }
 
-export function bindSshAuthentication({ token, trustId, onChange, allowSudo = false, shouldApplyConnectionStatus = () => true }) {
+export function bindSshAuthentication({ token, trustId, onChange, onError = () => {}, allowSudo = false, shouldApplyConnectionStatus = () => true }) {
   let locked = false;
   const useAgent = () => element("ssh-authentication").value === "agent";
   function sync(options = {}) {
@@ -288,13 +291,14 @@ export function bindSshAuthentication({ token, trustId, onChange, allowSudo = fa
   element("ssh-disconnect").addEventListener("click", async () => {
     element("ssh-disconnect").disabled = true;
     try {
-      const response = await fetch("/api/disconnect", { method: "POST", headers: { "X-Setup-Token": token, "Content-Type": "application/json" }, body: "{}", credentials: "omit", redirect: "error" });
+      const response = await fetch("/api/disconnect", { method: "POST", headers: { "X-Setup-Token": token, "Content-Type": "application/json" }, body: "{}", credentials: "omit", redirect: "error" }).catch(noAnswer);
       const result = await response.json();
       if (!response.ok) throw wizardApiError(result, response.status, "Disconnect failed.");
       window.location.reload();
     } catch (error) {
       element("ssh-session").textContent = error.message;
       element("ssh-disconnect").disabled = false;
+      onError(error);
     }
   });
   sync();
@@ -326,6 +330,31 @@ export function bindSshAuthentication({ token, trustId, onChange, allowSudo = fa
       return request;
     },
   };
+}
+
+// The server form asks one thing at a time: the address, whether it is the right server, then the
+// login. The page's own controls decide what is ready; this shows only that part. Enter in the
+// address field continues instead of submitting a form that is not ready yet.
+export function bindSshStages({ formId, scanId, trustId, connectId }) {
+  const [form, scan, trust, connect, box] = [formId, scanId, trustId, connectId, "fingerprint-box"].map(element);
+  const stage = () => connect.hasAttribute("data-retry") ? "retry"
+    : trust.checked ? "login" : box.hidden ? "address" : "identity";
+  const render = () => {
+    form.dataset.sshStage = stage();
+    scan.hidden = stage() !== "address";
+    connect.hidden = !scan.hidden;
+  };
+  const observer = new MutationObserver(render);
+  observer.observe(box, { attributes: true, attributeFilter: ["hidden"] });
+  observer.observe(connect, { attributes: true, attributeFilter: ["data-retry"] });
+  trust.addEventListener("change", render);
+  // Browsers submit nothing on Enter while the form's submit button is disabled.
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || stage() !== "address" || !event.target.matches("input")) return;
+    event.preventDefault();
+    scan.click();
+  });
+  render();
 }
 
 function icon(name, size = "sm") {

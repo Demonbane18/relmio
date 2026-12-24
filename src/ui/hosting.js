@@ -1,12 +1,13 @@
 import { createHostingArchive } from "./hosting-archive.js";
-import { bindWizardNavigation, readWizardSession, wizardApiError } from "./session.js";
+import { bindWizardNavigation, lostSession, readWizardSession, relmioEnded, wizardApiError } from "./session.js";
 import { initWizardTopbar } from "./topbar.js";
 
 const token = readWizardSession();
 const el = (id) => document.getElementById(id);
+// What Relmio can add, in the order the rows show it.
 const COMPONENTS = Object.freeze({
-  model: "Local model", openai: "OpenAI bridge", assistant: "AI Assistant",
-  searxng: "SearXNG", supergrok: "SuperGrok", claude: "Claude (Experimental)", endpoint: "External endpoint",
+  openai: ["message", "ChatGPT"], claude: ["sparkle", "Claude"], supergrok: ["orbit", "Grok"], model: ["cpu", "Local model"],
+  assistant: ["wrench", "Assistant tools"], searxng: ["globe", "Web search"], endpoint: ["plug", "Your own AI service"],
 });
 const MANAGED_ROUTES = Object.freeze({
   "managed-vm": { model: "/local-model-vps", openai: "/", assistant: "/assistant", searxng: "/assistant", supergrok: "/supergrok-vps", claude: "/claude-vps" },
@@ -16,28 +17,33 @@ const KIND_LABELS = Object.freeze({
   "managed-vm": "Linux VMs", local: "Local Docker",
   "manual-platform": "Container platforms", "external-only": "External services",
 });
+// Pages with several setups open on the chosen one.
+const INTENTS = Object.freeze({
+  "managed-vm": { openai: "server-chatgpt" },
+  local: { model: "n8n-local-model", openai: "n8n-openai-oauth", assistant: "n8n-ai-assistant", searxng: "n8n-ai-assistant", supergrok: "n8n-supergrok-oauth", claude: "n8n-claude-oauth" },
+});
 const MODE_LABELS = Object.freeze({ managed: "Managed", manual: "Manual", external: "External", unavailable: "None" });
-// Managed server components that only a direct root sign-in can set up.
-const ROOT_ONLY_COMPONENTS = Object.freeze(["openai", "assistant", "searxng", "supergrok", "claude"]);
+const MODE_TEXT = Object.freeze({ managed: "", manual: "You get files to upload yourself", external: "Needs another service" });
+// An AI plan whose provider has not approved this use says so before it is chosen.
+const NOTICES = Object.freeze({
+  claude: "Unofficial. Anthropic's rules may forbid this, and it may stop working.",
+  supergrok: "Unofficial. SpaceXSI (xAI) has not approved this use.",
+});
 const FILE_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*|\.dockerignore)(?:\/(?:[A-Za-z0-9][A-Za-z0-9._-]*|\.dockerignore))*$/u;
-const state = { providers: [], profiles: [], models: [], generation: 0, plan: null, archive: null, requestPending: false };
+const state = { providers: [], profiles: [], models: [], provider: null, profile: null, generation: 0, plan: null, archive: null, requestPending: false };
 
-const VIEW_HEADINGS = Object.freeze({ choose: "matrix-title", details: "details-title", review: "review-title" });
+const VIEW_HEADINGS = Object.freeze({ choose: "choose-title", setup: "setup-title", details: "details-title", review: "review-title" });
 
 function focusVisible(target) {
   target.focus({ preventScroll: true });
   const rect = target.getBoundingClientRect();
-  const footer = target.closest(".rm-panel")?.querySelector(".rm-panel__footer");
-  const bottom = footer && getComputedStyle(footer).position === "sticky"
-    ? Math.min(innerHeight, footer.getBoundingClientRect().top) : innerHeight;
-  if (rect.top < document.querySelector(".rm-topbar").getBoundingClientRect().bottom || rect.bottom > bottom) {
+  if (rect.top < document.querySelector(".rm-topbar").getBoundingClientRect().bottom || rect.bottom > innerHeight) {
     target.scrollIntoView({ block: "start", behavior: "instant" });
   }
 }
 
 function showView(view) {
   for (const name of Object.keys(VIEW_HEADINGS)) el(`hosting-${name}`).hidden = name !== view;
-  document.body.dataset.hostingView = view;
   focusVisible(el(VIEW_HEADINGS[view]));
 }
 
@@ -52,50 +58,40 @@ function node(tag, text, className) {
 // itself, so its help can use the status and code.
 function error(failure) {
   const message = typeof failure === "string" ? failure : failure.message;
-  el("hosting-error").textContent = message;
+  el("hosting-error-text").textContent = message;
   el("hosting-error").hidden = false;
   el("hosting-error").focus();
   globalThis.relmioGuide?.error?.(typeof failure === "string" ? { message } : failure);
 }
 
 function clearError() {
-  el("hosting-error").textContent = "";
+  el("hosting-error-text").textContent = "";
   el("hosting-error").hidden = true;
   globalThis.relmioGuide?.clearError?.();
 }
 
+// A changed choice makes an earlier plan and a request that is still running void.
 function invalidate() {
-  if (state.plan || state.requestPending) {
-    el("hosting-status").textContent = "Selection changed. Review a new plan before downloading.";
-  }
   state.generation++;
   state.plan = null;
   state.archive = null;
   state.requestPending = false;
-  el("hosting-review").hidden = true;
   el("hosting-review-details").open = false;
   el("hosting-files").replaceChildren();
-  el("hosting-generate").disabled = !activeProfile();
-  el("hosting-continue").disabled = !activeProfile();
+  el("hosting-generate").disabled = false;
   clearError();
-}
-
-function activeProvider() {
-  return state.providers.find((provider) => provider.id === el("hosting-provider").value) ?? null;
-}
-
-function activeProfile() {
-  const provider = activeProvider();
-  const component = el("hosting-component").value;
-  return provider && provider.components?.[component]?.mode === "manual"
-    ? state.profiles.find((profile) => profile.providerId === provider.id && profile.component === component) ?? null
-    : null;
 }
 
 function option(value, label) {
   const entry = node("option", label);
   entry.value = value;
   return entry;
+}
+
+function glyph(name, size = "") {
+  const icon = node("span", undefined, `rm-icon rm-icon--${name}${size && ` rm-icon--${size}`}`);
+  icon.setAttribute("aria-hidden", "true");
+  return icon;
 }
 
 const MODE_ORDER = Object.keys(MODE_LABELS);
@@ -105,37 +101,12 @@ function modeOf(provider, component) {
   return provider.components?.[component]?.mode ?? "unavailable";
 }
 
-function modeBadge(mode) {
-  return node("span", MODE_LABELS[mode] ?? mode, mode === "managed" ? "rm-badge rm-badge--accent" : "rm-badge");
-}
-
-function experimentalBadge() {
-  return node("span", "Experimental", "rm-badge rm-badge--accent");
-}
-
-// A short warning for a managed server component that needs a direct root
-// sign-in on a provider whose documented default account is not root. It only
-// informs: nothing here changes a login, authentication or privilege choice.
-// Keep it short enough to share the first line with the Managed badge: a
-// longer note wraps and makes step 1 scroll at 1280 x 720.
-function rootSignInNote(provider, component) {
-  if (provider?.kind !== "managed-vm" || modeOf(provider, component) !== "managed" ||
-      !ROOT_ONLY_COMPONENTS.includes(component)) return null;
-  if (provider.rootLogin === "off-by-default") return "No root sign-in by default.";
-  if (provider.rootLogin === "operator-chosen") return "Root sign-in may be off.";
-  return null;
-}
-
 // Compact cell: one icon per mode (shapes are explained by #hosting-legend),
 // with the mode name as visually hidden text for screen readers.
 function modeMark(mode) {
   const mark = node("span", undefined, "hosting-mark");
   mark.dataset.mode = mode;
-  if (MODE_ICONS[mode]) {
-    const icon = node("span", undefined, `rm-icon rm-icon--${MODE_ICONS[mode]} rm-icon--sm`);
-    icon.setAttribute("aria-hidden", "true");
-    mark.append(icon);
-  }
+  if (MODE_ICONS[mode]) mark.append(glyph(MODE_ICONS[mode], "sm"));
   mark.append(node("span", MODE_LABELS[mode] ?? mode, "rm-visually-hidden"));
   return mark;
 }
@@ -151,52 +122,28 @@ function modeCell(modes) {
   return cell;
 }
 
-function matrixRow(label, modes, { count = 0, selected = false, experimental = false } = {}) {
-  const row = node("tr");
-  row.dataset.selected = String(selected);
-  const heading = node("th");
-  heading.scope = "row";
-  if (selected) heading.append(node("span", "Selected: ", "rm-visually-hidden"));
-  heading.append(node("span", label));
-  if (count > 1) {
-    heading.append(" ", node("span", String(count), "hosting-matrix__count"), node("span", " hosts", "rm-visually-hidden"));
-  }
-  if (experimental) heading.append(" ", experimentalBadge());
-  row.append(heading, ...modes.map(modeCell));
-  return row;
-}
-
-function providersByKind() {
-  const groups = new Map();
-  for (const provider of state.providers) {
-    if (!groups.has(provider.kind)) groups.set(provider.kind, []);
-    groups.get(provider.kind).push(provider);
-  }
-  return groups;
-}
-
-// One row per hosting type keeps the comparison on one screen. The chosen
-// provider gets its own row under its type with its exact availability.
+// One row per hosting type. A type whose hosts differ shows every mode it can have.
 function renderMatrix() {
-  const selectedId = el("hosting-provider").value;
-  const rows = [];
-  for (const [kind, providers] of providersByKind()) {
-    const single = providers.length === 1;
-    const selected = providers.find((provider) => provider.id === selectedId) ?? null;
-    const modes = Object.keys(COMPONENTS).map((component) => {
-      const found = new Set(providers.map((provider) => modeOf(provider, component)));
-      return MODE_ORDER.filter((mode) => found.has(mode));
-    });
-    rows.push(matrixRow(single ? providers[0].label : KIND_LABELS[kind] ?? kind, modes, {
-      count: providers.length,
-      selected: single && Boolean(selected),
-      experimental: providers.every((provider) => !provider.tested),
-    }));
-    if (selected && !single) {
-      rows.push(matrixRow(selected.label, Object.keys(COMPONENTS).map((component) => [modeOf(selected, component)]), { selected: true, experimental: !selected.tested }));
+  const names = Object.values(COMPONENTS).map(([, label]) => {
+    const heading = node("th", label);
+    heading.scope = "col";
+    return heading;
+  });
+  el("hosting-matrix-head").append(...names);
+  el("hosting-matrix").replaceChildren(...Object.entries(KIND_LABELS).map(([kind, label]) => {
+    const providers = state.providers.filter((provider) => provider.kind === kind);
+    const row = node("tr");
+    const heading = node("th", label);
+    heading.scope = "row";
+    if (providers.length > 1) {
+      heading.append(" ", node("span", String(providers.length), "hosting-matrix__count"), node("span", " hosts", "rm-visually-hidden"));
     }
-  }
-  el("hosting-matrix").replaceChildren(...rows);
+    row.append(heading, ...Object.keys(COMPONENTS).map((component) => {
+      const found = new Set(providers.map((provider) => modeOf(provider, component)));
+      return modeCell(MODE_ORDER.filter((mode) => found.has(mode)));
+    }));
+    return row;
+  }));
 }
 
 function renderSources(target, sources) {
@@ -207,79 +154,77 @@ function renderSources(target, sources) {
     link.href = source.url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    const icon = node("span", undefined, "rm-icon rm-icon--external rm-icon--xs");
-    icon.setAttribute("aria-hidden", "true");
-    link.append(icon, node("span", " (opens in a new tab)", "rm-visually-hidden"));
+    link.append(glyph("external", "xs"), node("span", " (opens in a new tab)", "rm-visually-hidden"));
     return link;
   });
   target.replaceChildren(...links);
 }
 
-function renderProvider() {
-  invalidate();
-  const provider = activeProvider();
-  renderMatrix();
-  el("hosting-component").replaceChildren(option("", "Choose what to set up"));
-  el("hosting-component").disabled = !provider;
-  if (provider) {
-    for (const [component, label] of Object.entries(COMPONENTS)) {
-      if (provider.components?.[component]) el("hosting-component").append(option(component, label));
-    }
+// One thing to set up: a link to its guided setup, a button to its files, or a plain line.
+function setupRow(component) {
+  const { provider } = state;
+  const mode = modeOf(provider, component);
+  const [icon, label] = COMPONENTS[component];
+  const route = mode === "managed" && MANAGED_ROUTES[provider.kind]?.[component];
+  const profile = mode === "manual" && state.profiles.find((item) => item.providerId === provider.id && item.component === component);
+  const row = node(route ? "a" : profile ? "button" : "div", undefined, "route-row route-row__head");
+  const tile = node("span", undefined, "rm-icon-tile");
+  tile.setAttribute("aria-hidden", "true");
+  tile.append(glyph(icon));
+  const text = node("span", undefined, "rm-facts__text");
+  text.append(node("strong", label), NOTICES[component] ?? MODE_TEXT[mode]);
+  row.append(tile, text);
+  if (route) {
+    const intent = INTENTS[provider.kind][component];
+    if (intent) row.dataset.wizardIntent = intent;
+    bindWizardNavigation(row, route, token);
   }
-  el("hosting-provider-experimental").hidden = !provider || provider.tested === true;
-  el("hosting-hint").textContent = provider
-    ? `${provider.sshHint} Catalog reviewed ${provider.reviewedOn}; runtime NOT-RUN.`
-    : "Choose hosting to see what it supports.";
-  renderSources(el("hosting-sources"), provider?.sources ?? []);
-  renderComponent();
+  if (profile) {
+    row.type = "button";
+    row.addEventListener("click", () => openDetails(profile));
+  }
+  if (route || profile) row.append(glyph("chevron-right", "sm"));
+  return row;
 }
 
-function renderComponent() {
+// Root signs in to every managed setup on a server except the local model. This only informs:
+// nothing here changes a login, authentication or privilege choice.
+const ROOT_NOTES = Object.freeze({
+  "off-by-default": "This host turns root sign-in off by default. Without it, only the local model works.",
+  "operator-chosen": "Root sign-in may be off here. Without it, only the local model works.",
+});
+
+function openProvider(provider) {
   invalidate();
-  const provider = activeProvider();
-  const component = el("hosting-component").value;
-  const capability = provider?.components?.[component];
-  const profile = activeProfile();
-  el("hosting-claude-details").hidden = component !== "claude";
-  el("hosting-claude-details").open = false;
-  if (capability) {
-    const rootNote = rootSignInNote(provider, component);
-    el("hosting-capability").replaceChildren(modeBadge(capability.mode), " ",
-      ...(rootNote ? [node("strong", rootNote, "hosting-capability__root"), " "] : []),
-      node("span", capability.note));
-  } else {
-    el("hosting-capability").textContent = "Choose what to set up to see what's available.";
-  }
-  const route = provider && MANAGED_ROUTES[provider.kind]?.[component];
-  const oldLink = el("hosting-managed-link");
-  const managedLink = oldLink.cloneNode(false);
-  oldLink.replaceWith(managedLink);
-  managedLink.hidden = !(capability?.mode === "managed" && route);
-  if (!managedLink.hidden) {
-    bindWizardNavigation(managedLink, route, token);
-    managedLink.textContent = "Open managed setup";
-  }
-  el("hosting-continue").hidden = !managedLink.hidden;
-  el("hosting-model-wrap").hidden = !(profile && component === "model");
-  el("hosting-model").disabled = el("hosting-model-wrap").hidden;
-  el("hosting-model").required = !el("hosting-model-wrap").hidden;
-  el("hosting-model").replaceChildren(
-    option("", "Choose an approved model"),
-    ...state.models.map((model) => option(model.id, `${model.label} · ${model.quantization}`)),
-  );
-  el("hosting-inputs").replaceChildren(...(profile?.fields ?? []).map(renderField));
-  el("hosting-no-inputs").hidden = !profile || profile.fields.length > 0 || component === "model";
-  el("hosting-limits").textContent = profile
-    ? "Check provider access, private routing, resources, storage, and your existing n8n connection before using these files."
-    : capability?.mode === "managed"
-      ? provider.kind === "managed-vm"
-        ? "Open setup to verify the server fingerprint (its identity) before connecting, then confirm the exact plan before any remote writes."
-        : "Open local setup to review the plan and confirm before any changes."
-      : capability
-        ? "No complete manual plan is available for this route."
-        : "";
-  el("hosting-generate").disabled = !profile;
-  el("hosting-continue").disabled = !profile;
+  state.provider = provider;
+  state.profile = null;
+  const offered = Object.keys(COMPONENTS).filter((component) => modeOf(provider, component) !== "unavailable");
+  const missing = Object.keys(COMPONENTS).filter((component) => provider.components?.[component]?.mode === "unavailable");
+  el("setup-provider").textContent = provider.label;
+  el("setup-experimental").hidden = provider.tested === true;
+  el("setup-root-text").textContent = ROOT_NOTES[provider.rootLogin] ?? "";
+  el("setup-root").hidden = !ROOT_NOTES[provider.rootLogin];
+  el("setup-rows").replaceChildren(...offered.map(setupRow));
+  el("setup-missing").textContent = missing.length ? `Not possible here: ${missing.map((component) => COMPONENTS[component][1]).join(", ")}.` : "";
+  el("setup-notes").open = false;
+  el("setup-hint").textContent = `${provider.sshHint} Catalog reviewed ${provider.reviewedOn}; runtime NOT-RUN.`;
+  appendFacts(el("setup-capabilities"), [...offered, ...missing].map((component) => [COMPONENTS[component][1], provider.components[component].note]));
+  el("setup-claude").hidden = !offered.includes("claude");
+  renderSources(el("setup-sources"), provider.sources ?? []);
+  showView("setup");
+}
+
+function openDetails(profile) {
+  invalidate();
+  state.profile = profile;
+  const model = profile.component === "model";
+  el("hosting-model-wrap").hidden = !model;
+  el("hosting-model").disabled = !model;
+  el("hosting-model").required = model;
+  el("hosting-model").replaceChildren(option("", "Choose a model"), ...state.models.map(({ id, label, quantization }) => option(id, `${label} · ${quantization}`)));
+  el("hosting-inputs").replaceChildren(...profile.fields.map(renderField));
+  el("hosting-no-inputs").hidden = model || profile.fields.length > 0;
+  showView("details");
 }
 
 function renderField(field, index) {
@@ -342,11 +287,7 @@ function appendList(id, items) {
 }
 
 function appendFacts(target, entries) {
-  target.replaceChildren(...entries.flatMap(([name, value]) => {
-    const description = node("dd");
-    description.append(...[value].flat());
-    return [node("dt", name), description];
-  }));
+  target.replaceChildren(...entries.flatMap(([name, value]) => [node("dt", name), node("dd", value)]));
 }
 
 function validFile(file) {
@@ -394,12 +335,9 @@ function renderPlan(plan, request) {
   }
   state.plan = plan;
   el("hosting-review-details").open = false;
-  el("hosting-reviewed-on").textContent = `Catalog reviewed ${plan.reviewedOn}. Live deployment: NOT-RUN.`;
-  const provider = activeProvider();
-  appendFacts(el("hosting-review-facts"), [
-    ["Provider", provider.tested ? provider.label : [provider.label, " ", experimentalBadge()]], ["Resource name", plan.resourceName],
-    ["Verification", "Not live tested"], ["Files", `${plan.files.length} individually downloadable files`],
-  ]);
+  el("review-provider").textContent = state.provider.label;
+  el("review-files").textContent = `${plan.files.length} files for ${COMPONENTS[plan.component][1]}. Not tested live.`;
+  el("hosting-reviewed-on").textContent = `Catalog reviewed ${plan.reviewedOn}. Live deployment: NOT-RUN. Resource name: ${plan.resourceName}.`;
   appendList("hosting-requirements", plan.requirements);
   appendList("hosting-limitations", plan.limitations);
   appendList("hosting-steps", plan.steps);
@@ -420,21 +358,23 @@ function renderPlan(plan, request) {
   showView("review");
 }
 
-el("hosting-provider").addEventListener("change", renderProvider);
-el("hosting-component").addEventListener("change", renderComponent);
+for (const button of document.querySelectorAll("[data-provider]")) {
+  button.addEventListener("click", () => openProvider(state.providers.find(({ id }) => id === button.dataset.provider)));
+}
+for (const button of document.querySelectorAll("[data-choose]")) {
+  const select = document.querySelector(`[data-kind="${button.dataset.choose}"]`);
+  button.addEventListener("click", () => openProvider(state.providers.find(({ id }) => id === select.value)));
+}
 el("hosting-model").addEventListener("change", invalidate);
 el("hosting-inputs").addEventListener("input", invalidate);
 el("hosting-inputs").addEventListener("change", invalidate);
-
-el("hosting-continue").addEventListener("click", () => {
-  if (activeProfile()) showView("details");
-});
-el("hosting-details-back").addEventListener("click", () => { invalidate(); showView("choose"); });
-el("hosting-review-back").addEventListener("click", () => showView("details"));
+el("setup-back").addEventListener("click", () => showView("choose"));
+el("details-back").addEventListener("click", () => { invalidate(); showView("setup"); });
+el("review-back").addEventListener("click", () => showView("details"));
 el("hosting-download-bundle").addEventListener("click", downloadBundle);
 el("hosting-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const profile = activeProfile();
+  const { profile } = state;
   if (!token || !profile || state.requestPending || !el("hosting-form").reportValidity()) return;
   invalidate();
   const generation = state.generation;
@@ -447,13 +387,13 @@ el("hosting-form").addEventListener("submit", async (event) => {
   };
   state.requestPending = true;
   el("hosting-generate").disabled = true;
-  el("hosting-status").textContent = "Preparing your plan locally. No server or provider is contacted…";
+  el("hosting-status").textContent = "Making your files on this computer. No server or provider is contacted.";
   try {
     const response = await fetch("/api/hosting/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Setup-Token": token },
       body: JSON.stringify(request),
-    });
+    }).catch(() => { throw relmioEnded(); });
     const plan = await response.json().catch(() => null);
     if (!response.ok) {
       const rejected = "The provider plan was rejected. Check the selected fields and try again.";
@@ -464,24 +404,21 @@ el("hosting-form").addEventListener("submit", async (event) => {
     }
     if (generation !== state.generation) return;
     renderPlan(plan, request);
-    el("hosting-status").textContent = "Plan ready. No server or provider was contacted.";
+    el("hosting-status").textContent = "Your files are ready. No server or provider was contacted.";
   } catch (failure) {
     if (generation === state.generation) error(failure);
   } finally {
     if (generation === state.generation) {
       state.requestPending = false;
-      el("hosting-generate").disabled = !activeProfile();
+      el("hosting-generate").disabled = false;
     }
   }
 });
 
 async function loadCatalog() {
-  if (!token) {
-    el("hosting-status").textContent = "Open this page from the current Relmio session.";
-    return;
-  }
   try {
-    const response = await fetch("/api/hosting/providers", { headers: { "X-Setup-Token": token } });
+    if (!token) throw lostSession();
+    const response = await fetch("/api/hosting/providers", { headers: { "X-Setup-Token": token } }).catch(() => { throw relmioEnded(); });
     const catalog = await response.json().catch(() => null);
     if (!response.ok) throw wizardApiError(catalog, response.status);
     if (!Array.isArray(catalog?.providers) || !Array.isArray(catalog.profiles) || !Array.isArray(catalog.models)) {
@@ -490,22 +427,18 @@ async function loadCatalog() {
     state.providers = catalog.providers;
     state.profiles = catalog.profiles;
     state.models = catalog.models;
-    el("hosting-provider").replaceChildren(option("", "Choose hosting"),
-      ...Array.from(providersByKind(), ([kind, providers]) => {
-        const group = node("optgroup");
-        group.label = KIND_LABELS[kind] ?? kind;
-        group.append(...providers.map((provider) => option(provider.id, provider.label)));
-        return group;
-      }));
-    el("hosting-provider").disabled = false;
-    // Hostinger KVM VPS is the tested VPS route, so it starts selected; any other choice stays one click away.
-    if (state.providers.some((provider) => provider.id === "hostinger")) el("hosting-provider").value = "hostinger";
-    renderProvider();
-    el("hosting-status").textContent = activeProvider() ? "Choose what to set up." : "Choose hosting and what to set up.";
+    renderMatrix();
+    // The tested products have rows of their own.
+    for (const select of document.querySelectorAll("[data-kind]")) {
+      select.replaceChildren(...state.providers.filter(({ kind, tested }) => kind === select.dataset.kind && !tested).map(({ id, label }) => option(id, label)));
+    }
+    for (const control of el("hosting-choose").querySelectorAll("button, select")) control.disabled = false;
+    el("hosting-status").textContent = "Choose where n8n runs.";
   } catch (failure) {
-    el("hosting-status").textContent = "Catalog unavailable; no plan can be generated.";
-    // One plain sentence on screen; the guide still gets the status and code.
-    failure.message = "The authenticated hosting catalog could not be loaded. Reopen this page from Relmio.";
+    el("hosting-status").textContent = "Hosting options are unavailable.";
+    // One plain sentence on screen; the guide still gets the status and code. A lost page or an
+    // ended Relmio (401) already says so in one.
+    if (failure.status !== 401) failure.message = "The hosting options could not be loaded. Reopen this page from Relmio.";
     error(failure);
   }
 }

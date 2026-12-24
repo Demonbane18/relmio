@@ -151,14 +151,13 @@ including actions they take "through tools, browsers, or connected systems".
 
 ## Requirements
 
-- The latest Relmio and Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1
-  or newer). The browser wizard's VPS route,
-  including **Claude on my server**, and **Hosting options** are not limited
-  to macOS and Linux. The Claude companion on this computer, and the
-  `relmio claude` commands including `relmio claude companion login`, run on
-  macOS or Linux only. Relmio refuses those commands on other systems. The
-  companion on this computer is unavailable on native Windows. The VPS Claude
-  page is untested on Windows.
+- The latest Relmio and Node.js 24 (24.24.0 or newer) or Node.js 26 (26.15.1 or
+  newer). The browser wizard's VPS route, including Claude there, and **Hosting
+  options** are not limited to macOS and Linux. The Claude companion on this
+  computer, and the `relmio claude` commands including `relmio claude companion
+  login`, run on macOS or Linux only. Relmio refuses those commands on other
+  systems. The companion on this computer is unavailable on native Windows. The
+  VPS Claude page is untested on Windows.
 - Claude Code 2.1.352 exactly, from Anthropic. For native n8n you install it
   yourself with Anthropic's
   [installer for a specific version](https://code.claude.com/docs/en/setup#install-a-specific-version).
@@ -174,7 +173,7 @@ including actions they take "through tools, browsers, or connected systems".
   n8n uses, and an `amd64` or `arm64` host. The build downloads the Node image,
   Debian packages and the Claude Code binary, and checks the binary's official
   SHA256. The VPS wizard also needs a direct root (UID 0) SSH login.
-  **Passwordless sudo -n (model only)** cannot manage Claude.
+  Passwordless `sudo -n` cannot manage Claude.
 
 ## How it works
 
@@ -220,8 +219,8 @@ You can still check status, sign out of a running companion or remove it.
 Renewing an approval does not update the binary. Give n8n the new key after
 any companion replacement.
 
-- **VPS:** Open **Manage companion and login storage** and choose **Replace
-  companion and key**. This keeps the login volume.
+- **VPS:** Connect to the server. The page says **Claude needs a security
+  update**. Press **Update**. This keeps the login volume.
 - **Local Docker:** Before confirming removal, select **Keep my Claude sign-in
   for a reinstall** if you want to keep the login volume. Then remove the
   companion and set it up again.
@@ -234,12 +233,12 @@ any companion replacement.
 ## Set up in the browser wizard
 
 The wizard sets up the Docker companion on a VPS or on this computer. Both
-flows are marked **Experimental** and **Official sign-in**. Native n8n is not
+flows are marked **Experimental** and show the policy warning. Native n8n is not
 covered: it keeps the [command-line setup](#native-n8n-on-the-same-computer).
 
-The wizard checks the server, Docker and n8n, shows the pinned Claude Code
-version and its official SHA256, asks the four review questions and shows the
-exact plan. Only after a separate final confirmation does it write files, build
+The wizard checks the server, Docker and n8n, asks for the four checks and shows
+the exact plan. The pinned Claude Code version and its official SHA256 are under
+**Details**. Only after a separate final confirmation does it write files, build
 the companion and start it. It then shows your n8n key once, checks sign-in and
 model listing, and handles approval renewal, sign-out and removal.
 
@@ -258,39 +257,42 @@ The VPS wizard needs a Linux host with GNU coreutils, including `stat -c`,
 and `mv -fT` for private approval-file replacement. BSD/macOS command forms
 are not supported on the VPS.
 
-1. Run `relmio vps` and choose **Claude on my server**. From the screen for a
-   detected n8n you can instead choose **Claude** under **Other companions**,
-   which keeps the SSH connection you already verified.
-2. Enter the server address and SSH port. Compare the SSH fingerprint with one
-   you trust and confirm it. Then enter the username (normally `root`) and
-   choose a password or **Local SSH agent**.
-3. Pick the running n8n container and the Docker network it uses. The page
-   reports the companion as not installed, a manual installation (made with the
-   commands below), installed by the wizard, or unrecognized. Relmio changes
-   only a companion it recognizes as its own or as a manual one, and refuses
-   an unrecognized one without changing anything.
-4. Review Claude use. The page shows the pinned Claude Code version and the
-   official SHA256 for the server's architecture. It reads the architecture
-   with `uname -m`: `x86_64` becomes `amd64`, `aarch64` or `arm64` becomes
-   `arm64`, and anything else is refused. Choose the models (Sonnet 5.6 is
-   preselected; Haiku 5.5, Opus 5.6 and the 5.5 versions are optional; Fable
-   is refused). The pinned Claude Code runs the 5.6 models at high effort,
-   which uses more of your plan than the 5.5 models at medium effort. Then
-   complete all four checks. They start unchecked. Review the companion's
-   managed Claude Code settings, hooks, helpers and MCP servers. Stop if any
-   can run commands, add tools or change sign-in or models. Use only your own
-   plan and keep extra usage off. Anthropic has not confirmed this use is
-   allowed and access may stop. Ticking the box records your technical
-   review and awareness of that risk, not permission from Anthropic.
-5. Read the plan and confirm it. The plan lists the install folder, endpoint,
-   architecture, models and approval expiry. It states that n8n is not changed
-   or restarted and that no port is published. Relmio then writes to
+1. Run `relmio vps` and choose **On my server**, **Claude**, then **With my
+   Claude plan**. If you are already connected for ChatGPT, open **Manage**,
+   **Server** and choose **Claude** there, which keeps the SSH connection you
+   already verified.
+2. **Connect your server.** Type the **Server address** and press **Continue**.
+   Compare the SSH fingerprint with one you trust and tick **The codes match.
+   This is my server.** Then type the password and press **Connect**. The SSH
+   port, the sign-in name (normally `root`) and **Local SSH agent** are under
+   **More options**.
+3. **Found your n8n** shows the n8n container and Docker network Relmio picked.
+   **Change** lets you pick others. Press **Continue**. If Claude is here
+   already, the page says so instead: **An earlier setup was found** (made with
+   the commands below), **Relmio is working**, or **Relmio can't manage this
+   setup**. Relmio changes only a companion it recognizes as its own or as a
+   manual one, and refuses an unrecognized one without changing anything.
+4. **Use your Claude plan.** **Details** shows the pinned Claude Code version
+   and the official SHA256 for the server's architecture. Relmio reads the
+   architecture with `uname -m`: `x86_64` becomes `amd64`, `aarch64` or `arm64`
+   becomes `arm64`, and anything else is refused. **Change** lets you choose the
+   models (Sonnet 5.6 is preselected; Haiku 5.5, Opus 5.6 and the 5.5 versions
+   are optional; Fable is refused). The pinned Claude Code runs the 5.6 models
+   at high effort, which uses more of your plan than the 5.5 models at medium
+   effort. Then complete all four checks. They start unchecked. Review the
+   companion's managed Claude Code settings, hooks, helpers and MCP servers.
+   Stop if any can run commands, add tools or change sign-in or models. Use only
+   your own plan and keep extra usage off. Anthropic has not confirmed this use
+   is allowed and access may stop. Ticking the box records your technical review
+   and awareness of that risk, not permission from Anthropic.
+5. **Ready to install.** **Details** lists the install folder, endpoint,
+   Claude Code version, models and approval expiry. It states that n8n is not
+   changed or restarted and that no port is published. Tick **My n8n workflows
+   may use my Claude plan** and press **Install**. Relmio then writes to
    `/docker/n8n-openai-oauth/claude`, builds the companion and starts
    `relmio-claude` on n8n's network.
-6. Copy the Relmio key. It is shown once, after an install or replacement.
-   The server keeps only its SHA256.
-7. Run the sign-in command in your own terminal. The wizard builds it from the
-   host and port you verified:
+6. **Sign in to Claude.** Copy the command and run it in your own terminal. The
+   wizard builds it from the host and port you verified:
 
    ```sh
    ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh
@@ -303,51 +305,56 @@ are not supported on the VPS.
    version formats that status with Node inside the companion, so the server
    needs `sh` and `docker`, not `python3`. A `login.sh` left by an older
    install still needs `python3` until you replace or reinstall it.
-8. In the wizard, choose **Check sign-in**. It is ready when it shows
+7. Back in the wizard, press **Check sign-in**. It goes on when Claude reports
    `loggedIn: true` and `authMethod: "claude.ai"`.
-9. Follow **In n8n** for the credential and node fields, also listed under
-   [Configure n8n](#configure-n8n). Then enter your saved Relmio key and choose
+8. **Now connect n8n.** Copy the Relmio key. It is shown once, after an install
+   or a new key. The server keeps only its SHA256. Follow the steps for the
+   credential and node fields, also listed under [Configure
+   n8n](#configure-n8n).
+9. To check the key, open **Details**, enter your saved Relmio key and press
    **Check models**. That lists the approved models without sending a Claude
    prompt, so it does not prove your login. The key reaches the check on
    standard input inside the container, never in a command line.
 
-Open **Manage companion and login storage** later for these actions. Each one
-shows a plan and needs a final confirmation:
+Press **Manage** later for these actions. Each one shows what it does and needs
+a final confirmation:
 
-- **Renew approval** asks the four review questions again, rewrites only
-  `launch.json` and restarts only `relmio-claude`. While the companion runs it
-  first checks that Claude is signed in to a claude.ai plan. A companion that
-  is not running, for example one that could not restart after its approval
-  expired, cannot answer that check, so your four answers are the only check.
-- **Replace companion and key** writes a fresh companion and a new n8n key and
-  keeps the Claude login volume. It also repairs an incomplete installation and
-  takes over a manual installation made with `relmio claude companion prepare`.
-  The old bundle's `n8n-api-key.txt` is deleted. It needs the four questions.
-- **Sign out** runs `claude auth logout` inside the companion and confirms that
-  status reports signed out. The companion keeps running, and prompts fail
-  with `login_required` until you sign in again.
-- **Remove companion** deletes the container, the login volume (which signs
-  Claude out) and the bundle files. It leaves n8n, its network and Docker's
-  image cache alone.
+- **Renew approval**, under **Approval**, asks for the four checks again,
+  rewrites only `launch.json` and restarts only `relmio-claude`. While the
+  companion runs it first checks that Claude is signed in to a claude.ai plan. A
+  companion that is not running, for example one that could not restart after
+  its approval expired, cannot answer that check, so your four answers are the
+  only check.
+- **Make a new key**, under **New key**, writes a fresh companion and a new n8n
+  key and keeps the Claude login volume. **Update** and **Take over** do the
+  same for a companion that needs a security update and for a manual
+  installation made with `relmio claude companion prepare`. The old bundle's
+  `n8n-api-key.txt` is deleted. It needs the four questions.
+- **Sign out**, under **Claude sign-in**, runs `claude auth logout` inside the
+  companion and confirms that status reports signed out. The companion keeps
+  running, and prompts fail with `login_required` until you sign in again.
+- **Remove** deletes the container, the login volume (which signs Claude out)
+  and the bundle files. It leaves n8n, its network and Docker's image cache
+  alone.
 
 ### Claude on this computer
 
 This flow needs macOS or Linux with n8n in local Docker. It is unavailable on
 native Windows. Native n8n uses the command-line setup.
 
-1. Run `relmio local`, choose **Add connection**, then **Claude for n8n**. For
-   an n8n stack that Relmio created, **Add Claude** in the stack's add-ons does
-   the same.
-2. Enter the model IDs (one to eight, separated by commas; the three 5.5 models
-   by default; Fable is refused), then pick the n8n container and its Docker
-   network.
-3. Review Claude use, then the plan. The first stage shows Claude Code
-   2.1.352, the architecture that `docker info` reports, the official SHA256
-   and the four review questions. The questions start unchecked. Continue
-   only after all four are checked. The plan then lists the models, Claude
-   Code version and SHA256, and waits for a separate final confirmation.
-   Relmio builds `relmio-claude` in `~/.relmio/local/n8n-claude-oauth`, joins
-   n8n's network and publishes no port. It does not restart n8n.
+1. Run `relmio local` and choose **Claude**, then **With my Claude plan**. If
+   something is installed already, press **Add an AI** first. Relmio finds your
+   n8n by itself.
+2. **Check four things yourself.** All four boxes start unchecked. Continue
+   only after all four are checked. **Details** shows Claude Code
+   2.1.352, the architecture that `docker info` reports and the official SHA256.
+3. **Ready to install** waits for a separate final confirmation. Press
+   **Change** for another n8n. **More options** there holds the Docker network
+   and the **Claude model IDs** (one to eight, separated by commas; Haiku 5.5,
+   Sonnet 5.6 and Opus 5.6 by default; Fable is refused). **Details** lists the
+   models, Claude Code version and SHA256. Press **Install**. Relmio builds
+   `relmio-claude` in `~/.relmio/local/n8n-claude-oauth`, joins n8n's network
+   and publishes no port. It does not restart n8n.
 4. Copy the one-time n8n key. For an n8n that Relmio created, it also tries to
    add an OpenAI credential named **Relmio Claude**. For any other n8n you
    enter the key yourself.
@@ -367,23 +374,24 @@ native Windows. Native n8n uses the command-line setup.
    Relmio's checked local Docker context, gives up after 15 minutes and prints
    only the filtered status afterward. Paste the code in that terminal, not in
    the browser.
-6. In the wizard, choose **Check sign-in**, then **Check models** with your
-   saved key. As on a VPS, neither proves model access.
+6. On Home, open **Manage** for Claude. Under **Claude sign-in** press **Check
+   sign-in**. Under **Models** enter your saved key and press **Check models**.
+   As on a VPS, neither proves model access.
 
-The management panel offers **Renew approval** (four questions again),
-**Sign out** and **Remove Claude**. **Manage Claude** also shows the
-companion's runtime: Running, Starting, Restarting, Unhealthy or Stopped.
-**Starting. The first check takes about a minute.** is normal after an
-install, a renewal or a Docker restart. The row is Healthy only when the
-runtime is running, approval is current and no replacement is needed.
-Restarting or Unhealthy points at `docker logs relmio-claude` and, when the logs show
-`account_locked`, at
-[Shutdown and account-lock recovery](claude-native-prompt.md#shutdown-and-account-lock-recovery).
-Relmio does not clear that lock. Removal deletes the companion, its image
-and its managed files. n8n and its network stay. **Keep my Claude sign-in
-for a reinstall** is off until you tick it. Ticked, removal leaves the login
-volume, including any account lock in it. Keeping the sign-in does not clear
-the lock, and adding the companion again with that volume still does not.
+**Manage** also offers **Your checks** (the four checks again, then **Renew**),
+**Sign out** and **Remove**. The row on Home shows the companion's runtime:
+**Running, sign-in not checked**, **Starting, about a minute**, **Keeps
+stopping**, **Not answering** or **Stopped**. Starting is normal after an
+install, a renewal or a Docker restart. The row says that it runs only when the
+runtime is running, approval is current and no replacement is needed. **Get help** points at `docker logs
+relmio-claude` and, when the logs show `account_locked`, at [Shutdown and
+account-lock
+recovery](claude-native-prompt.md#shutdown-and-account-lock-recovery). Relmio
+does not clear that lock. Removal deletes the companion, its image and its
+managed files. n8n and its network stay. **Keep my Claude sign-in for a
+reinstall** is off until you tick it. Ticked, removal leaves the login volume,
+including any account lock in it. Keeping the sign-in does not clear the lock,
+and adding the companion again with that volume still does not.
 
 Only one companion named `relmio-claude` can exist on a Docker host. The local
 wizard does not take over a companion made with the commands: it stops and asks
@@ -391,8 +399,8 @@ you to remove that one yourself from its original bundle folder first. Removing
 its login volume signs Claude out, and its old image has to go too. Relmio
 changes nothing in that case.
 
-Every renewal lasts 7 days minus 1 hour. The wizard shows the expiry and
-**Renew approval** until it passes. See [Troubleshooting](troubleshooting.md)
+Every renewal lasts 7 days minus 1 hour. The wizard shows when it ends. After
+that, it asks you to renew. See [Troubleshooting](troubleshooting.md)
 for errors, and [Security](security.md#claude-companion-custody) for what the
 Docker host can read.
 
@@ -490,7 +498,7 @@ its port or put it behind ngrok, a tunnel or a public proxy.
    connect, and confirm the writes before you copy anything.
 
    The VPS wizard lists a companion placed here as a manual installation.
-   **Replace companion and key** can take it over and keeps its Claude login.
+   **Take over** makes it the wizard's own and keeps its Claude login.
 
 3. In that folder on the Docker host, as root, build, start and sign in.
    A non-root Docker administrator cannot open the new mode-`0700` parent

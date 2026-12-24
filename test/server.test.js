@@ -314,15 +314,11 @@ test("wizard serves shared UI assets and accessible chat and progress markup", a
     assert.notEqual(html, "", page);
     assert.doesNotMatch(html, /__RELMIO_PACKAGE_VERSION__/u, `${page} keeps the version placeholder`);
     if (["/", "/local", "/assistant"].includes(page)) {
-      const progress = html.match(/<[^>]+\bid="operation-progress"[^>]*>/u)?.[0] ?? "";
-      assert.deepEqual(
-        Object.fromEntries([...progress.matchAll(/\b(role|aria-live|aria-atomic)="([^"]*)"/gu)]
-          .map(([, name, value]) => [name, value])),
-        { role: "status", "aria-live": "polite", "aria-atomic": "false" },
-        page,
-      );
+      // The local page moves the focus to the title of a running step, so only its text line is a live region.
+      const live = html.match(new RegExp(`<[^>]+\\bid="${page === "/local" ? "operation-text" : "operation-progress"}"[^>]*>`, "u"))?.[0] ?? "";
+      assert.match(live, /\brole="status"/u, page);
       const bars = [...html.matchAll(/<[^>]+\brole="progressbar"[^>]*>/gu)];
-      assert.equal(bars.length, page === "/local" ? 2 : 1, page);
+      assert.equal(bars.length, page === "/local" ? 3 : 1, page);
       for (const [bar] of bars) assert.doesNotMatch(bar, /\baria-value(?:now|min|max)=/u, page);
     }
     if (page === "/local") {

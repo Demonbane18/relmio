@@ -162,6 +162,7 @@ test("local Claude install, filtered status, renewal, sign-out and removal stay 
   const status = await getLocalN8nClaudeStatus(f.dependencies);
   assert.equal(status.state, "healthy");
   assert.equal(status.snapshot.securityRebuild, undefined);
+  assert.deepEqual([status.snapshot.version, status.snapshot.executableSha256], [plan().version, plan().executableSha256], "a renewal names the release that is installed");
   assert.equal(JSON.stringify(status).includes(result.clientKey), false);
   assert.equal(f.calls.slice(before).some(spec => ["run", "exec", "up", "restart"].includes(spec.args[0])), false);
   assert.deepEqual(await getLocalN8nClaudeAuthStatus({}, f.dependencies), { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro" });
@@ -255,6 +256,7 @@ test("Claude companions from earlier releases keep status, sign-out and removal 
   const status = await getLocalN8nClaudeStatus(f.dependencies);
   assert.equal(status.managed, true);
   assert.equal(status.snapshot.canRemove, true);
+  assert.equal(status.snapshot.version, "2.1.317");
   assert.deepEqual(status.snapshot.securityRebuild, ["claude-code"]);
   for (const attempt of [
     () => changeLocalN8nClaude({ action: "renew", confirmed: true, review: REVIEW }, f.dependencies),

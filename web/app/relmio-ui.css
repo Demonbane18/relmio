@@ -213,6 +213,23 @@
   --rm-icon-arrow-up-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10v10'/%3E%3Cpath d='M7 17 17 7'/%3E%3C/svg%3E");
   --rm-icon-log-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 17 5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3C/svg%3E");
   --rm-icon-settings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+  --rm-icon-workflow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='8' height='8' x='3' y='3' rx='2'/%3E%3Cpath d='M7 11v4a2 2 0 0 0 2 2h4'/%3E%3Crect width='8' height='8' x='13' y='13' rx='2'/%3E%3C/svg%3E");
+  --rm-icon-cpu: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20v2'/%3E%3Cpath d='M12 2v2'/%3E%3Cpath d='M17 20v2'/%3E%3Cpath d='M17 2v2'/%3E%3Cpath d='M2 12h2'/%3E%3Cpath d='M2 17h2'/%3E%3Cpath d='M2 7h2'/%3E%3Cpath d='M20 12h2'/%3E%3Cpath d='M20 17h2'/%3E%3Cpath d='M20 7h2'/%3E%3Cpath d='M7 20v2'/%3E%3Cpath d='M7 2v2'/%3E%3Crect x='4' y='4' width='16' height='16' rx='2'/%3E%3Crect x='8' y='8' width='8' height='8' rx='1'/%3E%3C/svg%3E");
+  --rm-icon-sparkle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z'/%3E%3C/svg%3E");
+  --rm-icon-orbit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.341 6.484A10 10 0 0 1 10.266 21.85'/%3E%3Cpath d='M3.659 17.516A10 10 0 0 1 13.74 2.152'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Ccircle cx='19' cy='5' r='2'/%3E%3Ccircle cx='5' cy='19' r='2'/%3E%3C/svg%3E");
+  --rm-icon-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E");
+  --rm-icon-gauge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 14 4-4'/%3E%3Cpath d='M3.34 19a10 10 0 1 1 17.32 0'/%3E%3C/svg%3E");
+  --rm-icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E");
+  --rm-icon-pause: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='3' width='5' height='18' rx='1'/%3E%3Crect x='5' y='3' width='5' height='18' rx='1'/%3E%3C/svg%3E");
+  --rm-icon-play: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z'/%3E%3C/svg%3E");
+  --rm-icon-power: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.77.04'/%3E%3C/svg%3E");
+  --rm-icon-wrench: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z'/%3E%3C/svg%3E");
+  --rm-icon-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='M12 5v14'/%3E%3C/svg%3E");
+  --rm-icon-globe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E");
+  --rm-icon-package: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z'/%3E%3Cpath d='M12 22V12'/%3E%3Cpolyline points='3.29 7 12 12 20.71 7'/%3E%3Cpath d='m7.5 4.27 9 5.15'/%3E%3C/svg%3E");
+  --rm-icon-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
+  --rm-icon-trash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 11v6'/%3E%3Cpath d='M14 11v6'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3C/svg%3E");
+  --rm-icon-log-in: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10 17 5-5-5-5'/%3E%3Cpath d='M15 12H3'/%3E%3Cpath d='M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'/%3E%3C/svg%3E");
   --rm-icon-github: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.04 1.77 2.72 1.26 3.38.96.1-.75.4-1.26.73-1.55-2.57-.29-5.28-1.29-5.28-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.71 5.4-5.29 5.69.42.36.79 1.06.79 2.14v3.17c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .7Z'/%3E%3C/svg%3E");
 }
 
@@ -876,6 +893,10 @@ button.rm-menu__link {
   font-weight: 650;
 }
 
+.rm-stepper__marker > .rm-icon {
+  --rm-icon-size: 0.9375rem;
+}
+
 .rm-stepper__label {
   min-width: 0;
   font-style: normal;
@@ -901,6 +922,11 @@ button.rm-menu__link {
   border-color: var(--rm-accent-line);
   background: var(--rm-accent-soft);
   color: transparent;
+}
+
+/* The check replaces the step's own icon, also in forced colors. */
+.rm-stepper__item[data-state="done"] .rm-stepper__marker > .rm-icon {
+  display: none;
 }
 
 .rm-stepper__item[data-state="done"] .rm-stepper__marker::after {
@@ -1139,6 +1165,12 @@ button.rm-menu__link {
   --rm-button-hover: var(--rm-accent-hover);
 
   box-shadow: var(--rm-shadow-sm);
+}
+
+@media (pointer: coarse) {
+  .rm-button--primary {
+    min-height: 2.75rem;
+  }
 }
 
 .rm-button--primary:active {
@@ -1555,6 +1587,234 @@ a.rm-chip:hover {
   mask: var(--rm-icon-list-checks) center / contain no-repeat;
 }
 
+/* Stage: the middle of a wizard panel. One question or one answer, centered, with
+   room around it. --wide holds a row of tiles. */
+.rm-stage {
+  display: grid;
+  align-content: center;
+  gap: var(--rm-space-5);
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 42rem;
+  margin-inline: auto;
+}
+
+.rm-stage--wide {
+  max-width: 60rem;
+}
+
+/* In a narrow desktop window the text of a wide stage wraps more, so its gaps are tighter. */
+@media (min-width: 64rem) and (max-width: 79.99rem) {
+  .rm-panel__body:has(> .rm-stage--wide) {
+    padding-block: var(--rm-space-4) 0;
+  }
+
+  .rm-stage--wide {
+    gap: var(--rm-space-3);
+  }
+}
+
+/* The server form asks one thing at a time. bindSshStages in ssh-form.js sets the
+   stage: address, identity, login or retry. */
+[data-ssh-stage]:not([data-ssh-stage="login"]) [data-ssh-part="login"] {
+  display: none;
+}
+
+/* Tile: one answer to the question in the title. A large icon, a short name and
+   at most one short line. Put tiles in .rm-tiles. */
+.rm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  gap: var(--rm-space-4);
+}
+
+.rm-choice--tile {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.25rem;
+  padding: var(--rm-space-5);
+  border-radius: var(--rm-radius-xl);
+}
+
+.rm-choice--tile > * {
+  grid-row: auto;
+  grid-column: 1;
+}
+
+.rm-choice--tile .rm-choice__icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: var(--rm-space-3);
+  border-radius: var(--rm-radius-lg);
+
+  --rm-icon-size: 1.75rem;
+}
+
+.rm-choice--tile .rm-choice__title {
+  font-size: var(--rm-text-lg);
+}
+
+/* A soft square behind an icon. data-tone on it, or on the fact or state around it,
+   picks the color; the text beside it carries the meaning. */
+.rm-icon-tile {
+  --rm-tone: var(--rm-accent-ink);
+  --rm-tone-soft: var(--rm-surface-muted);
+
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--rm-radius-md);
+  background: var(--rm-tone-soft);
+  color: var(--rm-tone);
+}
+
+.rm-icon-tile[data-tone="success"],
+[data-tone="success"] > .rm-icon-tile {
+  --rm-tone: var(--rm-success);
+  --rm-tone-soft: var(--rm-success-soft);
+}
+
+.rm-icon-tile[data-tone="warning"],
+[data-tone="warning"] > .rm-icon-tile {
+  --rm-tone: var(--rm-warning);
+  --rm-tone-soft: var(--rm-warning-soft);
+}
+
+.rm-icon-tile[data-tone="danger"],
+[data-tone="danger"] > .rm-icon-tile {
+  --rm-tone: var(--rm-danger);
+  --rm-tone-soft: var(--rm-danger-soft);
+}
+
+.rm-icon-tile--lg {
+  width: 4rem;
+  height: 4rem;
+  border-radius: var(--rm-radius-xl);
+
+  --rm-icon-size: 2rem;
+}
+
+/* Facts: what Relmio found or will do. An icon tile, one line, an optional action. */
+.rm-facts {
+  display: grid;
+  gap: var(--rm-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rm-facts__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--rm-space-3);
+}
+
+.rm-facts__text {
+  display: grid;
+  min-width: 0;
+  color: var(--rm-ink-muted);
+  font-size: var(--rm-text-md);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.rm-facts__text > strong {
+  color: var(--rm-ink);
+  font-size: var(--rm-text-base);
+  font-weight: 600;
+}
+
+/* State: the answer a view gives. One large icon, a title, one sentence. The
+   next action is the primary button in the panel footer. */
+.rm-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--rm-space-2);
+  max-width: 32rem;
+  margin: auto;
+  padding: var(--rm-space-4);
+  text-align: center;
+}
+
+.rm-state > .rm-icon-tile {
+  margin-bottom: var(--rm-space-3);
+}
+
+.rm-state__title {
+  color: var(--rm-ink);
+  font-size: var(--rm-text-2xl);
+  font-weight: 650;
+  line-height: var(--rm-leading-tight);
+}
+
+.rm-state__text {
+  color: var(--rm-ink-muted);
+}
+
+/* An input with an icon that shows what belongs in it. */
+.rm-input-icon {
+  position: relative;
+  display: grid;
+}
+
+.rm-input-icon > .rm-icon {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0.875rem;
+  color: var(--rm-ink-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.rm-input-icon > .rm-input {
+  padding-inline-start: 2.75rem;
+}
+
+/* How-to: numbered things the person does in another app. */
+.rm-howto {
+  display: grid;
+  gap: var(--rm-space-5);
+  margin: 0;
+  padding: 0;
+  counter-reset: rm-howto;
+  list-style: none;
+}
+
+.rm-howto > li {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  gap: var(--rm-space-2) var(--rm-space-3);
+  counter-increment: rm-howto;
+}
+
+.rm-howto > li::before {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--rm-accent-soft);
+  color: var(--rm-accent-ink);
+  content: counter(rm-howto);
+  font-weight: 650;
+}
+
+.rm-howto__body {
+  display: grid;
+  gap: var(--rm-space-2);
+  min-width: 0;
+  padding-block-start: 0.375rem;
+}
+
+.rm-howto__title {
+  color: var(--rm-ink);
+  font-size: var(--rm-text-base);
+  font-weight: 600;
+}
 
 /* Feedback --------------------------------------------------------------- */
 
@@ -2795,6 +3055,74 @@ a.rm-chip:hover {
 
 .rm-icon--settings {
   --rm-icon: var(--rm-icon-settings);
+}
+
+.rm-icon--workflow {
+  --rm-icon: var(--rm-icon-workflow);
+}
+
+.rm-icon--cpu {
+  --rm-icon: var(--rm-icon-cpu);
+}
+
+.rm-icon--sparkle {
+  --rm-icon: var(--rm-icon-sparkle);
+}
+
+.rm-icon--orbit {
+  --rm-icon: var(--rm-icon-orbit);
+}
+
+.rm-icon--user {
+  --rm-icon: var(--rm-icon-user);
+}
+
+.rm-icon--gauge {
+  --rm-icon: var(--rm-icon-gauge);
+}
+
+.rm-icon--image {
+  --rm-icon: var(--rm-icon-image);
+}
+
+.rm-icon--pause {
+  --rm-icon: var(--rm-icon-pause);
+}
+
+.rm-icon--play {
+  --rm-icon: var(--rm-icon-play);
+}
+
+.rm-icon--power {
+  --rm-icon: var(--rm-icon-power);
+}
+
+.rm-icon--wrench {
+  --rm-icon: var(--rm-icon-wrench);
+}
+
+.rm-icon--plus {
+  --rm-icon: var(--rm-icon-plus);
+}
+
+.rm-icon--globe {
+  --rm-icon: var(--rm-icon-globe);
+}
+
+.rm-icon--package {
+  --rm-icon: var(--rm-icon-package);
+}
+
+.rm-icon--clock {
+  --rm-icon: var(--rm-icon-clock);
+}
+
+.rm-icon--trash {
+  --rm-icon: var(--rm-icon-trash);
+}
+
+.rm-icon--log-in {
+  --rm-icon: var(--rm-icon-log-in);
 }
 
 .rm-icon--github {

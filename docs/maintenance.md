@@ -115,42 +115,43 @@ accepting it, or Relmio cannot confirm that a renewal worked, you sign in once
 more. For a sidecar on a server, follow
 [Refresh the ChatGPT sign-in](vps-and-n8n.md#refresh-the-chatgpt-sign-in).
 
-On this computer, the dashboard shows **Sign-in needed** for a running ChatGPT
+On this computer, Home says **Needs a new sign-in** for a running ChatGPT
 sidecar, Codex endpoint or Codex Chat Adapter:
 
-1. Select the connection and choose **Refresh ChatGPT sign-in**. The same
-   button is in its **Installed ChatGPT account** panel.
-2. The dialog names the account. Choose **Sign in and refresh**.
+1. Press **Refresh sign-in** on its row. The same button is under **Manage**,
+   **ChatGPT account**.
+2. **Refresh your ChatGPT sign-in?** names the account. Press **Continue with
+   ChatGPT**.
 3. Sign in with the same ChatGPT account and choose the same workspace.
 
 Relmio saves the new sign-in only in the installed connection. The connection
 keeps its Relmio app in ChatGPT and its Relmio key, so n8n and your clients need
 no change. A running connection keeps running.
 
-A stopped or signed-out connection shows **Stopped**. Choose **Inspect stopped
-owner**, confirm the inspection in the panel, then choose **Refresh ChatGPT
-sign-in** there. The connection starts again afterwards. If it also misses
-security fixes, Relmio reports `local_security_rebuild_required`:
-[update the connection](#update-a-chatgpt-connection-on-this-computer) first,
-then refresh.
+A stopped or signed-out connection says **Stopped**. Press **Start** and confirm
+that Relmio may look up its account, which starts a small helper container for a
+moment. Relmio then offers **Refresh sign-in** if the connection needs one. The
+connection starts again afterwards. If it also misses security fixes, Relmio
+reports `local_security_rebuild_required`: [update the
+connection](#update-a-chatgpt-connection-on-this-computer) first, then refresh.
 
 If you sign in with another ChatGPT account, Relmio refuses with
-`siwc_account_mismatch` and changes nothing. If only plan use is paused, choose
-**Use ChatGPT plan** instead.
+`siwc_account_mismatch` and changes nothing. If only plan use is paused, press
+**Start** instead.
 
 ## Sign out or disable plan use on an installed target
 
-On this computer, choose **Manage ChatGPT sign-out** or **Pause ChatGPT plan**
-for the installed Codex or n8n target. On a VPS, open **Manage the installed
-ChatGPT session**. Relmio re-attests the owned installation and stops the exact
-service before changing the selected registration. If the process cannot be
-confirmed stopped, the account operation does not proceed.
+Open **Manage** for the connection, then **ChatGPT account**, on this computer
+or on your server. Press **Pause plan use** or **Sign out** and confirm. Relmio
+re-attests the owned installation and stops the exact service before changing
+the selected registration. If the process cannot be confirmed stopped, the
+account operation does not proceed.
 
-After **Pause plan use**, you have five minutes to confirm **Use ChatGPT
-plan** or **Sign out and revoke** without another stopped-owner inspection.
-On a VPS, the wizard stays connected for this. Resuming an n8n sidecar still
-requires approval for background use. On this computer, a connection that
-misses security fixes must be
+To use a paused connection again, press **Start**. On this computer it is on the
+row on Home. On a server it is on the screen **Relmio is stopped**, and the
+wizard stays connected after a pause. Starting an n8n sidecar still requires
+approval for background use. On this computer, start a paused connection before
+you sign it out, and a connection that misses security fixes must be
 [updated](#update-a-chatgpt-connection-on-this-computer) before plan use can
 resume.
 
@@ -168,13 +169,17 @@ Use this to move an installed connection to another ChatGPT account. You do not
 need it to [renew a sign-in](#refresh-the-sign-in-of-an-installed-connection)
 or to get a [newer version](#update-the-runtime).
 
-1. Approve the sign-out and choose **Sign out and revoke** on the installed
-   account. Pausing plan use alone does not allow replacement. The connection
-   is unavailable until the replacement finishes.
-2. Choose **Review replacement with another account**. Select the other saved
-   account or add it, allow plan use and acknowledge the plan notice if asked.
-   On a VPS, choose **Check the server** again if you had to sign in first.
-3. Review the replacement plan and confirm it separately.
+1. Open **Manage**, then **ChatGPT account**. On this computer press **Sign
+   out**. On a server press **Switch account**, which signs out too. Confirm it.
+   Pausing plan use alone does not allow replacement. The connection is
+   unavailable until the replacement finishes.
+2. On this computer, press **Start** on the row on Home, then **Use another
+   account**. On a server the sign-in screen opens by itself. Select the other
+   saved account or add it, allow plan use and acknowledge the plan notice if
+   asked.
+3. **Ready to install** asks you to tick **Switch to this account**, or
+   **Replace the signed-out account** on a server. Read it and press
+   **Install**.
 4. Copy the new one-time Relmio key into your n8n OpenAI credential, and into
    the Assistant's API key if you use it, or into your client. The old key no
    longer works.
@@ -182,7 +187,7 @@ or to get a [newer version](#update-the-runtime).
 Relmio keeps the sign-out review for 15 minutes so you can finish sign-in.
 It checks that the same installation is still stopped before showing the
 replacement plan. On a VPS, the server, container and network must be the same.
-If the review expires, inspect the stopped owner again.
+If the review expires, start again from the stopped connection.
 
 An account you add gets its own Relmio app in ChatGPT, and usage settings from
 the old app do not carry over. The FAQ explains
@@ -215,7 +220,7 @@ target and retained data; Relmio does not restore the old account automatically.
   uncertain:** plan use is frozen before the POST. Protected token bytes may
   remain, but the old refresh token is never retried. Complete a fresh SIWC
   sign-in for the same registration before model use. For an installed
-  connection, that is **Refresh ChatGPT sign-in**.
+  connection, that is **Refresh sign-in**.
 - **Refresh response cannot be verified:** replacement tokens remain frozen
   with no access lease until successful authentication. `invalid_grant` clears
   unusable tokens and requires reauthorization.
@@ -250,12 +255,11 @@ follow
 This works for the ChatGPT sidecar, the Codex endpoint and the Codex Chat
 Adapter:
 
-1. On the dashboard, select the connection and choose **Update this
-   connection**. The button is there when an update is due. A running
-   connection also shows **Update available** or **Security update needed**.
-2. Select **I approve rebuilding and restarting only this Relmio companion.**,
-   then choose **Update this connection**. Keep the page open; it takes a few
-   minutes.
+1. On Home, the row says **An update is ready** or **A security update is
+   ready**. Press **Update**. For a stopped connection, open **Manage**, then
+   **Version**, and press **Update** there.
+2. The question names the connection. Press **Update now**. Keep the page open;
+   it takes a few minutes.
 
 Relmio builds an image from this version's files and restarts only that
 companion. The sign-in, the Relmio key and n8n stay as they are. A stopped
@@ -264,10 +268,8 @@ the update; refresh it afterwards.
 
 If a step fails, Relmio tries to put the old version back and says whether that
 worked. If it could not, or if the update was interrupted, for example because
-Docker stopped, the dashboard shows
-**Needs recovery** or still offers the update. Start Docker and choose **Update
-this connection** again to finish it. Until then, plan use cannot resume and
-you cannot create a new Relmio key for a Codex endpoint.
+Docker stopped, the row still offers it. Start Docker and press **Update** again to finish it. Until then, plan use cannot
+resume and you cannot create a new Relmio key for a Codex endpoint.
 
 ### Companions after a Relmio upgrade
 
@@ -283,14 +285,13 @@ Passing that check does not make the companion's runtime current. Relmio
 local ChatGPT sidecar also included `ws` versions below 8.23.4, which lack
 denial-of-service fixes. SuperGrok does not include `ws`.
 
-The dashboard marks an affected ChatGPT connection as **Security update
-needed** and other affected companions as **Replace with this version**.
-Follow the steps in
-[Node.js security floors and base images](#nodejs-security-floors-and-base-images).
-Sign-out, key rotation and removal stay available where supported while the
-runtime image is present. Relmio never stops the companion on its own.
-Relmio does not resume plan use on an affected Codex companion or local ChatGPT
-sidecar until it is updated.
+Home says **A security update is ready** for an affected ChatGPT connection and
+**Too old, set it up again** for other affected companions. Follow the steps in
+[Node.js security floors and base
+images](#nodejs-security-floors-and-base-images). Sign-out, key rotation and
+removal stay available where supported while the runtime image is present.
+Relmio never stops the companion on its own. Relmio does not resume plan use on
+an affected Codex companion or local ChatGPT sidecar until it is updated.
 
 Credential and account maintenance for both local Codex endpoints, both local
 SuperGrok targets and the local ChatGPT sidecar cannot build or pull an image.
@@ -347,13 +348,13 @@ Maintenance does not rely on the newer `compose run --pull` flag.
 If a Codex or local ChatGPT sidecar tag is missing, Relmio can still inspect,
 pause or sign out of the account using the retained image. It checks the
 container's original image reference and ownership labels, then verifies the
-image ID and the image's own labels. This recovery cannot resume plan use.
-If the image is also gone, helpers stop with `local_image_missing`. They do
-not repair it by building old files.
-For Codex, use the separately reviewed
-[missing-image recovery](local-endpoints.md#recover-a-schema-3-codex-installation-with-no-image).
-Fresh setup, **Update this connection** and reviewed replacement are separate
-operations that build this release's generated runtime.
+image ID and the image's own labels. This recovery cannot resume plan use. If
+the image is also gone, helpers stop with `local_image_missing`. They do not
+repair it by building old files. For Codex, use the separately reviewed
+[missing-image
+recovery](local-endpoints.md#recover-a-schema-3-codex-installation-with-no-image).
+Fresh setup, **Update** and reviewed replacement are separate operations that
+build this release's generated runtime.
 
 A Claude companion keeps the Claude Code release it was built with. The
 dashboard and VPS page flag older companions that lack the security fix.
@@ -396,11 +397,11 @@ with until it is rebuilt:
 
 | Companion | How it gets the patched base |
 | --- | --- |
-| ChatGPT sidecar on a VPS | **Review sidecar update**. The sign-in and key stay. |
-| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Update this connection**. The sign-in and key stay. |
-| SuperGrok (Grok Build) on this computer | Set it up again on **Set up on this computer**. The Grok sign-in stays; clients need the new key. |
+| ChatGPT sidecar on a VPS | **Update** on the screen for your server. The sign-in and key stay. |
+| ChatGPT sidecar, Codex or Codex Chat Adapter on this computer | **Update** on Home. The sign-in and key stay. |
+| SuperGrok (**Grok on this computer**) | **Set up again** on Home. The Grok sign-in stays; clients need the new key. |
 | SuperGrok for n8n on this computer or a VPS | Remove it and set it up again, then sign in to Grok and give n8n the new key. |
-| Claude on a VPS | **Replace companion and key**. The Claude login stays. |
+| Claude on a VPS | **Make a new key** under **Manage**, or **Update** when the page offers it. The Claude login stays; give n8n the new key. |
 | Claude on this computer | Remove it with **Keep my Claude sign-in for a reinstall**, then set it up again. |
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
 | Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. An interrupted Qwen3.5 download from 0.25.1 or earlier cannot be retried, because Ollama withdrew those files; remove it and set it up again. |

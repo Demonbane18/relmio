@@ -7,13 +7,15 @@
     <title>Relmio | Local model on your VPS</title>
     <link rel="icon" href="/relmio-icon-rounded.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/relmio-ui.css" />
+    <link rel="stylesheet" href="/route.css" />
     <link rel="stylesheet" href="/local-model-vps.css" />
     <link rel="stylesheet" href="/n8n-recipe.css" />
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
-    <script src="/local-model-vps.js" type="module"></script>
+    <!-- Before the page's own script, so error help also gets an error from its very start. -->
     <script src="/guide.js" type="module"></script>
+    <script src="/local-model-vps.js" type="module"></script>
   </head>
   <body class="rm-app rm-app--fit local-model-vps" data-guide-page="local-model-vps">
     <a class="rm-skip-link" href="#main-content">Skip to local model setup</a>
@@ -68,217 +70,301 @@
       </div>
     </header>
     <main id="main-content" class="rm-app__main" tabindex="-1">
-      <noscript><p class="rm-callout rm-callout--warning">This setup needs JavaScript to check server identity and show the plan. Enable JavaScript, then reload before continuing.</p></noscript>
+      <noscript><p class="rm-callout rm-callout--warning">This setup needs JavaScript to check your server and show the plan. Turn on JavaScript, then reload this page.</p></noscript>
       <div class="rm-split route-layout">
         <aside class="rm-split__rail route-rail" aria-label="Local model setup progress">
-          <div class="route-intro">
-            <p class="rm-eyebrow">Local model · VPS</p>
-            <h1 class="rm-h3">A private model for n8n</h1>
-          </div>
-          <ol class="rm-stepper rm-stepper--track route-steps" aria-label="Steps">
-            <li class="rm-stepper__item" data-stage-marker="1" aria-current="step"><span class="rm-stepper__link"><span class="rm-stepper__marker">1</span><span class="rm-stepper__label">Check server</span></span></li>
-            <li class="rm-stepper__item" data-stage-marker="2"><span class="rm-stepper__link"><span class="rm-stepper__marker">2</span><span class="rm-stepper__label">Choose model</span></span></li>
-            <li class="rm-stepper__item" data-stage-marker="3"><span class="rm-stepper__link"><span class="rm-stepper__marker">3</span><span class="rm-stepper__label">Review</span></span></li>
-            <li class="rm-stepper__item" data-stage-marker="4"><span class="rm-stepper__link"><span class="rm-stepper__marker">4</span><span class="rm-stepper__label">Connect n8n</span></span></li>
+          <ol class="rm-stepper rm-stepper--track" aria-label="Steps">
+            <li class="rm-stepper__item" data-stage-marker="1" data-state="done"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--list-checks" aria-hidden="true"></span></span><span class="rm-stepper__label">Choose</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="2" aria-current="step"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--server" aria-hidden="true"></span></span><span class="rm-stepper__label">Server</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="3"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--workflow" aria-hidden="true"></span></span><span class="rm-stepper__label">n8n</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="4"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--download" aria-hidden="true"></span></span><span class="rm-stepper__label">Install</span></span></li>
+            <li class="rm-stepper__item" data-stage-marker="5"><span class="rm-stepper__link"><span class="rm-stepper__marker"><span class="rm-icon rm-icon--check" aria-hidden="true"></span></span><span class="rm-stepper__label">Done</span></span></li>
           </ol>
-          <p id="message" class="rm-callout rm-callout--neutral route-status" role="status" aria-live="polite" tabindex="-1">Check the server identity to begin.</p>
-          <div id="progress" class="rm-callout route-status" hidden>
-            <div class="rm-callout__content route-download">
-              <p id="progress-text" role="status" aria-live="polite"></p>
-              <div id="progress-bar" class="rm-progress rm-progress--indeterminate" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100"><span class="rm-progress__bar" aria-hidden="true"></span></div>
-            </div>
-          </div>
+          <h1 class="route-note"><span class="rm-icon rm-icon--cpu rm-icon--sm" aria-hidden="true"></span>Local model for n8n</h1>
+          <p id="approval-note" class="route-note"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Nothing changes until you approve.</p>
         </aside>
-        <div id="route-steps-content" class="rm-split__content route-content" aria-busy="false">
-          <section id="connection-panel" class="rm-panel route-panel" aria-labelledby="connection-title" data-current>
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 1 of 4</span>
-                <h2 id="connection-title" class="rm-h1" tabindex="-1">Check your server</h2>
-              </div>
-              <div class="route-hosting">
-                <label class="rm-field route-hosting__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
-                <span id="hosting-summary" class="rm-field__hint"></span>
-                <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
-              </div>
-            </header>
-            <form id="ssh-form" class="route-form">
-              <div class="rm-panel__body">
-                <div class="route-columns route-columns--form">
-                  <div class="route-main">
-                    <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
-                      <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
-                      <div class="rm-callout__content">
-                        <strong class="rm-callout__title">This setup needs a Linux server you can sign in to over SSH.</strong>
-                        <p class="rm-callout__body">Do not enter platform or SDK credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
-                      </div>
-                    </div>
-                    <div class="route-target">
-                      <label class="rm-field"><span class="rm-field__label">Server address</span><input id="host" class="rm-input" inputmode="url" autocomplete="off" required placeholder="your-server-ip-or-hostname" /></label>
-                      <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" min="1" max="65535" value="22" required /></label>
-                      <button id="scan" class="rm-button route-target__scan" type="button"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Check this server</button>
-                    </div>
-                    <div id="fingerprint-box" class="route-fingerprint-box" hidden>
-                      <p class="route-fingerprint-value"><span class="rm-small rm-muted">SSH fingerprint</span> <code id="fingerprint" class="route-fingerprint rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
-                      <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
-                        <summary>Where do I find it?</summary>
-                        <div class="rm-disclosure__body">
-                          <ol class="rm-disclosure__list">
-                            <li>Open this server's web console or browser terminal at your host.</li>
-                            <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
-                            <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
-                          </ol>
-                          <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
-                          <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
-                          <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+        <div class="rm-split__content route-content">
+          <div id="error-message" class="rm-callout rm-callout--danger" role="alert" tabindex="-1" hidden>
+            <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+            <div class="rm-callout__content"><p id="error-text"></p><div id="error-next" class="route-next" data-connect-next hidden></div></div>
+          </div>
+          <div class="route-stack">
+            <div id="route-steps-content" class="route-steps" aria-busy="false">
+              <section id="ssh-panel" class="rm-panel route-panel" data-stage="2" aria-labelledby="ssh-title">
+                <form id="ssh-form" class="route-form">
+                  <div class="rm-panel__body">
+                    <div class="rm-stage">
+                      <h2 id="ssh-title" class="rm-h1" tabindex="-1">Connect your server</h2>
+                      <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
+                        <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                        <div class="rm-callout__content">
+                          <strong class="rm-callout__title">This needs a Linux server you can sign in to</strong>
+                          <p class="rm-callout__body">Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a>.</p>
                         </div>
-                      </details>
-                      <label class="rm-check rm-check--boxed"><input id="trust" type="checkbox" aria-describedby="fingerprint-hint" /><span>I checked this server identity. This is the server I mean to use.<span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span></span></label>
-                    </div>
-                    <div class="rm-form-grid route-signin">
-                      <label class="rm-field"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required /></label>
-                      <label class="rm-field"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>
-                      <label class="rm-field"><span class="rm-field__label">Server permissions</span><select id="ssh-privilege" class="rm-select"><option value="root">Root account (UID 0)</option><option value="sudo-n">Passwordless sudo -n</option></select></label>
-                      <label class="rm-field"><span class="rm-field__label">Server password</span><input id="password" class="rm-input" type="password" autocomplete="current-password" disabled required /></label>
+                      </div>
+                      <div class="rm-field">
+                        <label class="rm-field__label" for="host">Server address</label>
+                        <span class="rm-input-icon"><span class="rm-icon rm-icon--server" aria-hidden="true"></span><input id="host" class="rm-input" inputmode="url" autocomplete="off" required placeholder="203.0.113.10" aria-describedby="host-hint" /></span>
+                        <span id="host-hint" class="rm-field__hint">At Hostinger: VPS, then Overview. Copy the IP address.</span>
+                      </div>
+                      <div id="fingerprint-box" class="route-identity" hidden>
+                        <h3 id="fingerprint-title" class="rm-h3" tabindex="-1" aria-describedby="fingerprint-hint">Is this your server?</h3>
+                        <p class="route-fingerprint"><code id="fingerprint" class="rm-fingerprint"></code><button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                        <p id="fingerprint-hint" class="rm-field__hint">Compare this code with the one your host shows. If they differ, stop.</p>
+                        <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                          <summary>Where do I see it?</summary>
+                          <div class="rm-disclosure__body">
+                            <ol class="rm-disclosure__list">
+                              <li>Open this server's web console or browser terminal at your host.</li>
+                              <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
+                              <li>One line that starts with SHA256 must match the code above exactly. If none matches, stop.</li>
+                            </ol>
+                            <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
+                            <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
+                            <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
+                          </div>
+                        </details>
+                        <label class="rm-check rm-check--boxed"><input id="trust" type="checkbox" aria-describedby="fingerprint-hint" /><span><strong>The codes match. This is my server.</strong></span></label>
+                      </div>
+                      <div class="rm-field" data-ssh-part="login">
+                        <label class="rm-field__label" for="password">Server password</label>
+                        <span class="rm-input-icon"><span class="rm-icon rm-icon--lock" aria-hidden="true"></span><input id="password" class="rm-input" type="password" autocomplete="current-password" disabled required aria-describedby="password-hint" /></span>
+                        <span id="password-hint" class="rm-field__hint">Used once, never saved.</span>
+                      </div>
+                      <p id="ssh-agent-status" class="rm-small rm-muted" role="status" data-ssh-part="login" hidden>Checking your local SSH agent…</p>
+                      <details class="rm-disclosure rm-disclosure--plain"><summary>More options</summary><div class="rm-disclosure__body">
+                        <div class="rm-form-grid">
+                          <label class="rm-field"><span class="rm-field__label">Connection port</span><input id="port" class="rm-input" type="number" value="22" min="1" max="65535" required /></label>
+                          <label class="rm-field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select><span id="hosting-summary" class="rm-field__hint"></span></label>
+                          <label class="rm-field" data-ssh-part="login"><span class="rm-field__label">Sign-in name</span><input id="username" class="rm-input" autocomplete="username" value="root" required /></label>
+                          <label class="rm-field" data-ssh-part="login"><span class="rm-field__label">SSH authentication</span><select id="ssh-authentication" class="rm-select"><option value="password">Password</option><option value="agent">Local SSH agent</option></select></label>
+                          <label class="rm-field" data-ssh-part="login"><span class="rm-field__label">Server permissions</span><select id="ssh-privilege" class="rm-select"><option value="root">Root account (UID 0)</option><option value="sudo-n">Passwordless sudo -n</option></select></label>
+                        </div>
+                        <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+                        <p id="hosting-hint" role="status"></p>
+                        <p>Sign in as root, or with an account that has passwordless sudo. Sudo covers this model only. The other setups need the root account.</p>
+                        <p>The check reads Docker Engine, Compose, the local endpoint, the admin account, an existing <code>/docker</code> directory, running official n8n, a private network, memory and disk. Relmio does not install or upgrade Docker or n8n.</p>
+                        <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
+                        <p id="ssh-session" role="status"></p>
+                      </div></details>
                     </div>
                   </div>
-                  <div class="route-aside">
-                    <p class="rm-small rm-muted">Passwordless sudo covers this model only. The other setups need a root account.</p>
-                    <p id="ssh-agent-status" class="rm-small rm-muted" role="status">Checking local SSH agent configuration…</p>
-                    <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report>
-                      <summary>About the server check</summary>
-                      <div class="rm-disclosure__body">
-                        <p id="hosting-hint" role="status"></p>
-                        <p>The check reads Docker Engine, Compose, the local endpoint, the admin account, an existing <code>/docker</code> directory, running official n8n, a private network, memory and disk. Relmio does not install or upgrade Docker or n8n.</p>
+                  <footer class="rm-panel__footer">
+                    <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                    <button id="ssh-disconnect" class="rm-button" type="button" hidden>Disconnect</button>
+                    <button id="scan" class="rm-button rm-button--primary rm-push" type="button">Continue</button>
+                    <button id="connect" class="rm-button rm-button--primary rm-push" type="submit" disabled>Connect</button>
+                  </footer>
+                </form>
+              </section>
+              <section id="choice-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="choice-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <h2 id="choice-title" class="rm-h1" tabindex="-1">Which n8n do you use?</h2>
+                    <div id="n8n-tiles" class="rm-tiles"></div>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                </footer>
+              </section>
+              <section id="selection-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="selection-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="selection-title" class="rm-h1" tabindex="-1">Found your n8n</h2>
+                    <ul class="rm-facts">
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="success" aria-hidden="true"><span class="rm-icon rm-icon--workflow"></span></span><span class="rm-facts__text"><strong id="n8n-version">n8n</strong><span id="n8n-place"></span></span><button class="rm-button rm-button--sm" type="button" data-change aria-expanded="false" aria-controls="n8n-choices">Change<span class="rm-visually-hidden"> n8n</span></button></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--cpu"></span></span><span class="rm-facts__text"><strong id="model-name"></strong><span id="model-fit"></span></span><button class="rm-button rm-button--sm" type="button" data-change aria-expanded="false" aria-controls="model-choices">Change<span class="rm-visually-hidden"> model</span></button></li>
+                    </ul>
+                    <div id="n8n-choices" class="route-choices" hidden>
+                      <div class="rm-form-grid">
+                        <label class="rm-field"><span class="rm-field__label">n8n on this server</span><select id="container" class="rm-select"></select></label>
+                        <label class="rm-field"><span class="rm-field__label">Private network</span><select id="network" class="rm-select"></select></label>
+                      </div>
+                      <button id="disconnect-button" class="rm-button rm-button--sm" type="button">Use another server</button>
+                    </div>
+                    <div id="model-choices" class="route-choices" hidden>
+                      <label class="rm-field"><span class="rm-field__label">Model</span><select id="model" class="rm-select"></select><span class="rm-field__hint">Bigger models answer better and need more memory.</span></label>
+                    </div>
+                    <details class="rm-disclosure rm-disclosure--plain" data-host-report><summary>Details</summary><div class="rm-disclosure__body">
+                      <p id="connect-reason" hidden></p>
+                      <div id="connect-next" class="route-next" data-connect-next hidden></div>
+                      <p>The model joins the private network n8n already uses. Other containers on this network can reach Ollama's management API, which has no sign-in, so choose a trusted network. Relmio runs no commands inside n8n.</p>
+                      <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure>
+                      <div class="rm-cluster"><button id="refresh-button" class="rm-button rm-button--sm" type="button" data-check><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Check again</button></div>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                  <button id="selection-continue" class="rm-button rm-button--primary rm-push" type="button">Continue</button>
+                </footer>
+              </section>
+              <section id="state-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="state-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <div id="route-state" class="rm-state">
+                      <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span id="state-icon" class="rm-icon rm-icon--check"></span></span>
+                      <h2 id="state-title" class="rm-state__title" tabindex="-1"></h2>
+                      <p id="state-text" class="rm-state__text"></p>
+                      <div id="state-next" class="route-next" data-connect-next hidden></div>
+                    </div>
+                    <details class="rm-disclosure rm-disclosure--plain" data-host-report><summary>Details</summary><div class="rm-disclosure__body">
+                      <p id="runtime-warning"></p>
+                      <div id="manual-offer" class="route-choices" hidden>
+                        <p>Did Relmio set up a model here before? You can still find and remove it.</p>
+                        <button class="rm-button rm-button--sm" type="button" data-panel="manual-recovery">Find it</button>
+                      </div>
+                      <div class="rm-cluster"><button class="rm-button rm-button--sm" type="button" data-check><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Check again</button></div>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <a class="rm-button rm-button--ghost" href="/" data-wizard-route="/" data-wizard-intent="server"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
+                  <div class="rm-cluster rm-push">
+                    <button id="manage-button" class="rm-button" type="button" data-panel="manage-panel"><span class="rm-icon rm-icon--settings rm-icon--sm" aria-hidden="true"></span>Manage</button>
+                    <button id="state-other" class="rm-button" type="button" hidden></button>
+                    <button id="state-action" class="rm-button rm-button--primary" type="button" hidden></button>
+                    <a id="state-another" class="rm-button rm-button--primary" href="/" data-wizard-route="/" data-wizard-intent="server">Add another AI</a>
+                  </div>
+                </footer>
+              </section>
+              <section id="manual-recovery" class="rm-panel route-panel" data-stage="3" aria-labelledby="manual-recovery-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="manual-recovery-title" class="rm-h1" tabindex="-1">Find an earlier model</h2>
+                    <p class="rm-muted">Type the names it was set up with. You can only remove it here.</p>
+                    <label class="rm-field"><span class="rm-field__label">n8n container name</span><input id="manual-container" class="rm-input" autocomplete="off" maxlength="128" placeholder="n8n" /></label>
+                    <label class="rm-field"><span class="rm-field__label">Docker network name</span><input id="manual-network" class="rm-input" autocomplete="off" maxlength="128" placeholder="n8n_default" /></label>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <button class="rm-button rm-button--ghost" type="button" data-panel="state-panel"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+                  <button id="inspect-owned" class="rm-button rm-button--primary rm-push" type="button">Find it</button>
+                </footer>
+              </section>
+              <section id="review-panel" class="rm-panel route-panel" data-stage="4" aria-labelledby="review-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="review-title" class="rm-h1" tabindex="-1">Ready to install</h2>
+                    <ul class="rm-facts">
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-facts__text"><strong id="review-server"></strong><span id="review-effect"></span></span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--cpu"></span></span><span class="rm-facts__text"><strong id="review-model"></strong><span id="review-size"></span></span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="success" aria-hidden="true"><span class="rm-icon rm-icon--shield"></span></span><span class="rm-facts__text"><strong>Your n8n stays unchanged</strong>No restart, nothing opens to the internet.</span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="warning" aria-hidden="true"><span class="rm-icon rm-icon--alert"></span></span><span class="rm-facts__text"><strong>Back up your n8n workflows first.</strong></span></li>
+                    </ul>
+                    <p id="review-access" class="rm-callout rm-callout--warning"><span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span><span>Other apps on n8n's private network can use, change or delete this model without a password.</span></p>
+                    <label id="cache-confirm-row" class="rm-check rm-check--boxed" hidden><input id="cache-confirm" type="checkbox" /><span><strong>Delete the model and its download</strong><span class="rm-check__hint">Other Relmio setups and your n8n data stay.</span></span></label>
+                    <details class="rm-disclosure rm-disclosure--plain"><summary>Details</summary><div class="rm-disclosure__body">
+                      <dl class="rm-dl">
+                        <div><dt>Action</dt><dd id="review-action"></dd></div>
+                        <div><dt>Server and n8n</dt><dd id="review-boundary"></dd></div>
+                        <div><dt>Resources</dt><dd id="review-budget"></dd></div>
+                        <div><dt>Download and disk</dt><dd id="review-download"></dd></div>
+                        <div><dt>Files and address</dt><dd><code>/docker/n8n-openai-oauth/local-model</code> · <code>http://n8n-local-model:11434/v1</code></dd></div>
+                      </dl>
+                      <p id="review-details"></p>
+                      <p>Downloads contact image and model registries. Prompts stay on the selected runtime, subject to n8n workflows and logs.</p>
+                      <p>The drawing shows a setup with an AI plan. A local model needs neither the plan nor a Relmio key.</p>
+                      <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This local model setup needs neither the plan nor the key." data-figure="connect"></div></figure>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <button id="cancel-review" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+                  <button id="apply" class="rm-button rm-button--primary rm-push" type="button" disabled>Install</button>
+                </footer>
+              </section>
+              <section id="download-panel" class="rm-panel route-panel" data-stage="4" aria-labelledby="download-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <div class="rm-state">
+                      <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span class="rm-icon rm-icon--download"></span></span>
+                      <h2 id="download-title" class="rm-state__title" tabindex="-1">Downloading your model</h2>
+                      <p id="progress-text" class="rm-state__text">Checking the download.</p>
+                      <div id="progress-bar" class="rm-progress rm-progress--indeterminate" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100"><span class="rm-progress__bar" aria-hidden="true"></span></div>
+                      <p class="route-note"><span class="rm-icon rm-icon--clock rm-icon--sm" aria-hidden="true"></span>You can close this page. The download goes on.</p>
+                    </div>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <button class="rm-button" type="button" data-panel="manage-panel"><span class="rm-icon rm-icon--settings rm-icon--sm" aria-hidden="true"></span>Manage</button>
+                  <div class="rm-cluster rm-push">
+                    <button class="rm-button" type="button" data-check>Check again</button>
+                    <a class="rm-button" href="/" data-wizard-route="/" data-wizard-intent="server">Add another AI</a>
+                  </div>
+                </footer>
+              </section>
+              <section id="settings-panel" class="rm-panel route-panel" data-stage="5" aria-labelledby="settings-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <div class="rm-cluster"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span><h2 id="settings-title" class="rm-h1" tabindex="-1">Now connect n8n</h2></div>
+                    <section id="n8n-settings" data-n8n-recipe>
+                      <code id="selected-model"></code>
+                    </section>
+                    <details class="rm-disclosure rm-disclosure--plain"><summary>Details</summary><div class="rm-disclosure__body">
+                      <div id="recipe-more"></div>
+                      <p>Start with a short fixed prompt. The model answered a bounded check. That is not proof that every workflow works, and it does not set up the Assistant sandbox or tool use.</p>
+                    </div></details>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <button class="rm-button" type="button" data-panel="manage-panel"><span class="rm-icon rm-icon--settings rm-icon--sm" aria-hidden="true"></span>Manage</button>
+                  <a class="rm-button rm-push" href="/" data-wizard-route="/" data-wizard-intent="server">Add another AI</a>
+                </footer>
+              </section>
+              <section id="manage-panel" class="rm-panel route-panel" data-stage="3" aria-labelledby="manage-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="manage-title" class="rm-h1" tabindex="-1">Manage Relmio</h2>
+                    <div class="route-rows">
+                    <details class="route-row" name="manage">
+                      <summary class="route-row__head"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--cpu"></span></span><span class="rm-facts__text"><strong>Model</strong><span id="manage-model"></span></span><span class="rm-icon rm-icon--chevron-down rm-icon--sm" aria-hidden="true"></span></summary>
+                      <div class="route-row__body">
+                        <p>For another model, remove this one and set it up again.</p>
+                        <button id="review-retry" class="rm-button rm-button--sm" type="button">Try the setup again</button>
                       </div>
                     </details>
-                    <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
-                      <summary>More details about SSH sign-in</summary>
-                      <div class="rm-disclosure__body"><p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p></div>
+                    <button id="manage-steps" class="route-row route-row__head" type="button" data-panel="settings-panel"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--plug"></span></span><span class="rm-facts__text"><strong>n8n settings</strong>Address and model name</span><span class="rm-icon rm-icon--chevron-right rm-icon--sm" aria-hidden="true"></span></button>
+                    <details class="route-row" name="manage">
+                      <summary class="route-row__head"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-facts__text"><strong>Server</strong><span id="manage-server"></span></span><span class="rm-icon rm-icon--chevron-down rm-icon--sm" aria-hidden="true"></span></summary>
+                      <div class="route-row__body">
+                        <div class="rm-cluster">
+                          <button class="rm-button rm-button--sm" type="button" data-check>Check again</button>
+                          <button class="rm-button rm-button--sm" type="button" data-panel="selection-panel">Change n8n</button>
+                        </div>
+                      </div>
                     </details>
-                    <p id="ssh-session" class="rm-small route-session" role="status"></p>
+                    <details class="route-row" name="manage">
+                      <summary class="route-row__head"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--trash"></span></span><span class="rm-facts__text"><strong>Remove</strong>Deletes the model and its download</span><span class="rm-icon rm-icon--chevron-down rm-icon--sm" aria-hidden="true"></span></summary>
+                      <div class="route-row__body">
+                        <p>This removes only Relmio's model. n8n and other Relmio setups stay.</p>
+                        <button id="review-remove" class="rm-button rm-button--sm rm-button--danger" type="button">Remove</button>
+                      </div>
+                    </details>
+                    </div>
+                  </div>
+                </div>
+                <footer class="rm-panel__footer">
+                  <button id="manage-back" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+                </footer>
+              </section>
+            </div>
+            <section id="operation-progress" class="rm-panel route-working" role="status" aria-live="polite" aria-atomic="false" tabindex="-1" hidden>
+              <div class="rm-panel__body">
+                <div class="rm-stage">
+                  <div class="rm-state">
+                    <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span id="operation-progress-icon" class="rm-icon rm-icon--clock"></span></span>
+                    <p id="operation-progress-label" class="rm-state__title"></p>
+                    <p id="operation-progress-note" class="rm-state__text"></p>
+                    <div id="operation-progress-bar" class="rm-progress rm-progress--indeterminate" role="progressbar" aria-label="Current step" aria-valuetext=""><span class="rm-progress__bar" aria-hidden="true"></span></div>
+                    <p class="rm-small rm-muted" aria-live="off"><span class="rm-visually-hidden">Elapsed </span><time id="operation-progress-elapsed" datetime="PT0S">00:00</time></p>
                   </div>
                 </div>
               </div>
-              <footer class="rm-panel__footer">
-                <a id="back-link" class="rm-button rm-button--ghost" href="/" data-wizard-route="/"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</a>
-                <button id="ssh-disconnect" class="rm-button" type="button" hidden>Disconnect from VPS</button>
-                <button id="connect" class="rm-button rm-button--primary rm-push" type="submit" disabled>Connect<span class="rm-icon rm-icon--arrow-right rm-icon--sm" aria-hidden="true"></span></button>
-              </footer>
-            </form>
-          </section>
-          <section id="manual-recovery" class="rm-panel route-panel" aria-labelledby="manual-recovery-title" hidden>
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 2 of 4</span>
-                <h2 id="manual-recovery-title" class="rm-h1" tabindex="-1">Check an owned model</h2>
-                <p class="rm-muted">No running n8n was found. If the original n8n container or network is gone, enter their exact names.</p>
-              </div>
-            </header>
-            <div class="rm-panel__body">
-              <div class="rm-form-grid">
-                <label class="rm-field"><span class="rm-field__label">Original n8n container name</span><input id="manual-container" class="rm-input" autocomplete="off" maxlength="128" /></label>
-                <label class="rm-field"><span class="rm-field__label">Original Docker network name</span><input id="manual-network" class="rm-input" autocomplete="off" maxlength="128" /></label>
-              </div>
-              <p class="rm-small rm-muted">This path cannot install. Removal needs its own confirmation after Relmio re-checks its files, runtime and cache.</p>
-              <div id="manual-next" class="route-next" data-connect-next hidden></div>
-            </div>
-            <footer class="rm-panel__footer">
-              <button id="inspect-owned" class="rm-button rm-button--primary rm-push" type="button">Inspect owned model</button>
-            </footer>
-          </section>
-          <section id="selection-panel" class="rm-panel route-panel" aria-labelledby="selection-title" hidden>
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 2 of 4</span>
-                <h2 id="selection-title" class="rm-h1" tabindex="-1">Choose n8n and a model</h2>
-                <p class="rm-muted">Pick n8n, its network and one CPU model. This step only looks.</p>
-              </div>
-            </header>
-            <div class="rm-panel__body">
-              <div class="rm-form-grid route-n8n-fields">
-                <label class="rm-field"><span class="rm-field__label">n8n container</span><select id="container" class="rm-select"></select></label>
-                <div class="rm-field"><label class="rm-field__label" for="network">Shared Docker network</label><select id="network" class="rm-select" aria-describedby="network-hint"></select><span id="network-hint" class="rm-field__hint">Other containers on this network can reach Ollama's management API, which has no sign-in. Choose a trusted network.</span><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details></div>
-                <label class="rm-field"><span class="rm-field__label">Allowlisted model</span><select id="model" class="rm-select"><option value="qwen3:0.6b">Qwen3 0.6B · 0.523 GB download</option><option value="qwen3:1.7b">Qwen3 1.7B · 1.359 GB download</option><option value="qwen3.5:2b">Qwen3.5 2B · 2.683 GB download</option><option value="qwen3.5:4b">Qwen3.5 4B · 3.324 GB download</option><option value="qwen3.5:9b">Qwen3.5 9B · 6.551 GB download</option></select></label>
-              </div>
-              <p id="connect-reason" class="rm-small rm-muted route-connect-reason" hidden></p>
-              <div id="connect-next" class="route-next" data-connect-next hidden></div>
-              <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
-              <p id="installation-state" class="rm-callout rm-callout--neutral route-state" role="status" aria-live="polite"></p>
-            </div>
-            <footer class="rm-panel__footer">
-              <button id="disconnect" class="rm-button rm-button--ghost" type="button">Disconnect from VPS</button>
-              <button id="refresh" class="rm-button" type="button"><span class="rm-icon rm-icon--refresh rm-icon--sm" aria-hidden="true"></span>Refresh status</button>
-              <div class="rm-cluster rm-push" role="group" aria-label="Model actions">
-                <button id="review-remove" class="rm-button" type="button" hidden>Review removal</button>
-                <button id="review-retry" class="rm-button" type="button" hidden>Review retry</button>
-                <button id="review-install" class="rm-button rm-button--primary" type="button">Review installation</button>
-                <button id="selection-continue" class="rm-button rm-button--primary" type="button" hidden>Continue<span class="rm-icon rm-icon--arrow-right rm-icon--sm" aria-hidden="true"></span></button>
-              </div>
-            </footer>
-          </section>
-          <section id="review-panel" class="rm-panel route-panel" aria-labelledby="review-title" hidden>
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow">Step 3 of 4</span>
-                <h2 id="review-title" class="rm-h1" tabindex="-1">Review the plan</h2>
-                <p class="rm-muted">Nothing changes on your server until you confirm.</p>
-              </div>
-            </header>
-            <div class="rm-panel__body">
-              <dl class="rm-dl route-review-list">
-                <div><dt>Action</dt><dd id="review-action"></dd></div>
-                <div><dt>Server and n8n</dt><dd id="review-boundary"></dd></div>
-                <div><dt>Model</dt><dd id="review-model"></dd></div>
-                <div><dt>Resources</dt><dd id="review-budget"></dd></div>
-                <div><dt>Download and disk</dt><dd id="review-download"></dd></div>
-                <div><dt>Files and endpoint</dt><dd><code>/docker/n8n-openai-oauth/local-model</code> · <code>http://n8n-local-model:11434/v1</code></dd></div>
-              </dl>
-              <div class="route-review-notes">
-                <p class="rm-small rm-muted">Downloads contact image and model registries. Prompts stay on the selected runtime, subject to n8n workflows and logs.</p>
-                <details class="rm-disclosure">
-                  <summary>Technical details</summary>
-                  <div class="rm-disclosure__body"><p id="review-details" class="route-review-details"></p><details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><p class="rm-small">This drawing shows a plan-based companion. This setup runs a local model on your server instead, without an AI plan or a Relmio key.</p><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="A plan-based example: sign-in connects an AI plan to a private Relmio companion, and n8n uses a Relmio key. This local model setup needs neither the plan nor the key." data-figure="connect"></div></figure></div></details></div>
-                </details>
-              </div>
-              <div class="route-approvals">
-                <label class="rm-check rm-check--boxed"><input id="confirm" type="checkbox" /><span>I approve only this reviewed action and its consequences.</span></label>
-                <label id="cache-confirm-row" class="rm-check rm-check--boxed route-danger-check" hidden><input id="cache-confirm" type="checkbox" /><span>I separately confirm deletion of the owned model cache and weights.<span id="deletion-warning" class="rm-check__hint" hidden>This cannot be undone. The weights can be several gigabytes. No other Docker volume or n8n data is removed.</span></span></label>
-              </div>
-            </div>
-            <footer class="rm-panel__footer">
-              <button id="cancel-review" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
-              <button id="apply" class="rm-button rm-button--primary rm-push" type="button" disabled>Confirm action</button>
-            </footer>
-          </section>
-          <section id="settings-panel" class="rm-panel route-panel" aria-labelledby="settings-title" hidden>
-            <header class="rm-panel__header">
-              <div class="rm-panel__heading">
-                <span class="rm-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 4 of 4</span>
-                <h2 id="settings-title" class="rm-h1" tabindex="-1">Connect n8n</h2>
-                <p id="readiness" class="rm-muted"></p>
-              </div>
-            </header>
-            <div class="rm-panel__body">
-              <section id="n8n-settings" data-n8n-recipe>
-                <code id="base-url"></code>
-                <code id="selected-model"></code>
-              </section>
-              <p class="rm-small rm-muted">Start with a short fixed prompt. Inference readiness does not set up the Assistant sandbox or tool use.</p>
-            </div>
-            <footer class="rm-panel__footer">
-              <button id="settings-back" class="rm-button rm-button--ghost" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
-            </footer>
-          </section>
-        </div>
-        <div class="route-rail-foot">
-          <p id="error" class="rm-callout rm-callout--danger route-error" role="alert" tabindex="-1" hidden></p>
-          <div id="error-next" class="route-next" data-connect-next hidden></div>
-          <ul class="route-safety" aria-label="Safety">
-            <li class="rm-status"><span class="rm-status__dot" aria-hidden="true"></span>No ChatGPT sign-in</li>
-            <li class="rm-status" data-tone="success"><span class="rm-status__dot" aria-hidden="true"></span>Existing n8n stays untouched</li>
-            <li class="rm-status" data-tone="success"><span class="rm-status__dot" aria-hidden="true"></span>No model port is published</li>
-          </ul>
+            </section>
+          </div>
+          <p id="status-message" class="rm-visually-hidden" role="status" aria-live="polite"></p>
         </div>
       </div>
     </main>

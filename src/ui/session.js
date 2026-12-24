@@ -1,6 +1,12 @@
 import { CONNECT_CODES } from "../domain/connect-codes.js";
 import { HOSTING_PROVIDERS } from "../domain/hosting-providers.js";
 
+// A page without its session, or whose Relmio has ended, can only be closed. The guide's help for
+// status 401 lists the ways to open a new one.
+const endedPage = (message) => Object.assign(new Error(message), { status: 401 });
+export const lostSession = () => endedPage("This page lost its link to Relmio. Close it, then open Relmio again.");
+export const relmioEnded = () => endedPage("Relmio does not answer. Open it again and go on in the new page.");
+
 const WIZARD_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const WIZARD_ROUTES = new Set(["/", "/assistant", "/local", "/supergrok-vps", "/claude-vps", "/local-model-vps", "/hosting"]);
 // A short name for the view a wizard link asks the next page to open first,

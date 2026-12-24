@@ -46,12 +46,13 @@ n8n stacks and `relmio doctor` came with 0.26.0. It is available through npm
 `latest` and the hosted installers.
 
 
-The local wizard's **Test AI Chat** console keeps partial response text visible
-while it streams. Status distinguishes connection setup, waiting for the first
-words, active streaming, completion, interruption, and failure without
-announcing every token to assistive technology. **Stop response** preserves
-text already received, and reduced-motion preferences keep the same state cues
-without animation. This does not change external clients such as n8n.
+The local wizard's **Test** row for the Codex Chat Adapter keeps partial
+response text visible while it streams. Status distinguishes connection setup,
+waiting for the first words, active streaming, completion, interruption, and
+failure without announcing every token to assistive technology. **Stop
+response** preserves text already received, and reduced-motion preferences keep
+the same state cues without animation. This does not change external clients
+such as n8n.
 
 SuperGrok is a first-class local and VPS setup option in 0.14.0, but the adapter
 remains experimental. Live Windows checks covered fresh sign-in, model discovery,
@@ -96,24 +97,26 @@ process with `MSYS=enable_pcon`. This does not change global Git configuration.
 The command opens the foreground wizard on `127.0.0.1` without creating
 persistent dashboard state. It works without a `.relmio` directory or a local
 n8n stack, and the browser shows steps for any missing prerequisites.
-On **Choose your setup**, answer where your n8n runs and which AI you want to
-use. The wizard opens the matching setup, suggests the n8n container and Docker
-network, and ends with each field to fill in for your n8n version. **All
-setups** lists every choice. Review what the wizard will create before
-confirming the install. If you have the `relmio` command installed,
+The wizard asks one question per screen: **Where is your n8n?**, then **Which AI
+should n8n use?** It finds your n8n and its Docker network, shows one **Ready to
+install** screen, and ends with the steps to connect n8n for your n8n version.
+**Details**, **More options** and **Manage** hold the full plan, extra settings
+and maintenance. **See all setups** lists every choice. Nothing is installed
+until you press **Install**. If you have the `relmio` command installed,
 `relmio local` opens local setup directly.
 
-The first time the wizard opens, it asks whether to start the setup guide.
-Relmio, the mascot, then points at each box and button in turn, says what to
-enter or press, and explains errors with the next step. **Help** remains
-available after you skip the walkthrough. It explains the current step, lists
-topics under **This step**, **Questions** and **Words**, and **Show me**
-highlights the relevant control without activating it. Hiding the guide folds
-it into a chip that shows the current tip title. The **Setup guide** button in the
-top bar turns the walkthrough on or off later. Relmio saves only that on or
-off choice, in `ui-preferences.json` in its
-ChatGPT sign-in folder (`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when
-set). Read marks stay in the current tab. See [Use the setup guide](docs/getting-started.md#use-the-setup-guide).
+A small **Setup guide** button waits in the corner. Press it, and Relmio, the
+mascot, points at each box and button in turn, says what to enter or press, and
+explains errors with the next step. **Help** remains available after you skip
+the walkthrough. It explains the current step, lists topics under **This step**,
+**Questions** and **Words**, and **Show me** highlights the relevant control
+without activating it. Hiding the guide folds it back into the small button,
+which then shows the current tip title. The **Setup guide** button in the top
+bar turns the walkthrough on or off later. Relmio saves only that on or off
+choice, in `ui-preferences.json` in its ChatGPT sign-in folder
+(`~/.n8n-openai-oauth`, or `N8N_OPENAI_OAUTH_HOME` when set). Read marks stay in
+the current tab. See [Use the setup
+guide](docs/getting-started.md#use-the-setup-guide).
 
 No Node.js yet, or an older one? The hosted guide has native curl, Homebrew,
 PowerShell, and Command Prompt options. The curl, PowerShell, and Command
@@ -185,20 +188,20 @@ process for that terminal and leaves no persistent command behind.
 Installing a newer Relmio package updates the wizard, not an already-running
 sidecar. Use the current ownership-attested action for the exact target and
 review its plan; see the [maintenance guide](docs/maintenance.md). For an
-installed VPS ChatGPT sidecar, that action is **Review sidecar update** under
-**Manage the installed ChatGPT session**; see
-[Update the installed sidecar](docs/vps-and-n8n.md#update-the-installed-sidecar).
-For the ChatGPT sidecar, Codex endpoint or Codex Chat Adapter on this computer,
-it is **Update this connection** on the dashboard; see
-[Update a ChatGPT connection](docs/maintenance.md#update-a-chatgpt-connection-on-this-computer).
+installed VPS ChatGPT sidecar, connect to the server. The wizard says **A Relmio
+update is ready**; press **Update**. See [Update the installed
+sidecar](docs/vps-and-n8n.md#update-the-installed-sidecar). For the ChatGPT
+sidecar, Codex endpoint or Codex Chat Adapter on this computer, press **Update**
+on its row on Home; see [Update a ChatGPT
+connection](docs/maintenance.md#update-a-chatgpt-connection-on-this-computer).
 Both rebuild only that companion and keep the ChatGPT sign-in and the one-time
 key.
 
-If OpenAI stops accepting the sign-in of an installed connection, choose
-**Refresh ChatGPT sign-in** and sign in with the same ChatGPT account. Relmio
-saves the new sign-in in the installed connection and keeps its Relmio app in
-ChatGPT. n8n keeps its key and needs no change. See
-[Refresh the sign-in of an installed connection](docs/maintenance.md#refresh-the-sign-in-of-an-installed-connection).
+If OpenAI stops accepting the sign-in of an installed connection, press
+**Refresh sign-in** and sign in with the same ChatGPT account. Relmio saves the
+new sign-in in the installed connection and keeps its Relmio app in ChatGPT. n8n
+keeps its key and needs no change. See [Refresh the sign-in of an installed
+connection](docs/maintenance.md#refresh-the-sign-in-of-an-installed-connection).
 
 Relmio leaves retired API-key gateways and their credential volumes untouched.
 
@@ -239,18 +242,19 @@ Relmio also refuses to adopt an earlier SuperGrok development install that
 lacks its fresh-session marker. Review that installation separately before
 removal or migration.
 
-**Refresh status** shows nine dashboard services: Codex App Server, Codex Chat
-Adapter, Grok Build, the owned n8n stack, the ChatGPT plan sidecar, AI Assistant
-tools, SuperGrok for n8n, Claude for n8n, and the local model for n8n. It shows only verified
-connection URLs and state, never stored secrets. Select **Add connection** to
-use the existing setup flow. Bare `relmio` and `relmio vps` open VPS setup; use
-`relmio local` for this computer's setup route.
+The page **On this computer** lists the connections Relmio set up here, with
+their state and one button when something needs you. It can manage nine: the n8n
+that Relmio made, ChatGPT, Claude, Grok, a local model and the Assistant tools
+for n8n, plus the Codex App Server, the Codex Chat Adapter and Grok for local
+apps. It shows only verified connection URLs and state, never stored secrets.
+Press **Add an AI** for another setup. Bare `relmio` and `relmio vps` open the
+start page; use `relmio local` for this computer.
 
-Choose **Set up SuperGrok for n8n** in the VPS wizard to add
-the same private Grok OAuth companion to an existing remote n8n. Review the exact
-plan before installation, then complete official device sign-in in your browser.
-See [SuperGrok on a VPS](docs/vps-supergrok.md) for Chat Completions settings and
-ownership-safe management. No existing n8n restart or provider change is required.
+Choose **On my server**, then **Grok**, to add the same private Grok OAuth
+companion to an existing remote n8n. Review the exact plan before installation,
+then complete official device sign-in in your browser. See [SuperGrok on a
+VPS](docs/vps-supergrok.md) for Chat Completions settings and ownership-safe
+management. No existing n8n restart or provider change is required.
 
 [Learn how to use the local dashboard](docs/local-dashboard.md)
 
@@ -266,19 +270,19 @@ To let Claude build workflows, run Claude Code yourself and
 The experimental Claude adapter runs a fresh, unmodified official Claude Code
 process for each text request. It needs pinned Claude Code `2.1.352` and your
 own reviewed subscription login. Replace older companions for the security fix
-and give n8n the new key. Since 0.24.0 the browser wizard can set up its
-private Docker companion beside an existing n8n: choose **Claude on my server**
-in the VPS wizard (`relmio vps`) or **Claude for n8n** in the local wizard
-(`relmio local`). The VPS route and **Hosting options** are not limited to
-macOS and Linux. The VPS Claude page is untested on Windows. The companion on
-this computer needs macOS or Linux and is unavailable on native Windows. The
-wizard shows one sign-in command, and you run it yourself
-in your own terminal: `ssh -t root@<host> sh /docker/n8n-openai-oauth/claude/login.sh`
-for a VPS, `relmio claude companion login` for this computer. Relmio never
-handles the paste code or your Claude credentials. Native n8n and the advanced
-Docker path use the `relmio claude` commands (Node.js 24.24.0+ or 26.15.1+, macOS or Linux;
-`relmio claude --help`). Follow the
-[wizard guide](docs/claude-subscription.md#set-up-in-the-browser-wizard) or the
+and give n8n the new key. Since 0.24.0 the browser wizard can set up its private
+Docker companion beside an existing n8n, on your server or on this computer:
+choose **Claude**, then **With my Claude plan**. The VPS route and **Hosting
+options** are not limited to macOS and Linux. The VPS Claude page is untested on
+Windows. The companion on this computer needs macOS or Linux and is unavailable
+on native Windows. The wizard shows one sign-in command, and you run it yourself
+in your own terminal: `ssh -t root@<host> sh
+/docker/n8n-openai-oauth/claude/login.sh` for a VPS, `relmio claude companion
+login` for this computer. Relmio never handles the paste code or your Claude
+credentials. Native n8n and the advanced Docker path use the `relmio claude`
+commands (Node.js 24.24.0+ or 26.15.1+, macOS or Linux; `relmio claude --help`).
+Follow the [wizard
+guide](docs/claude-subscription.md#set-up-in-the-browser-wizard) or the
 [technical guide](docs/claude-native-prompt.md).
 
 > [!WARNING]
@@ -375,19 +379,20 @@ Responses API switch is specific to each integration:
 | Claude (experimental) | `http://relmio-claude:14502/v1` | One-time Relmio key | **Off**; text-only Basic LLM Chain |
 | Local Ollama model for n8n | `http://n8n-local-model:11434/v1` | `local-only` ignored placeholder | **Off** for the Chat Completions recipe |
 
-Choose **ChatGPT for n8n**. Other local tools are available under **More connections and tools**.
+Choose **On my server** or **On this computer**, then **ChatGPT**. Other local
+tools are under **More** on the page for this computer.
 
-The Ready screen's **In n8n** block shows the credential and node fields to
-copy. A newer Custom Endpoint recipe stays in a closed disclosure with its
-untested note; it refers to the same Relmio key without displaying it again.
-The key goes into n8n's API Key field but unlocks your companion only; it is
-not an OpenAI Platform API key or a provider sign-in token.
-**Copy test workflow** copies a bundled example with no key or saved sign-in,
-and copying runs nothing. Paste it into n8n or download the JSON under
-**Workflow steps** and import it. Choose your credential and model, then run
-it yourself. For the ChatGPT connection, running it sends the prompt
-through your sidecar to OpenAI and uses your ChatGPT plan.
-See [Configure n8n](docs/n8n-configuration.md#follow-the-ready-screen).
+**Now connect n8n** shows four numbered steps: copy the key, make the
+credential, add the model node, try it. **Details** has the notes and a newer
+Custom Endpoint recipe with its untested note; it refers to the same Relmio key
+without displaying it again. The key goes into n8n's API Key field but unlocks
+your companion only; it is not an OpenAI Platform API key or a provider sign-in
+token. **Copy test workflow** copies a bundled example with no key or saved
+sign-in, and copying runs nothing. Paste it into n8n or download the JSON under
+**Details** and import it. Choose your credential and model, then run it
+yourself. For the ChatGPT connection, running it sends the prompt through your
+sidecar to OpenAI and uses your ChatGPT plan. See [Configure
+n8n](docs/n8n-configuration.md#follow-the-ready-screen).
 
 ### Review hosting and integration plans
 
@@ -436,11 +441,11 @@ needs the optional add-on described below.
 
 
 
-For the provider-free local model, choose **Local model for n8n** and follow
-the reviewed resource/download flow. The API is unauthenticated, so trust every
-container on the selected Docker network. See [Private local models](docs/local-models.md)
-for capacity, the exact local/VPS setup, n8n settings, and explicit cache
-removal.
+For the provider-free local model, choose **Local model** and follow the
+reviewed resource/download flow. The API is unauthenticated, so trust every
+container on the selected Docker network. See [Private local
+models](docs/local-models.md) for capacity, the exact local/VPS setup, n8n
+settings, and explicit cache removal.
 
 
 The VPS wizard checks your server without a ChatGPT sign-in on this computer. A
@@ -459,7 +464,7 @@ be confirmed stays frozen for inspection. Relmio does not resume both copies,
 restore the sender's old tokens, or restart an old writer automatically.
 
 If SSH connects but the read-only Docker or n8n check fails, the wizard keeps
-the verified connection and offers **Retry discovery** without asking for the
+the verified connection and offers **Check again** without asking for the
 password again. Changing the server details requires a fresh identity check.
 
 If a local or VPS install stops partway, status shows it as staged. Select the
@@ -494,21 +499,20 @@ request sends no credentials; `registry.npmjs.org` sees the sidecar host's IP
 address. The catalog is cached for 5 minutes. Local Codex clients and the
 wizard's pre-install account picker still use the pin.
 
-On a VPS, **Check installed account** also shows a Models group: each model
-says **In n8n** or **Not in n8n** and has **Copy ID**. Optional model checks
-send one short test request per new model, use a little of your plan, and
-need your confirmation. They are off by default. See
-[model discovery and checks](docs/n8n-configuration.md#model-discovery-and-checks).
+On a VPS, **Manage** has a **Models** row: each model says **In n8n** or **Not
+in n8n** and has **Copy ID**. Optional model checks send one short test request
+per new model, use a little of your plan, and need your confirmation. They are
+off by default. See [model discovery and
+checks](docs/n8n-configuration.md#model-discovery-and-checks).
 
-**Plan and usage** shows the requests and tokens sent through the sidecar in
-the last 30 days, per model, and the last plan-usage error with its next
-step. On a VPS it is under **Manage the installed ChatGPT session** after
-**Check installed account**; on this computer it is a dashboard section.
-These are Relmio's own counts, not your plan's usage. Plan percent, reset
-times and credits stay on ChatGPT's Usage page, which **Manage usage** opens.
-The sidecar keeps the counts without prompts or outputs. A VPS sidecar
-installed by an earlier Relmio version starts counting after **Review sidecar
-update**. See [Plan and usage](docs/vps-and-n8n.md#see-plan-and-usage).
+**Plan and usage** shows the requests and tokens sent through the sidecar in the
+last 30 days, per model, and the last plan-usage error with its next step. On a
+VPS it is under **Manage**, **Usage**; on this computer it is the page
+**Usage**. These are Relmio's own counts, not your plan's usage. Plan percent,
+reset times and credits stay on ChatGPT's Usage page, which **Manage usage**
+opens. The sidecar keeps the counts without prompts or outputs. A VPS sidecar
+installed by an earlier Relmio version starts counting after you update it. See
+[Plan and usage](docs/vps-and-n8n.md#see-plan-and-usage).
 
 The sidecar sends supported requests to `/v1/responses`. The
 `/v1/chat/completions` compatibility route translates text messages and
@@ -534,27 +538,23 @@ The exception is an output-token cap (`max_output_tokens`, or
 accept one, so the sidecar drops it and the cap is not enforced.
 
 You can turn on image generation and editing as an opt-in add-on, for a VPS
-sidecar or for the local sidecar. The easiest time is during setup: on the
-review step, select the box under **Image generation (optional)**, and the
-Ready step shows a Codex sign-in code after the install. For a sidecar that is
-already installed, on a VPS open **Manage the installed ChatGPT session**,
-choose **Check installed account**, then **Sign in for images**. On this
-computer, select **ChatGPT plan sidecar** on the dashboard, choose **Manage
-ChatGPT sign-out**, open **Image generation**, then choose **Sign in for
-images**. Either way, enter the code at
-`https://auth.openai.com/codex/device`. In n8n, use the OpenAI node's
-**Image** actions with the same Base URL and Relmio key, and pick
-`gpt-image-2` from the list or enter it as the ID. The add-on uses a separate
-Codex sign-in, the way Hermes
-Agent does. OpenAI does not document availability or charges for Relmio's
-image route, and it can stop working without notice. The Codex refresh token
-is stored on the VPS, or for the local sidecar in its
-Docker volume on this computer, where anyone with administrator or Docker
-access can read it. The ChatGPT plan session is never used for images. Each
-request returns one image; masks and URL responses are not supported. See
-[Turn on image generation on a VPS](docs/vps-and-n8n.md#turn-on-image-generation-optional)
-or [on this computer](docs/local-endpoints.md#turn-on-image-generation-optional)
-for limits and sign-out.
+sidecar or for the local sidecar. The easiest time is during setup: on **Ready
+to install**, open **Details** and tick the box for images. The last screen then
+shows a Codex sign-in code after the install. For a sidecar that is already
+installed, open **Manage**, then **Images**, and press **Sign in for images**.
+Either way, enter the code at `https://auth.openai.com/codex/device`. In n8n,
+use the OpenAI node's **Image** actions with the same Base URL and Relmio key,
+and pick `gpt-image-2` from the list or enter it as the ID. The add-on uses a
+separate Codex sign-in, the way Hermes Agent does. OpenAI does not document
+availability or charges for Relmio's image route, and it can stop working
+without notice. The Codex refresh token is stored on the VPS, or for the local
+sidecar in its Docker volume on this computer, where anyone with administrator
+or Docker access can read it. The ChatGPT plan session is never used for images.
+Each request returns one image; masks and URL responses are not supported. See
+[Turn on image generation on a
+VPS](docs/vps-and-n8n.md#turn-on-image-generation-optional) or [on this
+computer](docs/local-endpoints.md#turn-on-image-generation-optional) for limits
+and sign-out.
 
 The OpenAI Chat Model node (v1.2 and newer) and Chat Hub do not list
 `gpt-image-2`. The OpenAI node's text picker still does, because it shares one
@@ -592,8 +592,7 @@ See the [VPS guide](docs/vps-and-n8n.md) and the
 [2026-11-11 source check](docs/openai-source-check-2026-11-11.md) before
 choosing that route.
 
-For SuperGrok, choose **SuperGrok for n8n**, select
-its container and network, then review the private installation. Copy the
+For SuperGrok, choose **Grok** and review the private installation. Copy the
 one-time Relmio client credential and use `http://n8n-supergrok:14502/v1`.
 `grok-build` remains a legacy routing alias; use a freshly discovered model
 where the n8n control supports it. Then run:
@@ -618,13 +617,12 @@ initializes dashboard state as needed. The local-model installation requires an
 existing running n8n container and does not install n8n. If you do not yet run
 local n8n, set it up separately before selecting a model.
 
-Choose **Local model for n8n** to install one CPU-based Ollama model beside an
-existing local n8n container, or use the dedicated VPS model setup route. The
-wizard measures Docker-visible memory, CPU, and disk, lets you select from the
-allowlisted model catalog, and reviews the exact resources and download before
-you confirm. The runtime uses the selected existing Docker network and
-publishes no host port. It needs no ChatGPT sign-in, OAuth credential, or
-provider API key.
+Choose **Local model** to install one CPU-based Ollama model beside an existing
+n8n container, on this computer or on your server. The wizard measures
+Docker-visible memory, CPU, and disk, lets you select from the allowlisted model
+catalog, and reviews the exact resources and download before you confirm. The
+runtime uses the selected existing Docker network and publishes no host port. It
+needs no ChatGPT sign-in, OAuth credential, or provider API key.
 
 The model API has no authentication: all containers on the selected network
 are trusted. Ollama cloud features are disabled, but first-time image and model
@@ -656,24 +654,24 @@ Final review also discloses temporary root-only Buildx state inside the owned
 operation lock. Verified cleanup removes only that state; uncertain cleanup
 retains the lock for administrator inspection, never automatic n8n/cache deletion.
 
-Verified **Passwordless sudo -n (model only)** supports this model flow, not
-OAuth bridge, AI Assistant, SuperGrok or Claude VPS operations; those retain their
-existing approved direct-root requirement. Agent keys stay local, and a
-persistent dashboard must be launched from the correct agent environment.
-Render service SSH is unsupported by the managed installer, but a separate
-paid private model service is a manual option with its own disk and internal
-DNS. See [Hosting compatibility](docs/hosting-compatibility.md) for all managed
-and manual routes, image-qualified usernames, agent setup and provider limits.
+Verified **Passwordless sudo -n** supports this model flow, not OAuth bridge, AI
+Assistant, SuperGrok or Claude VPS operations; those retain their existing
+approved direct-root requirement. Agent keys stay local, and a persistent
+dashboard must be launched from the correct agent environment. Render service
+SSH is unsupported by the managed installer, but a separate paid private model
+service is a manual option with its own disk and internal DNS. See [Hosting
+compatibility](docs/hosting-compatibility.md) for all managed and manual routes,
+image-qualified usernames, agent setup and provider limits.
 
 
 ### I do not have n8n yet
 
-Choose **Set up new n8n**. Relmio creates a separate stack that is private
+Choose **I don't have n8n yet**. Relmio creates a separate stack that is private
 by default. ngrok is optional; when enabled, it exposes only the new n8n
 route behind Basic Auth. Code Sandbox and SearXNG stay off the host network.
 
-For an older one-click stack, choose **Connections** > **Local n8n stack** >
-**Update n8n**. After confirmation, n8n goes offline for a few minutes and
+For an older one-click stack, open **This computer** and press **Update n8n** on
+the n8n row. After confirmation, n8n goes offline for a few minutes and
 running workflows are interrupted. Relmio updates a verified copy and keeps
 the previous data and encryption key on this computer. Other n8n installations
 are not changed.
@@ -725,7 +723,8 @@ run `relmio grok logout`. These commands act only on the attested Relmio runtime
 
 ## n8n AI Assistant tools
 
-Choose **n8n AI Assistant tools** in the local browser wizard to add Code
+Choose **n8n AI Assistant tools** under **More** on the page for this computer,
+or **Assistant tools** under **See all setups** for a server, to add Code
 Sandbox beside an existing n8n container. SearXNG web search is optional and
 off by default. Relmio shows the sandbox key and n8n settings once. It does not
 change or restart n8n.

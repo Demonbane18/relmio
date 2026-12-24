@@ -1,8 +1,7 @@
-// Plan and usage: the VPS owner panel, the /local dashboard section and the local
-// installed view. Pages fetch the data; this module only builds the DOM, always with
-// textContent. The counts are the text requests the sidecar relays; model checks and image
-// requests are not counted. OpenAI documents no plan percent, reset time or credits for this
-// sign-in, so none are shown or derived.
+// Usage: the Manage row on / and /local, and the Usage view of /local. Pages fetch the data; this
+// module only builds the DOM, always with textContent. The counts are the text requests the sidecar
+// relays; model checks and image requests are not counted. OpenAI documents no plan percent, reset
+// time or credits for this sign-in, so none are shown or derived.
 
 const MANAGE_USAGE_URL = "https://chatgpt.com/settings/usage";
 const STATES = new Set(["ok", "empty", "unavailable"]);
@@ -33,20 +32,19 @@ const EVENTS = Object.freeze({
 });
 // Image requests are not counted on either page. The local sidecar runs no model checks, so only
 // the VPS strings mention them.
+const IDLE = "Press Refresh usage to read the request counts.";
 const MESSAGES = {
   vps: {
-    idle: "Press Refresh usage to read this sidecar's request counts.",
-    empty: "No requests counted in the last 30 days. A sidecar from this Relmio version counts each text request n8n sends through it. Model checks and image requests are not counted. An older sidecar counts nothing until you update it with Review sidecar update above.",
-    unavailable: "The request counts could not be read, so none are shown. Press Refresh usage to try again.",
-    409: "Press Check installed account again, then Refresh usage. The account check lasts five minutes.",
-    note: "These are Relmio's counts of text requests through the sidecar. Model checks and image requests are not counted, and ChatGPT measures plan usage its own way. Plan limits, reset times and credits stay in ChatGPT. ",
+    empty: "No requests in the last 30 days. An older Relmio on the server counts nothing until you update it under Version.",
+    unavailable: "The counts could not be read. Press Refresh usage to try again.",
+    409: "Press Check installed account, then Refresh usage. That check lasts five minutes.",
+    note: "Relmio counts the text requests that n8n sends through its sidecar. Model checks and image requests are not counted, and ChatGPT measures plan usage its own way. Plan limits, reset times and credits stay in ChatGPT.",
   },
   local: {
-    idle: "Press Refresh usage to read the request counts.",
-    empty: "No requests counted in the last 30 days. A sidecar from this Relmio version counts each text request it sends to OpenAI. Image requests are not counted. An older sidecar counts nothing until it is updated.",
-    unavailable: "The request counts could not be read, so none are shown. Check that the sidecar is running, then press Refresh usage.",
-    409: "The dashboard changed while the counts were read. Press Refresh usage again.",
-    note: "These are Relmio's counts of text requests through the sidecar. Image requests are not counted, and ChatGPT measures plan usage its own way. Plan limits, reset times and credits stay in ChatGPT. ",
+    empty: "No requests in the last 30 days.",
+    unavailable: "The counts could not be read. Check on Home that ChatGPT is running, then press Refresh usage.",
+    409: "Something changed while the counts were read. Press Refresh usage again.",
+    note: "Relmio counts the text requests that n8n sends through its sidecar. An older sidecar counts nothing until it is updated. Image requests are not counted, and ChatGPT measures plan usage its own way. Plan limits, reset times and credits stay in ChatGPT.",
   },
 };
 const RATE_LIMITED = "Relmio can read the counts 10 times in 15 minutes. Wait a few minutes, then press Refresh usage.";
@@ -162,6 +160,8 @@ function modelList(label, models, scale, format) {
   return list;
 }
 
+// The counts in the order people ask for them: the totals and the busiest models first. How the
+// requests ended and the other models belong in Details.
 function counts(view, format) {
   const { totals: sum, models } = view;
   const cancelled = sum.requests - sum.completed - sum.failed - sum.incomplete;
@@ -170,27 +170,25 @@ function counts(view, format) {
   const tokens = Math.max(...models.map((model) => model.total));
   const scale = tokens ? { max: tokens, of: (model) => model.total }
     : { max: Math.max(1, ...models.map((model) => model.requests)), of: (model) => model.requests };
-  const items = [
-    node("p", "usage-panel__label", "Text requests through the sidecar, last 30 days"),
+  const shown = [
+    node("p", "usage-panel__label", "Last 30 days"),
     terms("usage-panel__totals", [
       ["Requests", format.count(sum.requests)],
       // The qualifier sits in the label: a hint line here would make the totals row taller.
       ["Tokens (completed)", format.count(sum.total)],
-      ["Active days", format.count(view.activeDays), "of the last 30"],
+      ["Active days", format.count(view.activeDays)],
       ["Peak day", view.peakDay ? format.day(view.peakDay.date) : "No tokens yet",
         view.peakDay ? format.counted(view.peakDay.total, "token") : ""],
     ]),
-    node("p", "rm-small rm-muted", `${outcomes.join(" · ")}. Counted since ${format.day(view.since)}, by UTC day.`),
     node("p", "usage-panel__label", "By model"),
     modelList("Requests and tokens by model", models.slice(0, SHOWN_MODELS), scale, format),
   ];
+  const rest = [node("p", "", `${outcomes.join(" · ")}. Counted since ${format.day(view.since)}, by UTC day.`)];
   if (models.length > SHOWN_MODELS) {
-    const more = node("details", "rm-disclosure rm-disclosure--plain");
-    more.append(node("summary", "", `${format.count(models.length - SHOWN_MODELS)} more models`),
-      group("rm-disclosure__body", [modelList("More models", models.slice(SHOWN_MODELS), scale, format)]));
-    items.push(more);
+    rest.push(node("p", "usage-panel__label", `${format.count(models.length - SHOWN_MODELS)} more models`),
+      modelList("More models", models.slice(SHOWN_MODELS), scale, format));
   }
-  return items;
+  return { shown, rest };
 }
 
 function usageEvent(event, format) {
@@ -210,7 +208,7 @@ function statusText(info, view, format) {
     if (info.error.status === 409) return messages[409] + kept;
     return `${info.error.message || "The request counts could not be read."} Press Refresh usage to try again.${kept}`;
   }
-  if (!view) return messages.idle;
+  if (!view) return IDLE;
   return view.state === "ok" ? `Updated ${format.moment(view.updatedAt)}.` : messages[view.state];
 }
 
@@ -220,11 +218,12 @@ function statusText(info, view, format) {
 export function renderUsage(parts, info) {
   const format = formats(info.locale);
   const view = info.usage ? readView(info.usage) : null;
-  const note = node("p", "usage-panel__note", MESSAGES[info.page].note);
-  note.append(manageLink("rm-link"));
-  // Counts read first; the account, the last plan event and the note sit beside them when wide.
-  const about = [...facts(info, view, format), ...(view?.lastUsageEvent ? [usageEvent(view.lastUsageEvent, format)] : []), note];
+  const { shown, rest } = view?.state === "ok" ? counts(view, format) : { shown: [], rest: [] };
+  const details = node("details", "rm-disclosure rm-disclosure--plain");
+  details.open = Boolean(parts.view.querySelector?.("details")?.open);
+  details.append(node("summary", "", "Details"),
+    group("rm-disclosure__body", [...rest, ...facts(info, view, format), node("p", "", MESSAGES[info.page].note)]));
   parts.status.textContent = statusText(info, view, format);
-  parts.view.replaceChildren(...(view?.state === "ok" ? [group("usage-panel__group", counts(view, format))] : []),
-    group("usage-panel__group", about));
+  parts.view.replaceChildren(...(view?.lastUsageEvent ? [usageEvent(view.lastUsageEvent, format)] : []),
+    ...shown, group("rm-cluster", [manageLink("rm-link rm-link--standalone")]), details);
 }

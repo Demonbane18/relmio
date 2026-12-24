@@ -11,12 +11,13 @@ ChatGPT/Codex sign-in or uses the OAuth sidecar.
 
 ## What the wizard changes
 
-For n8n on the same computer, start the standard local wizard and choose
-**n8n AI Assistant tools**. Direct local Docker-socket discovery works on native
-Windows with Docker Desktop's `desktop-linux` engine, macOS, Linux, and Linux
-under WSL2. Relmio records the selected n8n container, network, and SearXNG
-choice, then creates only
-`~/.relmio/local/n8n-ai-assistant` after you confirm.
+For n8n on the same computer, open **This computer** in the wizard, open
+**More** and choose **n8n AI Assistant tools**. If something is installed
+already, press **Add an AI** first. Direct local Docker-socket discovery works
+on native Windows with Docker Desktop's `desktop-linux` engine, macOS, Linux,
+and Linux under WSL2. Relmio records the selected n8n container, network, and
+SearXNG choice, then creates only `~/.relmio/local/n8n-ai-assistant` after you
+confirm.
 
 You can check status and remove the local tools even if n8n stops or Compose
 replaces its container. If the original network disappears or changes, the
@@ -24,27 +25,30 @@ tools show as partial. You can still remove them on the original Docker host.
 Adding SearXNG installs another service, so it still requires the original running
 n8n container under its reviewed name. If you replaced n8n, remove and set
 up the tools again to add search. Apply the new sandbox URL and key in n8n.
+Otherwise open **Manage** for **Assistant tools**, then **Web search**, and press
+**Turn on**.
 
-For an SSH-reachable host, run `relmio assistant`. Use an already-approved
-direct-root account with **Local SSH agent** or password authentication.
-The separate **Passwordless sudo -n (model only)** session cannot install or
-manage the Assistant, whose configuration contains generated secrets; do not
-enable root/password SSH to work around that limit. After SSH host-key
-confirmation, read-only n8n discovery, a selected existing Docker network, and
-final confirmation exactly set to true, Relmio may first create
-`/docker/n8n-openai-oauth` as mode `0700` root:root. An existing folder from
-an earlier release is set to mode `0700` only when you confirm a change on
-that server, such as an install, update, removal, sign-in or sign-out.
-Checking status, reviewing a plan, sign-in polling and cancelling an image
-sign-in never change it. Relmio then writes its shared mode-0600 Relmio root
-marker. That change does not reset an existing folder's group. The root-owned,
-non-symlink `/docker` parent must already exist without group/other write
-permission. Relmio does not create `/docker`. On a first install, the plan
-warns if n8n already runs its own `sandbox-api` service: installing another
-sandbox adds a second privileged runner. Relmio uses `assistant-sandbox` for
-the companion and `.assistant-operation.lock` to prevent simultaneous
-changes. It does not write existing n8n project files.
-Both paths use an independent Compose project
+For an SSH-reachable host, run `relmio assistant`, or press **See all setups**
+on the start page and choose **Assistant tools**. The page follows the same five
+steps as the others: **Choose**, **Server**, **n8n**, **Install** and **Done**.
+Use an already-approved direct-root account with **Local SSH agent** or password
+authentication. A **Passwordless sudo -n** session from the local model page
+cannot install or manage the Assistant, whose configuration contains generated
+secrets; do not enable root/password SSH to work around that limit. After SSH
+host-key confirmation, read-only n8n discovery, a selected existing Docker
+network, and final confirmation exactly set to true, Relmio may first create
+`/docker/n8n-openai-oauth` as mode `0700` root:root. An existing folder from an
+earlier release is set to mode `0700` only when you confirm a change on that
+server, such as an install, update, removal, sign-in or sign-out. Checking
+status, reviewing a plan, sign-in polling and cancelling an image sign-in never
+change it. Relmio then writes its shared mode-0600 Relmio root marker. That
+change does not reset an existing folder's group. The root-owned, non-symlink
+`/docker` parent must already exist without group/other write permission. Relmio
+does not create `/docker`. On a first install, the plan warns if n8n already
+runs its own `sandbox-api` service: installing another sandbox adds a second
+privileged runner. Relmio uses `assistant-sandbox` for the companion and
+`.assistant-operation.lock` to prevent simultaneous changes. It does not write
+existing n8n project files. Both paths use an independent Compose project
 identity recorded in a strict, mode-0600 Assistant marker and keep n8n
 configuration operator-owned.
 
@@ -110,34 +114,35 @@ Do not add it while it is still in `N8N_DISABLED_MODULES`; n8n will not start
 if the module is listed in both. After any change, redeploy or restart n8n
 yourself, verify it is healthy, then reconnect and run discovery again.
 
-After either wizard verifies the companion stack, it returns an exact
-companion-settings block containing only the sandbox enabled flag, provider,
-immutable sandbox image, private sandbox URL, a sandbox API key when a new key
-was returned, and the optional private SearXNG URL. The apply block deliberately
-leaves module availability settings out. Apply only the returned settings
-through your existing deployment workflow. Relmio will not edit the n8n
-Compose file, image, or environment; restart or recreate n8n; or execute inside
-n8n. Plan for at least **4 GB RAM** and **2 vCPU** for n8n and the companion.
-Real workflows can need more.
+After the setup on this computer verifies the companion stack, **Now set up
+n8n** shows an exact companion-settings block containing only the sandbox
+enabled flag, provider, immutable sandbox image, private sandbox URL, the new
+sandbox API key, and the optional private SearXNG URL. The apply block
+deliberately leaves module availability settings out. For a server, **Now
+connect n8n** shows the sandbox key and the URLs for n8n's own settings page
+instead; see [Enter the result values in n8n](#enter-the-result-values-in-n8n).
+Apply only the returned settings through your existing deployment workflow.
+Relmio will not edit the n8n Compose file, image, or environment; restart or
+recreate n8n; or execute inside n8n. Plan for at least **4 GB RAM** and **2
+vCPU** for n8n and the companion. Real workflows can need more.
 
 ## Update the Assistant on a server
 
-Run `relmio assistant` again and choose the network the sandbox already
-uses. Review shows the installed companion, its network, whether web search
-is on and what will change. A regular update may restart the companion.
-It leaves n8n and the private `.env` file alone. **The sandbox key saved in
-n8n still works.** Relmio does not fetch or display that key.
+Run `relmio assistant` again and keep the network the sandbox already uses. The
+last screen before the change says **Ready to update**. It shows whether web
+search is on and what will change, and **Details** has the rest. A regular
+update may restart the companion. It leaves n8n and the private `.env` file
+alone. **The sandbox key saved in n8n still works.** Relmio does not fetch or
+display that key.
 
-- To add web search, select **Add SearXNG web search**. With key replacement
+- To add web search, tick **Also add web search**. With key replacement
   off, Relmio starts only the search service. Save the SearXNG URL in n8n.
   If search is already on, it stays on.
-- If you need a new key, select **Replace an existing sandbox key** before
-  review. The box starts unchecked. After you confirm, Relmio sends the new
-  key over SSH to replace only the sandbox key on the server. **The old key
-  stops working.** Copy the new key from the result and update the Sandbox
-  API key in n8n. Relmio cannot do this for you.
-  In the main setup wizard, **Copy settings** includes the new key in
-  `N8N_SANDBOX_SERVICE_API_KEY`. Keep the copied settings private.
+- If you need a new key, open **Details** on **Found your n8n** and tick
+  **Replace an existing sandbox key**. The box starts unchecked. After you
+  confirm, Relmio sends the new key over SSH to replace only the sandbox key on
+  the server. **The old key stops working.** Copy the new key from the result
+  and update the Sandbox API key in n8n. Relmio cannot do this for you.
 
 If the installation, container or network changes, reconnect and review
 again. Relmio checks Docker IDs, so giving a replacement network the old
@@ -146,19 +151,18 @@ networks.
 
 ## Enter the result values in n8n
 
-On first install Relmio generates four separate local 256-bit secrets: the sandbox API key,
-runner registration token, runner API key, and SearXNG secret. It uploads the
-secrets only in the managed mode-0600 `.env` file on the SSH path and writes
-them only to that same owned file on the direct local path. The registration, runner,
-and SearXNG secrets are never returned or logged. A newly generated sandbox API
-key is shown once in the result view. When a managed SSH update intentionally
-keeps the existing sandbox credentials, the result returns no sandbox key,
-omits `N8N_SANDBOX_SERVICE_API_KEY` from the companion-settings block, and tells
-the operator to retain the original key. Even with web search disabled, the private
-SearXNG secret remains in that `.env`: this lets a later reviewed opt-in start
-only the new SearXNG service without overwriting the running sandbox/runner
-credentials. No SearXNG service, settings file, alias probe, URL, or host port
-is created while it is disabled.
+On first install Relmio generates four separate local 256-bit secrets: the
+sandbox API key, runner registration token, runner API key, and SearXNG secret.
+It uploads the secrets only in the managed mode-0600 `.env` file on the SSH path
+and writes them only to that same owned file on the direct local path. The
+registration, runner, and SearXNG secrets are never returned or logged. A newly
+generated sandbox API key is shown once in the result view. When a managed SSH
+update intentionally keeps the existing sandbox credentials, the result returns
+no sandbox key and tells you to keep the one saved in n8n. Even with web search
+disabled, the private SearXNG secret remains in that `.env`: this lets a later
+reviewed opt-in start only the new SearXNG service without overwriting the
+running sandbox/runner credentials. No SearXNG service, settings file, alias
+probe, URL, or host port is created while it is disabled.
 
 In n8n's AI Assistant settings, enter:
 
@@ -276,9 +280,8 @@ by a user-owned OpenAI Platform API key.
 The Assistant wizard does not create or select the ChatGPT plan sidecar. You
 can point the Assistant at an installed sidecar yourself:
 
-1. Get a model ID. On a VPS, choose **Check installed account** in **Manage
-   the installed ChatGPT session**, then use **Copy ID** in the Models panel
-   on a model marked **In n8n**. On a local sidecar, copy an ID from the
+1. Get a model ID. On a VPS, open **Manage**, then **Models**, and use **Copy
+   ID** on a model marked **In n8n**. On a local sidecar, copy an ID from the
    OpenAI Chat Model node's list.
 2. In n8n, open **Settings > n8n Assistant**. Under **Model**, choose
    **Self-hosted or OpenAI-compatible endpoint**. These labels are from n8n
@@ -317,15 +320,13 @@ How the sidecar handles the Assistant's requests:
   This limit applies separately to each namespace and `additional_tools` list.
   Chat Completions allows 32 tool calls per message or response.
 
-If the model check fails with
-`This Responses parameter is unavailable with ChatGPT plan usage.`, the
-sidecar was built by an older Relmio version. On a VPS, update it with
-**Review sidecar update**; see
-[Update the installed sidecar](vps-and-n8n.md#update-the-installed-sidecar). On
-this computer, choose
-[**Update this connection**](maintenance.md#update-a-chatgpt-connection-on-this-computer).
-Request details are in
-[AI Assistant requests](n8n-configuration.md#ai-assistant-requests).
+If the model check fails with `This Responses parameter is unavailable with
+ChatGPT plan usage.`, the sidecar was built by an older Relmio version. On a
+VPS, see [Update the installed
+sidecar](vps-and-n8n.md#update-the-installed-sidecar). On this computer, press
+[**Update**](maintenance.md#update-a-chatgpt-connection-on-this-computer).
+Request details are in [AI Assistant
+requests](n8n-configuration.md#ai-assistant-requests).
 
 On 2026-10-07 the sidecar on the owner's VPS was updated with this change.
 n8n 2.40.7's Assistant then used it on one ChatGPT account (Pro plan) with the

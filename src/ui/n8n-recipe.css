@@ -1,30 +1,36 @@
-/* Wizard-only composition of kit fields, copy controls and disclosures. */
+/* Wizard-only composition of the kit's how-to, fields, copy controls and disclosures. */
 .n8n-recipe {
   display: grid;
-  gap: var(--rm-space-1);
+  gap: var(--rm-space-3);
   min-width: 0;
 }
-.n8n-recipe__heading { display: flex; align-items: center; gap: var(--rm-space-3); }
-.n8n-recipe__heading > details { margin-inline-start: auto; }
-.n8n-recipe__heading:has(details[open]) { display: block; }
-.n8n-recipe__columns {
-  display: grid;
-  gap: var(--rm-space-4);
-  grid-template-columns: minmax(0, 1fr);
+.n8n-recipe p { margin: 0; }
+.n8n-recipe__steps .rm-howto__body > .rm-button { justify-self: start; }
+/* The key and its button share a line when both fit. */
+.n8n-recipe__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rm-space-3);
+  padding: var(--rm-space-3) var(--rm-space-4);
+  border: 1px solid var(--rm-line-strong);
+  border-radius: var(--rm-radius-lg);
+  background: var(--rm-surface-muted);
 }
-.n8n-recipe__columns > section { min-width: 0; }
-.n8n-recipe__footer { display: grid; align-items: center; gap: var(--rm-space-2); }
+.n8n-recipe__key > code { flex: 1 1 12rem; min-width: 0; padding: 0; border: 0; background: none; overflow-wrap: anywhere; }
+.n8n-recipe__key > .rm-button { flex: none; white-space: nowrap; }
 .n8n-recipe__fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--rm-space-1);
+  /* The labels take the width of the longest one, so an address keeps its line. */
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  gap: var(--rm-space-1) var(--rm-space-3);
   font-size: var(--rm-text-sm);
 }
 .n8n-recipe__fields > div {
   display: grid;
-  grid-template-columns: minmax(7rem, 2fr) minmax(0, 3fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--rm-space-2);
 }
 .n8n-recipe__value {
   display: grid;
@@ -34,20 +40,18 @@
   min-width: 0;
 }
 .n8n-recipe__value > :is(code, span) { min-width: 0; overflow-wrap: anywhere; }
+.n8n-recipe__value > code { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; }
 .n8n-recipe__value > .rm-small { grid-column: 1 / -1; }
 .n8n-recipe__value > .rm-select { max-width: 100%; }
-.n8n-recipe p { margin: 0; }
-.n8n-recipe__columns h4 { margin-bottom: var(--rm-space-2); }
 .n8n-recipe code:empty::before { content: "Not available yet"; color: var(--rm-ink-muted); }
-@media (min-width: 64rem) {
-  /* The Base URL and key get the wider column, except for Claude, whose model side is the longer one. */
-  .n8n-recipe__columns { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); }
-  .n8n-recipe__columns:has([data-n8n-field="timeout"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .n8n-recipe__footer { grid-template-columns: auto minmax(0, 1fr); gap: var(--rm-space-4); }
-}
 /* A held key can be saved, but must never invite a request. */
-[data-key-held] .n8n-recipe > :not(.n8n-recipe__columns, .n8n-recipe__key-note),
-.n8n-recipe[data-key-held] > :not(.n8n-recipe__columns, .n8n-recipe__key-note),
-[data-key-held] .n8n-recipe__columns h4,
-[data-key-held] .n8n-recipe__columns > section:nth-child(2),
-[data-key-held] .n8n-recipe__fields > div:not([data-n8n-field="apiKey"]) { display: none; }
+[data-key-held] .n8n-recipe > :not(.n8n-recipe__steps),
+.n8n-recipe[data-key-held] > :not(.n8n-recipe__steps),
+[data-key-held] .n8n-recipe__steps > li:not([data-n8n-step="key"]),
+[data-key-held] .n8n-recipe__key + p { display: none; }
+@media (min-width: 64rem) {
+  /* The steps read down the left column, then down the right one. Columns balance their heights. */
+  .n8n-recipe__steps { display: block; columns: 2; column-gap: var(--rm-space-6); }
+  .n8n-recipe__steps > li { break-inside: avoid; }
+  .n8n-recipe__steps > li:not(:last-child) { margin-bottom: var(--rm-space-4); }
+}

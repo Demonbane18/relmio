@@ -8,6 +8,7 @@ const review = Object.fromEntries(CLAUDE_REVIEW_FIELDS.map(key => [key, true]));
 const HOST = "unix:///var/run/docker.sock"; const N8N = "a".repeat(64); const NET = "b".repeat(64);
 const target = "n8n-claude-oauth"; const endpoint = "http://relmio-claude:14502/v1";
 const expiresAt = "2026-11-10T00:00:00.000Z";
+const release = { version: "2.1.352", executableSha256: "9".repeat(64) };
 async function fixture(t) {
   const calls = [];
   const wizard = await startIsolatedWizard({ sessionToken: token, uiFiles: { "/": "", "/local": "" }, services: {
@@ -23,7 +24,7 @@ async function fixture(t) {
     importLocalStackN8nCredential: async input => { calls.push(["credential", input]); return { state: "created", name: "Relmio Claude" }; },
     getLocalN8nClaudeStatus: async () => ({ target, managed: true, state: "healthy", providerToken: "must-not-leak",
       snapshot: { target, endpoint, auth: { configured: true, disclosure: "one-time", token: "must-not-leak" },
-        models: ["claude-sonnet-5-5"], expiresAt, approvalExpired: false, canRemove: true, runtime: "running", key: "must-not-leak" } }),
+        models: ["claude-sonnet-5-5"], expiresAt, approvalExpired: false, canRemove: true, runtime: "running", ...release, key: "must-not-leak" } }),
     getLocalN8nClaudeAuthStatus: async () => ({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro", email: "must-not-leak" }),
     discoverLocalN8nClaudeModels: async () => ({ models: ["claude-sonnet-5-5"], token: "must-not-leak" }),
     changeLocalN8nClaude: async input => { calls.push(["change", input]); return { target,
@@ -85,7 +86,7 @@ test("Claude status carries the runtime, and removal keeps the sign-in only on a
   const f = await fixture(t);
   const status = await (await fetch(`${f.wizard.origin}/api/local/claude/status`, { headers: { "X-Setup-Token": token } })).json();
   assert.deepEqual(status.snapshot, { target, endpoint, auth: { configured: true, disclosure: "one-time" }, canRemove: true,
-    models: ["claude-sonnet-5-5"], expiresAt, approvalExpired: false, runtime: "running" });
+    models: ["claude-sonnet-5-5"], expiresAt, approvalExpired: false, runtime: "running", ...release });
   for (const body of [{ confirmed: true, keepLogin: "true" }, { confirmed: true, keepLogin: 1 }, { confirmed: true, keepLogin: true, extra: true }]) {
     assert.equal((await f.post("/api/local/claude/remove", body)).status, 400);
   }

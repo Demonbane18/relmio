@@ -1,404 +1,101 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 
-function createFakeElement({
-  checked = false,
-  disabled = false,
-  textContent = "",
-  type = "password",
-  value = "",
-} = {}) {
-  const handlers = new Map();
-  const attributes = new Map();
-  return {
-    attributes,
-    checked,
-    customValidity: "",
-    dataset: {},
-    disabled,
-    focusCalls: 0,
-    handlers,
-    hidden: false,
-    reportValidityCalls: 0,
-    textContent,
-    type,
-    value,
-    addEventListener(typeName, handler) {
-      handlers.set(typeName, handler);
-    },
-    focus() {
-      this.focusCalls += 1;
-    },
-    reportValidity() {
-      this.reportValidityCalls += 1;
-      return this.customValidity === "";
-    },
-    setAttribute(name, attributeValue) {
-      attributes.set(name, String(attributeValue));
-    },
-    setCustomValidity(message) {
-      this.customValidity = message;
-    },
-  };
+import { failure, newN8nResult, openLocal, planFor } from "./helpers/local-page.js";
+
+const HOST = "work.example.ngrok.app";
+const SECRETS = { "ngrok-authtoken": "valid-agent-token", "ngrok-basic-auth-username": "operator_01", "ngrok-basic-auth-password": "safe-password-123" };
+const INSTALL = "/api/local/install";
+
+// A new n8n on the page that asks for the secrets of its public link.
+async function publicN8n(answer = newN8nResult({ publicAccess: "ngrok", ngrokPublicUrl: `https://${HOST}`, containerServices: ["n8n", "ngrok"] })) {
+  const page = await openLocal({ intent: "local-n8n-stack", api: { "POST /api/local/plan": (body) => planFor(body), [`POST ${INSTALL}`]: answer } });
+  await page.press("Change how n8n runs");
+  await page.press("More options");
+  await page.press("#n8n-stack-public-access");
+  await page.type("ngrok-hostname", HOST);
+  await page.press("Continue");
+  return page;
 }
 
-function extractBetween(source, startMarker, endMarker) {
-  const start = source.indexOf(startMarker);
-  const end = source.indexOf(endMarker, start + startMarker.length);
-  assert.ok(start >= 0, `missing source marker: ${startMarker}`);
-  assert.ok(end > start, `missing source end marker: ${endMarker}`);
-  return source.slice(start, end);
-}
+const fill = async (page, values = SECRETS) => { for (const [id, value] of Object.entries(values)) await page.type(id, value); };
+const empty = (page) => Object.keys(SECRETS).every((id) => page.el(id).value === "");
 
-function createCredentialHarness() {
-  const elements = new Map();
-  const element = (id) => {
-    if (!elements.has(id)) elements.set(id, createFakeElement());
-    return elements.get(id);
-  };
-  const ngrokAuthtoken = createFakeElement();
-  const basicAuthUsername = createFakeElement();
-  const basicAuthPassword = createFakeElement();
-  const generatePassword = createFakeElement({
-    textContent: "Generate strong password",
-  });
-  const togglePassword = createFakeElement({ textContent: "Show password" });
-  const installButton = createFakeElement({ textContent: "Install locally" });
-  const installConfirm = createFakeElement({ checked: true });
-  const installPanel = createFakeElement();
-  const installProgress = createFakeElement();
-  const apiCalls = [];
-  const messages = [];
-  const errors = [];
-  const state = {
-    installControlStates: [],
-    installProgressStartedAt: 0,
-    installProgressTimer: null,
-    installing: false,
-    plan: { target: "local-n8n-stack", publicAccess: "ngrok" },
-    planId: "reviewed-plan",
-  };
-  const installControls = [
-    installButton,
-    ngrokAuthtoken,
-    basicAuthUsername,
-    basicAuthPassword,
-    generatePassword,
-    togglePassword,
-  ];
-  installPanel.querySelectorAll = () => installControls;
-
-  for (const [id, fakeElement] of [
-    ["ngrok-authtoken", ngrokAuthtoken],
-    ["ngrok-basic-auth-username", basicAuthUsername],
-    ["ngrok-basic-auth-password", basicAuthPassword],
-    ["generate-ngrok-basic-auth-password", generatePassword],
-    ["toggle-ngrok-basic-auth-password", togglePassword],
-    ["install-button", installButton],
-    ["install-confirm", installConfirm],
-    ["install-panel", installPanel],
-    ["install-progress", installProgress],
-    ["platform-api-key", createFakeElement()],
+test("a public link needs its own secrets and its own tick, and each secret is sent once", async () => {
+  const page = await publicN8n();
+  assert.deepEqual([page.last("/api/local/plan").publicAccess, page.last("/api/local/plan").ngrokHostname], ["ngrok", HOST]);
+  assert.equal(page.view(), "secrets-view");
+  assert.equal(page.count(INSTALL), 0);
+  for (const [change, id, reason] of [
+    [{ "ngrok-authtoken": "" }, "ngrok-authtoken", /agent token/u],
+    [{ "ngrok-authtoken": "ngrok config add-authtoken fake-agent-token" }, "ngrok-authtoken", /not the ngrok config add-authtoken command/u],
+    [{ "ngrok-basic-auth-username": "operator name" }, "ngrok-basic-auth-username", /1–64 letters/u],
+    [{ "ngrok-basic-auth-username": "a".repeat(65) }, "ngrok-basic-auth-username", /1–64 letters/u],
+    [{ "ngrok-basic-auth-password": "short-pass" }, "ngrok-basic-auth-password", /12–512 characters/u],
+    [{ "ngrok-basic-auth-password": "password-with:colon" }, "ngrok-basic-auth-password", /without a colon/u],
   ]) {
-    elements.set(id, fakeElement);
-  }
-
-  return {
-    apiCalls,
-    basicAuthPassword,
-    basicAuthUsername,
-    element,
-    elements,
-    errors,
-    generatePassword,
-    installButton,
-    installConfirm,
-    installPanel,
-    installProgress,
-    messages,
-    ngrokAuthtoken,
-    state,
-    togglePassword,
-  };
-}
-
-function loadCredentialControls(script, harness, { randomValues, showError } = {}) {
-  const validator = extractBetween(
-    script,
-    "function validateLocalN8nStackCredentials()",
-    "\nfunction resetBasicAuthPasswordVisibility()",
-  );
-  const helpers = extractBetween(
-    script,
-    "function resetBasicAuthPasswordVisibility()",
-    "\nfunction showStep(step,",
-  );
-  const apiKeyHelpers = extractBetween(
-    script,
-    "function isCodexChat(target)",
-    "\nfunction isGrokBuild(target)",
-  );
-  const generateHandler = extractBetween(
-    script,
-    'element("generate-ngrok-basic-auth-password").addEventListener("click"',
-    '\nelement("toggle-ngrok-basic-auth-password").addEventListener("click"',
-  );
-  const toggleHandler = extractBetween(
-    script,
-    'element("toggle-ngrok-basic-auth-password").addEventListener("click"',
-    '\nelement("install-settings-button").addEventListener("click"',
-  );
-  const installHandler = extractBetween(
-    script,
-    'element("install-button").addEventListener("click"',
-    '\nelement("remove-bridge-confirm").addEventListener("change"',
-  );
-  const sandbox = {
-    INSTALL_PROGRESS_PHASES: [
-      { afterSeconds: 0, message: "Starting the confirmed local installation…" },
-    ],
-    api: async (path, options) => {
-      harness.apiCalls.push({ options, path });
-      return { target: "local-n8n-stack" };
-    },
-    clearError() {},
-    element: harness.element,
-    globalThis: undefined,
-    invalidatePlan() {},
-    isN8nAssistant: () => false,
-    isN8nLocalModel: () => false,
-    isN8nSuperGrok: () => false,
-    isN8nClaude: (target) => target === "n8n-claude-oauth",
-    isN8nSidecar: () => false,
-    isN8nStack: (target) => target === "local-n8n-stack",
-    renderInstallResult() {},
-    setMessage(message) {
-      harness.messages.push(message);
-    },
-    showError(error) {
-      if (showError) showError(error);
-      else harness.errors.push(error);
-    },
-    showStep() {},
-    state: harness.state,
-    window: {
-      clearInterval() {},
-      setInterval() {
-        return 1;
-      },
-    },
-  };
-  if (randomValues) sandbox.crypto = { getRandomValues: randomValues };
-  else sandbox.crypto = { getRandomValues() {} };
-  // The source uses globalThis.crypto; vm creates the actual global object from
-  // the sandbox. Do not replace it with an undefined property.
-  delete sandbox.globalThis;
-
-  return runInNewContext(
-    `${validator}\n${helpers}\n${apiKeyHelpers}\n${generateHandler}\n${toggleHandler}\n${installHandler}\n({
-      validate: validateLocalN8nStackCredentials,
-      generate: element("generate-ngrok-basic-auth-password").handlers.get("click"),
-      toggle: element("toggle-ngrok-basic-auth-password").handlers.get("click"),
-      install: element("install-button").handlers.get("click"),
-    })`,
-    sandbox,
-    { filename: "local-n8n-credential-controls-ui.vm.js", timeout: 1_000 },
-  );
-}
-
-test("the real n8n credential validator rejects blanks, whitespace, pasted commands, and unsafe Basic Auth values", async () => {
-  const script = await readFile("src/ui/local.js", "utf8");
-  const cases = [
-    {
-      name: "blank token",
-      token: "",
-      expected: "ngrok",
-      field: "ngrokAuthtoken",
-    },
-    {
-      name: "whitespace token",
-      token: "   \t   ",
-      expected: "ngrok",
-      field: "ngrokAuthtoken",
-    },
-    {
-      name: "pasted ngrok config command",
-      token: "ngrok config add-authtoken fake-agent-token",
-      expected: "ngrok",
-      field: "ngrokAuthtoken",
-    },
-    {
-      name: "invalid username characters",
-      token: "valid-agent-token",
-      username: "operator name",
-      expected: "Use 1–64 letters",
-      field: "basicAuthUsername",
-    },
-    {
-      name: "blank username",
-      token: "valid-agent-token",
-      username: "",
-      expected: "Use 1–64 letters",
-      field: "basicAuthUsername",
-    },
-    {
-      name: "whitespace username",
-      token: "valid-agent-token",
-      username: "   ",
-      expected: "Use 1–64 letters",
-      field: "basicAuthUsername",
-    },
-    {
-      name: "overlong username",
-      token: "valid-agent-token",
-      username: "a".repeat(65),
-      expected: "Use 1–64 letters",
-      field: "basicAuthUsername",
-    },
-    {
-      name: "blank password",
-      token: "valid-agent-token",
-      username: "operator",
-      password: "",
-      expected: "12–512 characters",
-      field: "basicAuthPassword",
-    },
-    {
-      name: "short password",
-      token: "valid-agent-token",
-      username: "operator",
-      password: "short-pass",
-      expected: "12–512 characters",
-      field: "basicAuthPassword",
-    },
-    {
-      name: "colon password",
-      token: "valid-agent-token",
-      username: "operator",
-      password: "password-with:colon",
-      expected: "without a colon",
-      field: "basicAuthPassword",
-    },
-  ];
-
-  for (const invalidCase of cases) {
-    const harness = createCredentialHarness();
-    harness.ngrokAuthtoken.value = invalidCase.token;
-    harness.basicAuthUsername.value = invalidCase.username ?? "operator";
-    harness.basicAuthPassword.value = invalidCase.password ?? "safe-password-123";
-    const controls = loadCredentialControls(script, harness);
-
-    assert.equal(controls.validate(), false, invalidCase.name);
-    const target = harness[invalidCase.field];
-    assert.match(target.customValidity, new RegExp(invalidCase.expected, "u"), invalidCase.name);
-    assert.equal(target.reportValidityCalls, 1, `${invalidCase.name}: exact invalid target reported`);
-    for (const [fieldName, field] of [
-      ["ngrok token", harness.ngrokAuthtoken],
-      ["Basic Auth username", harness.basicAuthUsername],
-      ["Basic Auth password", harness.basicAuthPassword],
-    ]) {
-      if (field !== target) assert.equal(field.reportValidityCalls, 0, `${invalidCase.name}: ${fieldName} was not reported`);
+    await fill(page, { ...SECRETS, ...change });
+    await page.press("Continue");
+    assert.equal(page.view(), "secrets-view");
+    for (const field of Object.keys(SECRETS)) {
+      if (field === id) assert.match(page.el(field).validationMessage, reason);
+      else assert.equal(page.el(field).validationMessage, "", `${field} is not blamed for ${id}`);
     }
   }
-
-  const valid = createCredentialHarness();
-  valid.ngrokAuthtoken.value = "valid-agent-token";
-  valid.basicAuthUsername.value = "operator_01";
-  valid.basicAuthPassword.value = "safe-password-123";
-  const validControls = loadCredentialControls(script, valid);
-  assert.equal(validControls.validate(), true);
-  assert.equal(valid.ngrokAuthtoken.customValidity, "");
-  assert.equal(valid.basicAuthUsername.customValidity, "");
-  assert.equal(valid.basicAuthPassword.customValidity, "");
-  assert.equal(valid.ngrokAuthtoken.reportValidityCalls, 0);
-  assert.equal(valid.basicAuthUsername.reportValidityCalls, 0);
-  assert.equal(valid.basicAuthPassword.reportValidityCalls, 0);
+  await fill(page);
+  await page.press("Continue");
+  assert.equal(page.title(), "Ready to install n8n");
+  assert.ok(page.text().includes(`https://${HOST}`), "the decision names the public address");
+  assert.equal(page.el("install-button").disabled, true);
+  await page.press("#stack-publish-consent");
+  await page.press("Install");
+  assert.deepEqual(page.sent(INSTALL), [{ planId: "plan_1", confirmed: true, ngrokAuthtoken: "valid-agent-token", basicAuthUsername: "operator_01", basicAuthPassword: "safe-password-123" }]);
+  assert.ok(empty(page));
+  assert.equal(Object.values(SECRETS).some((secret) => page.document.documentElement.textContent.includes(secret)), false);
 });
 
-test("the real install button validates before the API boundary and reports the exact invalid field", async () => {
-  const script = await readFile("src/ui/local.js", "utf8");
-  const harness = createCredentialHarness();
-  harness.ngrokAuthtoken.value = "valid-agent-token";
-  harness.basicAuthUsername.value = "operator name";
-  harness.basicAuthPassword.value = "safe-password-123";
-  const controls = loadCredentialControls(script, harness);
-
-  await controls.install({ currentTarget: harness.installButton });
-
-  assert.equal(harness.apiCalls.length, 0, "invalid credentials must not send /api/local/install");
-  assert.match(harness.basicAuthUsername.customValidity, /Use 1–64 letters/u);
-  assert.equal(harness.basicAuthUsername.reportValidityCalls, 1);
-  assert.equal(harness.ngrokAuthtoken.reportValidityCalls, 0);
-  assert.equal(harness.basicAuthPassword.reportValidityCalls, 0);
+test("a strong password can be made and shown, and leaving the page forgets it", async (t) => {
+  const page = await publicN8n();
+  await page.press("#generate-ngrok-basic-auth-password");
+  const field = page.el("ngrok-basic-auth-password");
+  assert.match(field.value, /^[0-9a-f]{48}$/u);
+  assert.equal(page.document.activeElement, field);
+  await page.press("#toggle-ngrok-basic-auth-password");
+  assert.deepEqual([field.type, page.el("toggle-ngrok-basic-auth-password").getAttribute("aria-pressed")], ["text", "true"]);
+  const made = field.value;
+  t.mock.method(globalThis.crypto, "getRandomValues", () => { throw new Error("no randomness"); });
+  await page.press("#generate-ngrok-basic-auth-password");
+  assert.equal(field.value, made, "a password that could not be made replaces nothing");
+  assert.match(page.el("global-error-text").textContent, /Type one with at least 12 characters/u);
+  await page.press("Back");
+  assert.ok(empty(page));
+  assert.equal(field.type, "password");
 });
 
-test("the real Basic Auth password button generates a secure value and reports secure-generation failure", async () => {
-  const script = await readFile("src/ui/local.js", "utf8");
-  const generated = createCredentialHarness();
-  const controls = loadCredentialControls(script, generated, {
-    randomValues(bytes) {
-      bytes.fill(0xab);
-      return bytes;
-    },
-  });
-
-  await controls.generate({ currentTarget: generated.generatePassword });
-
-  assert.equal(generated.basicAuthPassword.value, "ab".repeat(24));
-  assert.equal(generated.basicAuthPassword.value.length, 48);
-  assert.equal(generated.basicAuthPassword.customValidity, "");
-  assert.equal(generated.basicAuthPassword.focusCalls, 1);
-  assert.match(generated.messages.at(-1), /strong Basic Auth password was generated/u);
-  assert.equal(generated.errors.length, 0);
-
-  const failed = createCredentialHarness();
-  failed.basicAuthPassword.value = "previous-value";
-  loadCredentialControls(script, failed, {
-    randomValues() {
-      throw new Error("crypto unavailable");
-    },
-  }).generate({ currentTarget: failed.generatePassword });
-
-  assert.equal(failed.basicAuthPassword.value, "previous-value");
-  assert.equal(failed.errors.length, 1);
-  assert.match(
-    failed.errors[0].message,
-    /could not securely generate a password[\s\S]*at least 12 characters[\s\S]*no colon or line break/u,
-  );
-});
-
-test("the real Basic Auth visibility button toggles type, label, pressed state, and focus", async () => {
-  const script = await readFile("src/ui/local.js", "utf8");
-  const harness = createCredentialHarness();
-  const controls = loadCredentialControls(script, harness);
-
-  await controls.toggle({ currentTarget: harness.togglePassword });
-  assert.equal(harness.basicAuthPassword.type, "text");
-  assert.equal(harness.togglePassword.textContent, "Hide password");
-  assert.equal(harness.togglePassword.attributes.get("aria-pressed"), "true");
-  assert.equal(harness.basicAuthPassword.focusCalls, 1);
-
-  await controls.toggle({ currentTarget: harness.togglePassword });
-  assert.equal(harness.basicAuthPassword.type, "password");
-  assert.equal(harness.togglePassword.textContent, "Show password");
-  assert.equal(harness.togglePassword.attributes.get("aria-pressed"), "false");
-  assert.equal(harness.basicAuthPassword.focusCalls, 2);
-});
-
-test("private stack installation does not request ngrok credentials", async () => {
-  const script = await readFile("src/ui/local.js", "utf8");
-  const harness = createCredentialHarness();
-  harness.state.plan.publicAccess = "none";
-  const controls = loadCredentialControls(script, harness);
-  await controls.install({ currentTarget: harness.installButton });
-  const request = harness.apiCalls.find(({ path }) => path === "/api/local/install");
-  assert.ok(request);
-  for (const field of ["ngrokAuthtoken", "basicAuthUsername", "basicAuthPassword"]) {
-    assert.equal(Object.hasOwn(request.options.body, field), false);
+test("a refused public start keeps the plan and asks for the secrets again, only when the server says so", async () => {
+  for (const [details, view] of [[{ retryablePlan: true, retryableNgrokSetup: true }, "secrets-view"], [{ retryablePlan: "true" }, "install-panel"], [{}, "install-panel"]]) {
+    const page = await publicN8n(failure("ngrok did not start.", { status: 400, ...details }));
+    await fill(page);
+    await page.press("Continue");
+    await page.press("#stack-publish-consent");
+    await page.press("Install");
+    assert.equal(page.view(), view);
+    assert.ok(empty(page), "no secret stays after a request");
+    assert.equal(page.focused(), "global-error");
+    if (view === "secrets-view") {
+      const plans = page.count("/api/local/plan");
+      await fill(page);
+      await page.press("Continue");
+      await page.press("Install");
+      assert.equal(page.count("/api/local/plan"), plans, "the approved plan is used again");
+      assert.equal(page.last(INSTALL).planId, "plan_1");
+    }
   }
-  assert.equal(harness.ngrokAuthtoken.reportValidityCalls, 0);
-  assert.equal(harness.basicAuthUsername.reportValidityCalls, 0);
-  assert.equal(harness.basicAuthPassword.reportValidityCalls, 0);
+  const page = await openLocal({ intent: "local-n8n-stack", api: { "POST /api/local/plan": (body) => planFor(body),
+    [`POST ${INSTALL}`]: failure("Docker is busy.", { status: 503, retryablePlan: true }) } });
+  await page.press("Install");
+  assert.equal(page.view(), "install-panel");
+  await page.press("Install");
+  assert.equal(page.count(INSTALL), 2);
+  assert.deepEqual(Object.keys(page.last(INSTALL)), ["planId", "confirmed"], "a private n8n is never asked for public secrets");
 });

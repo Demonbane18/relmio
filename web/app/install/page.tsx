@@ -108,7 +108,7 @@ export default function InstallPage() {
             </li>
             <li>
               <div className={styles.frame} aria-hidden="true">
-                <strong className={styles.frameTitle}>Choose your setup</strong>
+                <strong className={styles.frameTitle}>Where is your n8n?</strong>
                 {[true, false, false].map((selected, index) => (
                   <span key={index} className={classNames(styles.frameChoice, selected && styles.frameChoiceSelected)}>
                     <span className={styles.frameChoiceIcon} />
@@ -117,7 +117,7 @@ export default function InstallPage() {
                 ))}
               </div>
               <strong>Choose your setup</strong>
-              <span>Pick where n8n runs. Review the plan and confirm before Relmio writes to your server.</span>
+              <span>Answer one question per screen. Relmio writes to your server only after you press Install.</span>
             </li>
           </ol>
         </section>

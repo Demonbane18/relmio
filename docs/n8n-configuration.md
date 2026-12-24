@@ -58,32 +58,42 @@ libraries that n8n 2.50.9, 3.5.6, 3.6.8 and 3.7.4 use, not with a live n8n.
 
 ### Follow the Ready screen
 
-The wizard's **In n8n** block puts the credential fields beside the model
-node's settings, with a copy button for each value you need. **Relmio key**
-is the key that protects your companion; it is not your ChatGPT sign-in or
+The last screen, **Now connect n8n**, has four numbered steps:
+
+1. **Copy your Relmio key.** It is shown only once.
+2. **In n8n: Credentials > New**, followed by the credential type for your n8n
+   version, for example OpenAI. Fill in the fields shown. Each value you need
+   has a copy button.
+3. **Add this node**, followed by its name, for example OpenAI Chat Model.
+   Choose the model and set the switches as shown.
+4. **Try it.** Press **Copy test workflow** and paste it onto the n8n canvas.
+
+The Relmio key protects your companion; it is not your ChatGPT sign-in or
 an OpenAI Platform API key. Save it directly in n8n's credential store.
+
+If n8n was made by Relmio, the last screen may say **ChatGPT is ready in n8n**
+instead. Then the key is in n8n already, and the steps wait under **Details**.
 
 For ChatGPT on n8n 2.50.9, 2.50.17, 3.5.6, 3.6.8 or 3.7.4, the wizard shows
 the tested Custom Endpoint recipe first. Otherwise it starts with the OpenAI
-credential and shows Custom Endpoint as an alternative when available. If the
+credential and shows Custom Endpoint under **Details** when available. If the
 version is unknown, check the version requirements before choosing. The
 alternative refers to the same Relmio key without displaying it again.
 
-**Copy test workflow** copies bundled JSON from this wizard, with no key,
-saved sign-in or chosen model added to it. Paste it onto the n8n canvas.
-If copying is blocked, open **Workflow steps**, download the JSON and
-import it into n8n. Select your Relmio credential and model, then run the
-workflow once. Copying or downloading
-does not contact n8n or run the workflow. For the ChatGPT connection, running
-it sends the prompt through your sidecar to OpenAI and uses your ChatGPT plan;
-your plan limits and any credits you allowed apply. Keep a key held for an
-incomplete installation private and unused until its warning is resolved.
+**Copy test workflow** copies bundled JSON from this wizard, with no key, saved
+sign-in or chosen model added to it. Paste it onto the n8n canvas. If copying is
+blocked, open **Details**, download the JSON and import it into n8n. Select your
+Relmio credential and model, then run the workflow once. Copying or downloading
+does not contact n8n or run the workflow. For the ChatGPT connection, running it
+sends the prompt through your sidecar to OpenAI and uses your ChatGPT plan; your
+plan limits and any credits you allowed apply. Keep a key held for an incomplete
+installation private and unused until its warning is resolved.
 
-Claude, SuperGrok and local-model Ready screens use the same field layout
-with their own settings. Claude uses text-only Basic LLM Chain workflows;
+Claude, SuperGrok and local models use the same steps with their own settings. A
+local model has no key to copy. Claude uses text-only Basic LLM Chain workflows;
 SuperGrok uses Chat Completions. A local model uses the ignored `local-only`
-placeholder, not a Relmio key. Follow the recipe for that connection rather
-than copying another connection's API setting.
+placeholder, not a Relmio key. Follow the recipe for that connection rather than
+copying another connection's API setting.
 
 ## Supported request paths
 
@@ -195,10 +205,9 @@ How the checks run:
   retry an unanswered initial check immediately.
 - A failed test hides the model while checks are on, for 24 hours. A failure
   in a real request hides it with checks on or off.
-- Turning checks off makes no network call and removes your consent. A
-  running check stops before its next test, even while it waits for the
-  session. Recorded results stay. **Sign out and revoke** turns checks off
-  first, as a best effort.
+- Turning checks off makes no network call and removes your consent. A running
+  check stops before its next test, even while it waits for the session.
+  Recorded results stay. **Sign out** turns checks off first, as a best effort.
 
 Local sidecars have no check controls, so checks stay off there. They still
 hide models that fail with a model error and mark completed ones as working.

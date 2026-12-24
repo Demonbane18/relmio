@@ -16,10 +16,11 @@
     <link rel="stylesheet" href="/guide.css" />
     <script src="/session-bootstrap.js"></script>
     <script src="/theme.js" type="module"></script>
-    <script src="/app.js" type="module"></script>
+    <!-- Before the page's own script, so error help also gets an error from its very start. -->
     <script src="/guide.js" type="module"></script>
+    <script src="/app.js" type="module"></script>
   </head>
-  <body class="rm-app rm-app--fit setup-wizard" data-current-step="1" data-guide-page="vps">
+  <body class="rm-app rm-app--fit" data-current-step="1" data-guide-page="vps">
     <a class="rm-skip-link" href="#main-content">Skip to setup</a>
 
     <header class="rm-topbar">
@@ -76,699 +77,526 @@
     <main id="main-content" class="rm-app__main" tabindex="-1">
       <div class="rm-split setup-layout">
         <aside class="rm-split__rail setup-rail" aria-label="Setup status">
-          <h1 id="page-title" class="rm-visually-hidden">Set up a private n8n connection</h1>
-
+          <h1 class="rm-visually-hidden">Connect n8n to the AI you use</h1>
           <nav aria-label="Setup progress">
-            <p id="setup-progress-label" class="rm-visually-hidden">Step 1 of 5 · Choose setup</p>
+            <p id="setup-progress-label" class="rm-eyebrow setup-progress-label">Step 1 of 5 · Choose</p>
             <ol class="rm-stepper rm-stepper--track">
-              <li class="rm-stepper__item" data-step-marker="1" aria-current="step"><button class="rm-stepper__link" type="button" data-step-target="1" disabled><span class="rm-stepper__marker">1</span><span class="rm-stepper__label">Choose setup</span></button></li>
-              <li class="rm-stepper__item" data-step-marker="2"><button class="rm-stepper__link" type="button" data-step-target="2" disabled><span class="rm-stepper__marker">2</span><span class="rm-stepper__label">Check server</span></button></li>
-              <li class="rm-stepper__item" data-step-marker="3"><button class="rm-stepper__link" type="button" data-step-target="3" disabled><span class="rm-stepper__marker">3</span><span class="rm-stepper__label">Choose n8n</span></button></li>
-              <li class="rm-stepper__item" data-step-marker="4"><button class="rm-stepper__link" type="button" data-step-target="4" disabled><span class="rm-stepper__marker">4</span><span class="rm-stepper__label">Review</span></button></li>
-              <li class="rm-stepper__item" data-step-marker="5"><button class="rm-stepper__link" type="button" data-step-target="5" disabled><span class="rm-stepper__marker">5</span><span class="rm-stepper__label">Ready</span></button></li>
+              <li class="rm-stepper__item" data-step-marker="1" aria-current="step"><button class="rm-stepper__link" type="button" data-step-target="1" disabled><span class="rm-stepper__marker"><span class="rm-icon rm-icon--list-checks" aria-hidden="true"></span></span><span class="rm-stepper__label">Choose</span></button></li>
+              <li class="rm-stepper__item" data-step-marker="2"><button class="rm-stepper__link" type="button" data-step-target="2" disabled><span class="rm-stepper__marker"><span class="rm-icon rm-icon--server" aria-hidden="true"></span></span><span class="rm-stepper__label">Server</span></button></li>
+              <li class="rm-stepper__item" data-step-marker="3"><button class="rm-stepper__link" type="button" data-step-target="3" disabled><span class="rm-stepper__marker"><span class="rm-icon rm-icon--workflow" aria-hidden="true"></span></span><span class="rm-stepper__label">n8n</span></button></li>
+              <li class="rm-stepper__item" data-step-marker="4"><button class="rm-stepper__link" type="button" data-step-target="4" disabled><span class="rm-stepper__marker"><span class="rm-icon rm-icon--download" aria-hidden="true"></span></span><span class="rm-stepper__label">Install</span></button></li>
+              <li class="rm-stepper__item" data-step-marker="5"><button class="rm-stepper__link" type="button" data-step-target="5" disabled><span class="rm-stepper__marker"><span class="rm-icon rm-icon--check" aria-hidden="true"></span></span><span class="rm-stepper__label">Done</span></button></li>
             </ol>
           </nav>
-
-          <section
-            id="operation-progress"
-            class="operation-progress"
-            role="status"
-            aria-live="polite"
-            aria-atomic="false"
-            tabindex="-1"
-            hidden
-          >
-            <div class="setup-progress__head">
-              <p id="operation-progress-label" class="setup-progress__label">No operation is running.</p>
-              <p class="setup-progress__elapsed" aria-live="off">
-                <span class="rm-visually-hidden">Elapsed</span>
-                <time id="operation-progress-elapsed" datetime="PT0S">00:00</time>
-              </p>
-            </div>
-            <div
-              id="operation-progress-bar"
-              class="rm-progress rm-progress--indeterminate"
-              role="progressbar"
-              aria-label="Current setup operation"
-              aria-valuetext="No operation is running."
-            >
-              <span class="rm-progress__bar" aria-hidden="true"></span>
-            </div>
-            <p id="operation-progress-note" class="setup-progress__note">
-              Timing varies with your remote server and network. Keep this page open until this step finishes.
-            </p>
-          </section>
+          <p id="approval-note" class="setup-rail-note"><span class="rm-icon rm-icon--shield rm-icon--sm" aria-hidden="true"></span>Nothing changes until you approve.</p>
         </aside>
 
-        <div id="setup-steps" class="rm-split__content setup-content" aria-busy="false">
+        <div class="rm-split__content setup-content">
           <div class="rm-panel setup-panel">
             <div id="global-error" class="rm-callout rm-callout--danger setup-error" role="alert" tabindex="-1" hidden>
               <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
               <div class="rm-callout__content">
                 <p id="global-error-text"></p>
                 <div id="global-error-next" class="setup-next" data-connect-next hidden></div>
-                <a id="global-error-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
+                <a id="global-error-recovery" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a>
               </div>
-              <button class="rm-icon-button rm-icon-button--sm rm-callout__close" type="button" data-dismiss-toast="global-error" aria-label="Dismiss error"><span class="rm-icon rm-icon--x rm-icon--sm" aria-hidden="true"></span></button>
+              <button id="dismiss-error" class="rm-icon-button rm-icon-button--sm rm-callout__close" type="button" aria-label="Dismiss error"><span class="rm-icon rm-icon--x rm-icon--sm" aria-hidden="true"></span></button>
             </div>
 
-            <section class="setup-step" data-step="1" aria-labelledby="signin-title">
-              <header class="rm-panel__header">
-                <div class="rm-panel__heading">
-                  <span class="rm-eyebrow">Step 1 of 5</span>
-                  <h2 id="signin-title" class="rm-h1" tabindex="-1">Choose your setup</h2>
-                  <p class="rm-muted">Answer two questions to find your setup.</p>
-                </div>
-              </header>
-
-              <div id="setup-choices" class="setup-view">
-                <div class="rm-panel__body setup-finder">
-                  <noscript>
-                    <p class="rm-callout rm-callout--warning">This setup needs JavaScript to check server identity and show the plan. Enable JavaScript, then reload before continuing.</p>
-                  </noscript>
-                  <fieldset id="finder-where" class="rm-fieldset setup-question">
-                    <legend class="setup-question__legend">Where does your n8n run?</legend>
-                    <div class="setup-answers">
-                      <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="server" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-choice__title">My own server</span></label>
-                      <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="computer" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--laptop"></span></span><span class="rm-choice__title">This computer</span></label>
-                      <label class="rm-choice setup-answer"><input class="rm-choice__input" type="radio" name="finder-n8n" value="none" /><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--box"></span></span><span class="rm-choice__title">I don't have n8n yet</span></label>
-                    </div>
-                  </fieldset>
-                  <fieldset id="finder-ai" class="rm-fieldset setup-question">
-                    <legend class="setup-question__legend">Which AI do you want to use?</legend>
-                    <div class="setup-answers">
-                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="chatgpt" /><span class="rm-choice__title">ChatGPT plan</span></label>
-                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="claude" /><span class="rm-choice__title">Claude</span></label>
-                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="supergrok" /><span class="rm-choice__title">SuperGrok</span></label>
-                      <label class="rm-choice setup-answer setup-answer--text"><input class="rm-choice__input" type="radio" name="finder-ai" value="local-model" /><span class="rm-choice__title">A local model, no plan</span></label>
-                    </div>
-                    <p class="setup-question__note rm-small rm-muted">Using a Gemini API key? n8n connects to Gemini on its own, with no Relmio companion. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/n8n-configuration#gemini" target="_blank" rel="noopener noreferrer">How to set it up<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
-                  </fieldset>
-                  <section id="setup-match" class="setup-match" aria-labelledby="setup-match-title" hidden>
-                    <h3 id="setup-match-title" class="rm-visually-hidden">Matches your answers</h3>
-                    <div id="setup-match-routes" class="setup-routes"></div>
-                  </section>
-                  <details id="setup-other" class="rm-disclosure rm-disclosure--plain setup-other">
-                    <summary id="setup-other-summary">All setups</summary>
-                    <div class="rm-disclosure__body">
-                  <div id="setup-other-routes" class="setup-routes">
-                    <div class="setup-route">
-                      <button id="openai-vps-route" class="rm-choice" type="button" aria-controls="chatgpt-setup" aria-expanded="false" aria-describedby="openai-vps-route-detail">
-                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--message rm-icon--lg" aria-hidden="true"></span></span>
-                        <span class="rm-choice__title">n8n with ChatGPT sign-in <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span id="openai-vps-route-detail" class="rm-choice__text">For n8n on your own server, using your ChatGPT plan.</span>
-                        <span class="rm-choice__meta">You need a VPS that runs n8n in Docker, a root login to it and a ChatGPT plan.</span>
-                      </button>
-                      <details class="rm-disclosure rm-disclosure--plain">
-                        <summary aria-label="More details about n8n with ChatGPT sign-in">More details</summary>
-                        <div class="rm-disclosure__body"><p>Already set up on your server? Relmio checks it first and updates or refreshes it in place. A new setup signs in on this computer. You review the plan before any write.</p></div>
-                      </details>
-                    </div>
-                    <div class="setup-route">
-                      <a id="vps-supergrok-start" class="rm-choice" aria-describedby="supergrok-vps-route-detail">
-                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--bot rm-icon--lg" aria-hidden="true"></span></span>
-                        <span class="rm-choice__title">Grok on my server <span class="rm-badge">Official CLI sign-in</span> <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span id="supergrok-vps-route-detail" class="rm-choice__text">For n8n on your own server, using your Grok sign-in.</span>
-                        <span class="rm-choice__meta">You need a VPS that runs n8n in Docker, a root login to it and a Grok account.</span>
-                      </a>
-                      <details class="rm-disclosure rm-disclosure--plain">
-                        <summary aria-label="More details about Grok on my server">More details</summary>
-                        <div class="rm-disclosure__body"><p>Not affiliated with or endorsed by SpaceXSI (xAI). Grok signs in on your server. ChatGPT sign-in is not used.</p></div>
-                      </details>
-                    </div>
-                    <div class="setup-route">
-                      <a id="claude-key-route" class="rm-choice" href="https://relmio.jpfusin.tech/docs/claude-subscription#recommended-your-own-anthropic-api-key-in-n8n" target="_blank" rel="noopener noreferrer" aria-describedby="claude-key-route-detail">
-                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--key rm-icon--lg" aria-hidden="true"></span></span>
-                        <span class="rm-choice__title">Claude with your own API key<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></span>
-                        <span id="claude-key-route-detail" class="rm-choice__text">Recommended for most n8n work. Your key goes into n8n's own Anthropic credential, with no Relmio companion.</span>
-                        <span class="rm-choice__meta">You need an Anthropic API key. The guide opens in a new tab.</span>
-                      </a>
-                    </div>
-                    <div class="setup-route">
-                      <a id="vps-claude-start" class="rm-choice" aria-describedby="claude-vps-route-detail">
-                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--message rm-icon--lg" aria-hidden="true"></span></span>
-                        <span class="rm-choice__title">Claude on my server <span class="rm-badge">Official sign-in</span> <span class="rm-badge rm-badge--accent">Experimental</span></span>
-                        <span id="claude-vps-route-detail" class="rm-choice__text">For text workflows in n8n, using your own Claude plan.</span>
-                        <span class="rm-choice__meta">You need a VPS that runs n8n in Docker, a root login to it and a Claude Pro or Max plan.</span>
-                      </a>
-                      <details class="rm-disclosure rm-disclosure--plain">
-                        <summary aria-label="More details about Claude on my server">More details</summary>
-                        <div class="rm-disclosure__body"><p>Experimental. Not affiliated with or endorsed by Anthropic. Uses the official Claude Code that you sign in to yourself; Relmio never sees your Claude login. Personal use only; Anthropic's terms apply and this may stop working. Since November 12, 2026, Anthropic's Usage Policy has prohibited providing access to Claude through unauthorized means, including services that route requests through consumer subscriptions. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/claude-subscription#policy-risk" target="_blank" rel="noopener noreferrer">Read about the policy risk<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p><p>Sign in in your own terminal. Use Basic LLM Chain + OpenAI Chat Model, Use Responses API off, Max Retries 0, Timeout at least 135000 ms and Batch Size 1. Text only, one request at a time; not AI Agent tools or the n8n AI Assistant. Renew approval in the wizard within 7 days.</p></div>
-                      </details>
-                    </div>
-                    <div class="setup-route">
-                      <a id="vps-local-model-start" class="rm-choice" aria-describedby="local-model-vps-route-detail">
-                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--box rm-icon--lg" aria-hidden="true"></span></span>
-                        <span class="rm-choice__title">Self-hosted model on my server <span class="rm-badge">No sign-in</span></span>
-                        <span id="local-model-vps-route-detail" class="rm-choice__text">For a private model with no account. It runs on the server's processor, so answers can be slow.</span>
-                        <span class="rm-choice__meta">You need a VPS that runs n8n in Docker, an admin login to it and enough memory and disk.</span>
-                      </a>
-                    </div>
-                    <div class="setup-route">
-                      <a id="local-endpoint-link" class="rm-choice" aria-describedby="local-route-detail" data-wizard-intent="choose">
-                        <span class="rm-choice__icon"><span class="rm-icon rm-icon--laptop rm-icon--lg" aria-hidden="true"></span></span>
-                        <span class="rm-choice__title">Set up on this computer <span class="rm-badge">No VPS needed</span></span>
-                        <span id="local-route-detail" class="rm-choice__text">For apps and n8n on this computer. You can also start a new n8n here.</span>
-                        <span class="rm-choice__meta">You need Docker on this computer.</span>
-                      </a>
-                    </div>
-                  </div>
-                  <p class="setup-hosting rm-small rm-muted">
-                    <span id="hosting-route-detail">Need another hosting option?</span>
-                    <a id="hosting-options-link" class="rm-link rm-link--standalone" aria-describedby="hosting-route-detail">Compare hosting routes</a>
-                  </p>
-                    </div>
-                  </details>
-                </div>
-              </div>
-
-              <div id="chatgpt-setup" class="setup-view" hidden>
-                <div class="rm-panel__body setup-signin">
-                  <div class="setup-signin__column">
-                    <div class="setup-subhead">
-                      <p class="rm-muted">Relmio opens ChatGPT sign-in on this computer and keeps each registration separate. It never imports your personal Codex login or asks for a Platform API key.</p>
-                      <p class="setup-warning"><span class="rm-icon rm-icon--alert rm-icon--sm" aria-hidden="true"></span>On a server, this transfers one selected registration to the user-controlled installation. The destination owns future refreshes; local access stops after transfer. Review the exact server and background use before approving.</p>
-                    </div>
-                    <div class="rm-callout rm-callout--neutral setup-auth" role="status" aria-live="polite">
-                      <span id="auth-indicator" class="rm-status__dot setup-auth__dot" aria-hidden="true"></span>
-                      <div class="rm-callout__content">
-                        <strong id="auth-title" class="rm-callout__title">Checking account…</strong>
-                        <p id="auth-detail" class="rm-callout__body">Checking selected ChatGPT registration.</p>
-                        <button id="signin-help" class="rm-button rm-button--ghost rm-button--sm" type="button" data-guide-help>Help with Check the server</button>
-                        <p id="auth-updated" class="rm-callout__body" hidden><time id="auth-updated-time"></time></p>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="setup-signin__column">
-                    <section id="vps-siwc" class="rm-card rm-card--muted rm-card--compact siwc-controls" aria-labelledby="vps-siwc-title">
-                      <div class="siwc-account">
-                        <label class="rm-field" for="vps-siwc-account"><span id="vps-siwc-title" class="rm-field__label">ChatGPT account</span>
-                          <select id="vps-siwc-account" class="rm-select" data-siwc="account"></select>
-                        </label>
-                        <div data-siwc="pending-row" class="siwc-pending" hidden>
-                          <label class="rm-field" for="vps-siwc-pending"><span class="rm-field__label">Unfinished sign-in</span>
-                            <select id="vps-siwc-pending" class="rm-select" data-siwc="pending"></select>
-                          </label>
-                          <button type="button" class="rm-button rm-button--sm" data-siwc="finish">Finish sign-in</button>
-                        </div>
-                        <ul data-siwc="transferred" class="rm-small rm-muted" aria-label="Accounts managed at other installations" hidden></ul>
-                      </div>
-                      <div data-siwc="state" class="siwc-state" role="status" aria-live="polite" tabindex="-1">
-                        <p data-siwc="plan-badge" class="rm-status" data-tone="success" hidden><span class="rm-status__dot" aria-hidden="true"></span>Using ChatGPT plan</p>
-                        <p data-siwc="status" class="rm-small"></p>
-                      </div>
-                      <div class="rm-cluster siwc-actions">
-                        <button type="button" class="rm-button" data-siwc="welcome-open" hidden>Review plan notice</button>
-                        <button type="button" class="rm-button rm-button--primary" data-siwc="new">Continue with ChatGPT</button>
-                        <button type="button" class="rm-button rm-button--sm" data-siwc="return" hidden>Sign in again</button>
-                        <button type="button" class="rm-button rm-button--sm" data-siwc="grant" hidden>Allow ChatGPT plan use</button>
-                        <button type="button" class="rm-button rm-button--sm" data-siwc="resume" hidden>Use ChatGPT plan</button>
-                        <button type="button" class="rm-button rm-button--sm" data-siwc="pause" hidden>Pause plan use</button>
-                        <button type="button" class="rm-button rm-button--sm" data-siwc="logout" hidden>Sign out of ChatGPT</button>
-                        <a data-siwc="usage" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer" hidden>Manage usage<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
-                        <button type="button" class="rm-button rm-button--sm" data-siwc="recover">Recover or manage an installation</button>
-                      </div>
-                      <dialog data-siwc="welcome" class="siwc-dialog" aria-labelledby="vps-siwc-welcome-title">
-                        <h3 id="vps-siwc-welcome-title" class="rm-h3">You're using your ChatGPT plan</h3>
-                        <p>Eligible text requests in Relmio use this account's ChatGPT plan. You can pause plan use in Relmio at any time. OpenAI applies your account limits. If you allowed apps to use credits in ChatGPT, credits can be used after the plan limit. n8n background workflows need a separate approval before installation.</p>
-                        <p><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage (opens in a new tab)</a></p>
-                        <button type="button" class="rm-button rm-button--primary" data-siwc="welcome-accept">Got it</button>
-                      </dialog>
-                    </section>
-                    <details class="rm-disclosure">
-                      <summary>Connection and consent details</summary>
-                      <div class="rm-disclosure__body">
-                        <p>Identity sign-in may succeed without permission to use your ChatGPT plan. Allow that permission in a separate ChatGPT consent step before using models. Email is a label, not a way to merge registrations.</p>
-                        <p>Relmio requests the account's public model catalog. A listed model does not guarantee admission or a completed response. This route supports text requests using Responses; it does not support image generation, audio, video, Files uploads, or stored conversations.</p>
-                        <p>OpenAI receives model requests. ChatGPT plan limits and credits apply to the selected account. This local setup does not grant hosted website chat access or switch to Platform billing.</p>
-                      </div>
-                    </details>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section class="setup-step" data-step="2" aria-labelledby="vps-title" hidden>
-              <header class="rm-panel__header">
-                <div class="rm-panel__heading">
-                  <span class="rm-eyebrow">Step 2 of 5</span>
-                  <h2 id="vps-title" class="rm-h1" tabindex="-1">Check your server</h2>
-                  <p class="rm-muted">Check the server identity before you connect to the server.</p>
-                </div>
-                <div class="setup-hosting-product">
-                  <label class="rm-field setup-hosting-product__field"><span class="rm-field__label">Hosting product</span><select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select></label>
-                  <span id="hosting-summary" class="rm-field__hint"></span>
-                  <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
-                </div>
-              </header>
-
-              <form id="vps-form" class="setup-view">
+            <div id="setup-steps" class="setup-steps" aria-busy="false">
+              <section class="setup-step" data-step="1" data-view="where" aria-labelledby="where-title">
                 <div class="rm-panel__body">
-                  <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
-                    <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
-                    <div class="rm-callout__content">
-                      <strong class="rm-callout__title">This setup needs a Linux server you can sign in to over SSH.</strong>
-                      <p class="rm-callout__body">Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a> or <a id="hosting-local-link" class="rm-link">set up on this computer</a>.</p>
+                  <div class="rm-stage rm-stage--wide">
+                    <noscript>
+                      <p class="rm-callout rm-callout--warning">This setup needs JavaScript. Turn it on, then reload the page.</p>
+                    </noscript>
+                    <h2 id="where-title" class="rm-h1" tabindex="-1">Where is your n8n?</h2>
+                    <div id="question-where" class="rm-tiles">
+                      <button class="rm-choice rm-choice--tile" type="button" data-where="server"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-choice__title">On my server</span><span class="rm-choice__text">A VPS, for example at Hostinger</span></button>
+                      <button class="rm-choice rm-choice--tile" type="button" data-where="computer"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--laptop"></span></span><span class="rm-choice__title">On this computer</span><span class="rm-choice__text">Running in Docker</span></button>
+                      <button class="rm-choice rm-choice--tile" type="button" data-where="none"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--plus"></span></span><span class="rm-choice__title">I don't have n8n yet</span><span class="rm-choice__text">Relmio installs it on this computer</span></button>
                     </div>
                   </div>
-                  <fieldset class="rm-fieldset">
-                    <legend class="rm-visually-hidden">Server identity</legend>
-                    <div class="setup-server-row">
-                      <label class="rm-field setup-server-row__host">
-                        <span class="rm-field__label">Server address</span>
-                        <input id="host" name="host" class="rm-input" inputmode="url" autocomplete="off" placeholder="your-vps-ip-or-hostname" aria-describedby="host-hint" required />
-                        <span id="host-hint" class="rm-field__hint">Use the full IP address or hostname. Do not add <code>ssh root@</code>.</span>
-                      </label>
-                      <label class="rm-field setup-server-row__port">
-                        <span class="rm-field__label">Connection port</span>
-                        <input id="port" name="port" class="rm-input" type="number" min="1" max="65535" value="22" aria-describedby="port-hint" required />
-                        <span id="port-hint" class="rm-field__hint">Technical name: SSH port.</span>
-                      </label>
-                      <button id="fingerprint-button" class="rm-button setup-server-row__check" type="button">Check this server</button>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="1" data-view="ai" aria-labelledby="ai-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <h2 id="ai-title" class="rm-h1" tabindex="-1">Which AI should n8n use?</h2>
+                    <div id="question-ai" class="rm-tiles">
+                      <button class="rm-choice rm-choice--tile" type="button" data-ai="chatgpt"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--message"></span></span><span class="rm-choice__title">ChatGPT</span><span class="rm-choice__text">Uses your ChatGPT plan</span></button>
+                      <button class="rm-choice rm-choice--tile" type="button" data-ai="claude"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--sparkle"></span></span><span class="rm-choice__title">Claude</span><span class="rm-choice__text">API key or Claude plan</span></button>
+                      <button class="rm-choice rm-choice--tile" type="button" data-ai="supergrok"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--orbit"></span></span><span class="rm-choice__title">Grok</span><span class="rm-choice__text">Uses your SuperGrok plan</span></button>
+                      <button class="rm-choice rm-choice--tile" type="button" data-ai="local-model"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--cpu"></span></span><span class="rm-choice__title">Local model</span><span class="rm-choice__text">Free, no account, slower</span></button>
                     </div>
-                    <div id="fingerprint-box" class="setup-fingerprint" hidden>
-                      <p class="setup-fingerprint__value"><span class="setup-fingerprint__name">SSH fingerprint</span> <code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                    <p class="rm-small rm-muted">Using Gemini? n8n connects to it on its own. <a class="rm-link" href="https://relmio.jpfusin.tech/docs/n8n-configuration#gemini" target="_blank" rel="noopener noreferrer">Show me how<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
+                  </div>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="1" data-view="claude" aria-labelledby="claude-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <h2 id="claude-title" class="rm-h1" tabindex="-1">How do you use Claude?</h2>
+                    <div id="question-claude" class="rm-tiles">
+                      <a id="claude-key-route" class="rm-choice rm-choice--tile" href="https://relmio.jpfusin.tech/docs/claude-subscription#recommended-your-own-anthropic-api-key-in-n8n" target="_blank" rel="noopener noreferrer"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--key"></span></span><span class="rm-choice__title">With an API key<span class="rm-visually-hidden"> (opens in a new tab)</span> <span class="rm-badge rm-badge--success">Recommended</span></span><span class="rm-choice__text">You pay Anthropic per use.</span></a>
+                      <a id="vps-claude-start" class="rm-choice rm-choice--tile"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--user"></span></span><span class="rm-choice__title">With my Claude plan <span class="rm-badge rm-badge--accent">Experimental</span></span><span class="rm-choice__text">Unofficial. Anthropic's rules may forbid this, and it may stop working.</span></a>
+                    </div>
+                    <div class="setup-claude-notes">
+                      <a class="rm-link rm-link--standalone rm-small" href="https://relmio.jpfusin.tech/docs/claude-subscription#policy-risk" target="_blank" rel="noopener noreferrer">Read about the risk<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> of using a Claude plan (opens in a new tab)</span></a>
+                      <details class="rm-disclosure rm-disclosure--plain">
+                        <summary>Details</summary>
+                        <div class="rm-disclosure__body">
+                          <p><strong>With an API key:</strong> recommended for most n8n work. Your key goes into n8n's own Anthropic credential, with no Relmio program in between.</p>
+                          <p><strong>With my Claude plan:</strong> experimental, for text workflows, with your own Claude Pro or Max plan. Not affiliated with or endorsed by Anthropic. It uses the official Claude Code that you sign in to yourself; Relmio never sees your Claude login. Personal use only; Anthropic's terms apply and this may stop working. Since November 12, 2026, Anthropic's Usage Policy has prohibited providing access to Claude through unauthorized means, including services that route requests through consumer subscriptions.</p>
+                        </div>
+                      </details>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="1" data-view="all" aria-labelledby="all-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="all-title" class="rm-h1" tabindex="-1">All setups</h2>
+                    <div id="setup-all" class="setup-all">
+                      <section aria-labelledby="all-server-title">
+                        <h3 id="all-server-title" class="rm-h3">On my server</h3>
+                        <ul class="setup-links">
+                          <li><button class="rm-choice" type="button" data-where="server" data-ai="chatgpt"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--message"></span></span><span class="rm-choice__title">ChatGPT</span></button></li>
+                          <li><button class="rm-choice" type="button" data-where="server" data-ai="claude"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--sparkle"></span></span><span class="rm-choice__title">Claude</span></button></li>
+                          <li><a id="vps-supergrok-start" class="rm-choice" href="/supergrok-vps" data-wizard-route="/supergrok-vps"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--orbit"></span></span><span class="rm-choice__title">Grok</span></a></li>
+                          <li><a id="vps-local-model-start" class="rm-choice" href="/local-model-vps" data-wizard-route="/local-model-vps"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--cpu"></span></span><span class="rm-choice__title">Local model</span></a></li>
+                          <li><a class="rm-choice" href="/assistant" data-wizard-route="/assistant"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--bot"></span></span><span class="rm-choice__title">Assistant tools</span></a></li>
+                          <li><a id="hosting-options-link" class="rm-choice" href="/hosting" data-wizard-route="/hosting"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--globe"></span></span><span class="rm-choice__title">Hosting options</span></a></li>
+                        </ul>
+                      </section>
+                      <section aria-labelledby="all-computer-title">
+                        <h3 id="all-computer-title" class="rm-h3">On this computer</h3>
+                        <ul class="setup-links">
+                          <li><button class="rm-choice" type="button" data-where="computer" data-ai="chatgpt"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--message"></span></span><span class="rm-choice__title">ChatGPT</span></button></li>
+                          <li><button class="rm-choice" type="button" data-where="computer" data-ai="claude"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--sparkle"></span></span><span class="rm-choice__title">Claude</span></button></li>
+                          <li><button class="rm-choice" type="button" data-where="computer" data-ai="supergrok"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--orbit"></span></span><span class="rm-choice__title">Grok</span></button></li>
+                          <li><button class="rm-choice" type="button" data-where="computer" data-ai="local-model"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--cpu"></span></span><span class="rm-choice__title">Local model</span></button></li>
+                          <li><button class="rm-choice" type="button" data-where="none"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--plus"></span></span><span class="rm-choice__title">New n8n</span></button></li>
+                          <li><a id="local-endpoint-link" class="rm-choice" href="/local" data-wizard-route="/local" data-wizard-intent="choose"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--terminal"></span></span><span class="rm-choice__title">Developer tools</span></a></li>
+                          <li><button id="saved-accounts-button" class="rm-choice" type="button"><span class="rm-choice__icon" aria-hidden="true"><span class="rm-icon rm-icon--user"></span></span><span class="rm-choice__title">Saved ChatGPT accounts</span></button></li>
+                        </ul>
+                      </section>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="2" data-view="server" aria-labelledby="vps-title" hidden>
+                <form id="vps-form" class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="vps-title" class="rm-h1" tabindex="-1">Connect your server</h2>
+                    <div id="hosting-alternative" class="rm-callout rm-callout--warning" hidden>
+                      <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                      <p class="rm-callout__content">Relmio can't sign in to this kind of hosting. Do not enter platform credentials here. See <a id="hosting-guide-link" class="rm-link">Hosting options</a> or <a id="hosting-local-link" class="rm-link">set up on this computer</a>.</p>
+                    </div>
+                    <div class="rm-field setup-login">
+                      <label class="rm-field__label" for="host">Server address</label>
+                      <span class="rm-input-icon"><span class="rm-icon rm-icon--server" aria-hidden="true"></span><input id="host" name="host" class="rm-input" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="203.0.113.10" aria-describedby="host-hint" required /></span>
+                      <span id="host-hint" class="rm-field__hint">At Hostinger: VPS, then Overview. Copy the IP address.</span>
+                    </div>
+                    <div id="fingerprint-box" class="setup-login setup-fingerprint" hidden>
+                      <h3 id="fingerprint-title" class="rm-h3" tabindex="-1" aria-describedby="fingerprint-hint">Is this your server?</h3>
+                      <p class="setup-fingerprint__value"><code id="fingerprint-value" class="rm-fingerprint"></code> <button id="fingerprint-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy fingerprint" title="Copy fingerprint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></p>
+                      <p id="fingerprint-hint" class="rm-field__hint">Compare this code with the one your host shows. If they differ, stop.</p>
                       <details id="fingerprint-help" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
-                        <summary>Where do I find it?</summary>
-                        <div class="rm-disclosure__body fingerprint-help">
+                        <summary>Where do I see it?</summary>
+                        <div class="rm-disclosure__body">
                           <ol class="rm-disclosure__list">
                             <li>Open this server's web console or browser terminal at your host.</li>
                             <li>Run this command there: <code id="fingerprint-command">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</code> <button id="fingerprint-command-copy" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy command" title="Copy command"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></li>
-                            <li>One line that starts with SHA256 must match Relmio's fingerprint exactly.</li>
+                            <li>One line that starts with SHA256 must match the code above exactly. If none matches, stop.</li>
                           </ol>
                           <label class="rm-field"><span class="rm-field__label">Paste what your host shows (optional)</span><textarea id="fingerprint-trusted" class="rm-textarea" rows="2" spellcheck="false" autocomplete="off" aria-describedby="fingerprint-compare-status"></textarea></label>
                           <p id="fingerprint-compare-status" class="rm-status" role="status" hidden></p>
                           <figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="The same SSH fingerprint in Relmio and in your host's console" data-figure="fingerprint"></div></figure>
                         </div>
                       </details>
-                      <label class="rm-check rm-check--boxed">
-                        <input id="fingerprint-confirm" type="checkbox" aria-describedby="fingerprint-hint" />
-                        <span>
-                          <span class="setup-fingerprint__label">I checked this server identity. This is the server I mean to use.</span>
-                          <span id="fingerprint-hint" class="rm-check__hint">Compare the fingerprint with your host's console before you approve it.</span>
-                        </span>
-                      </label>
+                      <label class="rm-check rm-check--boxed"><input id="fingerprint-confirm" type="checkbox" aria-describedby="fingerprint-hint" /><span><strong>The codes match. This is my server.</strong></span></label>
                     </div>
-                  </fieldset>
+                    <div class="rm-field setup-login" data-ssh-part="login">
+                      <label class="rm-field__label" for="password">Server password</label>
+                      <span class="rm-input-icon"><span class="rm-icon rm-icon--lock" aria-hidden="true"></span><input id="password" name="password" class="rm-input" type="password" autocomplete="current-password" aria-describedby="password-hint" disabled required /></span>
+                      <span id="password-hint" class="rm-field__hint">For the root account. Used once, never saved.</span>
+                    </div>
+                    <p id="ssh-agent-status" class="rm-field__hint" role="status" data-ssh-part="login" hidden>Checking local SSH agent configuration…</p>
+                    <details id="server-options" class="rm-disclosure rm-disclosure--plain">
+                      <summary>More options</summary>
+                      <div class="rm-disclosure__body">
+                        <div class="rm-form-grid">
+                          <div class="rm-field">
+                            <label class="rm-field__label" for="port">Connection port</label>
+                            <input id="port" name="port" class="rm-input" type="number" min="1" max="65535" value="22" aria-describedby="port-hint" required />
+                            <span id="port-hint" class="rm-field__hint">Technical name: SSH port. Usually 22.</span>
+                          </div>
+                          <div class="rm-field">
+                            <label class="rm-field__label" for="hosting-provider">Hosting product</label>
+                            <select id="hosting-provider" class="rm-select" aria-describedby="hosting-summary"></select>
+                            <span id="hosting-summary" class="rm-field__hint"></span>
+                          </div>
+                          <div class="rm-field" data-ssh-part="login">
+                            <label class="rm-field__label" for="username">Sign-in name</label>
+                            <input id="username" name="username" class="rm-input" autocomplete="username" value="root" aria-describedby="username-hint" disabled required />
+                            <span id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</span>
+                          </div>
+                          <div class="rm-field" data-ssh-part="login">
+                            <label class="rm-field__label" for="ssh-authentication">SSH authentication</label>
+                            <select id="ssh-authentication" class="rm-select" disabled><option value="password">Password</option><option value="agent">Local SSH agent</option></select>
+                          </div>
+                        </div>
+                        <details id="hosting-readiness" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-connect-readiness><summary>What this server needs</summary><div class="rm-disclosure__body"></div></details>
+                        <p id="ssh-session" role="status"></p>
+                        <p>Type the address only, with nothing like <code>ssh root@</code> in front. Passwordless sudo works only on the local model page.</p>
+                        <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
+                      </div>
+                    </details>
+                  </div>
+                </form>
+              </section>
 
-                  <fieldset class="rm-fieldset">
-                    <legend class="rm-visually-hidden">Sign in</legend>
-                    <div class="setup-signin-row">
-                      <label class="rm-field setup-signin-row__name">
-                        <span class="rm-field__label">Sign-in name</span>
-                        <input id="username" name="username" class="rm-input" autocomplete="username" value="root" aria-describedby="username-hint" disabled required />
-                        <span id="username-hint" class="rm-field__hint">Needs a root account (UID 0).</span>
-                      </label>
-                      <label class="rm-field setup-signin-row__method">
-                        <span class="rm-field__label">SSH authentication</span>
-                        <select id="ssh-authentication" class="rm-select" disabled><option value="password">Password</option><option value="agent">Local SSH agent</option></select>
-                      </label>
-                      <label class="rm-field setup-signin-row__password">
-                        <span class="rm-field__label">Server password</span>
-                        <input id="password" name="password" class="rm-input" type="password" autocomplete="current-password" aria-describedby="password-hint" disabled required />
-                        <span id="password-hint" class="rm-field__hint">Unlocks after the identity check. Clears after you connect.</span>
-                      </label>
-                      <div class="setup-signin-row__agent">
-                        <p id="ssh-agent-status" class="rm-field__hint" role="status">Checking local SSH agent configuration…</p>
+              <section class="setup-step" data-step="3" data-view="pick" aria-labelledby="pick-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage rm-stage--wide">
+                    <h2 id="pick-title" class="rm-h1" tabindex="-1">Which n8n do you use?</h2>
+                    <div id="n8n-tiles" class="rm-tiles"></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="3" data-view="found" aria-labelledby="n8n-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="n8n-title" class="rm-h1" tabindex="-1">Found your n8n</h2>
+                    <ul class="rm-facts">
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="success" aria-hidden="true"><span class="rm-icon rm-icon--workflow"></span></span><span class="rm-facts__text"><strong id="n8n-version">n8n</strong><span id="n8n-place"></span></span><button id="n8n-change" class="rm-button rm-button--sm" type="button" aria-expanded="false" aria-controls="n8n-choices">Change<span class="rm-visually-hidden"> n8n or its network</span></button></li>
+                      <li id="n8n-unchanged" class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--shield"></span></span><span class="rm-facts__text"><strong>Nothing changed yet</strong>Relmio only looked.</span></li>
+                      <li id="n8n-unread" class="rm-facts__item" hidden><span class="rm-icon-tile" data-tone="warning" aria-hidden="true"><span class="rm-icon rm-icon--alert"></span></span><span class="rm-facts__text"><strong>Relmio could not look for an earlier setup</strong><span id="vps-owner-pending"></span></span></li>
+                    </ul>
+                    <div id="n8n-choices" class="rm-form-grid" hidden>
+                      <div class="rm-field">
+                        <label class="rm-field__label" for="container-select">Your n8n</label>
+                        <select id="container-select" class="rm-select"></select>
+                      </div>
+                      <div class="rm-field">
+                        <label class="rm-field__label" for="network-select">Private network</label>
+                        <select id="network-select" class="rm-select" aria-describedby="network-hint"></select>
+                        <span id="network-hint" class="rm-field__hint">Relmio joins this network. Your n8n stays unchanged.</span>
                       </div>
                     </div>
-                    <div class="setup-signin-notes">
-                      <p id="ssh-session" class="setup-session" role="status"></p>
-                      <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
-                      <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
-                        <summary>More details about SSH sign-in</summary>
+                    <details class="rm-disclosure rm-disclosure--plain" data-host-report>
+                      <summary>Details</summary>
+                      <div class="rm-disclosure__body">
+                        <p id="connect-reason" hidden></p>
+                        <div id="connect-next" class="setup-next" data-connect-next hidden></div>
+                        <p>Relmio uses read-only Docker commands here. It does not run commands inside n8n, change its image, or restart its container.</p>
+                        <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="3" data-view="installed" aria-labelledby="installed-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <div id="installed-state" class="rm-state" data-tone="success">
+                      <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span id="installed-icon" class="rm-icon rm-icon--check"></span></span>
+                      <h2 id="installed-title" class="rm-state__title" tabindex="-1" aria-describedby="installed-text">Relmio is working</h2>
+                      <p id="installed-text" class="rm-state__text"></p>
+                      <div id="installed-next" class="setup-next" data-connect-next hidden></div>
+                    </div>
+                    <label id="vps-owner-background-row" class="rm-check rm-check--boxed" hidden>
+                      <input id="vps-owner-background-confirm" type="checkbox" />
+                      <span><strong>My n8n workflows may use my ChatGPT plan</strong><span class="rm-check__hint">Also in the background. Only for my own work, never for other people's.</span></span>
+                    </label>
+                  </div>
+                </div>
+              </section>
+
+              <section class="setup-step" data-step="3" data-view="manage" aria-labelledby="manage-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <h2 id="manage-title" class="rm-h1" tabindex="-1">Manage Relmio</h2>
+                    <div id="manage-rows" class="setup-rows">
+                      <details id="vps-siwc-owner" class="rm-disclosure setup-row" name="manage-row">
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--user"></span></span><span class="rm-facts__text"><strong>ChatGPT account</strong><span id="manage-account-value"></span></span></summary>
                         <div class="rm-disclosure__body">
-                          <p>Passwordless sudo works only on the local model page.</p>
-                          <p>For agent sign-in, load keys into your local agent before you open Relmio. A persistent dashboard keeps its launch environment, so relaunch it after you change the agent. No key files, passphrases, or forwarded agent are sent to the server.</p>
+                          <p id="vps-owner-status" role="status" aria-live="polite"></p>
+                          <div class="rm-cluster">
+                            <button id="vps-owner-refresh" class="rm-button rm-button--sm" type="button" hidden>Refresh sign-in</button>
+                            <button id="vps-owner-inspect" class="rm-button rm-button--sm" type="button" hidden>Look up the account</button>
+                            <button id="vps-owner-disable" class="rm-button rm-button--sm" type="button" hidden>Pause plan use</button>
+                            <button id="vps-owner-logout" class="rm-button rm-button--sm" type="button" hidden>Sign out</button>
+                            <button id="refresh-vps-chatgpt" class="rm-button rm-button--sm" type="button" hidden>Switch account</button>
+                            <button id="vps-owner-check" class="rm-button rm-button--sm" type="button">Check installed account</button>
+                          </div>
+                          <p class="rm-small">Refresh signs in again with the Relmio app this connection already has in ChatGPT. The Relmio key stays, so nothing changes in n8n. Pause and Sign out stop Relmio until you turn it on or sign in again. To switch, Relmio signs out this account first. The old one stays separate, and n8n needs a new key.</p>
+                          <p class="rm-small">Sign out also tries to revoke image access. If that fails, the image refresh token may stay until OpenAI confirms a retry or you delete it. It has no automatic deletion date, so check both results. An account that runs on the server cannot be signed out from the account list on this computer.</p>
+                        </div>
+                      </details>
+                      <details id="vps-owner-update" class="rm-disclosure setup-row" name="manage-row" hidden>
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--download"></span></span><span class="rm-facts__text"><strong>Version</strong><span id="manage-version-value"></span></span></summary>
+                        <div class="rm-disclosure__body">
+                          <p id="vps-owner-update-status" role="status" aria-live="polite"></p>
+                          <div><button id="vps-owner-update-review" class="rm-button rm-button--sm" type="button">Check for an update</button></div>
+                          <p class="rm-small">An update rebuilds and restarts only the Relmio sidecar from this Relmio version. The ChatGPT sign-in and the one-time Relmio key stay the same. n8n is not stopped or restarted. The updated sidecar keeps daily request and token counts on the server for 31 days, with no prompts or answers.</p>
+                          <p id="vps-owner-update-summary" class="rm-small"></p>
+                        </div>
+                      </details>
+                      <details id="manage-usage" class="rm-disclosure setup-row" name="manage-row" hidden>
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--gauge"></span></span><span class="rm-facts__text"><strong>Usage</strong><span>Requests in the last 30 days</span></span></summary>
+                        <div class="rm-disclosure__body">
+                          <section id="vps-usage" class="usage-panel" aria-labelledby="vps-usage-title" hidden>
+                            <div class="usage-panel__head">
+                              <h3 id="vps-usage-title" class="rm-h3">Plan and usage</h3>
+                              <button id="vps-usage-refresh" class="rm-button rm-button--sm" type="button">Refresh usage</button>
+                            </div>
+                            <p id="vps-usage-status" class="rm-small" role="status" aria-live="polite">Press Refresh usage to read this sidecar's request counts.</p>
+                            <div id="vps-usage-view" class="usage-panel__view"></div>
+                          </section>
+                        </div>
+                      </details>
+                      <details id="vps-owner-images" class="rm-disclosure setup-row" name="manage-row" hidden>
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--image"></span></span><span class="rm-facts__text"><strong>Images</strong><span id="manage-images-value"></span></span></summary>
+                        <div class="rm-disclosure__body">
+                          <p id="vps-owner-images-status" role="status" aria-live="polite"></p>
+                          <div id="vps-owner-images-pending" class="setup-row__part" hidden>
+                            <p id="vps-owner-images-code-prompt">Enter this code on the Codex sign-in page: <code id="vps-owner-images-code"></code></p>
+                            <p class="rm-small">Only enter this code at auth.openai.com. Never share it.</p>
+                            <div class="rm-cluster">
+                              <a id="vps-owner-images-link" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer">Open the Codex sign-in page<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
+                              <button id="vps-owner-images-cancel" class="rm-button rm-button--sm rm-button--ghost" type="button">Cancel image sign-in</button>
+                            </div>
+                            <p id="vps-owner-images-expiry" class="rm-small"></p>
+                          </div>
+                          <p class="rm-small">Image generation uses a separate Codex sign-in, the way Hermes Agent does it. It isn't the official Sign in with ChatGPT, and OpenAI doesn't document this route for other apps, so it can stop working at any time. OpenAI recommends an API key for automation.</p>
+                          <ul class="rm-small rm-disclosure__list">
+                            <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route.</li>
+                            <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
+                            <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
+                            <li>Sign in with the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match. In n8n, choose gpt-image-2.</li>
+                          </ul>
+                          <div id="vps-owner-images-off" class="setup-row__part" hidden>
+                            <label class="rm-check">
+                              <input id="vps-owner-images-confirm" type="checkbox" />
+                              <span id="vps-owner-images-confirm-label">I understand. Sign in to Codex for images on this server.</span>
+                            </label>
+                            <button id="vps-owner-images-start" class="rm-button rm-button--sm" type="button" disabled>Sign in for images</button>
+                          </div>
+                          <div id="vps-owner-images-on" class="setup-row__part" hidden>
+                            <label class="rm-check">
+                              <input id="vps-owner-images-signout-confirm" type="checkbox" />
+                              <span>I approve signing out of images on this server. If revocation fails, Relmio keeps the refresh token only for a retry, with no automatic deletion date. It stays until OpenAI confirms (HTTP 200) or I choose Delete retry token.</span>
+                            </label>
+                            <button id="vps-owner-images-signout" class="rm-button rm-button--sm" type="button" disabled>Sign out of images</button>
+                            <div id="vps-owner-images-forget-row" class="setup-row__part" hidden>
+                              <label class="rm-check">
+                                <input id="vps-owner-images-forget-confirm" type="checkbox" />
+                                <span>Delete the saved retry token without revoking it. The image sign-in may remain valid at OpenAI.</span>
+                              </label>
+                              <p class="rm-small">Retry before deleting. ChatGPT's Active sessions does not manage Codex CLI sessions. If you can no longer retry, contact <a class="rm-link" href="https://help.openai.com/en/articles/6614161-how-can-i-contact-support" target="_blank" rel="noopener noreferrer">OpenAI Support<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
+                              <button id="vps-owner-images-forget" class="rm-button rm-button--sm rm-button--danger" type="button" disabled>Delete retry token</button>
+                            </div>
+                          </div>
+                        </div>
+                      </details>
+                      <details id="vps-owner-models" class="rm-disclosure setup-row" name="manage-row" hidden>
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--list-checks"></span></span><span class="rm-facts__text"><strong>Models</strong><span id="manage-models-value"></span></span></summary>
+                        <div class="rm-disclosure__body">
+                          <p id="vps-owner-models-status" role="status" aria-live="polite"></p>
+                          <div id="vps-owner-models-view" class="setup-row__part" hidden>
+                            <p class="rm-small">Models marked In n8n show up in n8n's OpenAI nodes. Relmio asks OpenAI's catalog as the newest Codex release, checked from npm about every 12 hours.</p>
+                            <dl id="vps-owner-models-list" class="rm-dl"></dl>
+                            <div id="vps-owner-models-checks-off" class="setup-row__part" hidden>
+                              <p class="rm-small">When on, the sidecar sends one short test request ('Reply with OK') to models in your catalog: now for up to 12 of them, then for each new model, and again once a day for a model that failed. If a test gets no answer, background checks pause for an hour. Turning checks on again or restarting the sidecar can start them sooner. n8n lists a model only after it answers; until any model has answered, n8n shows the full catalog except models that recently failed. Each test uses a small amount of your plan.</p>
+                              <label class="rm-check">
+                                <input id="vps-owner-models-confirm" type="checkbox" />
+                                <span id="vps-owner-models-confirm-label">I approve model checks on this server.</span>
+                              </label>
+                              <button id="vps-owner-models-on" class="rm-button rm-button--sm" type="button" disabled>Turn on model checks</button>
+                            </div>
+                            <div id="vps-owner-models-checks-on" class="setup-row__part" hidden>
+                              <label class="rm-check">
+                                <input id="vps-owner-models-off-confirm" type="checkbox" />
+                                <span>I approve turning off model checks. New models then show in n8n without a test request.</span>
+                              </label>
+                              <button id="vps-owner-models-off" class="rm-button rm-button--sm" type="button" disabled>Turn off model checks</button>
+                            </div>
+                            <p class="rm-small">n8n's AI Assistant can't list these models. To try one, choose Self-hosted or OpenAI-compatible endpoint in its settings, use the Base URL <code>http://n8n-openai-oauth:10531/v1</code> with the same Relmio key as your n8n OpenAI credential, and paste a model ID. Only do this if nobody else uses this n8n: their Assistant chats would use your ChatGPT plan. Relmio hasn't tested the Assistant with this sidecar, and OpenAI hasn't said whether this use fits its Sign in with ChatGPT terms.</p>
+                          </div>
+                        </div>
+                      </details>
+                      <details id="manage-repair" class="rm-disclosure setup-row" name="manage-row">
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--wrench"></span></span><span class="rm-facts__text"><strong>Repair</strong><span>Finish an earlier setup</span></span></summary>
+                        <div class="rm-disclosure__body"><div id="vps-siwc-recovery"></div></div>
+                      </details>
+                      <details id="manage-server" class="rm-disclosure setup-row" name="manage-row">
+                        <summary><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-facts__text"><strong>Server</strong><span id="manage-server-value"></span></span></summary>
+                        <div class="rm-disclosure__body">
+                          <p>Other AIs on this server: <a class="rm-link" href="/supergrok-vps" data-wizard-route="/supergrok-vps">Grok</a>, <a id="vps-claude-manage" class="rm-link">Claude</a>, <a class="rm-link" href="/local-model-vps" data-wizard-route="/local-model-vps">Local model</a>, <a class="rm-link" href="/assistant" data-wizard-route="/assistant">Assistant tools</a>.</p>
+                          <div><button id="manage-change-n8n" class="rm-button rm-button--sm" type="button">Change n8n</button></div>
+                          <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" data-host-report hidden><summary>Server check</summary><div class="rm-disclosure__body"></div></details>
                         </div>
                       </details>
                     </div>
-                  </fieldset>
+                  </div>
                 </div>
-              </form>
-            </section>
+              </section>
 
-            <section class="setup-step" data-step="3" aria-labelledby="n8n-title" hidden>
-              <header class="rm-panel__header">
-                <div class="rm-panel__heading">
-                  <span class="rm-eyebrow">Step 3 of 5</span>
-                  <h2 id="n8n-title" class="rm-h1" tabindex="-1">Choose your n8n</h2>
-                  <p class="rm-muted">Choose the n8n to connect. This step only looks.</p>
+              <section class="setup-step" data-step="4" data-view="account" aria-labelledby="signin-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <section id="vps-siwc" class="siwc-controls" aria-labelledby="signin-title">
+                      <div class="rm-state" data-siwc="state" tabindex="-1">
+                        <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span class="rm-icon rm-icon--message"></span></span>
+                        <h2 id="signin-title" class="rm-state__title" tabindex="-1" aria-describedby="signin-status">Sign in with ChatGPT</h2>
+                        <div data-siwc="account-row" class="setup-account" hidden><label class="rm-visually-hidden" for="vps-siwc-account">ChatGPT account</label><select id="vps-siwc-account" class="rm-select" data-siwc="account"></select></div>
+                        <div data-siwc="pending-row" class="setup-account" hidden><label class="rm-visually-hidden" for="vps-siwc-pending">Unfinished sign-in</label><select id="vps-siwc-pending" class="rm-select" data-siwc="pending"></select></div>
+                        <p id="signin-status" data-siwc="status" class="rm-state__text" role="status"></p>
+                        <div data-siwc="lead" class="siwc-lead"><button type="button" class="rm-button rm-button--primary" data-siwc="welcome-open" hidden>Review plan notice</button></div>
+                        <p data-siwc="plan-badge" class="rm-status" data-tone="success" hidden><span class="rm-status__dot" aria-hidden="true"></span>Using ChatGPT plan</p>
+                      </div>
+                      <details class="rm-disclosure rm-disclosure--plain">
+                        <summary>More</summary>
+                        <div class="rm-disclosure__body">
+                          <div data-siwc="more-actions" class="rm-cluster">
+                            <button type="button" class="rm-button" data-siwc="new">Continue with ChatGPT</button>
+                            <button type="button" class="rm-button" data-siwc="finish" hidden>Finish sign-in</button>
+                            <button type="button" class="rm-button" data-siwc="return" hidden>Sign in again</button>
+                            <button type="button" class="rm-button" data-siwc="grant" hidden>Allow ChatGPT plan use</button>
+                            <button type="button" class="rm-button" data-siwc="resume" hidden>Use ChatGPT plan</button>
+                            <button type="button" class="rm-button" data-siwc="pause" hidden>Pause plan use</button>
+                            <button type="button" class="rm-button" data-siwc="logout" hidden>Sign out of ChatGPT</button>
+                            <button type="button" class="rm-button" data-siwc="recover">Repair an earlier setup</button>
+                            <a data-siwc="usage" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer" hidden>Manage usage<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
+                          </div>
+                          <p class="rm-small rm-muted" data-siwc="new-note" hidden>Each new account adds one more Relmio app in your ChatGPT settings.</p>
+                          <ul data-siwc="transferred" class="rm-disclosure__list" aria-label="Accounts with an unfinished setup" hidden></ul>
+                          <p>Relmio opens ChatGPT sign-in on this computer and keeps each registration separate. It never imports your personal Codex login or asks for a Platform API key. Email is a label, not a way to merge registrations.</p>
+                          <p>On a server, setup transfers one selected registration to your installation there. The server owns future refreshes, and local access stops after the transfer. Review the exact server and background use before approving.</p>
+                          <p>Identity sign-in may succeed without permission to use your ChatGPT plan. Allow that permission in a separate ChatGPT consent step before using models.</p>
+                          <p>Relmio requests the account's public model catalog. A listed model does not guarantee admission or a completed response. This route supports text requests using Responses; it does not support image generation, audio, video, Files uploads, or stored conversations.</p>
+                          <p>OpenAI receives model requests. ChatGPT plan limits and credits apply to the selected account. This local setup does not grant hosted website chat access or switch to Platform billing.</p>
+                        </div>
+                      </details>
+                      <dialog data-siwc="welcome" class="siwc-dialog" aria-labelledby="vps-siwc-welcome-title">
+                        <h3 id="vps-siwc-welcome-title" class="rm-h3">You're using your ChatGPT plan</h3>
+                        <p>Eligible text requests in Relmio use this account's ChatGPT plan. You can pause plan use in Relmio at any time. OpenAI applies your account limits. If you allowed apps to use credits in ChatGPT, credits can be used after the plan limit. n8n background workflows need a separate approval before installation.</p>
+                        <p><a class="rm-link" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage (opens in a new tab)</a></p>
+                        <button type="button" class="rm-button rm-button--primary" data-siwc="welcome-accept">Got it</button>
+                      </dialog>
+                    </section>
+                  </div>
                 </div>
-              </header>
+              </section>
 
-              <div class="rm-panel__body">
-                <div class="setup-n8n-fields">
-                  <div class="rm-field">
-                    <label class="rm-field__label" for="container-select">Your n8n</label>
-                    <select id="container-select" class="rm-select"></select>
-                    <details class="rm-disclosure rm-disclosure--plain setup-n8n-details" data-host-report>
-                      <summary>More details about the server check</summary>
-                      <div class="rm-disclosure__body"><p>Relmio uses read-only Docker commands here. It does not run commands inside n8n, change its image, or restart its container.</p></div>
+              <section class="setup-step" data-step="4" data-view="review" aria-labelledby="review-title" hidden>
+                <div class="rm-panel__body">
+                  <div class="rm-stage">
+                    <div class="rm-cluster"><h2 id="review-title" class="rm-h1" tabindex="-1">Ready to install</h2><span class="rm-badge rm-badge--accent">Experimental</span></div>
+                    <ul class="rm-facts">
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--server"></span></span><span class="rm-facts__text"><strong id="review-place"></strong>Adds one small program.</span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" aria-hidden="true"><span class="rm-icon rm-icon--user"></span></span><span class="rm-facts__text"><strong id="review-account"></strong>Your ChatGPT sign-in is stored on this server. Anyone with admin access or a backup can read it.</span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="success" aria-hidden="true"><span class="rm-icon rm-icon--shield"></span></span><span class="rm-facts__text"><strong>Your n8n stays unchanged</strong></span></li>
+                      <li id="review-new-key" class="rm-facts__item" hidden><span class="rm-icon-tile" data-tone="warning" aria-hidden="true"><span class="rm-icon rm-icon--key"></span></span><span class="rm-facts__text"><strong>You get a new key. The old one stops working.</strong></span></li>
+                      <li class="rm-facts__item"><span class="rm-icon-tile" data-tone="warning" aria-hidden="true"><span class="rm-icon rm-icon--alert"></span></span><span class="rm-facts__text"><strong>Back up your n8n workflows first.</strong></span></li>
+                    </ul>
+                    <label class="rm-check rm-check--boxed">
+                      <input id="background-consent" type="checkbox" />
+                      <span><strong>My n8n workflows may use my ChatGPT plan</strong><span class="rm-check__hint">Also in the background. Only for my own work, never for other people's.</span></span>
+                    </label>
+                    <label id="vps-migration-row" class="rm-check rm-check--boxed" hidden>
+                      <input id="vps-migration-consent" type="checkbox" />
+                      <span><strong>Replace the older Relmio here</strong><span class="rm-check__hint">It stops and stays saved. n8n needs the new key.</span></span>
+                    </label>
+                    <label id="vps-replacement-row" class="rm-check rm-check--boxed" hidden>
+                      <input id="vps-replacement-consent" type="checkbox" />
+                      <span><strong>Replace the signed-out account</strong><span class="rm-check__hint">Its record stays saved. n8n needs the new key.</span></span>
+                    </label>
+                    <details id="review-details" class="rm-disclosure rm-disclosure--plain">
+                      <summary>Details</summary>
+                      <div class="rm-disclosure__body">
+                        <p id="review-intro"></p>
+                        <dl class="rm-dl">
+                          <div><dt>Server</dt><dd id="ssh-review-identity"></dd></div>
+                          <div><dt>SSH host key</dt><dd><code id="ssh-review-fingerprint"></code></dd></div>
+                          <div><dt>ChatGPT account</dt><dd id="review-registration"></dd></div>
+                          <div><dt>Docker network</dt><dd id="review-network"></dd></div>
+                          <div><dt>Reviewed n8n / network IDs</dt><dd id="review-destination"></dd></div>
+                          <div><dt>Private hostname</dt><dd><code id="review-endpoint">n8n-openai-oauth</code></dd></div>
+                        </dl>
+                        <h3 class="rm-field__label">Relmio will</h3>
+                        <ul id="review-will-list" class="rm-disclosure__list"></ul>
+                        <h3 class="rm-field__label">Relmio will not</h3>
+                        <ul class="rm-disclosure__list">
+                          <li>Edit or rebuild the n8n image.</li>
+                          <li>Stop, restart, or recreate n8n.</li>
+                          <li>Publish port 10531, so nothing opens to the internet.</li>
+                          <li>Create a Traefik route.</li>
+                        </ul>
+                        <h3 class="rm-field__label">Stored sign-in, build and request counts</h3>
+                        <p>This VPS stores your renewable ChatGPT sign-in. Root, Docker administrators and anyone with a readable backup can access it. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read it while the sidecar runs.</p>
+                        <ul id="review-build-list" class="rm-disclosure__list"></ul>
+                        <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="Your AI plan connects through sign-in to the Relmio companion on your server. n8n uses the Relmio key on a private network, with no public companion port." data-figure="connect"></div></figure></div></details>
+                        <details id="install-images-row" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
+                          <summary>Images (optional)</summary>
+                          <div class="rm-disclosure__body">
+                            <p>Uses a separate Codex sign-in, not the sidecar's Sign in with ChatGPT permission. OpenAI does not document this image route for other apps, so it may stop working. OpenAI recommends an API key for automation.</p>
+                            <p>Leave this unchecked to install without image sign-in. If selected, Relmio starts Codex sign-in after installation. You still approve it on OpenAI's page.</p>
+                            <ul class="rm-disclosure__list">
+                              <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route. <a class="rm-link" href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
+                              <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
+                              <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
+                              <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
+                              <li>Use the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match.</li>
+                              <li>Image requests send your prompt and any reference images to OpenAI.</li>
+                            </ul>
+                            <label class="rm-check">
+                              <input id="install-images-consent" type="checkbox" />
+                              <span id="install-images-confirm-label">I understand. After installation, start Codex sign-in for images on this server.</span>
+                            </label>
+                            <p>Relmio keeps the SSH connection open while you complete image sign-in.</p>
+                          </div>
+                        </details>
+                      </div>
                     </details>
                   </div>
-                  <div class="rm-field">
-                    <label class="rm-field__label" for="network-select">Private connection network</label>
-                    <select id="network-select" class="rm-select" aria-describedby="network-hint"></select>
-                    <span id="network-hint" class="rm-field__hint">The connection joins this network. Your n8n stays unchanged.</span>
-                    <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See the Docker network</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="n8n and the Relmio companion share a private Docker network. No companion port is published to the internet." data-figure="docker-network"></div></figure></div></details>
-                  </div>
                 </div>
-                <p id="connect-reason" class="rm-small rm-muted setup-connect-reason" hidden></p>
-                <div id="connect-next" class="setup-next setup-connect-next" data-connect-next hidden></div>
-                <p id="vps-owner-pending" class="rm-small rm-muted setup-owner-line" role="status" hidden></p>
-                <p class="rm-small rm-muted setup-owner-line">
-                  Other companions:
-                  <a id="vps-supergrok-manage" class="rm-link">SuperGrok</a>
-                  <span aria-hidden="true">·</span>
-                  <a id="vps-claude-manage" class="rm-link">Claude</a>
-                  <span aria-hidden="true">·</span>
-                  <a id="vps-local-model-manage" class="rm-link">Local model</a>
-                  <span aria-hidden="true">·</span>
-                  <a id="vps-assistant-manage" class="rm-link">Assistant tools</a>
-                </p>
+              </section>
 
-                <section
-                  id="detected-vps-integration-management"
-                  class="setup-manage"
-                  aria-labelledby="detected-vps-integration-management-title"
-                  hidden
-                >
-                  <div class="setup-manage__head">
-                    <h3 id="detected-vps-integration-management-title" class="rm-h3">Manage detected self-hosted n8n</h3>
-                    <p class="setup-manage__intro rm-small rm-muted">Review a Relmio-managed companion. This does not edit, rebuild, stop, recreate, or restart n8n.</p>
-                  </div>
-                  <fieldset class="rm-fieldset">
-                    <legend class="rm-visually-hidden">Companion to manage</legend>
-                    <div class="setup-manage__options">
-                      <label class="rm-check rm-check--boxed">
-                        <input id="manage-vps-sidecar" name="vps-integration" type="radio" value="sidecar" checked />
-                        <span>
-                          <strong>ChatGPT plan sidecar</strong>
-                          <span class="rm-check__hint">Review a new, separately authorized session and an owned installation.</span>
-                        </span>
-                      </label>
-                      <label class="rm-check rm-check--boxed">
-                        <input id="manage-vps-assistant" name="vps-integration" type="radio" value="assistant" />
-                        <span>
-                          <strong>Assistant companion</strong>
-                          <span class="rm-check__hint">Manage the sandbox and optional private search only.</span>
-                        </span>
-                      </label>
-                      <label id="manage-vps-searxng-row" class="rm-check rm-check--boxed" hidden>
-                        <input id="manage-vps-searxng" type="checkbox" />
-                        <span>
-                          <strong>Add SearXNG web search</strong>
-                          <span class="rm-check__hint">If search is already on, it stays on.</span>
-                        </span>
-                      </label>
-                      <label id="manage-vps-rotate-key-row" class="rm-check rm-check--boxed" hidden>
-                        <input id="manage-vps-rotate-key" type="checkbox" autocomplete="off" />
-                        <span>
-                          <strong>Replace an existing sandbox key</strong>
-                          <span class="rm-check__hint">The old key will stop working. You must update n8n with the new key.</span>
-                        </span>
-                      </label>
-                    </div>
-                  </fieldset>
-                  <div class="setup-manage__actions">
-                    <button id="manage-vps-integration" class="rm-button rm-button--sm" type="button">Manage selected integration</button>
-                    <button id="refresh-vps-chatgpt" class="rm-button rm-button--sm rm-button--ghost" type="button">Switch to another ChatGPT account</button>
-                  </div>
-                  <details id="vps-siwc-owner" class="rm-disclosure">
-                    <summary>Manage the installed ChatGPT session</summary>
-                    <div class="rm-disclosure__body">
-                      <p>Read the owner on the verified server. A transferred registration cannot be signed out from this computer.</p>
-                      <button id="vps-owner-check" class="rm-button rm-button--sm" type="button">Check installed account</button>
-                      <p id="vps-owner-status" class="rm-small" role="status" aria-live="polite">Choose the n8n container and network, then check the installed account.</p>
-                      <label id="vps-owner-inspect-row" class="rm-check" hidden>
-                        <input id="vps-owner-inspect-confirm" type="checkbox" />
-                        <span>I approve a temporary one-off read of this stopped Relmio sidecar to inspect its owner. This writes a temporary Docker resource, not n8n.</span>
-                      </label>
-                      <button id="vps-owner-inspect" class="rm-button rm-button--sm" type="button" hidden>Inspect stopped owner</button>
-                      <div id="vps-owner-refresh-row" hidden>
-                        <p id="vps-owner-refresh-hint" class="rm-small">Sign in to ChatGPT again with the Relmio app this sidecar already uses. The Relmio key stays, so nothing changes in n8n.</p>
-                        <button id="vps-owner-refresh" class="rm-button rm-button--sm" type="button" aria-describedby="vps-owner-refresh-hint">Refresh ChatGPT sign-in</button>
-                      </div>
-                      <div id="vps-owner-actions" hidden>
-                        <label class="rm-check">
-                          <input id="vps-owner-confirm" type="checkbox" />
-                          <span>I approve stopping only this owned sidecar to change its ChatGPT session. Sign-out also tries to revoke image access. If that fails, the image refresh token may stay until OpenAI confirms a retry or I delete it. No automatic deletion date. Check both results. n8n will not be stopped or restarted.</span>
-                        </label>
-                        <label id="vps-owner-background-row" class="rm-check" hidden>
-                          <input id="vps-owner-background-confirm" type="checkbox" />
-                          <span>I again authorize this account's plan for my n8n background workflows on this reviewed server.</span>
-                        </label>
-                        <div class="rm-cluster">
-                          <button id="vps-owner-enable" class="rm-button rm-button--sm" type="button" disabled hidden>Use ChatGPT plan</button>
-                          <button id="vps-owner-disable" class="rm-button rm-button--sm" type="button" disabled>Pause plan use</button>
-                          <button id="vps-owner-logout" class="rm-button rm-button--sm" type="button" disabled>Sign out and revoke</button>
-                        </div>
-                      </div>
-                      <div id="vps-owner-update" hidden>
-                        <p id="vps-owner-update-status" class="rm-small" role="status" aria-live="polite"></p>
-                        <button id="vps-owner-update-review" class="rm-button rm-button--sm" type="button">Review sidecar update</button>
-                        <div id="vps-owner-update-plan" hidden>
-                          <p id="vps-owner-update-summary" class="rm-small"></p>
-                          <label class="rm-check">
-                            <input id="vps-owner-update-confirm" type="checkbox" />
-                            <span id="vps-owner-update-confirm-label">I approve rebuilding and restarting only this owned sidecar.</span>
-                          </label>
-                          <button id="vps-owner-update-apply" class="rm-button rm-button--sm" type="button" disabled>Update the sidecar</button>
-                        </div>
-                      </div>
-                      <section id="vps-usage" class="usage-panel usage-panel--divided" aria-labelledby="vps-usage-title" hidden>
-                        <div class="usage-panel__head">
-                          <h4 id="vps-usage-title" class="rm-h3">Plan and usage</h4>
-                          <button id="vps-usage-refresh" class="rm-button rm-button--sm" type="button">Refresh usage</button>
-                        </div>
-                        <p id="vps-usage-status" class="rm-small" role="status" aria-live="polite">Press Refresh usage to read this sidecar's request counts.</p>
-                        <div id="vps-usage-view" class="usage-panel__view"></div>
-                      </section>
-                      <div id="vps-owner-images" hidden>
-                        <p id="vps-owner-images-status" class="rm-small" role="status" aria-live="polite"></p>
-                        <p class="rm-small rm-muted">Image generation uses a separate Codex sign-in, the way Hermes Agent does it. It isn't the official Sign in with ChatGPT, and OpenAI doesn't document this route for other apps, so it can stop working at any time. OpenAI recommends an API key for automation.</p>
-                        <ul class="rm-small rm-muted">
-                          <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route.</li>
-                          <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
-                          <li>Device code sign-in must be on in ChatGPT security settings, or allowed by your workspace admin.</li>
-                          <li>Sign in with the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match. In n8n, choose gpt-image-2.</li>
-                        </ul>
-                        <div id="vps-owner-images-off" hidden>
-                          <label class="rm-check">
-                            <input id="vps-owner-images-confirm" type="checkbox" />
-                            <span id="vps-owner-images-confirm-label">I understand. Sign in to Codex for images on this server.</span>
-                          </label>
-                          <button id="vps-owner-images-start" class="rm-button rm-button--sm" type="button" disabled>Sign in for images</button>
-                        </div>
-                        <div id="vps-owner-images-pending" hidden>
-                          <p id="vps-owner-images-code-prompt" class="rm-small">Enter this code on the Codex sign-in page: <code id="vps-owner-images-code"></code></p>
-                          <p class="rm-small">Only enter this code at auth.openai.com. Never share it.</p>
-                          <div class="rm-cluster">
-                            <a id="vps-owner-images-link" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer">Open the Codex sign-in page<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
-                            <button id="vps-owner-images-cancel" class="rm-button rm-button--sm rm-button--ghost" type="button">Cancel image sign-in</button>
-                          </div>
-                          <p id="vps-owner-images-expiry" class="rm-small rm-muted"></p>
-                        </div>
-                        <div id="vps-owner-images-on" hidden>
-                          <label class="rm-check">
-                            <input id="vps-owner-images-signout-confirm" type="checkbox" />
-                            <span>I approve signing out of images on this server. If revocation fails, Relmio keeps the refresh token only for a retry, with no automatic deletion date. It stays until OpenAI confirms (HTTP 200) or I choose Delete retry token.</span>
-                          </label>
-                          <button id="vps-owner-images-signout" class="rm-button rm-button--sm" type="button" disabled>Sign out of images</button>
-                          <div id="vps-owner-images-forget-row" hidden>
-                            <label class="rm-check">
-                              <input id="vps-owner-images-forget-confirm" type="checkbox" />
-                              <span>Delete the saved retry token without revoking it. The image sign-in may remain valid at OpenAI.</span>
-                            </label>
-                            <p class="rm-small">Retry before deleting. ChatGPT's Active sessions does not manage Codex CLI sessions. If you can no longer retry, contact <a class="rm-link" href="https://help.openai.com/en/articles/6614161-how-can-i-contact-support" target="_blank" rel="noopener noreferrer">OpenAI Support<span class="rm-visually-hidden"> (opens in a new tab)</span></a>.</p>
-                            <button id="vps-owner-images-forget" class="rm-button rm-button--danger" type="button" disabled>Delete retry token</button>
-                          </div>
-                        </div>
-                      </div>
-                      <div id="vps-owner-models" hidden>
-                        <p id="vps-owner-models-status" class="rm-small" role="status" aria-live="polite"></p>
-                        <div id="vps-owner-models-view" hidden>
-                          <p class="rm-small rm-muted">Models marked In n8n show up in n8n's OpenAI nodes. Relmio asks OpenAI's catalog as the newest Codex release, checked from npm about every 12 hours.</p>
-                          <dl id="vps-owner-models-list" class="rm-dl"></dl>
-                          <div id="vps-owner-models-checks-off" hidden>
-                            <p class="rm-small rm-muted">When on, the sidecar sends one short test request ('Reply with OK') to models in your catalog: now for up to 12 of them, then for each new model, and again once a day for a model that failed. If a test gets no answer, background checks pause for an hour. Turning checks on again or restarting the sidecar can start them sooner. n8n lists a model only after it answers; until any model has answered, n8n shows the full catalog except models that recently failed. Each test uses a small amount of your plan.</p>
-                            <label class="rm-check">
-                              <input id="vps-owner-models-confirm" type="checkbox" />
-                              <span id="vps-owner-models-confirm-label">I approve model checks on this server.</span>
-                            </label>
-                            <button id="vps-owner-models-on" class="rm-button rm-button--sm" type="button" disabled>Turn on model checks</button>
-                          </div>
-                          <div id="vps-owner-models-checks-on" hidden>
-                            <label class="rm-check">
-                              <input id="vps-owner-models-off-confirm" type="checkbox" />
-                              <span>I approve turning off model checks. New models then show in n8n without a test request.</span>
-                            </label>
-                            <button id="vps-owner-models-off" class="rm-button rm-button--sm" type="button" disabled>Turn off model checks</button>
-                          </div>
-                          <p id="vps-owner-models-assistant" class="rm-small rm-muted">n8n's AI Assistant can't list these models. To try one, choose Self-hosted or OpenAI-compatible endpoint in its settings, use the Base URL <code>http://n8n-openai-oauth:10531/v1</code> with the same Relmio key as your n8n OpenAI credential, and paste a model ID. Only do this if nobody else uses this n8n: their Assistant chats would use your ChatGPT plan. Relmio hasn't tested the Assistant with this sidecar, and OpenAI hasn't said whether this use fits its Sign in with ChatGPT terms.</p>
-                        </div>
-                      </div>
-                      <button id="vps-owner-replace" class="rm-button rm-button--sm" type="button" hidden>Review replacement with another account</button>
-                    </div>
-                  </details>
-                  <div id="vps-siwc-recovery"></div>
-                </section>
-              </div>
-            </section>
-
-            <section class="setup-step" data-step="4" aria-labelledby="review-title" hidden>
-              <header class="rm-panel__header">
-                <div class="rm-panel__heading">
-                  <span class="rm-eyebrow">Step 4 of 5</span>
-                  <h2 id="review-title" class="rm-h1" tabindex="-1">Review the plan</h2>
-                  <p id="review-intro" class="rm-muted">Nothing is written until you approve this plan.</p>
-                </div>
-              </header>
-
-              <div class="rm-panel__body">
-                <dl class="rm-dl setup-review-facts">
-                  <div class="setup-review-facts__server">
-                    <dt>Server</dt>
-                    <dd id="ssh-review-identity"></dd>
-                  </div>
-                  <div>
-                    <dt>Docker network</dt>
-                    <dd id="review-network">Not selected</dd>
-                  </div>
-                  <div id="review-account-row">
-                    <dt>ChatGPT account</dt>
-                    <dd id="review-account"></dd>
-                  </div>
-                  <div id="review-destination-row">
-                    <dt>Reviewed n8n / network IDs</dt>
-                    <dd id="review-destination"></dd>
-                  </div>
-                  <div>
-                    <dt id="review-endpoint-label">Private hostname</dt>
-                    <dd><code id="review-endpoint">n8n-openai-oauth</code></dd>
-                  </div>
-                </dl>
-                <div id="review-warnings" class="rm-callout rm-callout--warning" role="note" aria-label="Plan warnings" hidden>
-                  <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-                  <ul id="review-warnings-list" class="rm-callout__content setup-warnings"></ul>
-                </div>
-
-                <div class="setup-review-lists">
-                  <section aria-labelledby="will-title">
-                    <h3 id="will-title" class="rm-h3">The wizard will</h3>
-                    <ul id="review-will-list" class="setup-list setup-list--will">
-                      <li>Create or update only <code>/docker/n8n-openai-oauth</code></li>
-                      <li>Transfer one selected registration to its user-controlled runtime</li>
-                      <li>Build and start only the private sidecar</li>
-                      <li>Keep 31 days of request and token counts here</li>
-                    </ul>
-                  </section>
-                  <section aria-labelledby="wont-title">
-                    <h3 id="wont-title" class="rm-h3">The wizard will not</h3>
-                    <ul id="review-wont-list" class="setup-list setup-list--wont">
-                      <li>Edit or rebuild the n8n image</li>
-                      <li>Stop, restart, or recreate n8n</li>
-                      <li>Publish port <code>10531</code></li>
-                      <li>Create a Traefik route</li>
-                    </ul>
-                  </section>
-                </div>
-
-                <details id="review-build-details" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact">
-                  <summary id="review-build-summary">Host key, build and request count details</summary>
-                  <div class="rm-disclosure__body">
-                    <p class="rm-small setup-host-key">SSH host key <code id="ssh-review-fingerprint"></code></p>
-                    <ul id="review-build-list" class="setup-list"></ul>
-                    <details class="rm-disclosure rm-disclosure--plain rm-disclosure--compact"><summary>See how the pieces connect</summary><div class="rm-disclosure__body"><figure class="rm-figure"><div class="rm-figure__art" role="img" aria-label="Your AI plan connects through sign-in to the Relmio companion on your server. n8n uses the Relmio key on a private network, with no public companion port." data-figure="connect"></div></figure></div></details>
-                  </div>
-                </details>
-                <details id="install-images-row" class="rm-disclosure rm-disclosure--plain rm-disclosure--compact" hidden>
-                  <summary>Image generation (optional)</summary>
-                  <div class="rm-disclosure__body">
-                    <p class="rm-small">Uses a separate Codex sign-in, not the sidecar's Sign in with ChatGPT permission. OpenAI does not document this image route for other apps, so it may stop working. OpenAI recommends an API key for automation.</p>
-                    <p class="rm-small">Leave this unchecked to install without image sign-in. If selected, Relmio starts Codex sign-in after installation. You still approve it on OpenAI's page.</p>
-                    <ul class="rm-small rm-muted">
-                      <li>OpenAI says built-in Codex image generation is unavailable on Free and uses included limits about 3 to 5 times faster, on average, than comparable turns without images. It can draw on credits after included limits are reached. OpenAI does not document availability or charges for Relmio's image route. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener noreferrer">Codex usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a></li>
-                      <li>This VPS stores renewable sign-ins. Root, Docker administrators and anyone with a readable backup can access them. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read them while the sidecar runs. Do not share this VPS with untrusted users or services using those IDs.</li>
-                      <li>Anyone who can run workflows in this n8n can use your account for images. Turn this on only if nobody else uses it.</li>
-                      <li>Device code sign-in must be enabled in ChatGPT security settings or allowed by your workspace admin.</li>
-                      <li>Use the same ChatGPT account as this sidecar. Relmio cannot verify that the accounts match.</li>
-                      <li>Image requests send your prompt and any reference images to OpenAI.</li>
-                    </ul>
-                    <label class="rm-check setup-approval">
-                      <input id="install-images-consent" type="checkbox" />
-                      <span id="install-images-confirm-label">I understand. After installation, start Codex sign-in for images on this server.</span>
-                    </label>
-                    <p class="rm-small">Relmio keeps the SSH connection open while you complete image sign-in.</p>
-                  </div>
-                </details>
-                <div id="review-signin-storage" class="rm-callout rm-callout--warning" role="note" aria-label="Stored ChatGPT sign-in">
-                  <span class="rm-icon rm-icon--alert rm-icon--sm rm-callout__icon" aria-hidden="true"></span>
-                  <p class="rm-callout__content">This VPS stores your renewable ChatGPT sign-in. Root, Docker administrators and anyone with a readable backup can access it. On Linux without user-namespace remapping, an unconfined host process running as 1000:1000 can also read it while the sidecar runs.</p>
-                </div>
-              </div>
-            </section>
-
-            <section class="setup-step" data-step="5" aria-labelledby="done-title" hidden>
-              <header class="rm-panel__header">
-                <div class="rm-panel__heading">
-                  <span class="rm-eyebrow setup-done-eyebrow"><span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check rm-icon--sm"></span></span>Step 5 of 5</span>
-                  <h2 id="done-title" class="rm-h1" tabindex="-1">Connect n8n</h2>
-                  <p id="done-detail" class="rm-muted">Copy these values into n8n on the same private network.</p>
-                </div>
-              </header>
-
-              <div class="rm-panel__body">
-                <section id="assistant-result" class="setup-assistant-result" hidden aria-labelledby="assistant-result-title">
-                  <div class="setup-results__head">
-                    <h3 id="assistant-result-title" class="rm-h3">Assistant companion status</h3>
-                  </div>
-                  <div class="setup-results">
-                    <dl class="rm-dl setup-values">
+              <section class="setup-step" data-step="5" data-view="done" aria-labelledby="done-title" hidden>
+                <div class="rm-panel__body">
+                  <div id="sidecar-ready-content" class="rm-stage rm-stage--wide">
+                    <div class="setup-done">
+                      <span id="install-success" class="success-mark" aria-hidden="true" hidden><span class="rm-icon rm-icon--check"></span></span>
                       <div>
-                        <dt>Code Sandbox URL</dt>
-                        <dd class="setup-value">
-                          <code id="assistant-result-sandbox-url"></code>
-                          <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="assistant-result-sandbox-url" data-copy-label="Code Sandbox URL" aria-label="Copy Code Sandbox URL" title="Copy Code Sandbox URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                        </dd>
+                        <h2 id="done-title" class="rm-h1" tabindex="-1" aria-describedby="done-detail">Now connect n8n</h2>
+                        <p id="done-detail" class="rm-muted" hidden>It shows only once. Do not use it in n8n yet.</p>
                       </div>
-                      <div id="assistant-result-searxng-row" hidden>
-                        <dt>SearXNG URL</dt>
-                        <dd class="setup-value">
-                          <code id="assistant-result-searxng-url"></code>
-                          <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="assistant-result-searxng-url" data-copy-label="SearXNG URL" aria-label="Copy SearXNG URL" title="Copy SearXNG URL"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                        </dd>
-                      </div>
-                    </dl>
-                    <div class="setup-settings">
-                      <div class="rm-cluster">
-                        <p class="rm-field__label">n8n environment settings</p>
-                        <button class="rm-button rm-button--sm copy-value" type="button" data-copy-target="assistant-result-settings" data-copy-label="n8n environment settings">Copy settings</button>
-                      </div>
-                      <pre class="setup-code"><code id="assistant-result-settings"></code></pre>
-                      <p id="assistant-result-key-note" class="rm-small rm-muted" hidden></p>
                     </div>
-                  </div>
-                  <p class="setup-warning">
-                    <span class="rm-icon rm-icon--alert rm-icon--sm" aria-hidden="true"></span>Apply these values yourself. Relmio never edits its Compose file or restarts its container.
-                  </p>
-                </section>
-
-                <div id="sidecar-ready-content" class="setup-results">
-                  <div class="setup-results__main">
-                    <p id="result-plan-badge" class="rm-status" data-tone="success">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
-                    <p id="result-readiness" class="rm-small" role="status" aria-live="polite"></p>
-                    <a id="result-readiness-usage" class="rm-button rm-button--primary" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage (opens in a new tab)</a>
-                    <section id="credential-title" data-n8n-recipe>
+                    <div id="result-warning" class="rm-callout rm-callout--warning" hidden>
+                      <span class="rm-icon rm-icon--alert rm-callout__icon" aria-hidden="true"></span>
+                      <div class="rm-callout__content">
+                        <p id="result-readiness"></p>
+                        <a id="result-readiness-usage" class="rm-button rm-button--sm" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Manage usage<span class="rm-visually-hidden"> (opens in a new tab)</span></a>
+                      </div>
+                    </div>
+                    <section id="credential-title" data-n8n-recipe aria-label="Steps in n8n">
                       <code id="result-url"></code>
                       <code id="result-key"></code>
-                      <button id="copy-settings" class="rm-icon-button rm-icon-button--sm" type="button" aria-label="Copy Relmio key"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
+                      <button id="copy-settings" class="rm-button rm-button--primary" type="button"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy key</button>
                       <code id="result-model"></code>
                       <label class="rm-visually-hidden" for="result-model-picker">Choose a model</label>
                       <select id="result-model-picker" class="rm-select" aria-label="Choose a model"></select>
                     </section>
-
                     <section id="result-images" aria-labelledby="result-images-title" hidden>
                       <p class="rm-small"><strong id="result-images-title">Image generation:</strong> <span id="result-images-status" role="status" aria-live="polite"></span></p>
                       <details id="result-images-pending" class="rm-disclosure rm-disclosure--plain" hidden>
@@ -780,157 +608,88 @@
                             <a id="result-images-link" class="rm-link rm-link--standalone" target="_blank" rel="noopener noreferrer">Open the Codex sign-in page<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
                             <button id="result-images-cancel" class="rm-button rm-button--sm rm-button--ghost" type="button">Cancel image sign-in</button>
                           </div>
-                          <p class="rm-small rm-muted"><span id="result-images-expiry"></span> <span id="result-images-ssh">SSH is still connected for image sign-in. Keep this Relmio tab open until you finish or cancel.</span></p>
+                          <p class="rm-small rm-muted"><span id="result-images-expiry"></span> SSH is still connected for image sign-in. Keep this Relmio tab open until you finish or cancel.</p>
                         </div>
                       </details>
                     </section>
-                  </div>
-
-                  <div class="setup-results__side">
-
-                    <details class="rm-disclosure rm-disclosure--compact">
-                      <summary>Account models and usage</summary>
+                    <details id="result-more" class="rm-disclosure rm-disclosure--plain">
+                      <summary>Details</summary>
                       <div class="rm-disclosure__body">
-                    <p id="result-account" class="rm-small"></p>
-                        <p>Models listed for this registration: <span id="result-models"></span></p>
-                        <p>Select a model from this account's catalog. A listed model can still be unavailable for a specific request or serving region.</p>
-                    <p id="result-usage" class="rm-small rm-muted"><strong>Plan and usage:</strong> Relmio counts the text requests n8n sends through it, but not model checks or images. See them later under Manage the installed ChatGPT session.</p>
-                    <p class="rm-small rm-muted">You can close this wizard with Control+C. The connection on your server keeps running.</p>
+                        <div id="result-recipe-more"></div>
+                        <details class="rm-disclosure rm-disclosure--compact">
+                          <summary>Account models and usage</summary>
+                          <div class="rm-disclosure__body">
+                            <p id="result-account"></p>
+                            <p id="result-plan-badge" class="rm-status" data-tone="success"><span class="rm-status__dot" aria-hidden="true"></span>Using ChatGPT plan. <a class="rm-link" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage<span class="rm-icon rm-icon--external rm-icon--xs" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a></p>
+                            <p>Relmio reads this account's model list after an install. It sends no test request, so your first run in n8n is the real test.</p>
+                            <p>Models listed for this registration: <span id="result-models"></span></p>
+                            <p>A listed model can still be unavailable for a specific request or serving region.</p>
+                            <p id="result-usage"><strong>Plan and usage:</strong> Relmio counts the text requests n8n sends through it, but not model checks or images. To see them later, connect to this server again, press Manage and open Usage.</p>
+                            <p>You can close this wizard with Control+C. The connection on your server keeps running.</p>
+                          </div>
+                        </details>
+                        <details class="rm-disclosure rm-disclosure--compact">
+                          <summary>HTTP Request node</summary>
+                          <div class="rm-disclosure__body">
+                            <dl class="rm-dl">
+                              <div><dt>Method</dt><dd><code>POST</code></dd></div>
+                              <div><dt>URL</dt><dd class="setup-value"><code id="result-http-url">http://n8n-openai-oauth:10531/v1/chat/completions</code><button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-http-url" data-copy-label="HTTP endpoint" aria-label="Copy HTTP endpoint" title="Copy HTTP endpoint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
+                              <div><dt>Authentication</dt><dd>Generic Credential Type</dd></div>
+                              <div><dt>Generic Auth Type</dt><dd>Bearer Auth</dd></div>
+                              <div><dt>Credential</dt><dd><code>Relmio sidecar</code></dd></div>
+                              <div><dt>Bearer token</dt><dd>Use the Relmio key shown above.</dd></div>
+                              <div><dt>Authorization header</dt><dd><code id="result-http-auth">Bearer &lt;Relmio key&gt;</code></dd></div>
+                              <div><dt>Content-Type</dt><dd><code>application/json</code></dd></div>
+                              <div><dt>Send body</dt><dd>On · JSON · Using JSON</dd></div>
+                              <div><dt>JSON body</dt><dd class="setup-value"><pre class="setup-code"><code id="result-http-body"></code></pre><button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-http-body" data-copy-label="HTTP JSON body" aria-label="Copy HTTP JSON body" title="Copy HTTP JSON body"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button></dd></div>
+                            </dl>
+                            <p><button id="copy-http-recipe" class="rm-button rm-button--sm copy-value" type="button" data-copy-group="http" data-copy-label="HTTP request recipe" aria-label="Copy recipe for the HTTP Request node" title="Copy recipe for the HTTP Request node"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy recipe</button></p>
+                            <p>Paste the Relmio key only into your n8n credential, not into a workflow.</p>
+                          </div>
+                        </details>
                       </div>
                     </details>
-
-                    <details class="rm-disclosure rm-disclosure--compact">
-                      <summary>HTTP Request node</summary>
-                      <div class="rm-disclosure__body">
-                        <dl class="rm-dl setup-values">
-                          <div>
-                            <dt>Method</dt>
-                            <dd><code>POST</code></dd>
-                          </div>
-                          <div>
-                            <dt>URL</dt>
-                            <dd class="setup-value">
-                              <code id="result-http-url">http://n8n-openai-oauth:10531/v1/chat/completions</code>
-                              <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-http-url" data-copy-label="HTTP endpoint" aria-label="Copy HTTP endpoint" title="Copy HTTP endpoint"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Authentication</dt>
-                            <dd>Generic Credential Type</dd>
-                          </div>
-                          <div>
-                            <dt>Generic Auth Type</dt>
-                            <dd>Bearer Auth</dd>
-                          </div>
-                          <div>
-                            <dt>Credential</dt>
-                            <dd><code>Relmio sidecar</code></dd>
-                          </div>
-                          <div>
-                            <dt>Bearer token</dt>
-                            <dd>Use the Relmio key shown above.</dd>
-                          </div>
-                          <div>
-                            <dt>Authorization header</dt>
-                            <dd class="setup-value">
-                              <code id="result-http-auth">Bearer &lt;Relmio key&gt;</code>
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Content-Type</dt>
-                            <dd><code>application/json</code></dd>
-                          </div>
-                          <div>
-                            <dt>Send body</dt>
-                            <dd>On · JSON · Using JSON</dd>
-                          </div>
-                          <div>
-                            <dt>JSON body</dt>
-                            <dd class="setup-value setup-value--block">
-                              <pre class="setup-code"><code id="result-http-body"></code></pre>
-                              <button class="rm-icon-button rm-icon-button--sm copy-value" type="button" data-copy-target="result-http-body" data-copy-label="HTTP JSON body" aria-label="Copy HTTP JSON body" title="Copy HTTP JSON body"><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span></button>
-                            </dd>
-                          </div>
-                        </dl>
-                        <p>
-                          <button
-                            id="copy-http-recipe"
-                            class="rm-button rm-button--sm copy-value"
-                            type="button"
-                            data-copy-group="http"
-                            data-copy-label="HTTP request recipe"
-                            aria-label="Copy recipe for the HTTP Request node"
-                            title="Copy recipe for the HTTP Request node"
-                          ><span class="rm-icon rm-icon--copy rm-icon--sm" aria-hidden="true"></span>Copy recipe</button>
-                        </p>
-                    <p class="rm-small">Paste the Relmio key only into your n8n credential, not into a workflow.</p>
-                      </div>
-                    </details>
-
-
                   </div>
                 </div>
+              </section>
+
+              <footer class="rm-panel__footer setup-footer">
+                <button id="back-button" class="rm-button rm-button--ghost" type="button" hidden><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
+                <button id="all-setups-button" class="rm-button rm-button--ghost" type="button" data-actions="where">See all setups</button>
+                <p id="global-message" class="setup-message" role="status" aria-live="polite"></p>
+                <div class="setup-actions" data-actions="server" hidden>
+                  <button id="ssh-disconnect" class="rm-button" type="button" hidden>Disconnect</button>
+                  <button id="fingerprint-button" class="rm-button rm-button--primary" type="button">Continue</button>
+                  <button id="connect-button" class="rm-button rm-button--primary" type="submit" form="vps-form" disabled hidden>Connect</button>
+                </div>
+                <div class="setup-actions" data-actions="found installed" hidden>
+                  <button id="change-n8n-button" class="rm-button" type="button" hidden>Change n8n</button>
+                  <button id="manage-button" class="rm-button" type="button" hidden><span class="rm-icon rm-icon--settings rm-icon--sm" aria-hidden="true"></span>Manage</button>
+                  <button id="review-button" class="rm-button rm-button--primary" type="button">Continue</button>
+                </div>
+                <div class="setup-actions" data-actions="account" hidden>
+                  <button id="account-button" class="rm-button rm-button--primary" type="button" hidden>Continue</button>
+                </div>
+                <div class="setup-actions" data-actions="review" hidden>
+                  <button id="install-button" class="rm-button rm-button--primary" type="button" disabled>Install</button>
+                </div>
+                <div class="setup-actions" data-actions="done" hidden>
+                  <a id="setup-another-vps" class="rm-button" href="/" data-wizard-route="/" data-wizard-intent="server">Add another AI</a>
+                </div>
+              </footer>
+            </div>
+
+            <section id="operation-progress" class="setup-working" role="status" aria-live="polite" aria-atomic="false" tabindex="-1" aria-labelledby="operation-progress-label" aria-describedby="operation-progress-note" hidden>
+              <div class="rm-state">
+                <span class="rm-icon-tile rm-icon-tile--lg" aria-hidden="true"><span id="operation-progress-icon" class="rm-icon rm-icon--server"></span></span>
+                <p id="operation-progress-label" class="rm-state__title">Working</p>
+                <p id="operation-progress-note" class="rm-state__text">Keep this page open.</p>
+                <div id="operation-progress-bar" class="rm-progress rm-progress--indeterminate" role="progressbar" aria-labelledby="operation-progress-label"><span class="rm-progress__bar" aria-hidden="true"></span></div>
+                <p class="rm-small rm-muted" aria-live="off"><span class="rm-visually-hidden">Elapsed</span> <time id="operation-progress-elapsed" datetime="PT0S">00:00</time></p>
+                <button id="stop-login-button" class="rm-button" type="button" hidden>Stop</button>
               </div>
             </section>
-
-            <footer class="rm-panel__footer setup-footer">
-              <div id="global-message" class="rm-status setup-message" data-tone="accent" role="status" aria-live="polite">
-                <span class="rm-status__dot" aria-hidden="true"></span>
-                <span id="global-message-text">Answer both questions, or open All setups.</span>
-              </div>
-
-              <div class="setup-actions" data-step-actions="1">
-                <button id="change-setup-button" class="rm-button rm-button--ghost" type="button" data-subview="chatgpt"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Change setup</button>
-                <button id="login-button" class="rm-button" type="button" data-subview="chatgpt" hidden>Continue with ChatGPT</button>
-                <a id="login-link" class="rm-button" target="_blank" rel="noopener noreferrer" data-subview="chatgpt" hidden>Open fresh ChatGPT sign-in<span class="rm-icon rm-icon--external rm-icon--sm" aria-hidden="true"></span><span class="rm-visually-hidden"> (opens in a new tab)</span></a>
-                <button id="stop-login-button" class="rm-button" type="button" data-subview="chatgpt" hidden>Stop ChatGPT sign-in</button>
-                <button id="signin-next" class="rm-button rm-button--primary rm-push" type="button" data-subview="chatgpt" aria-describedby="auth-detail" disabled>Check the server</button>
-              </div>
-
-              <div class="setup-actions" data-step-actions="2">
-                <button class="rm-button rm-button--ghost back-button" data-back="1" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
-                <button id="ssh-disconnect" class="rm-button" type="button" hidden>Disconnect from VPS</button>
-                <button id="connect-button" class="rm-button rm-button--primary rm-push" type="submit" form="vps-form" disabled>Connect</button>
-              </div>
-
-              <div class="setup-actions" data-step-actions="3">
-                <button class="rm-button rm-button--ghost back-button" data-back="2" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
-                <button id="disconnect-vps-button" class="rm-button" type="button">Disconnect from VPS</button>
-                <button id="review-button" class="rm-button rm-button--primary rm-push" type="button">Review</button>
-              </div>
-
-              <div class="setup-actions" data-step-actions="4">
-                <label class="rm-check setup-approval">
-                  <input id="install-confirm" type="checkbox" />
-                  <span id="install-confirm-copy">I approve the reviewed transfer and service-only write under <code>/docker/n8n-openai-oauth</code>. Existing n8n stays unchanged.</span>
-                </label>
-                <label id="background-consent-row" class="rm-check setup-approval">
-                  <input id="background-consent" type="checkbox" />
-                  <span>I authorize this selected account's ChatGPT plan for my n8n background workflows on this destination. I will set the one-time Relmio key in n8n myself.</span>
-                </label>
-                <label id="vps-migration-row" class="rm-check setup-approval" hidden>
-                  <input id="vps-migration-consent" type="checkbox" />
-                  <span>I approve stopping only the attested old Relmio sidecar. Preserve its old credential offline and install a fresh SIWC runtime; I will enter the new Relmio key in n8n.</span>
-                </label>
-                <label id="vps-replacement-row" class="rm-check setup-approval" hidden>
-                  <input id="vps-replacement-consent" type="checkbox" />
-                  <span>I approve replacing the signed-out owned sidecar with this separately authorized account. Keep the old signed-out mapping offline; do not reuse its token or history.</span>
-                </label>
-                <button class="rm-button rm-button--ghost back-button" data-back="3" type="button"><span class="rm-icon rm-icon--arrow-left rm-icon--sm" aria-hidden="true"></span>Back</button>
-                <button id="install-button" class="rm-button rm-button--primary rm-push" type="button" disabled>Install</button>
-              </div>
-
-              <div class="setup-actions" data-step-actions="5">
-                <a id="setup-another-vps" class="rm-button rm-push">Set up another option</a>
-              </div>
-            </footer>
           </div>
-        </div>
-
-        <div id="global-safety" class="rm-card rm-card--muted rm-card--compact setup-safety" role="note" aria-label="Safety">
-          <p class="rm-status" data-tone="success"><span class="rm-status__dot" aria-hidden="true"></span>n8n stays unchanged. No restart, rebuild or public port.</p>
-          <p class="rm-status" data-tone="warning"><span class="rm-status__dot" aria-hidden="true"></span>Back up your n8n workflows first. Setup still writes to your server.</p>
-          <p class="rm-status" data-tone="accent"><span class="rm-status__dot" aria-hidden="true"></span>Nothing is written until you approve the exact plan.</p>
         </div>
 
         <div id="ready-quest" class="rm-card rm-card--muted rm-card--compact rm-guide-finish" data-guide-finish hidden>

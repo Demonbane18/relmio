@@ -20,11 +20,12 @@ Another container on the selected network can use the unauthenticated pull API
 to write outside the model store. The read-only root filesystem limits where
 it can write, but does not fix the issue.
 
-Updating Relmio or retrying a download keeps the installed runtime. If status
-warns about 0.34.4, choose **Review removal** on the local dashboard or the
-VPS model page. Confirm deletion of the cache, then set up the model again.
-**Removal deletes the downloaded weights.** Setup downloads them again.
-n8n stays running, but workflows cannot use the model until it is ready.
+Updating Relmio or retrying a download keeps the installed runtime. If Home says
+**Needs a security update**, or the VPS model page says **This model needs an
+update**, remove the model: **Remove** is under **Manage** on this computer and
+on the screen itself on a server. Confirm deletion of the cache, then set up the
+model again. **Removal deletes the downloaded weights.** Setup downloads them
+again. n8n stays running, but workflows cannot use the model until it is ready.
 
 ## Pick a starting model
 
@@ -55,12 +56,12 @@ plus the [Qwen3 0.6B model card](https://huggingface.co/Qwen/Qwen3-0.6B),
 
 ## Install beside local n8n
 
-1. On a first-run machine, open the local dashboard with `npx --yes --ignore-scripts --maxsockets=1 relmio@latest local`. This initializes dashboard state as needed; no pre-existing `.relmio` directory or n8n stack is required to open the route. The local-model installation itself requires an existing running n8n container and eligible Docker network. It does not create n8n, so if you have no local n8n yet, complete a separate n8n setup first. Then select **Add connection** and **Local model for n8n**.
+1. On a first-run machine, open the local dashboard with `npx --yes --ignore-scripts --maxsockets=1 relmio@latest local`. This initializes dashboard state as needed; no pre-existing `.relmio` directory or n8n stack is required to open the route. The local-model installation itself requires an existing running n8n container and eligible Docker network. It does not create n8n, so if you have no local n8n yet, complete a separate n8n setup first. Then choose **Local model**, or press **Add an AI** first if something is installed already.
 
-2. Relmio inspects the local Docker engine, running n8n containers, their shared user-defined Docker networks, the engine's measured memory and CPU allocation, and available Docker backing-filesystem disk. Select the running n8n container, its existing network, and an allowlisted model.
-3. Review the exact model, context and memory budget, measured engine capacity, available disk, image/model downloads, files and private network. Confirm only if the selected Docker engine and network are trusted and the reviewed budget leaves enough headroom.
+2. Relmio inspects the local Docker engine, running n8n containers, their shared user-defined Docker networks, the engine's measured memory and CPU allocation, and available Docker backing-filesystem disk. It picks your n8n by itself and asks **Which n8n?** only if it can't tell.
+3. **Ready to install** shows the model with its download size and memory. Press **Change** beside it to pick another allowlisted model, the n8n or, under **More options**, the network. **Details** has the context and memory budget, measured engine capacity, available disk, files and private network. Press **Install** only if the selected Docker engine and network are trusted and the budget leaves enough headroom.
 
-4. Relmio writes its owner-only files under `~/.relmio/local/n8n-local-model`, pulls the pinned Ollama runtime, starts the private runtime, and starts a separate bounded acquisition helper for the selected model. Downloading can continue after the first browser response; use model status to inspect the current state.
+4. Relmio writes its owner-only files under `~/.relmio/local/n8n-local-model`, pulls the pinned Ollama runtime, starts the private runtime, and starts a separate bounded acquisition helper for the selected model. The page shows **Downloading your model** with its progress and goes on by itself when the model is ready. You can close the page; the download continues, and Home shows its state.
 5. Wait until status says the model is ready after a bounded inference check. A running runtime alone is not model readiness. Then configure the n8n workflow Chat Model as below.
 
 The reviewed plan reserves the larger of 1.5 GiB or 20% of measured Docker
@@ -85,20 +86,23 @@ Docker host, and other nonempty names are rejected. The fallback remains
 derived from the reviewed host and must be absent or exactly `default`;
 `instances/default` remains disallowed. Selector attestation is read-only and
 does not clear or repair Docker profiles. If setup leaves a managed partial
-installation, inspect status and use **Review model retry** only after
-reviewing the fresh plan; retry retains owned state and re-attests the
+installation, check the **Local model** row on Home and press **Download again**
+only after reviewing the fresh plan; retry retains owned state and re-attests the
 selection rather than rewriting selectors.
 
 ## Install beside VPS n8n
 
-1. Open **Local model · your VPS** and select from 15 Linux VM provider presets
-or another supported Linux VM. This supplies source-linked login guidance, not
-provisioning or permissions. Render service SSH is unsupported by the managed
-installer; use the separate [manual private-service guide](hosting-compatibility.md#render-manual-private-model-service).
-2. Enter the host, port and actual **SSH username**. Under **SSH authentication**, choose **Local SSH agent** or an already-approved **Password** login. Load/unlock keys locally before launching Relmio; no private-key upload, browser passphrase entry, agent forwarding or automatic password fallback is offered. Image-qualified username hints and persistent-dashboard environment details are in [Hosting compatibility](hosting-compatibility.md#ssh-agent-and-administrative-access).
-3. Choose **Administrative context** deliberately: **Root account (UID 0)** for existing verified direct-root access, or **Passwordless sudo -n (model only)** for an approved non-root account. `sudo -n` must work without a prompt in the exact root context used for Docker and protected files. It never asks for a sudo password or changes sudoers. This mode cannot manage OAuth bridges, AI Assistant or SuperGrok.
-4. Check the server identity and independently compare the displayed host-key fingerprint before confirming and authenticating. Review the connected account, authentication and privilege. Changing those requires a new connection and a new plan, not silently reusing an old review.
-5. Select the running official n8n container, exact existing Docker network, and allowlisted model. Relmio reads Docker total allocated memory (`docker info` `MemTotal`), CPUs and available disk. Separately, `/proc/meminfo` `MemAvailable` must cover the model allowance plus 256 MiB for the helper and 256 MiB transient headroom, rechecked before apply/retry. Docker `MemTotal` is not free RAM or measured peak usage. Review the complete resource/download plan and explicitly confirm remote changes.
+1. Choose **On my server**, then **Local model**. The page asks for the server
+   first, then for your n8n. **Hosting product** under **More options** has 15
+   Linux VM provider presets or another supported Linux VM. This supplies
+   source-linked login guidance, not provisioning or permissions. Render service
+   SSH is unsupported by the managed installer; use the separate [manual
+   private-service
+   guide](hosting-compatibility.md#render-manual-private-model-service).
+2. Type the **Server address**. The port and the actual **Sign-in name** are under **More options**. Under **SSH authentication** there, choose **Local SSH agent** or an already-approved **Password** login. Load/unlock keys locally before launching Relmio; no private-key upload, browser passphrase entry, agent forwarding or automatic password fallback is offered. Image-qualified username hints and persistent-dashboard environment details are in [Hosting compatibility](hosting-compatibility.md#ssh-agent-and-administrative-access).
+3. Choose **Server permissions** deliberately, also under **More options**: **Root account (UID 0)** for existing verified direct-root access, or **Passwordless sudo -n** for an approved non-root account. `sudo -n` must work without a prompt in the exact root context used for Docker and protected files. It never asks for a sudo password or changes sudoers. This mode cannot manage OAuth bridges, AI Assistant or SuperGrok.
+4. Press **Continue**. Independently compare the displayed host-key fingerprint, tick **The codes match. This is my server.**, then sign in with **Connect**. Review the connected account, authentication and privilege. Changing those requires a new connection and a new plan, not silently reusing an old review.
+5. **Found your n8n** shows the running official n8n container and a model that fits the server. **Change** beside each lets you pick another container, Docker network or allowlisted model. Relmio reads Docker total allocated memory (`docker info` `MemTotal`), CPUs and available disk. Separately, `/proc/meminfo` `MemAvailable` must cover the model allowance plus 256 MiB for the helper and 256 MiB transient headroom, rechecked before apply/retry. Docker `MemTotal` is not free RAM or measured peak usage. Review the complete resource/download plan and explicitly confirm remote changes.
 6. The administrator's root-owned, non-symlink **`/docker` must already exist**,
    without group/other write permission. Create it yourself with
    `sudo install -d -o root -g root -m 0755 /docker` if it is missing. That
@@ -132,9 +136,9 @@ installer; use the separate [manual private-service guide](hosting-compatibility
    copied, moved, or printed.
 9. The runtime joins the selected network without a published host port. A
    bounded acquisition helper downloads and verifies the selected model;
-   outbound image/model-registry access is required. Refresh status until
-   inference readiness succeeds, configure n8n below, and disconnect when
-   finished.
+   outbound image/model-registry access is required. **Downloading your model**
+   goes on by itself when the model is ready. You can close the page meanwhile.
+   Then configure n8n below.
 
 The VPS path requires **rootful Docker Engine and Docker Compose v2 in the
 selected administrative context**. Docker's Buildx plugin is expected: without
@@ -162,9 +166,9 @@ Noninteractive sudo and Docker-daemon access are root-equivalent powers, not an 
 
 ## Configure an n8n workflow model
 
-The Ready screen's **In n8n** block shows the credential and node fields to
-copy. Create an **OpenAI** credential and use an **OpenAI Chat Model** node
-with the values shown by the completed Relmio flow:
+**Now connect n8n** shows the credential and node fields to copy. Create an
+**OpenAI** credential and use an **OpenAI Chat Model** node with the values
+shown by the completed Relmio flow:
 
 ```text
 Base URL: http://n8n-local-model:11434/v1
@@ -231,9 +235,9 @@ Ollama also lists an MLX version, which the Linux container does not use.
 
 ### Retry or remove an installed model
 
-The selected model cache is stored in a Relmio-owned Docker volume. A failed or interrupted pull may leave partial blobs that continue to use disk after restart/retry; Relmio preserves the cache, but that does not guarantee that every interrupted transfer will resume from its previous byte. The catalog pins the full reviewed model manifest SHA-256 digest and quantization for each model. Acquisition verifies both before inference and model-ready status, including on first install; if an upstream mutable tag points to different content, it fails closed rather than accepting or automatically substituting that content. Status does not label the model ready until the acquisition completes and inference succeeds. From the local dashboard, choose **Review model retry**; on the dedicated VPS model page, choose **Review retry**. Both are reviewed actions for the same selected model, retain its cache, and do not silently switch model or quantization.
+The selected model cache is stored in a Relmio-owned Docker volume. A failed or interrupted pull may leave partial blobs that continue to use disk after restart/retry; Relmio preserves the cache, but that does not guarantee that every interrupted transfer will resume from its previous byte. The catalog pins the full reviewed model manifest SHA-256 digest and quantization for each model. Acquisition verifies both before inference and model-ready status, including on first install; if an upstream mutable tag points to different content, it fails closed rather than accepting or automatically substituting that content. Status does not label the model ready until the acquisition completes and inference succeeds. On this computer, press **Download again** on the **Local model** row on Home; on the VPS page for the local model, press **Try again**. Both are reviewed actions for the same selected model, retain its cache, and do not silently switch model or quantization.
 
-On both local Docker and a VPS, new installs start the model runtime again when Docker restarts, unless you stop it yourself. Older installs that stay down after a Docker restart keep that setting. Choose **Review model retry** locally or **Review retry** on a VPS to start them again. The download helper is a one-time job and never restarts.
+On both local Docker and a VPS, new installs start the model runtime again when Docker restarts, unless you stop it yourself. Older installs that stay down after a Docker restart keep that setting. Press **Download again** on this computer or **Try again** on a VPS to start them again. The download helper is a one-time job and never restarts.
 
 On the original Docker host, you can check status and remove the model even
 if an n8n update replaces the container or its network. A retry can start the

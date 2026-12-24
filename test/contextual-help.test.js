@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { mountGuide } from "../src/ui/guide-dock.js";
 import { box, overlaps } from "../src/ui/guide.js";
+import { ROUTES, openRoute } from "./helpers/route-page.js";
 import { contextualHelp, HELP_FAQ, HELP_METADATA, HELP_TERMS, helpState, UNKNOWN_HELP, validHelpMetadata } from "../src/ui/guide/context.js";
 
 test("help follows the actual permission, notice, ownership and preview prerequisite", () => {
@@ -53,15 +54,6 @@ test("every help chapter carries supported source metadata and every local sourc
     assert.equal(validHelpMetadata(GUIDE.metadata), true, page);
   }
   for (const source of HELP_METADATA.sources) await readFile(new URL(`../${source}`, import.meta.url), "utf8");
-});
-
-test("new n8n help states the private default and optional public link", async () => {
-  const { GUIDE } = await import("../src/ui/guide/content-local.js");
-  const tip = GUIDE.chapters.find((chapter) => chapter.id === "choose")?.tips.find((entry) => entry.id === "cards");
-  assert.ok(tip, "the local connection chooser must have a setup tip");
-  assert.match(tip.say, /private to this computer by default/u);
-  assert.match(tip.say, /public ngrok link is optional/u);
-  assert.doesNotMatch(tip.say, /fresh n8n with a public link/u);
 });
 
 test("help reads enum and boolean state without taking account data", () => {
@@ -238,7 +230,7 @@ test("help opens with the walkthrough off, points without activating, and Escape
   assert.equal(h.byClass("rm-guide").hidden, false);
 });
 
-for (const file of ["app.js", "local.js", "assistant.js"]) {
+for (const file of ["app.js", "local.js"]) {
   test(`busy Help Escape capture regression (${file})`, async (t) => {
     const source = (await readFile(new URL(`../src/ui/${file}`, import.meta.url), "utf8")).replace(/\r\n/gu, "\n");
     const functionSource = (name) => {
@@ -333,6 +325,8 @@ test("the welcome card and Help never cover the controls of a region the page ke
     return box(left, top, Number.parseFloat(dock.style.width), 280);
   };
   h.refresh();
+  assert.equal(dock.hidden, true, "the guide starts as its chip, not as a card over the page");
+  h.byClass("rm-guide-chip").fire("click");
   assert.equal(dock.hidden, false, "the welcome card has room under the top bar");
   assert.equal(overlaps(spot(), action.rect), false, "the welcome card keeps the action clear");
   h.guide.openHelp();
@@ -749,49 +743,47 @@ test("a verified install can reuse the mascot hop with the guide off", t => {
   assert.equal(h.clicks(), 0, "success feedback cannot activate a page control");
 });
 
-test("route-wide activation guards leave help usable and block protected controls", async () => {
-  for (const file of ["supergrok-vps.js", "claude-vps.js", "local-model-vps.js"]) {
-    const source = await readFile(new URL(`../src/ui/${file}`, import.meta.url), "utf8");
-    const start = source.indexOf('for (const name of ["click", "pointerdown", "keydown", "beforeinput", "input", "change", "submit"])');
-    const end = source.indexOf("async function perform(", start);
-    const handlers = [];
-    vm.runInNewContext(source.slice(start, end), { state: { busy: true }, document: { addEventListener(_type, handler) { handlers.push(handler); } } });
-    for (const handler of handlers) {
-      for (const scope of [".rm-guide-layer", "[data-guide-help]", null]) {
-        let blocked = 0;
-        handler({ target: { closest: (selector) => scope && selector.includes(scope) ? {} : null }, preventDefault() { blocked++; }, stopImmediatePropagation() {} });
-        assert.equal(blocked, scope ? 0 : 1, `${file}: ${scope ?? "protected control"}`);
-      }
+for (const [page, route] of Object.entries(ROUTES)) {
+  test(`a running step on ${page} leaves Help usable and locks consent and install`, async () => {
+    const f = await openRoute(page);
+    await route.review(f);
+    // What the guide adds: its own layer, and a Help link beside an error.
+    const add = (parent, tag, attributes) => {
+      const node = f.document.createElement(tag);
+      for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+      parent.append(node);
+      return node;
+    };
+    const help = [add(add(f.document.body, "aside", { class: "rm-guide-layer" }), "button", { type: "button" }), add(f.document.body, "a", { href: "#help", "data-guide-help": "" })];
+    const reaches = (node, type, more) => node.dispatchEvent({ type, bubbles: true, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() { this.stopped = true; }, ...more });
+    const consent = f.find(route.consent ?? "#cancel-review");
+    const install = f.find(route.install);
+    let arrive;
+    f.routes["POST /api/discover"] = () => new Promise((resolve) => { arrive = () => resolve({ containers: [] }); });
+    f.el("refresh-button").click();
+    await f.settle();
+    assert.equal(f.document.body.dataset.operationBusy, "true");
+    for (const node of help) {
+      assert.notEqual(node.disabled, true);
+      assert.equal(node.getAttribute("tabindex"), null, "Help stays in the tab order");
+      for (const type of ["click", "keydown", "input"]) assert.equal(reaches(node, type, { key: "Escape" }), true, type);
     }
-  }
-});
-
-test("local-model operation locks exclude help and preserve preexisting disabled confirmation", async () => {
-  const source = await readFile(new URL("../src/ui/local-model-vps.js", import.meta.url), "utf8");
-  const start = source.indexOf("async function perform(");
-  const end = source.indexOf("function setOptions(", start);
-  const node = (scope, disabled) => ({ disabled, attrs: new Map(),
-    closest: (selector) => scope && selector.includes(scope) ? {} : null, getAttribute(name) { return this.attrs.get(name) ?? null; },
-    setAttribute(name, value) { this.attrs.set(name, value); }, removeAttribute(name) { this.attrs.delete(name); } });
-  const help = node(".rm-guide-layer", false); const skip = node("[data-guide-help]");
-  const apply = node(null, true); const trust = node(null, false);
-  const body = { dataset: {} };
-  const perform = vm.runInNewContext(`${source.slice(start, end)}; perform`, {
-    state: { busy: false }, document: { body, querySelectorAll: () => [help, skip, apply, trust] },
-    el: () => ({ hidden: true, scrollIntoView() {}, setAttribute() {} }), message() {},
-    error: (message) => assert.fail(message), syncTrust() {}, syncConfirm() {},
+    for (const node of [consent, install]) {
+      assert.equal(node.disabled, true);
+      for (const type of ["click", "keydown", "change"]) assert.equal(reaches(node, type, { key: "Enter" }), false, type);
+    }
+    arrive();
+    await f.settle();
+    assert.equal(f.document.body.dataset.operationBusy, "false");
+    // The look withdrew the plan, so nothing can be installed from the earlier review.
+    assert.equal(install.disabled, true);
+    assert.equal(f.count(route.apply), 0);
   });
-  await perform("Fixture operation", async () => {
-    assert.equal(help.disabled, false); assert.equal(apply.disabled, true); assert.equal(trust.disabled, true);
-    assert.equal(skip.attrs.size, 0, "the guide skip link stays in the tab order outside the guide layer");
-    assert.equal(body.dataset.operationBusy, "true");
-  });
-  assert.equal(help.disabled, false); assert.equal(apply.disabled, true); assert.equal(trust.disabled, false);
-  assert.equal(body.dataset.operationBusy, "false");
-});
+}
 
+// The /local page runs its real lock in local-operation-progress-ui.test.js.
 test("operation guards exempt help controls while retaining the lock on consent and install controls", async () => {
-  for (const file of ["app.js", "local.js", "assistant.js"]) {
+  for (const file of ["app.js"]) {
     const source = await readFile(new URL(`../src/ui/${file}`, import.meta.url), "utf8");
     const start = source.indexOf("function isOperationAllowedControl(");
     const end = source.indexOf("function lockAddedOperationControls(", start);

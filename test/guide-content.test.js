@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 
 import { GUIDE_ERRORS } from "../src/ui/guide/errors.js";
 import { CONNECT_CODES } from "../src/domain/connect-codes.js";
@@ -11,8 +10,6 @@ import { createSidecarHandler } from "../src/gateway/openai-oauth-sidecar.mjs";
 import { readCodexImagesCliResult } from "../src/domain/codex-images.js";
 import { currentTip, lookupError, tipDone, visitOutcome } from "../src/ui/guide.js";
 import { publishConnectFacts, wizardApiError } from "../src/ui/session.js";
-import { formatLocalDateTime } from "../src/ui/time.js";
-import { renderConnectRecipe } from "../src/ui/n8n-recipe.js";
 import { parseAdministrativeProbe, parseLoginUid } from "../src/infrastructure/ssh-administration.js";
 import { connectVerified, formatSha256Fingerprint } from "../src/infrastructure/ssh.js";
 import { requireSupportedVpsCpu, VPS_OPERATION_LOCKS, createVpsLockCommand, createVpsBuildStateCommand,
@@ -23,6 +20,9 @@ import { withVpsOperationLock } from "../src/services/vps-operation-lock.js";
 import { unverifiedLocalLock } from "../src/services/local-integration-lifecycle-lock.js";
 import { installVpsSuperGrok, reviewVpsSuperGrok } from "../src/services/vps-supergrok.js";
 import { installVpsLocalModel, reviewVpsLocalModel } from "../src/services/vps-local-model.js";
+import { chatgpt, chatgptAccount, dashboard, installed, installResult, n8nFound, openLocal, planFor } from "./helpers/local-page.js";
+import { openRoute } from "./helpers/route-page.js";
+import { openVps } from "./helpers/vps-page.js";
 
 const PAGES = {
   vps: "index.html",
@@ -122,9 +122,6 @@ const pages = Object.fromEntries(Object.entries(html).map(([page, markup]) => [p
 const guides = Object.fromEntries(await Promise.all(Object.keys(PAGES).map(async (page) =>
   [page, (await import(`../src/ui/guide/content-${page}.js`)).GUIDE])));
 
-const localSource = await readFile(new URL("../src/ui/local.js", import.meta.url), "utf8");
-const claudeSource = await readFile(new URL("../src/ui/claude-vps.js", import.meta.url), "utf8");
-
 function assertSelector(page, selector, where, rendered = [pages[page]]) {
   assert.equal(typeof selector, "string", `${where} needs a selector`);
   assert.ok(rendered.some(elements => matches(elements, selector)), `${where}: "${selector}" matches nothing in ${PAGES[page]}`);
@@ -170,9 +167,8 @@ function factStates(page, guide) {
 
 for (const [page, guide] of Object.entries(guides)) {
   test(`${page} guide points only at elements in ${PAGES[page]}`, async () => {
-    const rendered = [...(page === "local" ? await localGuideStates()
-      : page === "claude-vps" ? await vpsGuideStates() : page === "vps" ? [pages.vps, heldVps()] : [pages[page]]),
-    ...await recipeGuideStates(page), ...factStates(page, guide)];
+    const live = { local: localGuideStates, vps: vpsGuideStates, "claude-vps": claudeGuideStates, "supergrok-vps": grokGuideStates }[page];
+    const rendered = [pages[page], ...await live?.() ?? [], ...factStates(page, guide)];
     assert.equal(guide.page, page);
     assert.ok(guide.title.trim() && guide.intro.trim());
     const body = pages[page].find((element) => element.tag === "body");
@@ -321,14 +317,10 @@ test("Claude help points at the one-time key first and never nudges replacement 
     assert.match(tips(page)[index(page, key)].target, /\[data-guide-state=fresh\]$/u, page);
   }
   const vps = Object.fromEntries(tips("claude-vps").map((tip) => [tip.id, tip]));
-  assert.ok(index("claude-vps", "continue") < index("claude-vps", "replace"), "continue comes before replace");
-  for (const id of ["replace", "replace-key", "renew"]) assert.deepEqual([vps[id].action, vps[id].done], ["read", "manual"], id);
-  assert.equal(vps.auth.done, "visible:#login-state[data-guide-state=ready]", "a sign-in check counts when the page confirms it");
+  for (const id of ["replace-key", "renew", "sign-out", "remove"]) assert.deepEqual([vps[id].action, vps[id].done], ["read", "manual"], id);
   assert.equal(vps["approval-expired"].target, "#approval-expiry[data-guide-state=expired]");
   assert.match(vps["approval-expired"].say, /Renew approval/u);
   assert.match(vps["approval-expired"].say, /renewal does not clear that lock/u);
-  // Refresh status looks for n8n again, so the guide sends people who just started n8n there.
-  assert.match(vps.container.find, /Refresh status/u);
   // Every step that can run an operation has its wait tip.
   for (const chapter of guides["claude-vps"].chapters) {
     assert.ok(chapter.tips.some((tip) => tip.action === "wait" && tip.target === "#operation-progress"), `claude-vps/${chapter.id} wait tip`);
@@ -360,7 +352,7 @@ test("guide copy follows the brand voice and uses documentation-safe values", ()
 test("selector checks catch a renamed element", () => {
   assert.ok(matches(pages.vps, "#vps-form #host"));
   assert.ok(!matches(pages.vps, "#vps-form #hots"));
-  assert.ok(matches(pages["supergrok-vps"], "#settings-panel [data-action=sign-in]"));
+  assert.ok(matches(pages["supergrok-vps"], "#sign-in-panel [data-action=sign-in]"));
   assert.ok(!matches(pages["supergrok-vps"], "#ssh-panel [data-action=sign-in]"));
   assert.throws(() => matches(pages.vps, "#host:focus"), /Unsupported selector/u);
   assert.ok(matches(pages.vps, "#missing, #vps-form #host"));
@@ -395,181 +387,7 @@ test("connect facts reach the guide only as values from their closed lists", () 
   }
 });
 
-// Execute the same controller slices as the page tests, without importing their tests.
-function localScript(start, end) {
-  const from = localSource.indexOf(start);
-  const to = localSource.indexOf(end, from + start.length);
-  assert.ok(from >= 0 && to > from, `missing controller slice ${start}`);
-  return localSource.slice(from, to);
-}
-
-// Keep attributes and dataset coupled, so moving a state onto another element cannot pass.
-function pageDom(page) {
-  const elements = parseHtml(html[page]);
-  const windows = {};
-  const snapshots = [pages[page]];
-  const connected = node => {
-    while (node.parent) node = node.parent;
-    return node.tag === "#root";
-  };
-  const query = (selector, scope = elements) => selector.split(",").flatMap(part => {
-    const checked = part.endsWith(":checked");
-    return scope.filter(node => connected(node) && matches([node], checked ? part.slice(0, -8) : part) && (!checked || node.checked));
-  });
-  const descendants = node => elements.filter(item => {
-    for (let parent = item.parent; parent; parent = parent.parent) if (parent === node) return true;
-    return false;
-  });
-  const decorate = node => Object.assign(node, {
-    value: node.attrs.get("value") ?? "", textContent: "", checked: node.attrs.has("checked"),
-    disabled: node.attrs.has("disabled"), handlers: {}, children: [], isConnected: true,
-    dataset: new Proxy({}, {
-      get: (_, key) => node.attrs.get(`data-${key.replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)}`),
-      set: (_, key, value) => { node.attrs.set(`data-${key.replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)}`, String(value)); return true; },
-      deleteProperty: (_, key) => node.attrs.delete(`data-${key.replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)}`),
-    }),
-    setAttribute(name, value) { this.attrs.set(name, String(value)); },
-    getAttribute(name) { return this.attrs.get(name) ?? null; },
-    removeAttribute(name) { this.attrs.delete(name); },
-    toggleAttribute(name, on) { if (on) this.attrs.set(name, ""); else this.attrs.delete(name); },
-    addEventListener(name, handler) { this.handlers[name] = handler; },
-    querySelector(selector) { return query(selector, descendants(this))[0] ?? null; },
-    querySelectorAll(selector) { return query(selector, descendants(this)); },
-    replaceChildren(...children) {
-      for (const child of this.children) child.parent = null;
-      this.children = [];
-      this.append(...children);
-    },
-    append(...children) {
-      for (const child of children) {
-        if (typeof child === "string") continue;
-        if (child.parent?.children) child.parent.children = child.parent.children.filter(item => item !== child);
-        child.parent = this;
-        this.children.push(child);
-      }
-    },
-    focus() { document.activeElement = this; }, scrollIntoView() {}, closest() { return null; },
-    getBoundingClientRect() { return { top: 100, bottom: 130 }; },
-    getClientRects() {
-      for (let current = this; current; current = current.parent) if (current.attrs.has("hidden")) return [];
-      return [{}];
-    },
-    setCustomValidity() {},
-    classList: {
-      add(...names) { node.attrs.set("class", [...new Set([...(node.attrs.get("class") ?? "").split(/\s+/u), ...names])].filter(Boolean).join(" ")); },
-      toggle() {},
-    },
-  });
-  for (const node of elements) {
-    decorate(node);
-    Object.defineProperty(node, "hidden", {
-      get() { return this.attrs.has("hidden"); },
-      set(value) { this.toggleAttribute("hidden", value); },
-    });
-  }
-  const element = id => {
-    const node = elements.find(item => item.attrs.get("id") === id);
-    assert.ok(node, `${page} has no #${id}`);
-    return node;
-  };
-  const document = { body: elements.find(node => node.tag === "body"), hidden: false,
-    getElementById: element, querySelector: selector => query(selector)[0] ?? null,
-    querySelectorAll: query, addEventListener() {},
-    createElement(tag) {
-      const node = decorate({ tag, attrs: new Map(), parent: null });
-      attachProperties(node);
-      elements.push(node);
-      return node;
-    },
-  };
-  function attachProperties(node) {
-    node.ownerDocument = document;
-    for (const [property, attribute] of [["id", "id"], ["className", "class"]]) {
-      Object.defineProperty(node, property, {
-        get() { return this.attrs.get(attribute) ?? ""; },
-        set(value) { this.attrs.set(attribute, String(value)); },
-      });
-    }
-  }
-  for (const node of elements) {
-    attachProperties(node);
-    node.parent.children?.push(node);
-  }
-  const shown = selector => query(selector).some(node => {
-    for (let current = node; current; current = current.parent) if (current.attrs.has("hidden")) return false;
-    return true;
-  });
-  return {
-    element, document, snapshots, probe: { shown, marked: () => false },
-    window: { addEventListener(name, handler) { windows[name] = handler; }, setTimeout: () => 1, clearTimeout() {},
-      setInterval: () => 1, clearInterval() {} },
-    windows,
-    capture() {
-      const copies = new Map(elements.filter(connected).map(node => [node, { tag: node.tag, attrs: new Map(node.attrs), parent: null }]));
-      for (const [node, copy] of copies) copy.parent = copies.get(node.parent) ?? node.parent;
-      snapshots.push([...copies.values()]);
-    },
-    async click(id) {
-      await element(id).handlers.click({ currentTarget: element(id) });
-      await new Promise(resolve => setImmediate(resolve));
-    },
-  };
-}
-
-// Render the page's own recipe wrapper, including the copy IDs it supplies.
-// Static markup alone cannot prove guide targets that the shared renderer creates.
-async function readyRecipeDom(page, companion) {
-  const dom = pageDom(page);
-  const source = page === "local" ? localSource : page === "claude-vps" ? claudeSource
-    : await readFile(new URL(`../src/ui/${page === "vps" ? "app" : page}.js`, import.meta.url), "utf8");
-  const start = source.indexOf("function renderReadyRecipe(");
-  const end = source.indexOf("\n}", start) + 2;
-  assert.ok(start >= 0 && end > start, `${page} has no Ready recipe wrapper`);
-  const render = runInNewContext(`${source.slice(start, end)}\nrenderReadyRecipe;`, {
-    element: dom.element, el: dom.element, renderConnectRecipe, state: { n8nContainers: [] },
-    setMessage() {}, message() {},
-  });
-  // The VPS model page renders a recipe only after the model answered its check.
-  if (page === "local-model-vps") dom.element("selected-model").textContent = "qwen3.5:2b";
-  render(companion);
-  dom.capture();
-  return dom;
-}
-
-async function recipeGuideStates(page) {
-  if (["assistant", "hosting"].includes(page)) return [];
-  const companions = page === "local" ? ["chatgpt", "supergrok", "claude", "local-model"] : [undefined];
-  const rendered = [];
-  for (const companion of companions) rendered.push((await readyRecipeDom(page, companion)).snapshots.at(-1));
-  return rendered;
-}
-
-test("Ready tips reach the copy controls created by each page's recipe wrapper", async () => {
-  const model = await readyRecipeDom("local-model-vps");
-  for (const id of ["url", "copy-model", "key"]) {
-    const target = model.document.querySelector(guideTip("local-model-vps", id).target);
-    assert.equal(target?.tag, "button", id);
-    assert.equal(typeof target?.onclick, "function", `${id} copies its field`);
-    assert.ok(target.parent, `${id} belongs to the rendered recipe`);
-  }
-  for (const companion of ["chatgpt", "supergrok"]) {
-    const local = await readyRecipeDom("local", companion);
-    for (const [tip, field] of [["credential", "apiKey"], ["endpoint", "url"]]) {
-      const button = local.document.querySelector(`#ready-n8n-recipe [data-n8n-field=${field}] button`);
-      assert.ok(button, `${companion}/${field} copy button`);
-      assert.equal(typeof button.onclick, "function");
-      assert.ok(matches([button], guideTip("local", tip).target), `${companion}/${tip} reaches its recipe copy control`);
-    }
-  }
-});
-
 const guideTip = (page, id) => guides[page].chapters.flatMap(chapter => chapter.tips).find(tip => tip.id === id);
-function assertTipVisible(dom, page, id, expected) {
-  const tip = guideTip(page, id);
-  assert.equal(dom.probe.shown(tip.target), expected, `${page}/${id} target visibility`);
-  assert.equal(currentTip([tip], dom.probe), expected ? 0 : -1, `${page}/${id} is offered only in its state`);
-}
-
 // The VPS page as it renders when the install result holds the one-time key.
 function heldVps() {
   const copies = new Map(pages.vps.map((node) => [node, { tag: node.tag, attrs: new Map(node.attrs), parent: null }]));
@@ -599,175 +417,154 @@ test("a held VPS key swaps the n8n setup tips and the finish for the review step
 });
 
 const expiresAt = "2026-11-17T03:02:51.040Z";
-const claudeSnapshot = (runtime = "running") => ({
-  target: "n8n-claude-oauth", endpoint: "http://relmio-claude:14502/v1", auth: { configured: true, disclosure: "one-time" },
-  canRemove: true, models: ["claude-sonnet-5-5"], expiresAt, approvalExpired: false, runtime,
+// What the guide sees on a live page. It offers a tip while its control is on screen and not done.
+const guideProbe = ({ document }) => ({
+  shown: (selector) => document.querySelectorAll(selector).some((node) => node.checkVisibility()), marked: () => false,
 });
-
-async function localGuideStates() {
-  const dom = pageDom("local");
-  const { element } = dom;
-  // The surrounding wizard has reached Ready; the real card controller owns everything inside it.
-  for (let node = element("n8n-claude-management").parent; node; node = node.parent) node.attrs.delete("hidden");
-  let reply;
-  const context = {
-    ...dom, formatLocalDateTime, state: { installedTarget: "n8n-claude-oauth", operationBusy: false,
-      claudeStatusTimer: null, claudeStatusGeneration: 0, claudeStatusChecks: 0 },
-    api: async path => { assert.equal(path, "/api/local/claude/auth-status"); return reply; },
-    assertDashboardKeys(value, keys) { assert.deepEqual(Object.keys(value).sort(), [...keys].sort()); },
-    dashboardContractError: () => new Error("invalid dashboard"),
-    isSafeDockerDisplayName: value => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u.test(value),
-    resetDashboardActionReview() {}, renderFooterForTarget() {}, setBusy: () => true, clearError() {},
-    renderConnectRecipe() {}, setMessage() {},
-    showError(error) { throw error; },
+const offered = (live, page, id) => currentTip([guideTip(page, id)], guideProbe(live)) === 0;
+const finished = (live, page, id) => tipDone(guideTip(page, id), guideProbe(live));
+// A live page as the flat list the selector checks read.
+function listed({ document }) {
+  const list = [];
+  const add = (node, parent) => {
+    const item = { tag: node.localName, attrs: new Map(node.attrs), parent };
+    list.push(item);
+    for (const child of node.children) add(child, item);
   };
-  const ui = runInNewContext([
-    localScript("const CLAUDE_REVIEW_KEYS", "\nconst token = readWizardSession"),
-    localScript("function hasExactKeys", "\nfunction isSafeAssistantUrl"),
-    localScript("function localTime(iso)", "\nfunction isDashboardSnapshotStale"),
-    localScript("const SECURITY_REBUILD_TEXT", "\nfunction normalizeEndpointDashboardSnapshot"),
-    localScript("function normalizeN8nClaudeDashboardSnapshot", "\nfunction normalizeDashboardServiceSnapshot"),
-    localScript("function readClaudeReview(kind)", "\nfunction isN8nLocalModel(target)"),
-    localScript('element("claude-check-sign-in").addEventListener', '\nfor (const action of ["renew"'),
-    "({ renderClaudeManagement, renderClaudeInstallResult, setClaudeOneTimeKey });",
-  ].join("\n"), context);
-  ui.renderClaudeManagement({ ...claudeSnapshot(), securityRebuild: ["claude-code"] });
-  for (const id of ["claude-terminal", "claude-models-check", "claude-renew"]) assertTipVisible(dom, "local", id, false);
-  assertTipVisible(dom, "local", "claude-sign-out", true);
-  ui.renderClaudeManagement(claudeSnapshot());
-  assertTipVisible(dom, "local", "claude-terminal", true);
-  assert.equal(element("claude-auth-status").dataset.guideState, "unchecked");
-  assert.equal(tipDone(guideTip("local", "claude-check"), dom.probe), false);
-  assertTipVisible(dom, "local", "claude-key", false);
-  for (const [loggedIn, authMethod, expected] of [[false, null, "waiting"], [true, "api_key", "waiting"], [true, "claude.ai", "ready"]]) {
-    reply = { loggedIn, authMethod, subscriptionType: "max" };
-    await dom.click("claude-check-sign-in");
-    assert.equal(element("claude-auth-status").dataset.guideState, expected);
-    assert.equal(tipDone(guideTip("local", "claude-check"), dom.probe), expected === "ready");
-    dom.capture();
-  }
-  for (const [runtime, expected] of [["restarting", "not-running"], ["unhealthy", "not-running"],
-    ["starting", "starting"], ["stopped", "stopped"], ["running", "running"]]) {
-    ui.renderClaudeManagement(claudeSnapshot(runtime));
-    assert.equal(element("claude-runtime-status").dataset.guideState, expected);
-    assertTipVisible(dom, "local", "claude-restarting", expected === "not-running");
-    assert.equal(tipDone(guideTip("local", "claude-check"), dom.probe), false, "new management status requires a fresh sign-in check");
-    dom.capture();
-  }
-  ui.renderClaudeInstallResult({ target: "n8n-claude-oauth", endpoint: claudeSnapshot().endpoint,
-    baseUrl: claudeSnapshot().endpoint, protocol: "openai-chat-completions", networkName: "fixture-net",
-    n8nContainerName: "n8n-fixture", hostPublication: "none", clientCredential: "Q".repeat(43),
-    credentialShownOnce: true, deploymentMode: "installed", models: ["claude-sonnet-5-5"], expiresAt });
-  assert.equal(element("claude-client-key").textContent, "Q".repeat(43));
-  assert.equal(element("claude-copy-key").dataset.guideState, "fresh");
-  assertTipVisible(dom, "local", "claude-key", true);
-  assertTipVisible(dom, "local", "claude-restarting", false);
-  dom.capture();
-  ui.setClaudeOneTimeKey("");
-  assert.equal(element("claude-client-key").textContent, "");
-  assert.equal(element("claude-one-time-key").hidden, true);
-  assert.notEqual(element("claude-copy-key").dataset.guideState, "fresh");
-  assertTipVisible(dom, "local", "claude-key", false);
-  return dom.snapshots;
+  add(document.documentElement, { tag: "#root", attrs: new Map(), parent: null });
+  return list;
 }
 
+async function claudeGuideStates() {
+  const rendered = [];
+  const installation = { installId: "a".repeat(32), network: "n8n_default", container: "running", approvalExpired: false, expiresAt, models: ["claude-sonnet-5-5"] };
+  const candidate = { version: "2.1.352", platform: "linux-x64", executableSha256: "a".repeat(64) };
+  const open = (changes = {}, auth = { loggedIn: false }) => openRoute("claude-vps", { api: {
+    "GET /api/vps/claude/status": { state: "installed", candidate, installation: { ...installation, ...changes }, loginCommand: "ssh -t root@203.0.113.10 sh login.sh" },
+    "POST /api/vps/claude/auth-status": auth,
+    "POST /api/vps/claude/plan": ({ action }) => ({ planId: "fixture-plan", plan: { ...candidate, action, installDirectory: "/docker/n8n-openai-oauth/claude", endpoint: "http://relmio-claude:14502/v1",
+      operationLockPath: "/docker/n8n-openai-oauth/.claude-operation.lock", restarts: 0, existingN8nChanges: [], publishedPorts: [], network: "n8n_default", models: installation.models } }),
+    "POST /api/vps/claude/apply": { installId: installation.installId, clientKey: "one-time-fixture-key" },
+  } });
+  // Management tips wait inside their closed rows, so each row opens in turn.
+  const expectTips = (live, tips) => {
+    const rows = live.panel() === "manage-panel" ? live.document.querySelectorAll("#manage-panel details") : [];
+    for (const [id, expected] of Object.entries(tips)) {
+      const found = rows.length ? rows.some((row) => { row.open = true; return offered(live, "claude-vps", id); }) : offered(live, "claude-vps", id);
+      assert.equal(found, expected, id);
+    }
+    rendered.push(listed(live));
+  };
+
+  const outdated = await open({ securityRebuild: ["claude-code"], approvalExpired: true });
+  expectTips(outdated, { command: false, "not-running": false });
+  await outdated.press("Manage");
+  expectTips(outdated, { "approval-expired": false, renew: false, "replace-key": true });
+
+  for (const [container, approvalExpired] of [["stopped", false], ["restarting", false], ["unhealthy", false], ["stopped", true], ["running", true]]) {
+    const trouble = await open({ container, approvalExpired });
+    expectTips(trouble, { "not-running": !approvalExpired });
+    await trouble.press("Manage");
+    expectTips(trouble, { "approval-expired": approvalExpired, renew: true });
+  }
+
+  const live = await open();
+  expectTips(live, { command: true, key: false });
+  for (const auth of [{ loggedIn: false }, { loggedIn: true, authMethod: "api_key" }, { loggedIn: true, authMethod: "claude.ai" }]) {
+    live.routes["POST /api/vps/claude/auth-status"] = auth;
+    await live.press("#auth-button");
+    assert.equal(finished(live, "claude-vps", "auth"), auth.authMethod === "claude.ai", "a sign-in check counts when the page confirms it");
+  }
+  // A key issued just now is copied first, on the screen that shows it.
+  await live.manage("[data-action=replace]");
+  for (const box of live.document.querySelectorAll("[data-review]")) await live.press(box);
+  await live.press("#prepare-button");
+  await live.press("#confirm-action");
+  live.routes["POST /api/vps/claude/auth-status"] = { loggedIn: false };
+  await live.press("#apply-button");
+  expectTips(live, { key: true, "n8n-key": false });
+  live.routes["POST /api/vps/claude/auth-status"] = { loggedIn: true, authMethod: "claude.ai" };
+  await live.press("#auth-button");
+  expectTips(live, { key: false, "n8n-key": true });
+  live.leave();
+  expectTips(live, { key: false, "n8n-key": false });
+  return rendered;
+}
+
+async function grokGuideStates() {
+  const healthy = { state: "healthy", installId: "a".repeat(32) };
+  const live = await openRoute("supergrok-vps", { api: {
+    "POST /api/vps/supergrok/status": { state: "absent" }, "POST /api/vps/supergrok/login-status": { state: "idle" },
+    "POST /api/vps/supergrok/plan": (body) => ({ ...body, operationLockPath: "/docker/n8n-openai-oauth/.supergrok-operation.lock",
+      temporaryBuildStatePath: "/docker/n8n-openai-oauth/.supergrok-operation.lock/buildx" }),
+    "POST /api/vps/supergrok/apply": () => { live.routes["POST /api/vps/supergrok/status"] = healthy; return { ...healthy, clientKey: "b".repeat(64) }; },
+  } });
+  for (const control of ["#selection-continue", "#confirm-action", "#apply-button"]) await live.press(control);
+  assert.equal(offered(live, "supergrok-vps", "key"), true);
+  const rendered = [listed(live)];
+  await live.manage("[data-panel=settings-panel]");
+  assert.deepEqual(["key", "n8n-key"].map((id) => offered(live, "supergrok-vps", id)), [false, true]);
+  rendered.push(listed(live));
+  return rendered;
+}
+
+// /local in the states that render what its guide points at.
+const localSetup = { "GET /api/local/n8n/discover": { containers: [n8nFound()] }, "POST /api/local/plan": (body) => planFor(body) };
+async function localGuideStates() {
+  const rendered = [];
+  const expectTips = (live, tips) => {
+    for (const [id, expected] of Object.entries(tips)) assert.equal(offered(live, "local", id), expected, id);
+    rendered.push(listed(live));
+  };
+  const home = (services, api) => openLocal({ api: { "GET /api/local/dashboard": dashboard(services), ...api } });
+  const ended = chatgptAccount({ session: "reauthorize", planEnabled: false });
+  expectTips(await home({ ...installed.chatgpt({ account: ended }), ...installed.claude() }), { attention: true, "manage-open": true });
+  for (const [accounts, again] of [[[], false], [[ended], true]]) {
+    expectTips(await openLocal({ intent: "n8n-openai-oauth", api: { ...chatgpt(accounts).routes, ...localSetup } }), { "siwc-continue": !again, "sign-in-again": again });
+  }
+  for (const [runtime, stopping] of [["restarting", true], ["unhealthy", true], ["stopped", false], ["running", false]]) {
+    const live = await home(installed.claude({ runtime }), { "POST /api/local/claude/auth-status": { loggedIn: false, authMethod: null, subscriptionType: null } });
+    await live.press("Manage Claude");
+    expectTips(live, { "claude-restarting": stopping });
+    if (runtime !== "running") continue;
+    await live.press(live.el("claude-check-sign-in").closest("details").querySelector("summary"));
+    for (const [loggedIn, authMethod] of [[false, null], [true, "api_key"], [true, "claude.ai"]]) {
+      live.routes["POST /api/local/claude/auth-status"] = { loggedIn, authMethod, subscriptionType: "max" };
+      await live.press("#claude-check-sign-in");
+      assert.equal(finished(live, "local", "claude-check"), authMethod === "claude.ai", "a sign-in check counts when the page confirms it");
+    }
+    rendered.push(listed(live));
+  }
+
+  const ready = await openLocal({ intent: "n8n-openai-oauth", api: { ...chatgpt().routes, ...localSetup, "POST /api/local/install": installResult.chatgpt() } });
+  for (const control of ["Continue", "#local-background-consent", "Install"]) await ready.press(control);
+  expectTips(ready, { credential: true, endpoint: true, "claude-key": false });
+  const claude = await openLocal({ intent: "n8n-claude-oauth", api: { ...localSetup, "POST /api/local/install": installResult.claude() } });
+  if (claude.shows("#choose-claude-plan")) await claude.press("#choose-claude-plan");
+  for (const box of claude.document.querySelectorAll("[data-claude-review]")) await claude.press(box);
+  await claude.press("#claude-review-continue");
+  for (const box of claude.document.querySelectorAll("#install-panel input[type=checkbox]").filter((item) => item.checkVisibility())) await claude.press(box);
+  await claude.press("Install");
+  expectTips(claude, { "claude-key": true });
+  return rendered;
+}
+
+// The server page once its install worked, so its n8n steps are there.
 async function vpsGuideStates() {
-  const dom = pageDom("claude-vps");
-  const { element } = dom;
-  const installId = "a".repeat(32);
-  const identity = { username: "root", host: "fixture.example", port: 22 };
-  let status = { state: "installed", installation: { installId, container: "running", approvalExpired: false, expiresAt,
-    models: ["claude-sonnet-5-5"] }, loginCommand: "ssh -t root@fixture.example sh /docker/n8n-openai-oauth/claude/login.sh" };
-  let auth = { loggedIn: false, authMethod: null, subscriptionType: null };
-  const ui = runInNewContext(`${claudeSource.replace(/^import .*;\r?\n/gmu, "")}\n({ state, refreshStatus });`, {
-    ...dom, innerHeight: 720, readWizardSession: () => "fixture-token", initWizardTopbar() {}, wizardApiError, formatLocalDateTime,
-    flashCopied() {}, clearFieldError() {}, markRejectedField: text => text,
-    renderConnectRecipe() {},
-    showInstallSuccess() {},
-    bindFingerprintHelper() {}, bindHostingReadiness() {}, clearConnectFindings() {}, renderNextStep() {},
-    supportsServerHosting: () => true,
-    showConnectFindings: () => null, topFinding: () => null, findingError: item => new Error(item.text), recommendedContainer: () => "",
-    createCredentialSshGuard: () => ({ before: async () => {}, after: async () => {}, refreshHostReport() {},
-      adoptedIdentity: () => identity,
-      adoptCurrent: async () => { throw new Error("Connect to the VPS first."); } }),
-    sameSshIdentity: (left, right) => left === right,
-    bindSshAuthentication: () => ({ sync() {} }),
-    navigator: { clipboard: { writeText: async () => {} } },
-    fetch: async path => {
-      const value = path.endsWith("/status") ? status : path.endsWith("/auth-status") ? auth
-        : path.endsWith("/apply") ? { installId, clientKey: "one-time-fixture-key" } : assert.fail(`Unexpected API ${path}`);
-      return { ok: true, status: 200, json: async () => value };
-    },
-    relmioGuide: { clearError() {}, error(error) { throw error; } },
-  });
-  await new Promise(resolve => setImmediate(resolve));
-  const current = status;
-  element("container").value = "n8n";
-  element("network").value = "n8n_default";
-  status = { ...current, installation: { ...current.installation, securityRebuild: ["claude-code"], approvalExpired: true } };
-  await ui.refreshStatus();
-  for (const id of ["command", "approval-expired", "renew"]) assertTipVisible(dom, "claude-vps", id, false);
-  assertTipVisible(dom, "claude-vps", "replace-key", true);
-  status = current;
-  await ui.refreshStatus();
-  assertTipVisible(dom, "claude-vps", "command", true);
-  assert.equal(element("login-state").dataset.guideState, "unchecked");
-  assert.equal(tipDone(guideTip("claude-vps", "auth"), dom.probe), false);
-  assertTipVisible(dom, "claude-vps", "key", false);
-  for (const [loggedIn, authMethod, expected] of [[false, null, "waiting"], [true, "api_key", "waiting"], [true, "claude.ai", "ready"]]) {
-    auth = { loggedIn, authMethod, subscriptionType: "max" };
-    await dom.click("auth-button");
-    assert.equal(element("login-state").dataset.guideState, expected);
-    assert.equal(tipDone(guideTip("claude-vps", "auth"), dom.probe), expected === "ready");
-    dom.capture();
-  }
-  for (const [container, approvalExpired, trouble, expired] of [
-    ["stopped", false, true, false], ["restarting", false, true, false], ["unhealthy", false, true, false],
-    ["stopped", true, false, true], ["running", true, false, true], ["running", false, false, false],
-  ]) {
-    status = { ...status, installation: { ...status.installation, container, approvalExpired } };
-    await ui.refreshStatus();
-    assertTipVisible(dom, "claude-vps", "not-running", trouble);
-    assertTipVisible(dom, "claude-vps", "approval-expired", expired);
-    assert.equal(tipDone(guideTip("claude-vps", "auth"), dom.probe), false);
-    dom.capture();
-  }
-  ui.state.plan = { planId: "fixture-plan", plan: { action: "install", network: "n8n_default" } };
-  element("confirm-action").checked = true;
-  await dom.click("apply-button");
-  assert.equal(element("client-key").textContent, "one-time-fixture-key");
-  assert.equal(element("copy-key").dataset.guideState, "fresh");
-  assertTipVisible(dom, "claude-vps", "key", true);
-  dom.capture();
-  await ui.refreshStatus();
-  assertTipVisible(dom, "claude-vps", "key", true);
-  element("saved-client-key").value = "saved-key";
-  element("saved-client-key").handlers.input();
-  assert.notEqual(element("copy-key").dataset.guideState, "fresh");
-  assertTipVisible(dom, "claude-vps", "key", false);
-  dom.windows.pagehide();
-  assert.equal(element("client-key").textContent, "");
-  assertTipVisible(dom, "claude-vps", "key", false);
-  return dom.snapshots;
+  const live = await openVps();
+  await live.review();
+  await live.press("#background-consent");
+  await live.go();
+  assert.equal(live.view(), "done");
+  return [listed(live), heldVps()];
 }
 
 async function unconfirmedInstall(failure = new Error("Synthetic Docker failure")) {
-  const dom = pageDom("local");
-  const state = { plan: { target: "xai-grok-build" }, planId: "fixture-plan", operationBusy: false };
-  dom.element("install-confirm").checked = true;
+  const live = await openLocal({ intent: "xai-grok-build", api: { ...localSetup, "POST /api/local/install": () => { throw failure; } } });
   let shown;
-  runInNewContext([
-    localScript("const LOCAL_PORT_REJECTION", "\nfunction clearFieldErrors"),
-    localScript("function isCodexChat(target)", "\nfunction isN8nDockerTarget"),
-    localScript('element("install-button").addEventListener', '\nelement("remove-bridge-confirm")'),
-  ].join("\n"), {
-    ...dom, state, clearError() {}, setMessage() {}, showStep() {},
-    startInstallProgress: () => true, stopInstallProgress() {}, resetBasicAuthPasswordVisibility() {},
-    invalidatePlan() { state.plan = null; state.planId = null; },
-    api: async () => { throw failure; },
-    showError(error) { shown = error; },
-  });
-  await dom.click("install-button");
+  globalThis.relmioGuide = { error(error) { shown = error; }, clearError() {} };
+  await live.press("Install");
+  delete globalThis.relmioGuide;
   return shown;
 }
 

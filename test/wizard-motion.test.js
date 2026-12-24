@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 import { showInstallSuccess } from "../src/ui/session.js";
-import { sameSshIdentity } from "../src/ui/ssh-form.js";
+import { ROUTES, modelStatus, openRoute, sshIdentity } from "./helpers/route-page.js";
 
 const source = file => readFile(new URL(`../src/ui/${file}`, import.meta.url), "utf8");
-const between = (text, from, to) => {
-  const start = text.indexOf(from);
-  const end = text.indexOf(to, start);
-  assert.ok(start >= 0 && end > start, from);
-  return text.slice(start, end);
-};
-
 function mark() {
   const classes = new Set();
   const handlers = new Map();
@@ -50,30 +42,43 @@ test("install success settles or cancels once and never replays on a later visit
   }
 });
 
-test("model success waits for this page's install and matching model-ready status, then is consumed", async () => {
-  const script = await source("local-model-vps.js");
-  const identity = { host: "fixture.example", port: 22, username: "root", fingerprint: `SHA256:${"a".repeat(43)}`, authentication: "password", privilege: "root", loginUid: 0, effectiveUid: 0, scope: "vps", generation: 1 };
-  const nodes = new Map();
-  const el = id => nodes.get(id) ?? nodes.set(id, { hidden: true, textContent: "" }).get(id);
-  let successes = 0;
-  const ui = runInNewContext(`let pendingInstallSuccess = null; ${between(script, "function renderStatus(", "async function refreshStatus(")}\n({ renderStatus, installed(value) { pendingInstallSuccess = value; } });`, {
-    state: { connectedIdentity: identity }, el, sameSshIdentity, validStatus: value => value,
-    renderReadyRecipe() {}, showInstallSuccess() { successes++; }, schedulePoll() {}, clearTimeout() {}, message() {},
-  });
-  const ready = { state: "model-ready", modelId: "qwen3.5:2b", installId: "fixture-install" };
-  ui.renderStatus(ready);
-  assert.equal(successes, 0, "reload/old installation cannot celebrate");
-  ui.installed({ installId: ready.installId, identity });
-  ui.renderStatus({ ...ready, state: "downloading" });
-  ui.renderStatus({ ...ready, installId: "another-install" });
-  assert.equal(successes, 0);
-  ui.renderStatus(ready);
-  assert.equal(successes, 1);
-  ui.renderStatus(ready);
-  assert.equal(successes, 1, "poll or revisit cannot replay");
-  ui.installed({ installId: ready.installId, identity: { ...identity, host: "other.example" } });
-  ui.renderStatus(ready);
-  assert.equal(successes, 1, "another server cannot complete this install");
+test("model success waits for this page's install and matching model-ready status, then is consumed", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const STATUS = "POST /api/vps/local-model/status";
+  const celebrates = page => !page.el("install-success").hidden;
+  const earlier = await openRoute("local-model-vps", { api: { [STATUS]: modelStatus("model-ready") } });
+  assert.equal(celebrates(earlier), false, "reload/old installation cannot celebrate");
+
+  const install = async () => {
+    const page = await openRoute("local-model-vps");
+    await ROUTES["local-model-vps"].review(page);
+    await page.press("#apply");
+    assert.equal(celebrates(page), false, "a download is not ready yet");
+    return page;
+  };
+  const page = await install();
+  page.routes[STATUS] = modelStatus("model-ready", { installId: "b".repeat(32) });
+  await page.again();
+  assert.equal(celebrates(page), false, "another installation is not this one");
+  page.routes[STATUS] = modelStatus("model-ready");
+  await page.again();
+  assert.equal(celebrates(page), true);
+  page.el("install-success").hidden = true;
+  await page.again();
+  assert.equal(celebrates(page), false, "poll or revisit cannot replay");
+
+  const moved = await install();
+  await moved.disconnect();
+  const other = { ...sshIdentity, host: "203.0.113.20", generation: 2 };
+  moved.routes["POST /api/ssh/connect"] = () => { moved.server.identity = other; return { connected: true, identity: other }; };
+  moved.routes[STATUS] = modelStatus("model-ready");
+  await moved.type("host", other.host);
+  await moved.press("#scan");
+  await moved.press("#trust");
+  await moved.type("password", "fixture-password");
+  await moved.press("#connect");
+  assert.equal(moved.title(), "Relmio is working");
+  assert.equal(celebrates(moved), false, "another server cannot complete this install");
 });
 
 test("server Ready markers start hidden and only install result paths request success", async () => {
@@ -84,7 +89,7 @@ test("server Ready markers start hidden and only install result paths request su
     assert.equal((script.match(/showInstallSuccess\((?:element|el)\("install-success"\)\)/gu) ?? []).length, 1, file);
   }
   const root = await source("app.js");
-  assert.match(root, /if \(assistant \|\| \(verifiedCatalog && result\.runtimeState === "running" && !result\.finalizationFailure\)\) \{\s*showInstallSuccess/u);
+  assert.match(root, /if \(verifiedCatalog && result\.runtimeState === "running" && !result\.finalizationFailure\) \{\s*showInstallSuccess/u);
   const model = await source("local-model-vps.js");
   assert.match(model, /if \(plan\.action === "install" && typeof result\.installId === "string"\)/u);
 });
@@ -92,7 +97,7 @@ test("server Ready markers start hidden and only install result paths request su
 test("new motion uses shared durations, compositor properties and the reduced-motion reset", async () => {
   const kit = await source("relmio-ui.css");
   const css = `${kit}\n${await source("styles.css")}\n${await source("guide-dock.css")}`;
-  for (const name of ["rm-step-heading-in", "setup-match-in", "local-success-in", "rm-mascot-hop"]) {
+  for (const name of ["rm-step-heading-in", "local-success-in", "rm-mascot-hop"]) {
     const frames = css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`, "u"))?.[1];
     assert.ok(frames, name);
     const properties = [...frames.matchAll(/([a-z-]+)\s*:/gu)].map(match => match[1]);
