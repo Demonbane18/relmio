@@ -166,7 +166,7 @@ folder. They check only the `node` your shell runs (in Command Prompt, the
 first `node.exe`) and run only that folder's `npx`. The curl and PowerShell
 options never use a shell function, alias or relative PATH entry.
 Otherwise they say why, for example `Installed
-Node.js v24.22.1 is older than the patched 24.24.0; using a verified temporary
+Node.js v24.x.y is older than the patched 24.24.0; using a verified temporary
 runtime.`, and continue with that runtime. The native Windows options do not
 require Git Bash.
 Git Bash always uses a verified temporary runtime through its bundled `winpty`
@@ -267,7 +267,7 @@ bypassed.
 
 | Symptom | Meaning | Fix |
 |---|---|---|
-| `node: command not found`, `node is not recognized`, or Node.js is older than 24.24.0 (24.x) or 26.15.1 (26.x) | The NPX fallback cannot use the local runtime, or it lacks the Node.js security fixes of 2026-12-09 and 2026-12-17. `relmio` prints `Warning: Node.js <version> is not a patched Node.js 24 or 26 release.` | Update Node.js, or use the macOS/Linux curl command or the native Windows PowerShell/Command Prompt command above. Either can run with a verified temporary runtime. Do not install Node.js on the VPS for the wizard. |
+| `node: command not found`, `node is not recognized`, or Node.js is older than 24.24.0 (24.x) or 26.15.1 (26.x) | The NPX fallback cannot use the local runtime, or it lacks the newest Node.js security fixes. `relmio` prints `Warning: Node.js <version> is not a patched Node.js 24 or 26 release.` | Update Node.js, or use the macOS/Linux curl command or the native Windows PowerShell/Command Prompt command above. Either can run with a verified temporary runtime. Do not install Node.js on the VPS for the wizard. |
 | The curl or Command Prompt command prints nothing for more than a few seconds | The connection to `relmio.jpfusin.tech` stalled before the installer arrived. Commands copied before December 23, 2026 could wait more than a minute without a message. | Press Control+C, copy the command above again and run it. It gives up on a connection that is not set up within 10 seconds and tries three more times. If it still fails, use another network. With a patched Node.js 24 or 26 you can also run `npx --yes --ignore-scripts --maxsockets=1 relmio@latest`, which does not use this website. |
 | `npx` or `npm install` shows its spinner for half a minute or longer | A connection to npm stalled, and npm waits before it tries again. By default npm opens up to 15 connections at once, which makes this more likely. Commands copied before December 23, 2026 still do that. | Leave it running, or press Control+C and use the current command, for example `npx --yes --ignore-scripts --maxsockets=1 relmio@latest`. The hosted installers also use one connection. |
 | `curl` or `sh` is not recognized on Windows | The macOS/Linux command was pasted into a native Windows terminal. | Use the PowerShell command in PowerShell or the collision-safe temporary-file command shown above in Command Prompt. Git Bash is not required. If Command Prompt does not have `curl`, update Windows or use the PowerShell route. |

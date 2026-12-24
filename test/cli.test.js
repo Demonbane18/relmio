@@ -25,14 +25,21 @@ const hostRuntimeWarning = isPatchedNodeRuntime(process.versions.node)
   ? ""
   : runtimeWarning(process.versions.node);
 
-test("CLI treats only Node.js 24.24.0+ and 26.15.1+ as patched runtimes", () => {
-  for (const version of ["24.24.0", "v24.24.0", "24.24.1", "24.25.0", "26.15.1", "26.15.2", "26.16.0"]) {
-    assert.equal(isPatchedNodeRuntime(version), true, version);
+test("CLI treats only a Node.js 24 or 26 with the newest security fix as patched", async () => {
+  const { engines } = JSON.parse(await readFile("package.json", "utf8"));
+  const patched = engines.node.match(/\d+\.\d+\.\d+/gu);
+  assert.equal(patched.length, 2);
+  for (const version of patched) {
+    const [major, minor, patch] = version.split(".").map(Number);
+    for (const accepted of [version, `v${version}`, `${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`]) {
+      assert.equal(isPatchedNodeRuntime(accepted), true, accepted);
+    }
+    for (const refused of [patch > 0 ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.99`,
+      `${major}.0.0`, `${major}.${minor}`, `${version}-rc.1`, ` ${version}`]) {
+      assert.equal(isPatchedNodeRuntime(refused), false, refused);
+    }
   }
-  for (const version of [
-    "24.23.9", "24.22.1", "24.0.0", "26.15.0", "26.13.1", "22.24.0", "23.11.1",
-    "25.9.0", "27.0.0", "28.0.0", "24.24", "24.24.0-rc.1", " 24.24.0", "", undefined,
-  ]) {
+  for (const version of ["22.24.0", "23.11.1", "25.9.0", "27.0.0", "28.0.0", "", undefined]) {
     assert.equal(isPatchedNodeRuntime(version), false, String(version));
   }
 });

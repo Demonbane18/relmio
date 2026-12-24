@@ -16,8 +16,8 @@ if errorlevel 1 (
   goto finish
 )
 
-rem Floors from the Node.js security fixes of 2026-12-09 and 2026-12-17; raise them with each fix.
-node -e "const [major,minor,patch]=process.versions.node.split('.').map(Number);const floor={24:[24,0],26:[15,1]}[major];process.exit(floor&&(minor>floor[0]||(minor===floor[0]&&patch>=floor[1]))?0:1)"
+rem engines.node in package.json names the newest security fix of each Node.js line.
+node -e "const [major,minor,patch]=process.versions.node.split('.').map(Number);const floor=require('./package.json').engines.node.match(/\d+\.\d+\.\d+/g).map(v=>v.split('.').map(Number)).find(v=>v[0]===major);process.exit(floor&&(minor>floor[1]||(minor===floor[1]&&patch>=floor[2]))?0:1)"
 if not errorlevel 1 goto node_ready
 echo Your Node.js version is too old. Node.js 24 ^(24.24.0 or newer^) or Node.js 26 ^(26.15.1 or newer^) is required.
 echo Update it from https://nodejs.org/ and double-click this file again.

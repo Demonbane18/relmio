@@ -761,9 +761,9 @@ test(
     t.after(() => rm(setup.root, { recursive: true, force: true }));
 
     await assert.rejects(runCommandInPseudoTerminal(installScript, setup.env), (error) => {
-      assert.match(
+      assert.ok(
+        error.stdout.includes("The Node.js manifest offered v24.22.1, which is older than the patched 24.24.0."),
         error.stdout,
-        /The Node\.js manifest offered v24\.22\.1, which is older than the patched 24\.24\.0\./u,
       );
       return true;
     });

@@ -218,11 +218,11 @@ confirm the same copy again to finish.
 
 ### If the button is not available
 
-Stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5. Its image contains
-Node.js 26.7.0, which has a critical `JSON.parse` vulnerability,
+Stacks set up with Relmio 0.22.0 to 0.25.1 run n8n 2.42.5. Its image contains an
+older Node.js with a critical `JSON.parse` vulnerability,
 [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
-Update soon, especially if you use a public link. n8n 2.50.17 contains Node.js
-26.15.1, which has the fix. Updating Relmio or pressing **Start** keeps the
+Update soon, especially if you use a public link. n8n 2.50.17 contains a Node.js
+with the fix. Updating Relmio or pressing **Start** keeps the
 installed image. **Running** means the stack is running, not that it has the
 latest security fixes.
 

@@ -60,10 +60,9 @@
     }
   }
 
-  # Node.js floors from the security release of 2026-12-09 and, for 26, the JSON.parse fix of
-  # 2026-12-17 (https://nodejs.org/en/blog/vulnerability).
-  # Only lines 24 and 26 are reused. Raise both floors with each Node.js security release.
-  $patchedNodeFloors = @{ 24 = @(24, 0); 26 = @(15, 1) }
+  # The newest security fix of each Node.js line (https://nodejs.org/en/blog/vulnerability).
+  # Only lines 24 and 26 are reused. `npm run node:update` raises both with every fix.
+  $patchedNodeFloors = @{ 24 = "24.24.0"; 26 = "26.15.1" }
 
   # Returns why a Node.js version cannot be reused, or $null when it can.
   function Get-RelmioNodeVersionProblem {
@@ -82,10 +81,10 @@
       return "Installed Node.js $VersionText is not Node.js 24 or 26, the release lines Relmio reuses"
     }
     $floor = $patchedNodeFloors[$major]
-    if ($minor -gt $floor[0] -or ($minor -eq $floor[0] -and $patch -ge $floor[1])) {
+    if ([version]"$major.$minor.$patch" -ge [version]$floor) {
       return $null
     }
-    return "Installed Node.js $VersionText is older than the patched $major.$($floor[0]).$($floor[1])"
+    return "Installed Node.js $VersionText is older than the patched $floor"
   }
 
   try {

@@ -144,7 +144,7 @@ export const GENERATED_FILE_SHA256 = Object.freeze({
   "n8n-ai-assistant/docker-compose.yml (no search)": "db8b76b12c277e7aa6376c76331c1e2563a7fb76ae8200a9aac091b11d2146e2",
   "n8n-ai-assistant/searxng-settings.yml": "934b3f0ebed64ed16b4805d9258491c01948e69cb8da13561c065d0e086ea2a1",
   "n8n-ai-assistant/.env": "98ef07dada692d779bf71717f0bc63cec0c98c822841dc2f9f535ce83065accc",
-  "n8n-claude-oauth/Dockerfile": "43a803eedb14363d0388ee07c98bd493d661e2cab08a61644d70f718249677c9",
+  "n8n-claude-oauth/Dockerfile": "8fc5a7c42d426172646f92f5349b5b6e99085e6d8fd517841c6d99255d66a0df",
   "n8n-claude-oauth/compose.yml": "14c0bdb9d2a570b8841e18f4d737e1ad02188cc8e1a3b88b9e4259785535e7ac",
   "n8n-claude-oauth/login.sh": "eef19f4eb91d29c3ce48e6c7c619a69955d9d3c6e386d7c6612e657ba06406f5",
   "n8n-claude-oauth/renew.sh": "ffdb77224588e794d91556ddc9dfd36f618ad4b5d73e797f8b6ef05749ffbdea",

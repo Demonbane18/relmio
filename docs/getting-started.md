@@ -71,8 +71,7 @@ you can pause or sign out an account saved on this computer.
 Run `relmio local` to open local setup directly. If you use NPX, run
 `npx --yes --ignore-scripts --maxsockets=1 relmio@latest local` instead.
 
-These are the versions with the Node.js security fixes of 2026-12-09 and, for
-Node.js 26, 2026-12-17. The
+These versions have the newest Node.js security fixes. The
 `relmio` command warns on any other Node.js version and still starts. The
 hosted curl, PowerShell, and Command Prompt installers reuse an installed
 Node.js only at these versions and only with the `npx` in its folder;

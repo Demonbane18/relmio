@@ -134,8 +134,7 @@ test("without Docker the doctor reports it, checks no container and still finish
   assert.deepEqual(codes(report), ["node_runtime_unpatched", "docker_unavailable", "connections_none"]);
   assert.deepEqual(commands, []);
   assert.equal(report.schema, 1);
-  assert.match(finding(report, "node_runtime_unpatched").next, /24\.24\.0 or newer/u);
-  assert.match(finding(report, "node_runtime_unpatched").next, /26\.15\.1/u);
+  for (const version of ["24.24.0 or newer", "26.15.1"]) assert.ok(finding(report, "node_runtime_unpatched").next.includes(version), version);
 });
 
 test("with Docker and nothing installed the doctor runs only its two container reads", async () => {

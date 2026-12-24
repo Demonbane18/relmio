@@ -21,11 +21,9 @@ test("CMD installer keeps a native checksum-verified portable Windows runtime pa
   assert.match(script, /set "RELMIO_CURL=%RELMIO_SYSTEM32%\\curl\.exe"/u);
   assert.match(script, /set "RELMIO_CERTUTIL=%RELMIO_SYSTEM32%\\certutil\.exe"/u);
   assert.match(script, /set "RELMIO_TAR=%RELMIO_SYSTEM32%\\tar\.exe"/u);
-  assert.match(script, /RELMIO_NODE_VERSION=v24\.24\.0/u);
+  for (const line of ["RELMIO_NODE_VERSION=v24.24.0", 'set "RELMIO_NODE_FLOOR=24.24.0"', 'set "RELMIO_NODE_FLOOR=26.15.1"']) assert.ok(script.includes(line), line);
   assert.match(script, /97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc/u);
   assert.match(script, /e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f/u);
-  assert.match(script, /set "RELMIO_NODE_FLOOR=24\.24\.0"/u);
-  assert.match(script, /set "RELMIO_NODE_FLOOR=26\.15\.1"/u);
   assert.doesNotMatch(script, /SHASUMS256|MANIFEST_MATCH/u);
   assert.match(script, /:checksum/u);
   assert.match(script, /Node\.js download checksum did not match; nothing was executed/u);
@@ -423,7 +421,7 @@ test(
 
     const { stdout } = await runCmdInstaller(setup.env);
 
-    assert.match(stdout, /Using installed Node\.js v24\.24\.0 runtime/u);
+    assert.ok(stdout.includes("Using installed Node.js v24.24.0 runtime"), stdout);
     assert.deepEqual((await readFile(setup.log, "utf8")).trim().split(/\r?\n/u), [
       "--yes --ignore-scripts --maxsockets=1 relmio@latest",
       "foreground=1",
@@ -441,7 +439,7 @@ test(
 
     const { stdout } = await runCmdInstaller(setup.env);
 
-    assert.match(stdout, /Using installed Node\.js v26\.15\.1 runtime/u);
+    assert.ok(stdout.includes("Using installed Node.js v26.15.1 runtime"), stdout);
     assert.equal(
       (await readFile(setup.log, "utf8")).split(/\r?\n/u)[0],
       "--yes --ignore-scripts --maxsockets=1 relmio@latest",
@@ -551,7 +549,7 @@ test(
         setup.fixtureInstallScript,
       );
 
-      assert.match(stdout, /Using installed Node\.js v24\.24\.0 runtime/u);
+      assert.ok(stdout.includes("Using installed Node.js v24.24.0 runtime"), stdout);
       assert.deepEqual(await readNpxLog(npxLog), ["patched"]);
       await assert.rejects(readFile(setup.networkToolLog, "utf8"), { code: "ENOENT" });
       assert.deepEqual(await readdir(setup.temporaryDirectory), []);
@@ -705,7 +703,7 @@ test(
     assert.match(stdout, /Installing a temporary Node\.js 24 runtime\. Please wait/u);
     assert.match(stdout, /Verified Node\.js download/u);
     assert.match(stdout, /Extracting the verified temporary Node\.js 24 runtime\. Please wait/u);
-    assert.match(invocation[0].replaceAll("\\", "/"), /node-v24\.24\.0-win-x64\/node_modules\/npm\/bin\/npx-cli\.js$/u);
+    assert.ok(invocation[0].replaceAll("\\", "/").endsWith("node-v24.24.0-win-x64/node_modules/npm/bin/npx-cli.js"), invocation[0]);
     assert.deepEqual(invocation.slice(1), [
       "--yes",
       "--ignore-scripts",
@@ -716,7 +714,7 @@ test(
     ]);
     assert.deepEqual(tools.slice(0, 2), ["curl", "certutil"]);
     assert.equal(tools.length, 3);
-    assert.match(tools[2], /^tar -xf .*node-v24\.24\.0-win-x64\.zip -C /u);
+    assert.ok(tools[2].startsWith("tar -xf ") && tools[2].includes("node-v24.24.0-win-x64.zip -C "), tools[2]);
     assert.deepEqual(await readdir(setup.temporaryDirectory), []);
   },
 );
