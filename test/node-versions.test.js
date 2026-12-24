@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -21,7 +21,7 @@ test("every place names the same Node.js versions", async () => {
   }
 });
 
-// What nodejs.org and Docker Hub answer after a fix for each line. An urgent one is only in an advisory's title.
+// What nodejs.org and Docker Hub answer. An urgent fix is only in an advisory's title.
 function published({ releases, advisories, platforms = ["amd64", "arm64"] }) {
   const manifest = (tag) => JSON.stringify({ tag, manifests: platforms.map((architecture) => ({ platform: { os: "linux", architecture } })) });
   const sums = (version) => ["win-x64", "win-arm64", "linux-x64"].map((name) => `${sha256(version + name)}  node-${version}-${name}.zip`).join("\n");
@@ -54,6 +54,9 @@ const run = async (argv, options) => {
   return { code, text: lines.join("\n") };
 };
 
+// Real advisories are called after their month.
+const ANNOUNCED = ["made-up-announcement", "Security releases [soon](https://example.test) @everyone"];
+
 test("the check is quiet until Node.js publishes a fix, and a lost connection is not an answer", async () => {
   const { releases, advisories } = await known();
   const ordinary = published({ releases: [release("24.98.0"), ...releases], advisories });
@@ -64,10 +67,18 @@ test("the check is quiet until Node.js publishes a fix, and a lost connection is
   assert.equal(found.code, 1);
   for (const text of ["Node.js 24: 24.98.0", "npm run node:update"]) assert.ok(found.text.includes(text), found.text);
 
-  const announced = published({ releases, advisories: [["january-2027-security-releases", "January 2027 Security Releases"], ...advisories] });
+  assert.equal(found.text.split("\n")[0], "Node.js security fix: 24.98.0", "the title of the issue");
+
+  const announced = published({ releases, advisories: [ANNOUNCED, ...advisories] });
   const early = await run(["--check"], { fetchImpl: announced.fetchImpl });
   assert.equal(early.code, 1);
-  assert.match(early.text, /blog\/vulnerability\/january-2027-security-releases/u);
+  assert.match(early.text, /^Node\.js announced a security fix: made-up-announcement\n[^]*blog\/vulnerability\/made-up-announcement/u);
+  assert.doesNotMatch(early.text, /@everyone|example\.test/u, "a title from outside does not reach the issue");
+
+  // Whatever a manipulated or broken answer says, it neither becomes a version nor counts as "nothing new".
+  const hostile = published({ releases: [release('26.98.0"; touch owned; #', true), ...releases], advisories });
+  assert.equal((await run(["--check"], { fetchImpl: hostile.fetchImpl })).code, 0);
+  await assert.rejects(run(["--check"], { fetchImpl: published({ releases: [], advisories }).fetchImpl }), /could not be read/u);
 
   let tries = 0;
   const offline = async () => { tries += 1; throw new TypeError("fetch failed"); };
@@ -86,7 +97,7 @@ test("one command raises every place, and keeps what earlier releases were built
   const next = { 22: "22.98.1", 24: "24.98.0", 26: "26.97.3" };
   const node = published({
     releases: [release("26.99.0"), release(next[26]), release(next[24], true), release(next[22], true), ...releases],
-    advisories: [["january-2027-urgent-fix", `Node.js ${next[26]} fixes a critical vulnerability`], ...advisories],
+    advisories: [["made-up-urgent-fix", `Node.js ${next[26]} fixes a critical vulnerability`], ...advisories],
   });
   const { code, text } = await run([], { root, paths, fetchImpl: node.fetchImpl });
   assert.equal(code, 0, text);
@@ -103,7 +114,7 @@ test("one command raises every place, and keeps what earlier releases were built
   const { NODE_22_IMAGE, NODE_24_IMAGE, PREVIOUS_RELEASES } = await import(pathToFileURL(join(root, "src/domain/local-endpoints.js")));
   assert.equal(NODE_24_IMAGE, `node:${next[24]}-bookworm-slim@${node.digest(`${next[24]}-bookworm-slim`)}`);
   assert.equal(NODE_22_IMAGE, `node:${next[22]}-bookworm-slim@${node.digest(`${next[22]}-bookworm-slim`)}`);
-  assert.ok(files.get("src/templates/claude-companion/Dockerfile").includes(`FROM ${NODE_24_IMAGE}\n`));
+  assert.ok(files.get("src/templates/claude-companion/Dockerfile").includes(`FROM ${NODE_24_IMAGE}`));
 
   // Installed connections keep the base they were built on and are offered a security update.
   const { PREVIOUS_RELEASES: before } = await import("../src/domain/local-endpoints.js");
@@ -115,6 +126,10 @@ test("one command raises every place, and keeps what earlier releases were built
   assert.deepEqual(await generatedFileDigests(), GENERATED_FILE_SHA256);
 
   assert.equal((await run(["--check"], { root, paths, fetchImpl: node.fetchImpl })).code, 0, "nothing is left to do");
+
+  // An update that stopped halfway does not look finished.
+  await writeFile(join(root, "web/public/install.sh"), await read(".", "web/public/install.sh"));
+  await assert.rejects(run([], { root, paths, fetchImpl: node.fetchImpl }), ({ message }) => message.includes("web/public/install.sh:"));
 });
 
 test("nothing changes before Docker has the new image for both kinds of computer, or for a version that does not exist", async (t) => {
@@ -130,15 +145,22 @@ test("nothing changes before Docker has the new image for both kinds of computer
   for (const path of paths) assert.equal(await read(root, path), await read(".", path), path);
 
   // An advisory without a release yet: it counts as read, and the release is asked for once it is out.
-  const link = ["january-2027-security-releases", "January 2027 Security Releases"];
-  const announced = published({ releases, advisories: [link, ...advisories] });
+  const announced = published({ releases, advisories: [ANNOUNCED, ...advisories] });
   const unreleased = await run([], { root, paths, fetchImpl: announced.fetchImpl });
   assert.ok(unreleased.code === 0 && unreleased.text.includes("No version was raised"), unreleased.text);
   assert.equal((await run(["--check"], { root, paths, fetchImpl: announced.fetchImpl })).code, 0);
-  const out = published({ releases: [release("24.98.0", true), ...releases], advisories: [link, ...advisories] });
+  const out = published({ releases: [release("24.98.0", true), ...releases], advisories: [ANNOUNCED, ...advisories] });
   assert.equal((await run(["--check"], { root, paths, fetchImpl: out.fetchImpl })).code, 1);
 
+  // Only Grok's images use line 22. Codex is not told to rebuild for it.
+  const reasons = async () => (await read(root, "src/domain/local-endpoints.js")).match(/^\s*\["\d+\.\d+\.\d+", "node:.*$/gmu);
+  const before = await reasons();
+  const grok = published({ releases: [release("22.98.0", true), ...releases], advisories: [ANNOUNCED, ...advisories] });
+  assert.equal((await run([], { root, paths, fetchImpl: grok.fetchImpl })).code, 0);
+  assert.deepEqual([nodeVersions(await readPlaces(root, paths))[22], await reasons()], ["22.98.0", before]);
+
   // An urgent fix that neither list marks: the person names it.
-  assert.equal((await run(["24.98.0"], { root, paths, fetchImpl: ready.fetchImpl })).code, 0);
+  const named = published({ releases: [release("24.98.0"), release("22.98.0", true), ...releases], advisories });
+  assert.equal((await run(["24.98.0"], { root, paths, fetchImpl: named.fetchImpl })).code, 0);
   assert.equal(nodeVersions(await readPlaces(root, paths))[24], "24.98.0");
 });

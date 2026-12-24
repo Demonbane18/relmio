@@ -1,6 +1,6 @@
 name: Node.js security
 
-# Opens one issue when Node.js publishes a security fix that Relmio does not have yet.
+# Opens an issue when Node.js announces a security fix, and one when a release has a fix that Relmio lacks.
 on:
   schedule:
     - cron: "23 5 * * *"
@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
   issues: write
+
+concurrency:
+  group: node-security
 
 jobs:
   check:
@@ -32,11 +35,11 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          TITLE: Node.js published a security fix
         run: |
           status=0
           node scripts/update-node.mjs --check > report.md || status=$?
           cat report.md
           if [ "$status" -ne 1 ]; then exit "$status"; fi
-          open="$(gh issue list --state open --search "$TITLE in:title" --json number --jq length)"
-          if [ "$open" -eq 0 ]; then gh issue create --title "$TITLE" --body-file report.md; fi
+          title="$(head -n 1 report.md)"
+          gh issue list --state all --app github-actions --limit 1000 --json title --jq '.[].title' > titles.txt
+          if ! grep -Fxq "$title" titles.txt; then gh issue create --title "$title" --body-file report.md; fi

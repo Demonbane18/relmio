@@ -402,7 +402,7 @@ with until it is rebuilt:
 | Claude on a VPS | **Make a new key** under **Manage**, or **Update** when the page offers it. The Claude login stays; give n8n the new key. |
 | Claude on this computer | Remove it with **Keep my Claude sign-in for a reinstall**, then set it up again. |
 | Claude bundle made with `relmio claude companion prepare` | Prepare a new bundle and build it again. |
-| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. An interrupted Qwen3.5 download from 0.25.1 or earlier cannot be retried, because Ollama withdrew those files; remove it and set it up again. |
+| Local model | The helper runs only while a model downloads. Remove the model and set it up again to rebuild it. A setup that stopped before the helper was built cannot go on after an update that changed its base; remove it and set it up again. An interrupted Qwen3.5 download from 0.25.1 or earlier cannot be retried, because Ollama withdrew those files; remove it and set it up again. |
 
 The dashboard's security-rebuild warning covers the two local Codex endpoints,
 the two local SuperGrok targets and the local ChatGPT sidecar. For Claude,
@@ -414,9 +414,10 @@ listed update steps even if their status has no warning.
 
 ### When Node.js publishes a security fix
 
-The **Node.js security** workflow looks for a new
-[advisory](https://nodejs.org/en/blog/vulnerability) or security release every
-day and opens an issue. `npm run node:check` gives the same answer here.
+Every day the **Node.js security** workflow looks for a new
+[advisory](https://nodejs.org/en/blog/vulnerability) or security release. It
+opens an issue for an announcement, and another one when the release is out.
+`npm run node:check` gives the same answer here.
 
 1. Read the advisory. Node.js often announces a fix some days before its
    release. Go on when the release is out.
@@ -427,8 +428,9 @@ day and opens an issue. `npm run node:check` gives the same answer here.
    because Docker Hub does not have the image yet, it changes nothing and says so.
    When an advisory names a version that the command does not find, add it:
    `npm run node:update -- <version>`.
-3. Add a line to `CHANGELOG.md` and run `npm run check`. A test fails if any
-   file still names another Node.js version.
+3. Run `npm run docs:generate` in `web` if the command asks for it, add a line to
+   `CHANGELOG.md` and run `npm run check`. A test finds places that still name
+   another Node.js version, except older ones in `test/`.
 4. Publish a release. npm, the website's installers and the packages use the new
    versions from then on. Installed connections get their new base as the table
    above describes.
@@ -436,10 +438,10 @@ day and opens an issue. `npm run node:check` gives the same answer here.
    `LOCAL_N8N_PINS` for **n8n on this computer**, and update your own n8n.
 
 The command keeps records: `CHANGELOG.md`, files and lines with a date like
-2026-12-09, and what earlier releases were built on. It adds `node-base` to the
-rebuild reasons of every entry in `PREVIOUS_RELEASES` when an image gets a new
-base. The release that ships it adds its own entry with the new `NODE_22_IMAGE`
-and no `node-base` reason.
+2026-12-09, and what earlier releases were built on. When the Node.js 24 image
+gets a new base, it adds `node-base` to the rebuild reasons of every entry in
+`PREVIOUS_RELEASES`. The release that ships it adds its own entry with the new
+`NODE_22_IMAGE` and no `node-base` reason.
 
 ## Recheck OpenAI sources
 

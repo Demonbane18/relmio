@@ -159,6 +159,7 @@ jobs:
           node --test
           test/documentation.test.js test/project.test.js
           test/brand-assets.test.js test/package-contents.test.js
+          test/node-versions.test.js
 
   web-quality:
     name: Hosted web quality

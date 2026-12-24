@@ -81,8 +81,9 @@ function raise(files, current, next, swaps, [read, newest]) {
       : swaps.reduce((value, [from, to]) => value.replaceAll(from, to),
         line.replace(VERSION, (version, major) => version === current[major] ? next[major] : version))).join("\n");
     if (path === GUIDE) result = result.replaceAll(read, newest);
-    // Whatever earlier releases built needs a rebuild once an image has a new base.
-    if (path === IMAGES && (current[22] !== next[22] || current[24] !== next[24])) {
+    // What earlier releases built on Node.js 24 needs a rebuild once that image has a new base. Status reads
+    // these reasons for Codex only; a Grok image is compared with its own Dockerfile.
+    if (path === IMAGES && current[24] !== next[24]) {
       result = result.replace(/^(\s*\["\d+\.\d+\.\d+", "node:[^"]+", \[)(?!"node-base")([^\]]*)/gmu,
         (_line, start, reasons) => `${start}"node-base"${reasons && ", "}${reasons}`);
     }
@@ -109,8 +110,15 @@ export async function main(argv, { root = fileURLToPath(new URL("..", import.met
     }
   };
   const files = await readPlaces(root, paths);
+  const strays = strayVersions(files);
+  if (strays.length > 0) throw new Error(`These places name another Node.js version than package.json. Undo an unfinished update or correct them first:\n${strays.join("\n")}`);
   const current = nodeVersions(files);
-  const releases = JSON.parse((await get("https://nodejs.org/dist/index.json")).body);
+  // These strings end up in installers and workflows, so nothing but a plain version is taken.
+  const releases = JSON.parse((await get("https://nodejs.org/dist/index.json")).body)
+    .filter(({ version }) => /^v\d+\.\d+\.\d+$/u.test(version));
+  if (!Object.values(current).every((version) => releases.some((release) => release.version === `v${version}`))) {
+    throw new Error("The list of releases on nodejs.org could not be read.");
+  }
   const advisories = (await get("https://nodejs.org/en/feed/vulnerability.xml")).body.split("<item").slice(1)
     .map((item) => ({ title: /<title><!\[CDATA\[(.*?)\]\]>/u.exec(item)[1], link: ADVISORY.exec(item)[0] }));
   const [newest] = advisories;
@@ -130,9 +138,12 @@ export async function main(argv, { root = fileURLToPath(new URL("..", import.met
     return 0;
   }
   const facts = [...raised.map((major) => `- Node.js ${major}: ${next[major]} (Relmio has ${current[major]})`),
-    ...(newest.link === read ? [] : [`- ${newest.title}: ${newest.link}`])].join("\n");
+    `- Newest advisory: ${newest.link}`].join("\n");
   if (argv.includes("--check")) {
-    log(`Node.js published a security fix or announced one:\n\n${facts}\n\nRead the advisory, then run \`npm run node:update\`. ${GUIDE} describes the next steps.`);
+    // The first line is the title of the issue that the workflow opens.
+    log(raised.length > 0 ? `Node.js security fix: ${raised.map((major) => next[major]).join(", ")}`
+      : `Node.js announced a security fix: ${newest.link.split("/").at(-1)}`);
+    log(`\n${facts}\n\nRead the advisory, then run \`npm run node:update\`. ${GUIDE} describes the next steps.`);
     return 1;
   }
 
@@ -165,7 +176,10 @@ export async function main(argv, { root = fileURLToPath(new URL("..", import.met
   if (paths.includes(DIGESTS)) {
     const { GENERATED_FILE_SHA256, generatedFileDigests } = await import(pathToFileURL(join(root, DIGESTS)));
     let text = await readFile(join(root, DIGESTS), "utf8");
-    for (const [name, digest] of Object.entries(await generatedFileDigests())) text = text.replaceAll(GENERATED_FILE_SHA256[name], digest);
+    // Only a Dockerfile names Node.js. Any other difference still needs its own review.
+    for (const [name, digest] of Object.entries(await generatedFileDigests())) {
+      if (name.includes("Dockerfile")) text = text.replaceAll(GENERATED_FILE_SHA256[name], digest);
+    }
     await writeFile(join(root, DIGESTS), text);
   }
   const docs = existsSync(join(root, "web/node_modules")) &&
@@ -177,7 +191,7 @@ export async function main(argv, { root = fileURLToPath(new URL("..", import.met
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => {
     console.error(error.message);
     process.exitCode = 2;

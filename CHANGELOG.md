@@ -77,10 +77,11 @@ simpler: one question per screen, few words, and one main button.
 - After a confirmed update, inspection, pause, sign-out or refresh of the
   ChatGPT sidecar, the wizard stays connected to your server. If an update,
   pause or sign-out fails, it still disconnects.
-- **Node.js security fixes.** Relmio, its installers and its Docker images use
-  Node.js 24.24.0 and 26.15.1, the newest versions with security fixes. A daily
-  check now compares Relmio with the Node.js advisories, and one command raises
-  the version everywhere, so the next fix reaches you sooner.
+- **Node.js security fixes.** Relmio, its installers and its Docker images keep
+  using the newest Node.js versions with security fixes: 24.24.0, 26.15.1 and,
+  for Grok's images, 22.24.0. A daily check now compares them with the Node.js
+  advisories, and one command raises them everywhere, so the next fix reaches
+  you sooner.
 - On this computer, ChatGPT connections now say **An update is ready**, **A
   security update is ready** or **Needs a new sign-in**. `relmio doctor` tells
   you to update them instead of replacing them.
